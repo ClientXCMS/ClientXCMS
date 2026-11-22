@@ -20,7 +20,7 @@
 namespace App\Console\Commands\Services;
 
 use App\Models\Provisioning\Service;
-use App\Services\Billing\InvoiceService;
+use App\Services\Provisioning\ServiceService;
 use Illuminate\Console\Command;
 
 class CreateRenewalsInvoiceCommand extends Command
@@ -49,7 +49,7 @@ class CreateRenewalsInvoiceCommand extends Command
         $this->info('Running services:renewals at '.now()->format('Y-m-d H:i:s'));
         foreach ($services as $service) {
             try {
-                $invoice = InvoiceService::createInvoiceFromService($service, $service->billing);
+                $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
                 logger()->info("Created invoice for service #{$service->id}");
                 $service->invoice_id = $invoice->id;
                 $service->save();

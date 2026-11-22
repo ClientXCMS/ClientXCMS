@@ -29,7 +29,7 @@ if (addItemBtn) {
                 return;
             }
             contentElement.innerHTML = data;
-            HSOverlay.open(document.getElementById('btn-draftitem'));
+            openDraftItemOverlay();
             tryBillingSection();
         }).catch(error => {
             console.error('Error:', error);
@@ -40,6 +40,24 @@ if (addItemBtn) {
         })
     });
     tryBillingSection();
+
+    function openDraftItemOverlay() {
+        const overlayTrigger = document.getElementById('btn-draftitem');
+        if (!overlayTrigger) {
+            throw new Error('Draft item overlay trigger not found');
+        }
+
+        // The Vite module may run before Preline's global auto-initialisation.
+        // Initialising explicitly prevents HSOverlay.open() from reading an
+        // undefined collection after the frontend dependency update.
+        if (!window.$hsOverlayCollection) {
+            HSOverlay.autoInit();
+        } else if (!HSOverlay.getInstance(overlayTrigger, true)) {
+            new HSOverlay(overlayTrigger);
+        }
+
+        HSOverlay.open(overlayTrigger);
+    }
 
     function tryBillingSection() {
         const checkboxes = document.querySelectorAll(".basket-billing-section input[type=radio]");
