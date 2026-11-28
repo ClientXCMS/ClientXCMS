@@ -111,6 +111,8 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('helpdesk_attachments_allowed_types', 'jpg,jpeg,png,pdf,doc,docx,xls,xlsx');
             $service->setDefaultValue('helpdesk_reopen_days', 7);
             $service->setDefaultValue('billing_mode', InvoiceService::INVOICE);
+            $service->setDefaultValue('api_application_enabled', false);
+            $service->setDefaultValue('api_client_enabled', false);
             $service->setDefaultValue('allow_registration', true);
             $service->setDefaultValue('auto_confirm_registration', false);
             $service->setDefaultValue('allow_reset_password', true);

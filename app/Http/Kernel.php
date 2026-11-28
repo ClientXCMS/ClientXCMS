@@ -76,6 +76,8 @@ class Kernel extends HttpKernel
             RecaptchaMiddleware::class,
         ],
         'api' => [
+            // Must stay first: a disabled API scope stops here, before any other middleware runs.
+            \App\Http\Middleware\EnsureApiEnabled::class,
             TrustProxiesMiddleware::class,
             \Illuminate\Session\Middleware\StartSession::class,
             \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
