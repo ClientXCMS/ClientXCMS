@@ -72,7 +72,6 @@ class Setting extends Model
         'mfa_sms_ovh_application_secret',
         'mfa_sms_ovh_consumer_key',
         'mfa_sms_twilio_token',
-        'helpdesk_inbound_webhook_token',
     ];
 
     protected static array $ignoreKeys = [
