@@ -45,7 +45,7 @@ class PayPalMethodType extends AbstractGatewayType
         $attributes = [
             'cmd' => '_xclick',
             'charset' => 'utf-8',
-            'business' => config('gateways.paypal.email'),
+            'business' => env('PAYPAL_EMAIL'),
             'amount' => $invoice->total,
             'currency_code' => strtoupper($invoice->currency),
             'item_name' => 'Invoice #'.$invoice->id,
@@ -90,7 +90,7 @@ class PayPalMethodType extends AbstractGatewayType
             return response('', 200);
         }
 
-        $merchantEmail = Str::lower((string) config('gateways.paypal.email'));
+        $merchantEmail = Str::lower((string) env('PAYPAL_EMAIL'));
         if ($merchantEmail === '' || $receiverEmail !== $merchantEmail) {
             return $this->ignoreNotification('receiver mismatch', $paymentId);
         }
@@ -154,18 +154,18 @@ class PayPalMethodType extends AbstractGatewayType
 
     private function getRedirectUri(): string
     {
-        return config('gateways.paypal.sandbox') == 'sandbox' ? 'https://www.sandbox.paypal.com/cgi-bin/webscr' : 'https://www.paypal.com/cgi-bin/webscr';
+        return $_ENV['PAYPAL_SANDBOX'] == 'sandbox' ? 'https://www.sandbox.paypal.com/cgi-bin/webscr' : 'https://www.paypal.com/cgi-bin/webscr';
     }
 
     private function getIpn(): string
     {
-        return config('gateways.paypal.sandbox') == 'sandbox' ? 'https://ipnpb.sandbox.paypal.com/cgi-bin/webscr' : 'https://ipnpb.paypal.com/cgi-bin/webscr';
+        return $_ENV['PAYPAL_SANDBOX'] == 'sandbox' ? 'https://ipnpb.sandbox.paypal.com/cgi-bin/webscr' : 'https://ipnpb.paypal.com/cgi-bin/webscr';
     }
 
     public function getPaymentDetailsUrl(Invoice $invoice): ?string
     {
         if ($invoice->external_id) {
-            $url = config('gateways.paypal.sandbox') == 'sandbox' ? 'https://www.sandbox.paypal.com/unifiedtransactions/details/payment/' : 'https://www.paypal.com/unifiedtransactions/details/payment/';
+            $url = $_ENV['PAYPAL_SANDBOX'] == 'sandbox' ? 'https://www.sandbox.paypal.com/unifiedtransactions/details/payment/' : 'https://www.paypal.com/unifiedtransactions/details/payment/';
 
             return $url.$invoice->external_id;
         }
