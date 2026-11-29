@@ -36,7 +36,7 @@ class ClientApiAuthorizationTest extends TestCase
     {
         $customer = Customer::factory()->create();
         $customer->twoFactorEnable(self::TOTP_SECRET);
-        Session::forget('2fa_verified');
+        Session::forget('2fa_verified_web');
         $this->assertFalse($customer->twoFactorVerified());
 
         $response = $this->actingAs($customer, 'web')
@@ -51,7 +51,7 @@ class ClientApiAuthorizationTest extends TestCase
     {
         $customer = Customer::factory()->create();
         $customer->twoFactorEnable(self::TOTP_SECRET);
-        Session::forget('2fa_verified');
+        Session::forget('2fa_verified_web');
 
         $this->post('/login', ['email' => $customer->email, 'password' => 'password']);
         $this->assertAuthenticatedAs($customer, 'web');
@@ -69,7 +69,7 @@ class ClientApiAuthorizationTest extends TestCase
         $customer = Customer::factory()->create();
 
         $response = $this->actingAs($customer, 'web')
-            ->withSession(['2fa_verified' => true])
+            ->withSession(['2fa_verified_web' => true])
             ->withHeaders($this->statefulHeaders())
             ->getJson('/api/client/profile');
 

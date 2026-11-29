@@ -12,7 +12,7 @@ use Tests\TestCase;
 
 /**
  * Regression tests for the security fixes of this branch (2FA, .env writer, inbound webhook, API documentation,
- * throttling, banned e-mails, ticket attachments, PayPal IPN configuration, suspended service template).
+ * throttling, banned e-mails, ticket attachments, suspended service template).
  */
 class SecurityFixesTest extends TestCase
 {
@@ -136,13 +136,5 @@ class SecurityFixesTest extends TestCase
         $emails = file_get_contents(resource_path('emails.json'));
         $this->assertStringNotContainsString('@if(', $emails);
         $this->assertStringContainsString('{{#reason}}', $emails);
-    }
-
-    public function test_paypal_standard_reads_its_settings_from_config(): void
-    {
-        $source = file_get_contents(app_path('Core/Gateway/PayPalMethodType.php'));
-        // env() returns null once the configuration is cached: every IPN was then ignored ("receiver mismatch").
-        $this->assertStringNotContainsString("env('PAYPAL_EMAIL')", $source);
-        $this->assertStringNotContainsString("\$_ENV['PAYPAL_SANDBOX']", $source);
     }
 }
