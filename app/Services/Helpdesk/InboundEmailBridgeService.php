@@ -12,7 +12,10 @@ class InboundEmailBridgeService
     public function handle(Request $request): array
     {
         $token = (string) $request->header('X-Helpdesk-Webhook-Token', $request->input('token', ''));
-        if (! hash_equals((string) setting('helpdesk_inbound_webhook_token', ''), $token)) {
+        $expected = (string) setting('helpdesk_inbound_webhook_token', '');
+        // Security: with no token configured, hash_equals('', '') is true and anyone could post tickets and
+        // replies in the name of any customer. An empty or short token disables the webhook.
+        if (strlen($expected) < 16 || ! hash_equals($expected, $token)) {
             return ['status' => 401, 'payload' => ['error' => 'unauthorized']];
         }
 
