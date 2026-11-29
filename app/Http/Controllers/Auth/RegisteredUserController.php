@@ -69,10 +69,12 @@ class RegisteredUserController extends Controller
         if (setting('allow_registration', true) === false) {
             return back()->with('error', __('auth.register.error_registration_disabled'));
         }
-        $bannedEmails = collect(explode(',', setting('banned_emails', '')))->map(function ($email) {
-            return trim($email);
-        });
-        if ($bannedEmails->contains($request->email) || $bannedEmails->contains(explode('@', $request->email)[1] ?? '')) {
+        // Compare in lower case: "X@BANNED.COM" used to get through the domain ban.
+        $bannedEmails = collect(explode(',', (string) setting('banned_emails', '')))->map(function ($email) {
+            return strtolower(trim($email));
+        })->filter();
+        $candidate = strtolower(trim((string) $request->email));
+        if ($bannedEmails->contains($candidate) || $bannedEmails->contains(explode('@', $candidate)[1] ?? '')) {
             return back()->with('error', __('auth.register.error_banned_email'));
         }
         // Extensions (e.g. IP / country bans) can refuse the registration before the account exists.
