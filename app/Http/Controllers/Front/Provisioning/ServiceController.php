@@ -93,7 +93,7 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
             abort(404);
         }
-        abort_if($service->state == 'pending', 404);
+        abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailable();
@@ -119,7 +119,7 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
             abort(404);
         }
-        abort_if($service->state == 'pending', 404);
+        abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         abort_if(! $product->isValid(), 404);
         if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
@@ -324,6 +324,9 @@ class ServiceController extends Controller
             $request->request->set('expiration', 'now');
         }
         if ($service->cancelled_at != null) {
+            if (! $service->canUncancel()) {
+                return redirect()->route('front.services.show', ['service' => $service->uuid])->with('error', __('client.alerts.cannot_cancel'));
+            }
             $service->uncancel();
 
             return redirect()->route('front.services.show', ['service' => $service->uuid])->with('success', __('client.alerts.service_uncancelled'));
