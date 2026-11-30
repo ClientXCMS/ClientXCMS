@@ -60,7 +60,7 @@ class StancerType extends AbstractGatewayType
         } catch (\BadMethodCallException $e) {
             throw new WrongPaymentException($e->getMessage());
         }
-        $payment->setAmount($invoice->total * 100);
+        $payment->setAmount($invoice->amountInMinorUnits());
         $payment->setCustomer($customer);
         $payment->setReturnUrl($dto->returnUri);
         $payment->setAuth(true);
@@ -111,6 +111,11 @@ class StancerType extends AbstractGatewayType
         try {
             $payment = new Payment($paymentId);
             if ($payment->isSuccess()) {
+                if (! $invoice->matchesPayment((int) $payment->getAmount(), (string) $payment->getCurrency()?->value)) {
+                    logger()->warning('Stancer payment does not settle the invoice', ['invoice_id' => $invoice->id, 'payment' => $paymentId, 'amount_minor' => $payment->getAmount(), 'currency' => $payment->getCurrency()?->value]);
+
+                    return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+                }
                 $invoice->complete();
             } else {
                 $invoice->fail();

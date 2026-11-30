@@ -1,0 +1,128 @@
+<?php
+
+// The Stancer library calls curl unqualified from its namespace: this stand-in answers in its place, nothing leaves the process.
+
+namespace Stancer\Http {
+    if (! function_exists('Stancer\Http\curl_exec')) {
+        function curl_exec($handle)
+        {
+            return json_encode(\Tests\Feature\Security\GatewayReturnAmountCheckTest::$stancerPayment);
+        }
+    }
+}
+
+namespace Tests\Feature\Security {
+
+    use App\Models\Account\Customer;
+    use App\Models\Billing\Gateway;
+    use App\Models\Billing\Invoice;
+    use App\Services\Core\LocaleService;
+    use Database\Seeders\EmailTemplateSeeder;
+    use Database\Seeders\GatewaySeeder;
+    use Illuminate\Foundation\Testing\RefreshDatabase;
+    use Illuminate\Support\Facades\Cache;
+    use Illuminate\Support\Facades\Http;
+    use Illuminate\Support\Facades\Log;
+    use PHPUnit\Framework\Attributes\DataProvider;
+    use Tests\Fixtures\SetsEnvironment;
+    use Tests\TestCase;
+
+    class GatewayReturnAmountCheckTest extends TestCase
+    {
+        use RefreshDatabase;
+        use SetsEnvironment;
+
+        public static array $stancerPayment = [];
+
+        protected function setUp(): void
+        {
+            parent::setUp();
+            $this->putEnvironment([
+                'SUMUP_API_KEY' => 'sup_test_key', 'SUMUP_MERCHANT_CODE' => 'MC_TEST',
+                'SQUARE_ACCESS_TOKEN' => 'sq_test_token', 'SQUARE_LOCATION_ID' => 'LOC_TEST',
+                'STANCER_SECRET_KEY' => 'stest_'.str_repeat('a', 24), 'STANCER_PUBLIC_KEY' => 'ptest_'.str_repeat('a', 24),
+            ]);
+            $this->seed(GatewaySeeder::class);
+            $this->seed(EmailTemplateSeeder::class);
+            foreach (['sumup', 'square', 'stancer'] as $uuid) {
+                Gateway::updateOrCreate(['uuid' => $uuid], ['name' => $uuid, 'status' => 'active']);
+            }
+            Cache::forget('gateways');
+            Http::preventStrayRequests();
+            Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+        }
+
+        public static function payments(): array
+        {
+            $cases = [];
+            foreach (['sumup', 'square', 'stancer'] as $gateway) {
+                $cases[$gateway.', amount of the invoice'] = [$gateway, 10000, 'EUR', true];
+                $cases[$gateway.', another amount'] = [$gateway, 1200, 'EUR', false];
+                $cases[$gateway.', another currency'] = [$gateway, 10000, 'USD', false];
+            }
+
+            return $cases;
+        }
+
+        #[DataProvider('payments')]
+        public function test_a_payment_settles_the_invoice_of_its_amount_and_currency(string $gateway, int $amountMinor, string $currency, bool $settles): void
+        {
+            $invoice = $this->invoice($gateway);
+            $this->fakePayment($gateway, $amountMinor, $currency);
+            Log::spy();
+
+            $response = $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]));
+
+            $response->assertRedirect(route('front.invoices.show', $invoice));
+            $this->assertSame($settles ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $invoice->fresh()->status);
+            if ($settles) {
+                $response->assertSessionMissing('error');
+
+                return;
+            }
+            $response->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => ($context['invoice_id'] ?? null) === $invoice->id
+                && filled($context['payment'] ?? null) && strcasecmp((string) ($context['currency'] ?? ''), $currency) === 0
+                && (int) round($context['amount_minor'] ?? $context['amount'] * 100) === $amountMinor)->once();
+        }
+
+        public function test_square_is_asked_for_every_cent_of_the_invoice(): void
+        {
+            $invoice = $this->invoice('square');
+            $invoice->forceFill(['subtotal' => 19.99, 'total' => 19.99])->saveQuietly();
+            Http::fake(['*/online-checkout/payment-links' => Http::response(['payment_link' => ['id' => 'pl_2', 'url' => 'https://example.com/pay']])]);
+
+            $this->actingAs($invoice->customer)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'square']))
+                ->assertRedirect('https://example.com/pay');
+
+            Http::assertSent(fn ($request) => data_get($request->data(), 'quick_pay.price_money') === ['amount' => 1999, 'currency' => 'EUR']);
+        }
+
+        private function invoice(string $gateway): Invoice
+        {
+            return Invoice::factory()->create([
+                'customer_id' => Customer::factory()->create()->id,
+                'status' => Invoice::STATUS_PENDING,
+                'currency' => 'EUR',
+                'subtotal' => 100,
+                'tax' => 0,
+                'total' => 100,
+                'paymethod' => $gateway,
+                'external_id' => 'pay_1',
+            ]);
+        }
+
+        private function fakePayment(string $gateway, int $amountMinor, string $currency): void
+        {
+            self::$stancerPayment = [];
+            match ($gateway) {
+                'sumup' => Http::fake(['*/v0.1/checkouts/pay_1' => Http::response(['id' => 'pay_1', 'status' => 'PAID', 'amount' => $amountMinor / 100, 'currency' => $currency, 'transaction_id' => 'txn_1'])]),
+                'square' => Http::fake([
+                    '*/online-checkout/payment-links/pay_1' => Http::response(['payment_link' => ['id' => 'pay_1', 'order_id' => 'ord_1']]),
+                    '*/orders/ord_1' => Http::response(['order' => ['id' => 'ord_1', 'state' => 'COMPLETED', 'total_money' => ['amount' => $amountMinor, 'currency' => $currency]]]),
+                ]),
+                'stancer' => self::$stancerPayment = ['id' => 'pay_1', 'status' => 'captured', 'amount' => $amountMinor, 'currency' => strtolower($currency)],
+            };
+        }
+    }
+}

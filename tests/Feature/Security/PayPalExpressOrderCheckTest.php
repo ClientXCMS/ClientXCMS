@@ -49,6 +49,7 @@ namespace Tests\Feature\Security {
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
     use Illuminate\Foundation\Testing\RefreshDatabase;
+    use Illuminate\Support\Facades\Log;
     use Tests\Fixtures\SetsEnvironment;
     use Tests\TestCase;
 
@@ -173,6 +174,19 @@ namespace Tests\Feature\Security {
             $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
 
             $this->assertStillPending($invoice);
+        }
+
+        public function test_a_capture_settles_the_invoice_for_its_amount_only(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('12.00');
+            Log::spy();
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+
+            $this->assertStillPending($invoice);
+            Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $context === ['invoice_id' => $invoice->id, 'payment' => 'CAPTURE-1', 'amount' => '12.00', 'currency' => 'EUR'])->once();
         }
 
         public function test_an_invoice_waits_for_the_approval_of_the_payer(): void
