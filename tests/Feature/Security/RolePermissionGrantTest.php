@@ -99,4 +99,24 @@ class RolePermissionGrantTest extends TestCase
 
         $this->assertSame(count($all), $this->role->permissions()->count());
     }
+
+    public function test_cannot_assign_itself_a_role_whose_kept_permissions_it_lacks(): void
+    {
+        $support = Role::create(['name' => 'Support', 'level' => 5, 'is_admin' => false]);
+        $support->permissions()->sync($this->ids([Permission::MANAGE_EXTENSIONS]));
+
+        // Merging its own permissions into the role and raising its level is allowed...
+        $this->actingAs($this->manager, 'admin')->put(route('admin.roles.update', $support), [
+            'name' => 'Support', 'level' => 10, 'permissions' => $this->ids([Permission::MANAGE_EXTENSIONS, Permission::MANAGE_STAFF, Permission::MANAGE_ROLES]),
+        ])->assertSessionMissing('error')->assertRedirect();
+
+        // ...but assigning that role to itself must not grant the permission it lacks.
+        $this->actingAs($this->manager, 'admin')->put(route('admin.staffs.update', $this->manager), [
+            'id' => $this->manager->id, 'firstname' => 'First', 'lastname' => 'Last', 'email' => $this->manager->email, 'username' => 'manager',
+            'role_id' => $support->id, 'locale' => array_key_first(\App\Services\Core\LocaleService::getLocalesNames()),
+        ])->assertSessionHas('error');
+
+        $this->assertEquals($this->role->id, $this->manager->fresh()->role_id);
+        $this->assertFalse($this->manager->fresh()->can(Permission::MANAGE_EXTENSIONS));
+    }
 }

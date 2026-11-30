@@ -134,4 +134,42 @@ class StaffHierarchyTest extends TestCase
         $this->actingAs($this->superAdmin, 'admin')->delete(route('admin.staffs.destroy', $other))->assertRedirect();
         $this->assertNull(Admin::find($other->id));
     }
+
+    public function test_cannot_assign_a_role_carrying_permissions_not_held(): void
+    {
+        $richRole = Role::create(['name' => 'Rich', 'level' => 5, 'is_admin' => false]);
+        $richRole->permissions()->sync(Permission::whereIn('name', [Permission::MANAGE_STAFF, Permission::MANAGE_EXTENSIONS])->pluck('id'));
+        $lowRole = Role::create(['name' => 'Support', 'level' => 5, 'is_admin' => false]);
+        $staff = Admin::factory()->create(['role_id' => $lowRole->id]);
+
+        $this->actingAs($this->manager, 'admin')->put(route('admin.staffs.update', $this->manager), $this->payload($this->manager, ['role_id' => $richRole->id]))
+            ->assertSessionHas('error');
+        $this->assertEquals($this->managerRole->id, $this->manager->fresh()->role_id);
+
+        $this->actingAs($this->manager, 'admin')->put(route('admin.staffs.update', $staff), $this->payload($staff, ['role_id' => $richRole->id]))
+            ->assertSessionHas('error');
+        $this->assertEquals($lowRole->id, $staff->fresh()->role_id);
+    }
+
+    public function test_cannot_edit_a_lower_level_staff_holding_permissions_not_held(): void
+    {
+        $richRole = Role::create(['name' => 'Rich', 'level' => 5, 'is_admin' => false]);
+        $richRole->permissions()->sync(Permission::where('name', Permission::MANAGE_EXTENSIONS)->pluck('id'));
+        $staff = Admin::factory()->create(['role_id' => $richRole->id]);
+
+        $this->actingAs($this->manager, 'admin')->put(route('admin.staffs.update', $staff), $this->payload($staff, ['email' => 'attacker@evil.test', 'password' => 'Attacker-Pa55word!']))
+            ->assertForbidden();
+        $this->assertNotSame('attacker@evil.test', $staff->fresh()->email);
+    }
+
+    public function test_lower_level_full_admin_can_still_delete_higher_level_staff(): void
+    {
+        $lowAdminRole = Role::create(['name' => 'Junior admin', 'level' => 5, 'is_admin' => true]);
+        $lowAdmin = Admin::factory()->create(['role_id' => $lowAdminRole->id]);
+        $staff = Admin::factory()->create(['role_id' => $this->managerRole->id]);
+
+        $this->actingAs($lowAdmin, 'admin')->delete(route('admin.staffs.avatar.delete', $staff))->assertRedirect();
+        $this->actingAs($lowAdmin, 'admin')->delete(route('admin.staffs.destroy', $staff))->assertRedirect();
+        $this->assertNull(Admin::find($staff->id));
+    }
 }

@@ -128,11 +128,15 @@ class AdminController extends AbstractCrudController
 
     /**
      * A staff member may only edit, delete or change the avatar of staff members
-     * whose role is not ranked above their own: not a higher level, and not a
-     * full admin role unless they hold one themselves.
+     * whose role is not ranked above their own: not a higher level, not a full
+     * admin role unless they hold one themselves, and no permission they lack.
+     * Full admins can manage every staff member, whatever their level.
      */
     private function ensureCanManageStaff(Admin $staff): void
     {
+        if (auth('admin')->user()->role?->is_admin) {
+            return;
+        }
         if ($staff->role !== null && ! $this->canAssignRole($staff->role)) {
             abort(403);
         }
@@ -144,8 +148,17 @@ class AdminController extends AbstractCrudController
         if ($actorRole === null || $role->level > $actorRole->level) {
             return false;
         }
+        if ($actorRole->is_admin) {
+            return true;
+        }
+        if ($role->is_admin) {
+            return false;
+        }
 
-        return ! $role->is_admin || $actorRole->is_admin;
+        // A non-admin role may only hand out the permissions it holds itself.
+        return $role->permissions()
+            ->whereNotIn('permissions.id', $actorRole->permissions()->pluck('permissions.id'))
+            ->doesntExist();
     }
 
     public function profile(Request $request)
