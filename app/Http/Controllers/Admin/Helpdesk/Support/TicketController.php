@@ -203,6 +203,8 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
     {
         abort_if(! $ticket->staffCanView(auth('admin')->user()), 403);
         $this->checkPermission('reply', $ticket);
+        // The access check is made on {ticket}: the comment must belong to it.
+        abort_if((int) $comment->ticket_id !== (int) $ticket->id, 404);
         $comment->delete();
 
         return redirect()->route($this->routePath.'.show', $ticket)->with('success', __('helpdesk.support.show.comments.deleted'));
