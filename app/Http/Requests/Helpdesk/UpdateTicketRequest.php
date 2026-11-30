@@ -34,7 +34,7 @@ class UpdateTicketRequest extends FormRequest
         return [
             'department_id' => 'required|exists:support_departments,id',
             'priority' => 'required|in:'.implode(',', array_keys(SupportTicket::PRIORITIES)),
-            'subject' => 'required|string|max:255',
+            'subject' => 'required|string|max:255|regex:/^[^<>]*$/',
             'close_reason' => 'nullable|string',
             'assigned_to' => 'nullable|exists:admins,id',
         ];

@@ -212,6 +212,9 @@ return [
     'level' => 'Niveau',
     'error_update' => 'Vous ne pouvez définir un rôle avec un niveau supérieur au vôtre',
     'error_update_level' => 'Vous ne pouvez pas modifier un rôle avec un niveau supérieur au vôtre',
+    'error_grant' => 'Vous ne pouvez accorder que des permissions que vous possédez vous-même',
+    'error_own_role' => 'Vous ne pouvez pas modifier votre propre rôle ni un rôle administrateur',
+    'error_higher_account' => 'Vous ne pouvez pas modifier ni supprimer un compte dont le rôle est supérieur au vôtre',
     'admin_help' => 'Les rôles administrateurs ont accès à toutes les fonctionnalités du système',
     'subheading' => 'Voici la liste de tous les rôles du système',
     'create' => [

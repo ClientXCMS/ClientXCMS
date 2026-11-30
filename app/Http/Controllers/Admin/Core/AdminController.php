@@ -74,6 +74,11 @@ class AdminController extends AbstractCrudController
     public function update(UpdateStaffRequest $request, Admin $staff)
     {
         $this->checkPermission('update', $staff);
+        // An account of a higher level cannot be edited, nor an administrator by a non-administrator.
+        $actor = auth('admin')->user();
+        if ($staff->id !== $actor->id && $staff->role && ($staff->role->level > $actor->role->level || ($staff->role->is_admin && ! $actor->role->is_admin))) {
+            return back()->with('error', __('admin.roles.error_higher_account'));
+        }
         $validated = $request->validated();
         if ($request->password != null) {
             $validated['password'] = \Hash::make($request->password);
@@ -82,6 +87,10 @@ class AdminController extends AbstractCrudController
         }
         if ($role = Role::find($request->role_id)) {
             if ($role->level > auth('admin')->user()->role->level) {
+                return back()->with('error', __('admin.roles.error_update'));
+            }
+            // Only an administrator can assign an administrator role.
+            if ($role->is_admin && ! auth('admin')->user()->role->is_admin) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
         }
@@ -107,6 +116,10 @@ class AdminController extends AbstractCrudController
             if ($role->level > auth('admin')->user()->role->level) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
+            // Only an administrator can assign an administrator role.
+            if ($role->is_admin && ! auth('admin')->user()->role->is_admin) {
+                return back()->with('error', __('admin.roles.error_update'));
+            }
         }
         $staff = Admin::create($validated);
         if ($request->password == null) {
@@ -119,6 +132,11 @@ class AdminController extends AbstractCrudController
     public function destroy(Admin $staff)
     {
         $this->checkPermission('delete', $staff);
+        // An account of a higher level cannot be deleted, nor an administrator by a non-administrator.
+        $actor = auth('admin')->user();
+        if ($staff->role && ($staff->role->level > $actor->role->level || ($staff->role->is_admin && ! $actor->role->is_admin))) {
+            return back()->with('error', __('admin.roles.error_higher_account'));
+        }
         $staff->delete();
 
         return $this->deleteRedirect($staff);
@@ -161,7 +179,8 @@ class AdminController extends AbstractCrudController
     public function save2fa(Request $request)
     {
         $request->validate([
-            '2fa' => ['required', 'string', 'size:6', new \App\Rules\Valid2FACodeRule($request->session()->get('2fa_secret_admin'))],
+            // Disabling 2FA is validated against the account's own secret, never against one left in the session.
+            '2fa' => ['required', 'string', 'size:6', new \App\Rules\Valid2FACodeRule($request->user('admin')->twoFactorEnabled() ? null : $request->session()->get('2fa_secret_admin'))],
         ]);
         if ($request->user('admin')->twoFactorEnabled()) {
             $request->user('admin')->twoFactorDisable();

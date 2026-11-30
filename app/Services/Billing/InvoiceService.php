@@ -97,6 +97,8 @@ class InvoiceService
                     'status' => 'pending',
                     'notes' => "Created from basket #{$basket->id}",
                     'paymethod' => $gateway->uuid,
+                    // The invoice changes: a payment reference created for the previous version must not settle it.
+                    'external_id' => null,
                 ]);
                 $invoice->items()->delete();
                 self::createInvoiceItemsFromBasket($basket, $invoice);

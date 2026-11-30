@@ -188,6 +188,7 @@ class ServiceController extends AbstractCrudController
     public function subscription(Request $request, Service $service)
     {
         abort_if(! staff_has_permission('admin.show_payment_methods'), 403);
+        $this->checkPermission('update', $service);
         if (! $service->canSubscribe()) {
             return back()->with('error', __('client.services.subscription.cannot'));
         }
@@ -216,7 +217,7 @@ class ServiceController extends AbstractCrudController
 
     public function upgrade(UpgradeServiceRequest $request, Service $service)
     {
-        $this->checkPermission('show', $service);
+        $this->checkPermission('update', $service);
         $validated = $request->validated();
         abort_if(! $service->canUpgrade(), 404);
         $product = Product::find($validated['product_id']);

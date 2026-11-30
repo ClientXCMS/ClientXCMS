@@ -190,7 +190,7 @@ if (massActionSelect) {
         mass_actions_list.innerHTML = '';
         for (let i = 0; i < ids.length; i++) {
             let li = document.createElement('li');
-            li.innerHTML = names[i] + ' # ' + ids[i];
+            li.textContent = names[i] + ' # ' + ids[i];
             mass_actions_list.appendChild(li);
         }
         document.querySelector('#mass_action_ids').value = ids.join(',');

@@ -305,7 +305,7 @@ class ServiceController extends Controller
             abort(404);
         }
         $this->validate($request, [
-            'name' => 'required|string|max:50',
+            'name' => 'required|string|max:50|regex:/^[^<>]*$/',
         ]);
         $service->name = $request->get('name');
         event(new \App\Events\Core\Service\ServiceChangeNameEvent($service, $request->get('name')));
@@ -324,6 +324,10 @@ class ServiceController extends Controller
             $request->request->set('expiration', 'now');
         }
         if ($service->cancelled_at != null) {
+            // Only a cancellation that has not taken effect yet can be reverted.
+            if (! $service->canUncancel()) {
+                return redirect()->route('front.services.show', ['service' => $service->uuid])->with('error', __('client.alerts.cannot_cancel'));
+            }
             $service->uncancel();
 
             return redirect()->route('front.services.show', ['service' => $service->uuid])->with('success', __('client.alerts.service_uncancelled'));
