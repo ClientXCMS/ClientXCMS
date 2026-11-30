@@ -163,10 +163,11 @@ class ServiceController extends AbstractCrudController
             return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
         }) : collect();
         if ($service->delivery_errors != null && $service->status == Service::STATUS_PENDING) {
-            \Session::flash('warning', $service->delivery_errors);
+            // Provisioning error text (and the renewal error below) can echo stored values: shown as text, the alert prints raw HTML.
+            \Session::flash('warning', e($service->delivery_errors));
         }
         if ($service->hasMetadata('renewal_error')) {
-            \Session::flash('error', sprintf('Renewal error (trial : %d) : %s', $service->getMetadata('renewal_tries'), $service->getMetadata('renewal_error')));
+            \Session::flash('error', sprintf('Renewal error (trial : %d) : %s', $service->getMetadata('renewal_tries'), e($service->getMetadata('renewal_error'))));
         }
         if ($service->isExpired()) {
             \Session::flash('warning', __('provisioning.admin.services.expired'));
