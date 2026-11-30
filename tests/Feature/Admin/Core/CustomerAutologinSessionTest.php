@@ -34,7 +34,7 @@ class CustomerAutologinSessionTest extends TestCase
     public function test_autologin_forgets_two_factor_flags(): void
     {
         $this->assertStringContainsString(
-            "Session::forget(['2fa_verified', '2fa_secret'])",
+            "Session::forget(['2fa_verified', '2fa_verified_web', '2fa_totp_verified_web', '2fa_secret'])",
             $this->autologinMethodSource(),
             'autologin() must drop stale 2fa_verified/2fa_secret flags so they do not bleed into the impersonated session'
         );
@@ -52,7 +52,7 @@ class CustomerAutologinSessionTest extends TestCase
     public function test_autologin_logout_forgets_two_factor_flags(): void
     {
         $this->assertStringContainsString(
-            "Session::forget(['2fa_verified', '2fa_secret'])",
+            "Session::forget(['2fa_verified', '2fa_verified_web', '2fa_totp_verified_web', '2fa_secret'])",
             $this->logoutMethodSource(),
             'logout() must drop stale 2fa_verified/2fa_secret flags before returning to the admin context'
         );

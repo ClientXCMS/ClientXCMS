@@ -656,16 +656,20 @@
                             <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
                       <span class="text-sm text-gray-600 dark:text-gray-400">
-                            <a href="{{ route('admin.customers.show', ['customer' => $item->customer_id]) }}">
-                                {{ $item->customer->fullName }}
-                            </a>
+                            @if ($item->customer)
+                                <a href="{{ route('admin.customers.show', ['customer' => $item->customer_id]) }}">
+                                    {{ $item->customer->fullName }}
+                                </a>
+                            @else
+                                <span class="italic text-gray-400 dark:text-gray-600">({{ __('global.deleted') }})</span>
+                            @endif
                     </span>
                     </span>
                             </td>
 
                             <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->customer->created_at->format('d/m/y H:i') }}</span>
+                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->customer?->created_at?->format('d/m/y H:i') ?? '—' }}</span>
                     </span>
                             </td>
                         </tr>

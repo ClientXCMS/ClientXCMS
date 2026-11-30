@@ -37,7 +37,7 @@ use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
-    const VERSION = '2.17';
+    const VERSION = '2.17.1';
 
     // Laravel waits 30s by default, too long to keep a customer staring at a form
     const BREACH_CHECK_TIMEOUT = 5;
@@ -65,7 +65,7 @@ class AppServiceProvider extends ServiceProvider
             // si il n'y a pas d'admin connecté, on désactive le debug pour éviter de divulguer des informations sensibles
             if (! auth()->check() || ! auth('admin')->check() || ! auth('admin')->user()) {
                 config(['app.debug' => false]);
-                logger()->warning('APP_DEBUG was true in production environment - forced to false at boot. Operator must set APP_DEBUG=false explicitly in .env to silence this.');
+                //logger()->warning('APP_DEBUG was true in production environment - forced to false at boot. Operator must set APP_DEBUG=false explicitly in .env to silence this.');
             }
         }
 

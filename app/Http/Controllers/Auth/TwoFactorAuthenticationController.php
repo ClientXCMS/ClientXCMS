@@ -38,7 +38,7 @@ class TwoFactorAuthenticationController
         }
 
         $needs = $user->twoFactorFactors('web', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified', false);
+        $totpDone = $request->session()->get('2fa_totp_verified_web', false);
 
         if ($needs['totp'] && ! $totpDone) {
             return view('front.auth.2fa', [
@@ -84,7 +84,7 @@ class TwoFactorAuthenticationController
 
     public function reset(Request $request): RedirectResponse
     {
-        $request->session()->forget('2fa_totp_verified');
+        $request->session()->forget('2fa_totp_verified_web');
 
         return redirect()->route('auth.2fa');
     }
@@ -103,7 +103,7 @@ class TwoFactorAuthenticationController
 
         $code = $request->input('2fa');
         $needs = $user->twoFactorFactors('web', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified', false);
+        $totpDone = $request->session()->get('2fa_totp_verified_web', false);
 
         if ($needs['totp'] && ! $totpDone) {
             return $this->handleDeviceStep($request, $user, $code, $needs['email']);
@@ -139,7 +139,7 @@ class TwoFactorAuthenticationController
             return redirect()->route('auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 
-        $request->session()->put('2fa_totp_verified', true);
+        $request->session()->put('2fa_totp_verified_web', true);
 
         if (! $emailWillFollow) {
             // Single-factor flow: TOTP alone is enough.
@@ -161,8 +161,8 @@ class TwoFactorAuthenticationController
     private function completeFlow(Request $request, $user): RedirectResponse
     {
         $request->session()->regenerate();
-        \Session::put('2fa_verified', true);
-        $request->session()->forget('2fa_totp_verified');
+        \Session::put('2fa_verified_web', true);
+        $request->session()->forget('2fa_totp_verified_web');
 
         if ($request->boolean('trust_device')) {
             $user->trustTwoFactorIp($request->ip(), $request->userAgent());

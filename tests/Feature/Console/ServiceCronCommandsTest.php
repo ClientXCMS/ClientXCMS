@@ -6,6 +6,8 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
+use App\Services\Billing\InvoiceService;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -38,6 +40,33 @@ class ServiceCronCommandsTest extends TestCase
         $this->assertNotNull($eligible->fresh()->invoice_id);
         $this->assertNull($future->fresh()->invoice_id);
         $this->assertSame(1, Invoice::query()->count());
+    }
+
+    public function test_renewals_replaces_a_stale_pending_renewal_without_creating_orphan_invoices(): void
+    {
+        Carbon::setTestNow('2026-08-25 12:00:00');
+        $customer = Customer::factory()->create();
+        Setting::updateSettings(['days_before_creation_renewal_invoice' => 7], null, false);
+        $service = $this->createServiceModel($customer->id, Service::STATUS_ACTIVE);
+        $service->update(['expires_at' => now()->addDays(7), 'invoice_id' => null]);
+
+        $paidInvoice = InvoiceService::createInvoiceFromService($service, $service->billing);
+        $paidInvoice->update(['status' => Invoice::STATUS_PAID]);
+
+        $this->artisan('services:renewals')
+            ->expectsOutputToContain("Created invoice for service #{$service->id}")
+            ->assertExitCode(Command::SUCCESS);
+
+        $this->assertSame(2, Invoice::query()->count());
+        $this->assertNotSame($paidInvoice->id, $service->fresh()->invoice_id);
+        $this->assertSame(1, ServiceRenewals::query()
+            ->where('service_id', $service->id)
+            ->where('status', ServiceRenewals::STATUS_PENDING)
+            ->count());
+        $this->assertSame(1, ServiceRenewals::withTrashed()
+            ->where('service_id', $service->id)
+            ->where('status', ServiceRenewals::STATUS_CANCELLED)
+            ->count());
     }
 
     public function test_expire_command_hides_only_expired_services_past_retention(): void
