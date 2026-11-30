@@ -114,7 +114,13 @@ class DomainServerType extends AbstractServerType implements ServerTypeInterface
             return new ServiceStateChangeDTO($service, false, 'Domain registrar not found');
         }
 
-        $months = app(RecurringService::class)->get($service->billing)['months'] ?? 12;
+        // The registrar follows a paid renewal, once and for the period of the invoice line.
+        $billing = $service->renewingBilling;
+        if ($billing === null) {
+            return new ServiceStateChangeDTO($service, false, 'No paid renewal in progress, the registrar is not called');
+        }
+        $service->renewingBilling = null;
+        $months = app(RecurringService::class)->get($billing)['months'] ?? 12;
         $years = max(1, (int) ceil($months / 12));
         $result = $registrar->renew($service, $years);
         if ($result->success) {

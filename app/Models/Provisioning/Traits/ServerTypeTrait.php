@@ -39,6 +39,9 @@ use Carbon\Carbon;
 
 trait ServerTypeTrait
 {
+    /** Billing cycle of the paid renewal renew() is applying, null otherwise. Not stored. */
+    public ?string $renewingBilling = null;
+
     public function deliver()
     {
         $success = false;
@@ -95,6 +98,8 @@ trait ServerTypeTrait
     public function renew(?string $billing = null)
     {
         $billing = $billing ?? $this->billing;
+        // While set, onRenew() is called here only, not by ServiceObserver.
+        $this->renewingBilling = $billing;
         try {
             $this->renewals++;
             $this->invoice_id = null;
@@ -116,6 +121,8 @@ trait ServerTypeTrait
         } catch (ExternalApiException|\Exception $e) {
             $this->delivery_errors = $e->getMessage();
             $this->save();
+        } finally {
+            $this->renewingBilling = null;
         }
     }
 
