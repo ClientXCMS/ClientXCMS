@@ -34,6 +34,7 @@ use PayPalCheckoutSdk\Core\ProductionEnvironment;
 use PayPalCheckoutSdk\Core\SandboxEnvironment;
 use PayPalCheckoutSdk\Orders\OrdersCaptureRequest;
 use PayPalCheckoutSdk\Orders\OrdersCreateRequest;
+use PayPalCheckoutSdk\Orders\OrdersGetRequest;
 use PayPalHttp\HttpClient;
 use PayPalHttp\HttpRequest;
 
@@ -70,15 +71,15 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                     'custom_id' => $invoice->id,
                     'amount' => [
                         'currency_code' => $invoice->currency,
-                        'value' => (string) number_format($invoice->total, 2),
+                        'value' => number_format($invoice->total, 2, '.', ''),
                         'breakdown' => [
                             'item_total' => [
                                 'currency_code' => $invoice->currency,
-                                'value' => (string) number_format($invoice->subtotal, 2),
+                                'value' => number_format($invoice->subtotal, 2, '.', ''),
                             ],
                             'tax_total' => [
                                 'currency_code' => $invoice->currency,
-                                'value' => (string) number_format($invoice->tax, 2),
+                                'value' => number_format($invoice->tax, 2, '.', ''),
                             ],
                         ],
                     ],
@@ -88,7 +89,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                         'category' => 'DIGITAL_GOODS',
                         'unit_amount' => [
                             'currency_code' => $invoice->currency,
-                            'value' => (string) number_format($invoice->subtotal, 2),
+                            'value' => number_format($invoice->subtotal, 2, '.', ''),
                         ],
                         'description' => __('global.invoice').' #'.$invoice->id,
                         'sku' => 'invoice-'.$invoice->id,
@@ -118,16 +119,33 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             throw new WrongPaymentException('Wrong PayPal token');
         }
         try {
+            $order = $this->executeClient(new OrdersGetRequest($token))->result;
+        } catch (\Exception $e) {
+            throw new WrongPaymentException($e->getMessage());
+        }
+        $unit = $order->purchase_units[0] ?? null;
+        $orderAmount = (int) round(((float) ($unit->amount->value ?? 0)) * 100);
+        if (! $unit
+            || (string) ($unit->custom_id ?? $unit->reference_id ?? '') !== (string) $invoice->id
+            || ! $invoice->matchesPayment($orderAmount, (string) ($unit->amount->currency_code ?? ''))) {
+            logger()->warning('PayPal order does not settle the invoice', ['invoice_id' => $invoice->id, 'order' => $token]);
+            throw new WrongPaymentException('PayPal order does not match the invoice');
+        }
+        try {
             $request = new OrdersCaptureRequest($token);
             $request->prefer('return=representation');
             $responsePayPal = $this->executeClient($request);
             $result = $responsePayPal->result;
-            if ($result->status === 'COMPLETED') {
+            // A capture can stay pending (eCheck, review) in a completed order.
+            if ($result->status === 'COMPLETED' && (($result->purchase_units[0]->payments->captures[0]->status ?? '') === 'COMPLETED')) {
                 $invoice->update(['external_id' => $result->purchase_units[0]->payments->captures[0]->id, 'fees' => $result->purchase_units[0]->payments->captures[0]->seller_receivable_breakdown->paypal_fee->value]);
                 $invoice->complete();
 
                 return redirect()->route('front.invoices.show', $invoice);
             }
+            logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'order' => $token, 'status' => $result->status ?? null]);
+
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
         } catch (\Exception $e) {
             throw new WrongPaymentException($e->getMessage());
         }

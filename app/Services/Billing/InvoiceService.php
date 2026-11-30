@@ -88,6 +88,9 @@ class InvoiceService
 
                     return [$invoice, false];
                 }
+                if ($invoice->external_id !== null) {
+                    logger()->info('The rebuilt invoice no longer waits for this payment', ['invoice_id' => $invoice->id, 'payment' => $invoice->external_id]);
+                }
                 $invoice->update([
                     'customer_id' => $basket->user_id,
                     'due_date' => now()->addDays(7),
@@ -95,6 +98,7 @@ class InvoiceService
                     'status' => 'pending',
                     'notes' => "Created from basket #{$basket->id}",
                     'paymethod' => $gateway->uuid,
+                    'external_id' => null,
                 ]);
                 $invoice->items()->delete();
                 self::createInvoiceItemsFromBasket($basket, $invoice);
