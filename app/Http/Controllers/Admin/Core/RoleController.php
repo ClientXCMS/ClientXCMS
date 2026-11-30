@@ -90,6 +90,10 @@ class RoleController extends AbstractCrudController
             if (empty($permissions)) {
                 return back()->with('error', __('admin.roles.error_no_permissions'));
             }
+            // A non-administrator can only grant permissions it holds itself.
+            if (! $userRole->is_admin && collect($permissions)->map(fn ($p) => (int) $p)->diff($userRole->permissions()->pluck('permissions.id'))->isNotEmpty()) {
+                return back()->with('error', __('admin.roles.error_grant'));
+            }
         }
         $role->save();
         $role->permissions()->sync($permissions);
@@ -110,6 +114,17 @@ class RoleController extends AbstractCrudController
         $this->checkPermission('update');
         if ($role->level > $userRole->level && $role->id != $userRole->id) {
             return back()->with('error', __('admin.roles.error_update'));
+        }
+        // A non-administrator can neither edit its own role nor an administrator role, and can only grant
+        // permissions it holds itself.
+        if (! $userRole->is_admin) {
+            if ($role->id == $userRole->id || $role->is_admin) {
+                return back()->with('error', __('admin.roles.error_own_role'));
+            }
+            $requested = collect($request->input('permissions', []))->map(fn ($p) => (int) $p);
+            if ($requested->diff($userRole->permissions()->pluck('permissions.id'))->isNotEmpty()) {
+                return back()->with('error', __('admin.roles.error_grant'));
+            }
         }
 
         if ($request->get('is_default') && $userRole->is_admin) {
