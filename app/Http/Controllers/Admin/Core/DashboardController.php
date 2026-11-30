@@ -139,6 +139,10 @@ class DashboardController
         if ($notification_error) {
             $heathcheck['yellow'][] = __('admin.dashboard.notification_error', ['message' => $notification_error]);
         }
+        $licenseError = \Cache::get(\App\Http\Middleware\LicenseMiddleware::ERROR_CACHE_KEY);
+        if ($licenseError && staff_has_permission(Permission::MANAGE_LICENSE)) {
+            $heathcheck['yellow'][] = __('admin.dashboard.license_error', ['message' => $licenseError]);
+        }
         if ($apiWarning = $this->apiRequirementWarning()) {
             $heathcheck['yellow'][] = $apiWarning;
         }

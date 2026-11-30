@@ -41,6 +41,8 @@ Route::resource('/logs', ActionsLogController::class)->names('logs')->except('ed
 Route::get('/queues', [QueueMonitorController::class, 'index'])->name('queues.index');
 Route::post('/queues/actions', [QueueMonitorController::class, 'action'])->name('queues.action')->middleware('password.confirm.admin');
 Route::get('/license', [LicenseController::class, 'index'])->name('license.index')->middleware('password.confirm.admin');
+Route::post('/license/link', [LicenseController::class, 'link'])->name('license.link')->middleware('password.confirm.admin');
+Route::post('/license/unlink', [LicenseController::class, 'unlink'])->name('license.unlink')->middleware('password.confirm.admin');
 Route::get('/api-keys', [\App\Http\Controllers\Admin\Security\ApiKeysController::class, 'index'])->name('api-keys.index')->middleware('password.confirm.admin');
 Route::get('/api-keys/create', [\App\Http\Controllers\Admin\Security\ApiKeysController::class, 'create'])->name('api-keys.create')->middleware('password.confirm.admin');
 Route::post('/api-keys', [\App\Http\Controllers\Admin\Security\ApiKeysController::class, 'store'])->name('api-keys.store')->middleware('password.confirm.admin');

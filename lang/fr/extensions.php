@@ -48,6 +48,7 @@ return [
     'update' => 'Mettre à jour',
     'processing_error' => 'Une erreur est survenue, veuillez réessayer.',
     'more_details' => 'Plus de détails',
+    'catalog_unavailable' => 'Le catalogue des extensions est momentanément injoignable. Les extensions installées restent listées et fonctionnelles.',
     'install' => 'Installer',
     'reviews' => 'avis',
     'search' => 'Rechercher une extension',

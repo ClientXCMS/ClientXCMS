@@ -30,9 +30,11 @@
                     {{ __('admin.database.description') }}
                 </p>
             </div>
-            @if (app('license')->getLicense()->getServer() != null)
+            {{-- Hosted (cloud) instances only: a standalone or self-hosted install has no license server. --}}
+            @php($licenseServer = \App\Core\License\LicenseCache::get()?->getServer())
+            @if ($licenseServer != null)
             <div>
-                <a href="https://ctx-{{ app('license')->getLicense()->getServer() }}-pma.clientxcms.com" target="_blank" class="btn-primary">{{ __('admin.database.pmaaccess') }} <i class="bi bi-box-arrow-up-right"></i></a>
+                <a href="https://ctx-{{ $licenseServer }}-pma.clientxcms.com" target="_blank" class="btn-primary">{{ __('admin.database.pmaaccess') }} <i class="bi bi-box-arrow-up-right"></i></a>
             </div>
             @endif
         </div>
@@ -48,7 +50,7 @@
 
                 </form>
             </div>
-            @if (app('license')->getLicense()->getServer() != "local")
+            @if ($licenseServer != null && $licenseServer != "local")
                 <div>
 
                 <ul class="space-y-3 text-sm">
@@ -57,7 +59,7 @@
       <svg class="flex-shrink-0 h-3.5 w-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
     </span>
                         <span class="text-gray-800 dark:text-gray-400">
-      {{ __('admin.database.host') }} : ctx-{{ app('license')->getLicense()->getServer() }}.clientxcms.com
+      {{ __('admin.database.host') }} : ctx-{{ $licenseServer }}.clientxcms.com
                         </span>
                     </li>
                     <li class="flex space-x-3">

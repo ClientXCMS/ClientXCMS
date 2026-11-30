@@ -48,23 +48,24 @@ class InstallController extends Controller
     {
         $this->validate($request, [
             'app_name' => 'required|string|max:255',
-            'client_id' => 'required|integer',
-            'client_secret' => 'required|string',
+            'client_id' => 'nullable|integer|required_with:client_secret',
+            'client_secret' => 'nullable|string|required_with:client_id',
             'locales' => 'required|array',
             'locales.*' => 'string|size:5',
         ]);
-        app('installer')->updateEnv([
-            'APP_NAME' => $request->input('app_name'),
-            'OAUTH_CLIENT_ID' => $request->input('client_id'),
-            'OAUTH_CLIENT_SECRET' => $request->input('client_secret'),
-        ]);
+        // Linking a CLIENTXCMS account is optional: without credentials the install continues standalone.
+        $linkAccount = $request->filled('client_id');
+        app('installer')->updateEnv(array_merge(
+            ['APP_NAME' => $request->input('app_name')],
+            $linkAccount ? ['OAUTH_CLIENT_ID' => $request->input('client_id'), 'OAUTH_CLIENT_SECRET' => $request->input('client_secret')] : [],
+        ));
 
         foreach ($request->input('locales') as $locale) {
             LocaleService::downloadFiles($locale);
         }
-        Setting::updateSettings(['app_default_locale' => $request->input('locales')[0] ?? 'en_GB']);
+        Setting::updateSettings(['app_default_locale' => $request->input('locales')[0] ?? 'en_GB', 'app_install_settings_done' => 'true']);
 
-        return redirect()->to(app('license')->getAuthorizationUrl());
+        return $linkAccount ? redirect()->to(app('license')->getAuthorizationUrl((string) $request->input('client_id'))) : redirect()->route('install.register');
     }
 
     public function showRegister()
@@ -105,12 +106,15 @@ class InstallController extends Controller
 
     public function showSummary()
     {
-        try {
-            $modules = app('license')->getLicense()->getFormattedExtensions();
-            $theme = app('theme')->getTheme()->name;
-        } catch (LicenseInvalidException $e) {
-            return redirect()->to(app('license')->getAuthorizationUrl());
+        $modules = '';
+        if (app('license')->isLinked()) {
+            try {
+                $modules = app('license')->getLicense()->getFormattedExtensions();
+            } catch (LicenseInvalidException) {
+                // The summary must not block a standalone-capable install on a license hiccup.
+            }
         }
+        $theme = app('theme')->getTheme()->name;
 
         return view('install.summary', ['step' => 4, 'theme' => $theme, 'email' => Admin::first()->email, 'modules' => $modules]);
     }

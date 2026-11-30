@@ -20,6 +20,7 @@
 namespace App\Http\Controllers\Admin\Settings;
 
 use App\DTO\Core\Extensions\ExtensionDTO;
+use App\Exceptions\AccountLinkRequiredException;
 use App\Extensions\ExtensionType;
 use App\Models\ActionLog;
 use App\Models\Admin\Permission;
@@ -41,7 +42,11 @@ class SettingsExtensionController
         \View::share('current_card', $card);
         \View::share('current_item', $item);
 
-        return view('admin.settings.extensions.index', ['groups' => $groups, 'tags' => app('extension')->fetch()['tags'] ?? []]);
+        return view('admin.settings.extensions.index', [
+            'groups' => $groups,
+            'tags' => app('extension')->fetch()['tags'] ?? [],
+            'catalogAvailable' => app('extension')->isCatalogAvailable(),
+        ]);
     }
 
     private function validateExtensionIdentifier(string $type, string $extension): void
@@ -213,7 +218,7 @@ class SettingsExtensionController
                 $isUpdateAction = in_array($action, ['install', 'update'], true);
                 $error = [
                     'uuid' => $uuid,
-                    'message' => $isUpdateAction ? __('extensions.flash.update_failed') : $e->getMessage(),
+                    'message' => $isUpdateAction && ! $e instanceof AccountLinkRequiredException ? __('extensions.flash.update_failed') : $e->getMessage(),
                 ];
                 if ($isUpdateAction && config('app.debug')) {
                     $error['debug_details'] = $e->getMessage();
@@ -257,7 +262,8 @@ class SettingsExtensionController
 
     private function extensionUpdateErrorResponse(\Throwable $exception): JsonResponse
     {
-        $payload = ['error' => __('extensions.flash.update_failed')];
+        // A missing account link is actionable by the admin, unlike an internal failure.
+        $payload = ['error' => $exception instanceof AccountLinkRequiredException ? $exception->getMessage() : __('extensions.flash.update_failed')];
         if (config('app.debug')) {
             $payload['debug_details'] = $exception->getMessage();
         }
