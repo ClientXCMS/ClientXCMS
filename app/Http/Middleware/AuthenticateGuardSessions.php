@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use Closure;
+use Illuminate\Auth\SessionGuard;
+use Illuminate\Contracts\Auth\Factory as AuthFactory;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Per-guard version of Laravel's AuthenticateSession: the stock middleware only
+ * checks the default guard, while one session can hold the customer (web) and the
+ * staff (admin) guards. The session remembers a hash of each guard user's password
+ * and that guard is logged out when the password changed elsewhere, so a password
+ * change or reset (and logoutOtherDevices) ends the other sessions.
+ * The session keys are the ones Laravel and Sanctum use (password_hash_<guard>).
+ */
+class AuthenticateGuardSessions
+{
+    public function __construct(private AuthFactory $auth) {}
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        if (! $request->hasSession()) {
+            return $next($request);
+        }
+        $guards = $this->sessionGuards();
+
+        foreach ($guards as $name => $guard) {
+            $user = $guard->user();
+            if (! $user || ! $user->getAuthPassword()) {
+                continue;
+            }
+            $stored = $request->session()->get('password_hash_'.$name);
+            // A hash recorded for another account (user switched within the session) is replaced.
+            if ($stored === null || $request->session()->get('password_hash_user_'.$name) !== $user->getAuthIdentifier()) {
+                $this->store($request, $name, $guard);
+            } elseif (! $this->matches($guard, $user->getAuthPassword(), $stored)) {
+                $guard->logoutCurrentDevice();
+                $request->session()->forget(['password_hash_'.$name, 'password_hash_user_'.$name, '2fa_verified_'.$name, '2fa_totp_verified_'.$name]);
+            }
+        }
+
+        return tap($next($request), function () use ($request, $guards) {
+            foreach ($guards as $name => $guard) {
+                if ($guard->hasUser() && $guard->user()) {
+                    $this->store($request, $name, $guard);
+                }
+            }
+        });
+    }
+
+    /**
+     * @return array<string, SessionGuard>
+     */
+    private function sessionGuards(): array
+    {
+        $guards = [];
+        foreach (array_keys(config('auth.guards', [])) as $name) {
+            $guard = $this->auth->guard($name);
+            if ($guard instanceof SessionGuard) {
+                $guards[$name] = $guard;
+            }
+        }
+
+        return $guards;
+    }
+
+    private function store(Request $request, string $name, SessionGuard $guard): void
+    {
+        $user = $guard->user();
+        $password = $user?->getAuthPassword();
+        if (! $password) {
+            return;
+        }
+        $request->session()->put([
+            'password_hash_'.$name => $this->hash($guard, $password),
+            'password_hash_user_'.$name => $user->getAuthIdentifier(),
+        ]);
+    }
+
+    private function hash(SessionGuard $guard, string $password): string
+    {
+        return method_exists($guard, 'hashPasswordForCookie') ? $guard->hashPasswordForCookie($password) : $password;
+    }
+
+    private function matches(SessionGuard $guard, string $password, mixed $stored): bool
+    {
+        if (! is_string($stored)) {
+            return false;
+        }
+
+        // Raw hash accepted too, as the stock middleware does for older sessions.
+        return hash_equals($this->hash($guard, $password), $stored) || hash_equals($password, $stored);
+    }
+}
