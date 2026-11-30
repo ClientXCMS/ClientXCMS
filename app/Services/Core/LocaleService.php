@@ -20,6 +20,7 @@
 namespace App\Services\Core;
 
 use App\Models\Admin\Setting;
+use App\Services\Content\SafeHtml;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
@@ -32,6 +33,12 @@ class LocaleService
      * callers at 60 requests per hour and per IP, which a shared host burns
      * through on its own, and it wraps every file in base64.
      */
+    /**
+     * Settings whose translation is rendered without escaping by the themes
+     * (the same ones SettingsPersonalizationController::storeBottomMenu cleans).
+     */
+    const RAW_HTML_SETTINGS = ['theme_footer_description', 'theme_footer_topheberg'];
+
     const DOWNLOAD_HOST = 'https://raw.githubusercontent.com/ClientXCMS/ctx-translations/';
 
     const DOWNLOAD_DEFAULT_BRANCH = 'main';
@@ -251,7 +258,13 @@ class LocaleService
                 return $key != null;
             })->toArray();
             $model = $model::find($model_id);
+            $keys = $model->translatableKeys();
             foreach ($translations as $key => $value) {
+                // "editor" fields are rendered as HTML, like the base value they override:
+                // clean them the same way the model's own form does.
+                if (($keys[$key] ?? null) === 'editor') {
+                    $value = app(SafeHtml::class)->sanitize($value);
+                }
                 $model->saveTranslation($key, $locale, $value);
             }
         });
@@ -268,6 +281,9 @@ class LocaleService
                 $model = Setting::where('name', $key)->first();
                 if (! $model) {
                     continue;
+                }
+                if (in_array($key, self::RAW_HTML_SETTINGS, true)) {
+                    $value = app(SafeHtml::class)->sanitize($value);
                 }
                 $settings->id = $model->id;
                 $settings->saveTranslation($key, $locale, $value);
