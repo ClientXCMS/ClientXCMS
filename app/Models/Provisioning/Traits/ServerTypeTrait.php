@@ -100,7 +100,7 @@ trait ServerTypeTrait
             $this->invoice_id = null;
             $this->last_expires_at = $this->expires_at;
             $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
-            if ($this->expires_at > now()) {
+            if ($this->expires_at > now() && $this->canBeUnsuspendedByRenewal()) {
                 $this->unsuspend();
             }
             $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
@@ -199,6 +199,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_suspension');
                 $this->status = self::STATUS_SUSPENDED;
                 $this->suspended_at = now();
+                $this->suspend_reason = $reason;
                 $this->save();
                 ActionLog::log(ActionLog::SERVICE_SUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['reason' => $reason, 'notify' => $notify]);
                 event(new ServiceSuspended($this));
@@ -213,6 +214,31 @@ trait ServerTypeTrait
         }
 
         return $result;
+    }
+
+    /**
+     * A renewal only lifts a suspension caused by the expiry of the service. A suspension
+     * decided by staff (abuse, fraud, blocked customer...) stays until staff lifts it.
+     * Suspensions without a stored reason keep the previous behaviour.
+     */
+    public function canBeUnsuspendedByRenewal(): bool
+    {
+        if ($this->status !== self::STATUS_SUSPENDED && $this->suspended_at === null) {
+            return true;
+        }
+        $reason = $this->suspend_reason;
+        $key = 'client.alerts.suspended_reason_expired';
+        if ($reason === null || $reason === '' || $reason === $key) {
+            return true;
+        }
+        // services:expire stores the reason translated in the locale of the install.
+        foreach (glob(lang_path('*'), GLOB_ONLYDIR) ?: [] as $directory) {
+            if ($reason === trans($key, [], basename($directory))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function unsuspend(): ServiceStateChangeDTO
@@ -285,7 +311,8 @@ trait ServerTypeTrait
         $this->cancelled_at = null;
         $this->cancelled_reason = null;
         $this->cancellation_reason_id = null;
-        $this->status = self::STATUS_ACTIVE;
+        // Undoing a cancellation must not lift a suspension that is still in place.
+        $this->status = $this->suspended_at !== null ? self::STATUS_SUSPENDED : self::STATUS_ACTIVE;
         ActionLog::log(ActionLog::SERVICE_UNCANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['message' => 'Service uncanceled']);
         $this->save();
 
