@@ -39,6 +39,13 @@ use Carbon\Carbon;
 
 trait ServerTypeTrait
 {
+    /**
+     * Billing cycle of the paid renewal being applied by renew(), null otherwise. Not persisted.
+     * Server types that renew at a third party (e.g. a domain registrar) read it in onRenew() so that
+     * only a paid renewal triggers it, exactly once, for the period that was actually paid.
+     */
+    public ?string $renewingBilling = null;
+
     public function deliver()
     {
         $success = false;
@@ -95,6 +102,8 @@ trait ServerTypeTrait
     public function renew(?string $billing = null)
     {
         $billing = $billing ?? $this->billing;
+        // While set, ServiceObserver does not call onRenew(): it is called once, explicitly, below.
+        $this->renewingBilling = $billing;
         try {
             $this->renewals++;
             $this->invoice_id = null;
@@ -116,6 +125,8 @@ trait ServerTypeTrait
         } catch (ExternalApiException|\Exception $e) {
             $this->delivery_errors = $e->getMessage();
             $this->save();
+        } finally {
+            $this->renewingBilling = null;
         }
     }
 

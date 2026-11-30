@@ -53,7 +53,8 @@ class ServiceObserver
             $model->last_expires_at = $model->getOriginal('expires_at');
             $server = $model->productType()->server();
             try {
-                if ($server != null) {
+                // During Service::renew() the server type is notified once, by renew() itself.
+                if ($server != null && $model->renewingBilling === null) {
                     $server->onRenew($model);
                 }
             } catch (\Exception $e) {
