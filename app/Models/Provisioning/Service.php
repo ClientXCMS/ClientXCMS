@@ -479,6 +479,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
                         ->whereColumn('customer_account_accesses.owner_customer_id', 'services.customer_id')
                         ->where('customer_account_accesses.sub_customer_id', $customer->id)
                         ->whereJsonContains('customer_account_accesses.permissions', $permission)
+                        ->tap(fn ($accesses) => \App\Models\Account\CustomerAccountAccess::whereOwnerNotBlocked($accesses))
                         ->where(function ($accessQuery) {
                             $accessQuery->where('customer_account_accesses.all_services', true)
                                 ->orWhereExists(function ($serviceQuery) {

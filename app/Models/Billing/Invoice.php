@@ -299,7 +299,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                         ->from('customer_account_accesses')
                         ->whereColumn('customer_account_accesses.owner_customer_id', 'invoices.customer_id')
                         ->where('customer_account_accesses.sub_customer_id', $customer->id)
-                        ->whereJsonContains('customer_account_accesses.permissions', $permission);
+                        ->whereJsonContains('customer_account_accesses.permissions', $permission)
+                        ->tap(fn ($accesses) => \App\Models\Account\CustomerAccountAccess::whereOwnerNotBlocked($accesses));
                 });
         });
     }

@@ -511,6 +511,10 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         if ($service->customer_id == $this->id) {
             return true;
         }
+        // Delegated access stops while the owner account is banned or suspended.
+        if ($service->customer === null || $service->customer->isBlocked()) {
+            return false;
+        }
 
         return $this->receivedAccountAccesses()
             ->where('owner_customer_id', $service->customer_id)
@@ -528,6 +532,10 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
     {
         if ($invoice->customer_id == $this->id) {
             return true;
+        }
+        // Delegated access stops while the owner account is banned or suspended.
+        if ($invoice->customer === null || $invoice->customer->isBlocked()) {
+            return false;
         }
 
         return $this->receivedAccountAccesses()
