@@ -70,7 +70,7 @@ class StoreController extends Controller
         if ($products->count() == 0 && $groups->count() == 0) {
             \Session::flash('info', __('store.product.noproduct'));
         }
-        \View::share('meta_append', '<meta name="description" content="'.$subtitle.'">');
+        \View::share('meta_append', '<meta name="description" content="'.e($subtitle).'">');
 
         return view('front.store.index', compact('group', 'groups', 'title', 'subtitle', 'products'));
     }
@@ -89,7 +89,7 @@ class StoreController extends Controller
         if ($products->count() == 0 && $groups->count() == 0) {
             \Session::flash('info', __('store.product.noproduct'));
         }
-        \View::share('meta_append', '<meta name="description" content="'.$subtitle.'">');
+        \View::share('meta_append', '<meta name="description" content="'.e($subtitle).'">');
 
         return view('front.store.group', compact('group', 'title', 'subtitle', 'products', 'groups', 'subgroup'));
     }
