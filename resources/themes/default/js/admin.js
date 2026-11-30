@@ -57,11 +57,12 @@ document.querySelectorAll("#searchBar, #searchBarDesktop").forEach((searchBar) =
                             "dark:focus:bg-slate-400"
                         );
 
-                        itemEl.innerHTML = `
-                          <a href="${item.link}" class="text-primary">
-                            ${item.title}
-                          </a>
-                        `;
+                        // Titles carry customer-written text (names, ticket subjects...): never parse them as HTML.
+                        const link = document.createElement("a");
+                        link.href = item.link;
+                        link.classList.add("text-primary");
+                        link.textContent = item.title;
+                        itemEl.appendChild(link);
 
                         dropdownItems.appendChild(itemEl);
                     });
