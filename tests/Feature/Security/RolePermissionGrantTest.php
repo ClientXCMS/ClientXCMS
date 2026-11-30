@@ -119,4 +119,17 @@ class RolePermissionGrantTest extends TestCase
         $this->assertEquals($this->role->id, $this->manager->fresh()->role_id);
         $this->assertFalse($this->manager->fresh()->can(Permission::MANAGE_EXTENSIONS));
     }
+
+    public function test_cannot_strip_or_delete_a_lower_level_full_admin_role(): void
+    {
+        $adminRole = Role::create(['name' => 'Junior admin', 'level' => 5, 'is_admin' => true]);
+
+        $this->actingAs($this->manager, 'admin')->put(route('admin.roles.update', $adminRole), [
+            'name' => 'Junior admin', 'level' => 5, 'permissions' => $this->ids([Permission::MANAGE_STAFF]),
+        ])->assertForbidden();
+        $this->assertTrue($adminRole->fresh()->is_admin);
+
+        $this->actingAs($this->manager, 'admin')->delete(route('admin.roles.destroy', $adminRole))->assertForbidden();
+        $this->assertNotNull(Role::find($adminRole->id));
+    }
 }
