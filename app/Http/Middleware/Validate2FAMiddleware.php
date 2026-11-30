@@ -60,10 +60,12 @@ class Validate2FAMiddleware
                     if ($uri !== admin_prefix('2fa') && $uri !== admin_prefix('2fa/verify') && $uri !== admin_prefix('2fa/email')) {
                         return redirect()->route('admin.auth.2fa');
                     }
-                } elseif ($request->is('api/*') || ! $request->isMethodSafe()) {
+                } elseif ($request->is('api/*') || ! $request->isMethodSafe() || $request->routeIs('licensing.return')) {
                     // Security: outside the admin area the staff guard is still trusted by the module
                     // actions (power, reinstall, backups...) and by the API. A staff session that has not passed
                     // 2FA must not use it there: every state-changing request and every API call is refused.
+                    // licensing/return is a GET that acts on the license (OAuth code exchange) for the staff
+                    // session, so it is refused too.
                     return $this->pendingResponse($request, 'admin.auth.2fa');
                 }
             }

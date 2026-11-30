@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Security;
 
+use App\Core\License\License;
+use App\Core\License\LicenseGateway;
 use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use Database\Seeders\AdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Session;
+use Mockery;
 use Tests\TestCase;
 
 /**
@@ -42,6 +45,33 @@ class SecurityFixesTest extends TestCase
         $customer = $this->customerWith2fa();
 
         $this->actingAs($customer, 'web')->get('/store')->assertRedirect(route('auth.2fa'));
+    }
+
+    public function test_pending_2fa_staff_session_cannot_use_licensing_return(): void
+    {
+        $this->seed(AdminSeeder::class);
+        $admin = Admin::first();
+        $admin->attachMetadata('2fa_secret', 'JBSWY3DPEHPK3PXP');
+        $exchanged = [];
+        $gateway = Mockery::mock(LicenseGateway::class);
+        $gateway->shouldReceive('getLicense')->andReturn(Mockery::mock(License::class));
+        $gateway->shouldReceive('hasExpiredFile')->andReturn(false);
+        $gateway->shouldReceive('getAccessToken')->andReturnUsing(function (string $code) use (&$exchanged) {
+            $exchanged[] = $code;
+
+            return ['error_description' => 'probe'];
+        });
+        $this->app->instance('license', $gateway);
+
+        // 2FA pending: sent to the staff 2FA screen, the license code is never exchanged.
+        $this->actingAs($admin, 'admin')->get('/licensing/return?code=pending-code')
+            ->assertRedirect(route('admin.auth.2fa'));
+        $this->assertSame([], $exchanged);
+
+        // 2FA completed: the licensing return still works.
+        Session::put($admin->twoFactorSessionKey(), true);
+        $this->actingAs($admin, 'admin')->get('/licensing/return?code=verified-code');
+        $this->assertSame(['verified-code'], $exchanged);
     }
 
     public function test_customer_2fa_flag_does_not_count_for_staff(): void
