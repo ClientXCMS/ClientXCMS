@@ -226,19 +226,11 @@ trait ServerTypeTrait
         if ($this->status !== self::STATUS_SUSPENDED && $this->suspended_at === null) {
             return true;
         }
-        $reason = $this->suspend_reason;
-        $key = 'client.alerts.suspended_reason_expired';
-        if ($reason === null || $reason === '' || $reason === $key) {
+        if ($this->suspend_reason === null || $this->suspend_reason === '') {
             return true;
         }
-        // services:expire stores the reason translated in the locale of the install.
-        foreach (glob(lang_path('*'), GLOB_ONLYDIR) ?: [] as $directory) {
-            if ($reason === trans($key, [], basename($directory))) {
-                return true;
-            }
-        }
 
-        return false;
+        return $this->isSuspendedForExpiry();
     }
 
     public function unsuspend(): ServiceStateChangeDTO

@@ -152,6 +152,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     const STATUS_SUSPENDED = 'suspended';
 
+    /** Suspension reason stored by services:expire (a translation key, translated on display). */
+    const SUSPEND_REASON_EXPIRED = 'client.alerts.suspended_reason_expired';
+
     const STATUS_CANCELLED = 'cancelled';
 
     const STATUS_PENDING = 'pending';
@@ -773,6 +776,43 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $this->belongsTo(CancellationReason::class, 'cancellation_reason_id');
     }
 
+    /**
+     * Whether the stored suspension reason is the one set by services:expire.
+     * Older rows stored that reason translated in the locale of the install,
+     * so the translations of every installed locale are accepted too.
+     */
+    public function isSuspendedForExpiry(): bool
+    {
+        $reason = $this->suspend_reason;
+        if ($reason === self::SUSPEND_REASON_EXPIRED) {
+            return true;
+        }
+        if ($reason === null || $reason === '') {
+            return false;
+        }
+        foreach (glob(lang_path('*'), GLOB_ONLYDIR) ?: [] as $directory) {
+            if ($reason === trans(self::SUSPEND_REASON_EXPIRED, [], basename($directory))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The suspension reason as shown to people: the expiry reason is stored as a
+     * translation key and is translated here.
+     */
+    public function suspendReasonLabel(?string $locale = null): ?string
+    {
+        return self::translateSuspendReason($this->suspend_reason, $locale);
+    }
+
+    public static function translateSuspendReason(?string $reason, ?string $locale = null): ?string
+    {
+        return $reason === self::SUSPEND_REASON_EXPIRED ? __($reason, [], $locale) : $reason;
+    }
+
     public function canRenew()
     {
         if ($this->pack_id !== null) {
@@ -792,7 +832,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        if ($this->status == self::STATUS_SUSPENDED && $this->suspend_reason !== 'client.alerts.suspended_reason_expired') {
+        if ($this->status == self::STATUS_SUSPENDED && ! $this->isSuspendedForExpiry()) {
             return false;
         }
 

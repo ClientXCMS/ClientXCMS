@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Contracts\Provisioning\ServerTypeInterface;
 use App\Core\NoneProductType;
+use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\Account\CustomerAccountAccess;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
@@ -12,6 +13,7 @@ use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\CancellationReason;
 use App\Models\Provisioning\Service;
 use Database\Seeders\CancellationReasonSeeder;
+use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\GatewaySeeder;
 use Database\Seeders\ServerSeeder;
 use Database\Seeders\StoreSeeder;
@@ -279,5 +281,65 @@ class StaffSuspensionTest extends TestCase
         $service->refresh();
         $this->assertNull($service->cancelled_at);
         $this->assertSame(Service::STATUS_ACTIVE, $service->status);
+    }
+
+    public function test_a_service_suspended_by_the_expire_command_can_be_renewed_whatever_the_locale(): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        /** @var Service $service */
+        $service = $this->createServiceModel($customer->id);
+        $service->update(['billing' => 'monthly', 'expires_at' => now()->subDay()]);
+
+        app()->setLocale('fr');
+        $this->artisan('services:expire');
+        app()->setLocale('en');
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
+        $this->assertTrue($service->isSuspendedForExpiry());
+        $this->assertTrue($service->canRenew());
+        $this->assertSame('Le service a expiré', $service->suspendReasonLabel('fr'));
+
+        $this->actingAs($customer)
+            ->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']));
+        $invoice = InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->firstOrFail()->invoice;
+        $this->payWithBalance($customer, $invoice);
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_ACTIVE, $service->status);
+        $this->assertNull($service->suspended_at);
+    }
+
+    public function test_the_expiry_reason_is_written_in_the_language_of_the_reader(): void
+    {
+        $this->seed(EmailTemplateSeeder::class);
+        $customer = $this->createCustomerModel();
+        $customer->update(['locale' => 'fr_FR']);
+        $service = $this->suspendedByStaff($customer, ['suspend_reason' => Service::SUSPEND_REASON_EXPIRED]);
+        $label = trans(Service::SUSPEND_REASON_EXPIRED, [], 'fr');
+        app('translator')->addLines([Service::SUSPEND_REASON_EXPIRED => 'The service has expired'], 'en');
+        app()->setLocale('en');
+
+        $mail = (string) (new ServiceSuspendedEmail($service, Service::SUSPEND_REASON_EXPIRED))->toMail($customer->fresh())->render();
+        $this->assertStringContainsString($label, $mail);
+        $this->assertStringNotContainsString(Service::SUSPEND_REASON_EXPIRED, $mail);
+
+        app()->setLocale('fr');
+        $this->performAdminAction('GET', route('admin.services.show', $service))->assertOk()->assertDontSee(Service::SUSPEND_REASON_EXPIRED);
+        $key = $customer->createToken('client-api', ['client-api'])->plainTextToken;
+        $this->app['auth']->forgetGuards();
+        $this->withToken($key)->getJson(route('api.client.services.show', $service))->assertOk()
+            ->assertJsonFragment(['reason' => $label]);
+    }
+
+    public function test_a_staff_suspension_cannot_be_renewed_from_the_services_page(): void
+    {
+        $customer = $this->createCustomerModel();
+        $service = $this->suspendedByStaff($customer);
+
+        $this->assertFalse($service->isSuspendedForExpiry());
+        $this->assertFalse($service->canRenew());
+        $this->assertSame(self::STAFF_REASON, $service->suspendReasonLabel());
     }
 }
