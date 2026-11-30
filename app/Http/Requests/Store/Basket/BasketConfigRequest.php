@@ -70,7 +70,12 @@ class BasketConfigRequest extends FormRequest
         $productType = $this->product->productType();
         $rules = [
             'billing' => ['required', 'string', Rule::in($authorizedBilling)],
-            'currency' => ['required', 'string', Rule::in(app(CurrencyService::class)->getCurrenciesKeys())],
+            'currency' => ['required', 'string', Rule::in(app(CurrencyService::class)->getCurrenciesKeys()), function ($attribute, $value, $fail) {
+                // getPriceByCurrency() falls back to another currency's price list: require a real one.
+                if ($this->product->type !== ProductTypeInterface::DOMAIN && is_string($value) && $this->product->getAllPricingCurrency($this->product->id, $value) === null) {
+                    $fail(__('store.basket.no_prices'));
+                }
+            }],
         ];
         if ($this->product->type === ProductTypeInterface::DOMAIN) {
             // A domain must use an active catalog entry and an exact tariff.
