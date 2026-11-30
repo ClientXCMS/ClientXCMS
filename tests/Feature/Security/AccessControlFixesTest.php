@@ -255,7 +255,7 @@ class AccessControlFixesTest extends TestCase
     {
         $customer = $this->createCustomerModel();
         $customer->attachMetadata('2fa_secret', 'JBSWY3DPEHPK3PXP');
-        \Session::put('2fa_verified', true);
+        \Session::put($customer->twoFactorSessionKey(), true);
         \Session::put('2fa_secret', 'SOMESECRET2FAKEY');
 
         $this->actingAs($customer->fresh(), 'web')
