@@ -31,6 +31,7 @@ use App\Rules\isValidBillingDayRule;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
+use App\Services\Store\RecurringService;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -268,9 +269,18 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.billing')) {
             abort(404);
         }
+        // Only switching between recurring cycles is allowed from the client area: moving to (or from) a
+        // one-time or free cycle would wipe the expiry date without the one-time price ever being paid.
+        $recurringService = app(RecurringService::class);
+        $isRecurring = function (?string $billing) use ($recurringService): bool {
+            return $billing !== null && $recurringService->has($billing) && ($recurringService->get($billing)['months'] ?? 0) > 0;
+        };
+        if (! $isRecurring($service->billing) || $service->expires_at == null) {
+            abort(403);
+        }
         $recurrings = collect($service->pricingAvailable($service->currency))->map(function ($recurring) {
             return $recurring->recurring;
-        })->join(',');
+        })->filter($isRecurring)->join(',');
         $gateways = Gateway::getAvailable();
         $this->validate($request, [
             'billing' => 'required|in:'.$recurrings,
