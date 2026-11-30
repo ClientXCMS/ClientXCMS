@@ -197,7 +197,7 @@ class InvoiceService
                 'server_id' => $server,
                 'invoice_id' => null,
                 'expires_at' => $expiresAt,
-                'data' => $item->data,
+                'data' => InvoiceItem::revealData($item->data),
                 'currency' => $invoice->currency,
                 'trial_ends_at' => $trial_ends_at,
                 'max_renewals' => $product->hasMetadata('max_renewals') ? (int) $product->getMetadata('max_renewals') : null,
@@ -474,7 +474,7 @@ class InvoiceService
                 'tax' => $item->tax(),
                 'type' => $item->product->productType()->type(),
                 'related_id' => $item->product->id,
-                'data' => $item->data,
+                'data' => InvoiceItem::protectData($item->data),
                 'discount' => $item->getDiscountArray(),
             ]);
             $billing = $item->billing;

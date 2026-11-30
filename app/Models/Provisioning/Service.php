@@ -363,6 +363,22 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public ?Carbon $last_expires_at = null;
 
+    /**
+     * The domain transfer auth code waits in the data of a pending service for the
+     * registrar call: never serialise it (API, exports).
+     */
+    public function toArray()
+    {
+        $array = parent::toArray();
+        if (isset($array['data']) && is_array($array['data'])) {
+            foreach (InvoiceItem::SECRET_DATA_KEYS as $key) {
+                unset($array['data'][$key]);
+            }
+        }
+
+        return $array;
+    }
+
     public static function boot()
     {
         parent::boot();
