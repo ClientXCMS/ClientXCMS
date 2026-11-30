@@ -9,10 +9,23 @@ use Illuminate\Http\Request;
 
 class InboundEmailBridgeService
 {
+    /**
+     * Value the default token took when it was derived from env('APP_KEY') under a cached configuration
+     * (env() returns null, so the fallback 'clientxcms' was hashed): public, so never accepted, even if saved.
+     */
+    public const LEAKED_DEFAULT_TOKEN_SEED = 'clientxcms';
+
+    public static function isUsableToken(string $token): bool
+    {
+        return strlen($token) >= 16
+            && ! hash_equals(substr(hash('sha256', self::LEAKED_DEFAULT_TOKEN_SEED), 0, 32), $token);
+    }
+
     public function handle(Request $request): array
     {
         $token = (string) $request->header('X-Helpdesk-Webhook-Token', $request->input('token', ''));
-        if (! hash_equals((string) setting('helpdesk_inbound_webhook_token', ''), $token)) {
+        $expected = (string) setting('helpdesk_inbound_webhook_token', '');
+        if (! self::isUsableToken($expected) || ! hash_equals($expected, $token)) {
             return ['status' => 401, 'payload' => ['error' => 'unauthorized']];
         }
 
