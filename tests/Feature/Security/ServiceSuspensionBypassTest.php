@@ -223,4 +223,42 @@ class ServiceSuspensionBypassTest extends TestCase
         $this->assertNull($service->cancelled_at);
         $this->assertSame(Service::STATUS_ACTIVE, $service->status);
     }
+
+    public function test_a_service_suspended_by_the_expire_command_can_be_renewed_whatever_the_locale(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $customer = $this->createCustomerModel();
+        /** @var Service $service */
+        $service = $this->createServiceModel($customer->id);
+        $service->update(['billing' => 'monthly', 'expires_at' => now()->subDay()]);
+
+        app()->setLocale('fr');
+        $this->artisan('services:expire');
+        app()->setLocale('en');
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
+        $this->assertTrue($service->isSuspendedForExpiry());
+        $this->assertTrue($service->canRenew());
+        $this->assertSame('Le service a expiré', $service->suspendReasonLabel('fr'));
+
+        $this->actingAs($customer)
+            ->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']));
+        $invoice = InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->firstOrFail()->invoice;
+        $this->payWithBalance($customer, $invoice);
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_ACTIVE, $service->status);
+        $this->assertNull($service->suspended_at);
+    }
+
+    public function test_a_staff_suspension_cannot_be_renewed_from_the_services_page(): void
+    {
+        $customer = $this->createCustomerModel();
+        $service = $this->suspendedByStaff($customer);
+
+        $this->assertFalse($service->isSuspendedForExpiry());
+        $this->assertFalse($service->canRenew());
+        $this->assertSame(self::STAFF_REASON, $service->suspendReasonLabel());
+    }
 }
