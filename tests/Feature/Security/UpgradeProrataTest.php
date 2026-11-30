@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\DTO\Store\UpgradeDTO;
 use App\Models\Provisioning\Service;
+use App\Services\Billing\InvoiceService;
 use App\Services\Store\PricingService;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
@@ -109,7 +110,26 @@ class UpgradeProrataTest extends TestCase
 
         $this->assertTrue(UpgradeDTO::mustForceRenewal($service));
         $now = new \DateTime;
-        $expected = round($now->diff($service->expires_at)->d / (int) $now->format('t') * 10, 2) + 20;
-        $this->assertEqualsWithDelta($expected, (new UpgradeDTO($service))->generatePrice($newProduct)->firstPaymentHT(), 0.01);
+        $prorata = round($now->diff($service->expires_at)->d / (int) $now->format('t') * 10, 2);
+        // The next period is charged once, by the renewal line of the upgrade invoice.
+        $this->assertEqualsWithDelta($prorata, (new UpgradeDTO($service))->generatePrice($newProduct)->firstPaymentHT(), 0.01);
+
+        $invoice = InvoiceService::createInvoiceFromUpgrade($service, $newProduct);
+        $this->assertSame(1, $invoice->items()->where('type', 'renewal')->count());
+        $this->assertEqualsWithDelta($prorata + 20, (float) $invoice->fresh()->subtotal, 0.01);
+    }
+
+    public function test_upgrading_an_expired_active_service_charges_the_new_period_once(): void
+    {
+        $service = $this->service('monthly', 10, now()->subDays(2));
+        $newProduct = $this->createProductModel('active', 1, ['monthly' => 20]);
+
+        $this->assertTrue(UpgradeDTO::mustForceRenewal($service));
+        $invoice = InvoiceService::createInvoiceFromUpgrade($service, $newProduct)->fresh();
+
+        // One renewal line at the new price, nothing left to prorate: one period of 20.
+        $this->assertSame(1, $invoice->items()->where('type', 'renewal')->count());
+        $this->assertEqualsWithDelta(0, (float) $invoice->items()->where('type', 'upgrade')->value('unit_price_ht'), 0.01);
+        $this->assertEqualsWithDelta(20, (float) $invoice->subtotal, 0.01);
     }
 }
