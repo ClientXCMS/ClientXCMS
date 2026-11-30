@@ -272,6 +272,10 @@ class ServiceController extends Controller
             return $recurring->recurring;
         })->join(',');
         $gateways = Gateway::getAvailable();
+        // Paying from here creates and pays a renewal: the rules of the renew action apply.
+        if ($request->has('pay') && ! $service->canRenew()) {
+            return redirect()->route('front.services.show', ['service' => $service->uuid])->with('error', __('client.alerts.cannot_renew'));
+        }
         $this->validate($request, [
             'billing' => 'required|in:'.$recurrings,
             'gateway' => 'nullable|in:'.$gateways->pluck('uuid')->join(','),
