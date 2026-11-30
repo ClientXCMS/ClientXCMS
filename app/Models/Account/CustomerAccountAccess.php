@@ -75,6 +75,20 @@ class CustomerAccountAccess extends Model
         return $this->belongsToMany(Service::class, 'customer_account_access_service')->withTimestamps();
     }
 
+    /**
+     * Restrict a query on customer_account_accesses to owners that are neither banned nor suspended.
+     */
+    public static function whereOwnerNotBlocked($query)
+    {
+        return $query->whereNotExists(function ($blocked) {
+            $blocked->selectRaw('1')
+                ->from('metadata')
+                ->where('metadata.model_type', (new Customer)->getMorphClass())
+                ->whereColumn('metadata.model_id', 'customer_account_accesses.owner_customer_id')
+                ->whereIn('metadata.key', ['banned', 'suspended']);
+        });
+    }
+
     public function hasPermission(string $permission): bool
     {
         return in_array($permission, $this->permissions ?? [], true);

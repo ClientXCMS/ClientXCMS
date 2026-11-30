@@ -226,7 +226,7 @@ class Basket extends Model
             if ($row->product == null) {
                 return true;
             }
-            if (! $row->hasValidDomainPricing()) {
+            if (! $row->hasValidPricing()) {
                 return true;
             }
             if ($row->product->stock == -1) {

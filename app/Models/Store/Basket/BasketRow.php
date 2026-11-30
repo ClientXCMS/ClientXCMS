@@ -112,6 +112,23 @@ class BasketRow extends Model
         return $this->product->getPriceByCurrency($this->currency, $billing);
     }
 
+    /**
+     * Whether the row's product is priced for the row's own currency and billing cycle
+     * (no fallback to another cycle or another currency's amount).
+     */
+    public function hasValidPricing(): bool
+    {
+        if (! $this->product) {
+            return true;
+        }
+        if ($this->product->type === ProductTypeInterface::DOMAIN) {
+            return $this->hasValidDomainPricing();
+        }
+
+        return is_string($this->currency) && is_string($this->billing)
+            && $this->product->hasPriceFor($this->currency, $this->billing);
+    }
+
     public function hasValidDomainPricing(?string $billing = null): bool
     {
         if (! $this->product || $this->product->type !== ProductTypeInterface::DOMAIN) {

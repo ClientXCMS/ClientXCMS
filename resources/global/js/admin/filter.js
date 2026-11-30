@@ -195,7 +195,7 @@ if (massActionSelect) {
         }
         document.querySelector('#mass_action_ids').value = ids.join(',');
         document.querySelector('#mass_action_action').value = action;
-        document.querySelector('#mass_action_overlay_title').innerHTML = this.options[this.selectedIndex].text;
+        document.querySelector('#mass_action_overlay_title').textContent = this.options[this.selectedIndex].text;
         const MassActionInput = massActionForm.querySelector("input[name='input']");
         const MassActionLabel = massActionForm.querySelector("label");
         if (this.options[this.selectedIndex].dataset.question) {

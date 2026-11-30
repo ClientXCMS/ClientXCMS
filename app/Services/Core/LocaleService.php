@@ -20,10 +20,13 @@
 namespace App\Services\Core;
 
 use App\Models\Admin\Setting;
+use App\Rules\SafeUrl;
+use App\Services\Content\SafeHtml;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\ValidationException;
 
 class LocaleService
 {
@@ -32,6 +35,12 @@ class LocaleService
      * callers at 60 requests per hour and per IP, which a shared host burns
      * through on its own, and it wraps every file in base64.
      */
+    /**
+     * Settings whose translation is rendered without escaping by the themes
+     * (the same ones SettingsPersonalizationController::storeBottomMenu cleans).
+     */
+    const RAW_HTML_SETTINGS = ['theme_footer_description', 'theme_footer_topheberg'];
+
     const DOWNLOAD_HOST = 'https://raw.githubusercontent.com/ClientXCMS/ctx-translations/';
 
     const DOWNLOAD_DEFAULT_BRANCH = 'main';
@@ -246,12 +255,29 @@ class LocaleService
 
     public static function storeTranslations(string $model, int $model_id, array $translations)
     {
+        // Translated link targets (menu links) are printed into an href like the base value:
+        // refuse unsafe schemes before anything is written.
+        foreach ($translations as $locale => $values) {
+            foreach ((array) $values as $key => $value) {
+                if ($key === 'url' && $value !== null && (! is_string($value) || ! SafeUrl::isSafe($value))) {
+                    throw ValidationException::withMessages([
+                        "translations.{$locale}.{$key}" => __('validation.url', ['attribute' => $key]),
+                    ]);
+                }
+            }
+        }
         collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
             $translations = collect($array)->filter(function ($key, $array) {
                 return $key != null;
             })->toArray();
             $model = $model::find($model_id);
+            $keys = $model->translatableKeys();
             foreach ($translations as $key => $value) {
+                // "editor" fields are rendered as HTML, like the base value they override:
+                // clean them the same way the model's own form does.
+                if (($keys[$key] ?? null) === 'editor') {
+                    $value = app(SafeHtml::class)->sanitize($value);
+                }
                 $model->saveTranslation($key, $locale, $value);
             }
         });
@@ -268,6 +294,9 @@ class LocaleService
                 $model = Setting::where('name', $key)->first();
                 if (! $model) {
                     continue;
+                }
+                if (in_array($key, self::RAW_HTML_SETTINGS, true)) {
+                    $value = app(SafeHtml::class)->sanitize($value);
                 }
                 $settings->id = $model->id;
                 $settings->saveTranslation($key, $locale, $value);

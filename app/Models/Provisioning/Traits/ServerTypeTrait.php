@@ -39,6 +39,13 @@ use Carbon\Carbon;
 
 trait ServerTypeTrait
 {
+    /**
+     * Billing cycle of the paid renewal being applied by renew(), null otherwise. Not persisted.
+     * Server types that renew at a third party (e.g. a domain registrar) read it in onRenew() so that
+     * only a paid renewal triggers it, exactly once, for the period that was actually paid.
+     */
+    public ?string $renewingBilling = null;
+
     public function deliver()
     {
         $success = false;
@@ -104,12 +111,14 @@ trait ServerTypeTrait
     public function renew(?string $billing = null)
     {
         $billing = $billing ?? $this->billing;
+        // While set, ServiceObserver does not call onRenew(): it is called once, explicitly, below.
+        $this->renewingBilling = $billing;
         try {
             $this->renewals++;
             $this->invoice_id = null;
             $this->last_expires_at = $this->expires_at;
             $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
-            if ($this->expires_at > now()) {
+            if ($this->expires_at > now() && $this->canBeUnsuspendedByRenewal()) {
                 $this->unsuspend();
             }
             $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
@@ -125,6 +134,8 @@ trait ServerTypeTrait
         } catch (ExternalApiException|\Exception $e) {
             $this->delivery_errors = $e->getMessage();
             $this->save();
+        } finally {
+            $this->renewingBilling = null;
         }
     }
 
@@ -208,6 +219,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_suspension');
                 $this->status = self::STATUS_SUSPENDED;
                 $this->suspended_at = now();
+                $this->suspend_reason = $reason;
                 $this->save();
                 ActionLog::log(ActionLog::SERVICE_SUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['reason' => $reason, 'notify' => $notify]);
                 event(new ServiceSuspended($this));
@@ -222,6 +234,23 @@ trait ServerTypeTrait
         }
 
         return $result;
+    }
+
+    /**
+     * A renewal only lifts a suspension caused by the expiry of the service. A suspension
+     * decided by staff (abuse, fraud, blocked customer...) stays until staff lifts it.
+     * Suspensions without a stored reason keep the previous behaviour.
+     */
+    public function canBeUnsuspendedByRenewal(): bool
+    {
+        if ($this->status !== self::STATUS_SUSPENDED && $this->suspended_at === null) {
+            return true;
+        }
+        if ($this->suspend_reason === null || $this->suspend_reason === '') {
+            return true;
+        }
+
+        return $this->isSuspendedForExpiry();
     }
 
     public function unsuspend(): ServiceStateChangeDTO
@@ -294,8 +323,11 @@ trait ServerTypeTrait
         $this->cancelled_at = null;
         $this->cancelled_reason = null;
         $this->cancellation_reason_id = null;
-        // Reverting a cancellation must not lift a suspension.
-        if ($this->status != self::STATUS_SUSPENDED) {
+        // Undoing a cancellation must not lift a suspension that is still in place,
+        // nor suspend an active service because of a stale suspension date.
+        if ($this->status === self::STATUS_CANCELLED) {
+            $this->status = $this->suspended_at !== null ? self::STATUS_SUSPENDED : self::STATUS_ACTIVE;
+        } elseif ($this->status !== self::STATUS_SUSPENDED) {
             $this->status = self::STATUS_ACTIVE;
         }
         ActionLog::log(ActionLog::SERVICE_UNCANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['message' => 'Service uncanceled']);

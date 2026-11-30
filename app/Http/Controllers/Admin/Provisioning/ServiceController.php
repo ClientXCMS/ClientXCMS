@@ -91,7 +91,7 @@ class ServiceController extends AbstractCrudController
     {
         return [
             new MassActionDTO('suspend', __('provisioning.admin.services.suspend.btn'), function (Service $service, ?string $reason = null) {
-                return $service->suspend($reason ?? null);
+                return $service->suspend(! empty($reason) ? $reason : 'No reason provided');
             }, __('provisioning.admin.services.suspend.reason')),
             new MassActionDTO('unsuspend', __('provisioning.admin.services.unsuspend.btn'), function (Service $service) {
                 return $service->unsuspend();
@@ -163,6 +163,7 @@ class ServiceController extends AbstractCrudController
             return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
         }) : collect();
         if ($service->delivery_errors != null && $service->status == Service::STATUS_PENDING) {
+            // Remote error text is escaped when rendered by the admin alerts (AlertSanitizer): not escaped twice here.
             \Session::flash('warning', $service->delivery_errors);
         }
         if ($service->hasMetadata('renewal_error')) {
@@ -215,8 +216,19 @@ class ServiceController extends AbstractCrudController
         return redirect()->route($this->routePath.'.show', [$service])->with('success', __('client.services.subscription.success', ['date' => $subscription->getNextPaymentDate()->format('d/m')]));
     }
 
+    public function massAction(Request $request)
+    {
+        // Mass delivery provisions services like the delivery route, which has its own permission.
+        if ($request->get('action') === 'deliver') {
+            staff_aborts_permission('admin.deliver_services');
+        }
+
+        return parent::massAction($request);
+    }
+
     public function upgrade(UpgradeServiceRequest $request, Service $service)
     {
+        // Changes the service (and can skip the invoice): manage permission, not read-only.
         $this->checkPermission('update', $service);
         $validated = $request->validated();
         abort_if(! $service->canUpgrade(), 404);

@@ -168,7 +168,7 @@ class ProfileController extends Controller
             'address2' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
             'city' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
             'zipcode' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'region' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'region' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
             'country' => ['sometimes', 'nullable', 'string', 'size:2'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
             'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
