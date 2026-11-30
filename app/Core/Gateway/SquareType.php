@@ -53,7 +53,7 @@ class SquareType extends AbstractGatewayType
                     'quick_pay' => [
                         'name' => __('global.invoice').' #'.$invoice->id,
                         'price_money' => [
-                            'amount' => (int) ($invoice->total * 100),
+                            'amount' => $invoice->amountInMinorUnits(),
                             'currency' => strtoupper($invoice->currency),
                         ],
                         'location_id' => env('SQUARE_LOCATION_ID'),
@@ -96,6 +96,13 @@ class SquareType extends AbstractGatewayType
                         if ($orderResponse->successful()) {
                             $order = $orderResponse->json('order');
                             if (($order['state'] ?? null) === 'COMPLETED') {
+                                // The payment link may predate a change of the invoice total: only settle it for the exact amount.
+                                $money = $order['total_money'] ?? [];
+                                if (! $invoice->matchesPayment((int) ($money['amount'] ?? -1), (string) ($money['currency'] ?? ''))) {
+                                    logger()->warning('Square order does not settle the invoice', ['invoice_id' => $invoice->id]);
+
+                                    return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+                                }
                                 $invoice->complete();
 
                                 return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));

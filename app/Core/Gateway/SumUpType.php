@@ -87,6 +87,13 @@ class SumUpType extends AbstractGatewayType
                     $status = $checkout['status'] ?? null;
 
                     if ($status === 'PAID') {
+                        // The checkout may predate a change of the invoice total: only settle it for the exact amount.
+                        $amountMinor = (int) round((float) ($checkout['amount'] ?? 0) * 100);
+                        if (! $invoice->matchesPayment($amountMinor, (string) ($checkout['currency'] ?? ''))) {
+                            logger()->warning('SumUp checkout does not settle the invoice', ['invoice_id' => $invoice->id]);
+
+                            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+                        }
                         $transactionId = $checkout['transaction_id'] ?? null;
                         if ($transactionId) {
                             $invoice->update(['external_id' => $transactionId]);
