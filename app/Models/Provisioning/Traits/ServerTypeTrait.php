@@ -311,8 +311,13 @@ trait ServerTypeTrait
         $this->cancelled_at = null;
         $this->cancelled_reason = null;
         $this->cancellation_reason_id = null;
-        // Undoing a cancellation must not lift a suspension that is still in place.
-        $this->status = $this->suspended_at !== null ? self::STATUS_SUSPENDED : self::STATUS_ACTIVE;
+        // Undoing a cancellation must not lift a suspension that is still in place,
+        // nor suspend an active service because of a stale suspension date.
+        if ($this->status === self::STATUS_CANCELLED) {
+            $this->status = $this->suspended_at !== null ? self::STATUS_SUSPENDED : self::STATUS_ACTIVE;
+        } elseif ($this->status !== self::STATUS_SUSPENDED) {
+            $this->status = self::STATUS_ACTIVE;
+        }
         ActionLog::log(ActionLog::SERVICE_UNCANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['message' => 'Service uncanceled']);
         $this->save();
 
