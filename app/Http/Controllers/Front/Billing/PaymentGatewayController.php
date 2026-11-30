@@ -44,6 +44,10 @@ class PaymentGatewayController extends Controller
     public function cancel(Invoice $invoice)
     {
         abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+        // Only an invoice still waiting for its payment can be cancelled from the payment page.
+        if (! $invoice->canPay()) {
+            return redirect()->route('front.invoices.show', $invoice);
+        }
 
         $invoice->cancel();
 
