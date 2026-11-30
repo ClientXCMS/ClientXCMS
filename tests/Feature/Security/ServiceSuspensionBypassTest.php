@@ -203,4 +203,24 @@ class ServiceSuspensionBypassTest extends TestCase
         $this->assertSame(Service::STATUS_ACTIVE, $service->status);
         $this->assertNull($service->suspended_at);
     }
+
+    public function test_undoing_an_end_of_period_cancellation_keeps_an_active_service_with_a_stale_suspension_date_active(): void
+    {
+        $customer = $this->createCustomerModel();
+        /** @var Service $service */
+        $service = $this->createServiceModel($customer->id);
+        // Unsuspended by an admin edit (or migrated from v1): suspended_at was left behind.
+        $service->update(['billing' => 'monthly', 'status' => Service::STATUS_ACTIVE, 'suspended_at' => now()->subMonth()]);
+        $service->refresh();
+        $this->assertTrue($service->cancel('No longer needed', now()->addDays(10)->toDateTime(), false)->success);
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+
+        $this->actingAs($customer)->post(route('front.services.cancel', ['service' => $service->uuid]))
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $service->refresh();
+        $this->assertNull($service->cancelled_at);
+        $this->assertSame(Service::STATUS_ACTIVE, $service->status);
+    }
 }
