@@ -90,6 +90,7 @@ class RoleController extends AbstractCrudController
             if (empty($permissions)) {
                 return back()->with('error', __('admin.roles.error_no_permissions'));
             }
+            $this->ensureCanGrantPermissions($userRole, $permissions);
         }
         $role->save();
         $role->permissions()->sync($permissions);
@@ -125,6 +126,7 @@ class RoleController extends AbstractCrudController
             $role->is_admin = true;
             $role->permissions()->sync([]);
         } else {
+            $this->ensureCanGrantPermissions($userRole, (array) $request->permissions, $role);
             $role->is_admin = false;
             $role->permissions()->sync($request->permissions);
         }
@@ -147,6 +149,26 @@ class RoleController extends AbstractCrudController
         $role->delete();
 
         return $this->deleteRedirect($role);
+    }
+
+    /**
+     * A staff member whose role is not a full admin role may only grant
+     * permissions that their own role already holds (permissions the edited
+     * role already has may be kept).
+     */
+    private function ensureCanGrantPermissions(Role $userRole, array $permissions, ?Role $role = null): void
+    {
+        if ($userRole->is_admin) {
+            return;
+        }
+        $allowed = $userRole->permissions()->pluck('permissions.id');
+        if ($role !== null && $role->exists) {
+            $allowed = $allowed->merge($role->permissions()->pluck('permissions.id'));
+        }
+        $allowed = $allowed->map(fn ($id) => (string) $id)->all();
+        if (array_diff(array_map('strval', $permissions), $allowed) !== []) {
+            abort(403);
+        }
     }
 
     private function permissions()
