@@ -305,7 +305,7 @@ class ServiceController extends Controller
             abort(404);
         }
         $this->validate($request, [
-            'name' => 'required|string|max:50',
+            'name' => 'required|string|max:50|regex:/^[^<>]*$/',
         ]);
         $service->name = $request->get('name');
         event(new \App\Events\Core\Service\ServiceChangeNameEvent($service, $request->get('name')));
