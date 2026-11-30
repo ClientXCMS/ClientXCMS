@@ -49,9 +49,7 @@ class EnvEditor
                 $content .= "\n{$key}=";
             }
 
-            if (Str::contains($value, [' ', '#'])) {
-                $value = '"'.$value.'"';
-            }
+            $value = self::formatValue($value);
 
             $content = str_replace("{$key}={$oldValue}", "{$key}={$value}", $content);
         }
@@ -59,6 +57,28 @@ class EnvEditor
             throw new RuntimeException('Unable to write .env file: '.$envPath);
         }
         Artisan::call('config:clear');
+    }
+
+    /**
+     * Security: values come from admin forms (mail sender name, SMTP host...). A line break used to
+     * inject any variable into .env (APP_DEBUG, DB_HOST...), and "${DB_PASSWORD}" was expanded by dotenv, so a
+     * secret could be copied into a visible setting. Line breaks are refused and the value is written as a
+     * double-quoted string with \\, " and $ escaped, so it is read back literally.
+     */
+    protected static function formatValue(mixed $value): string
+    {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+        $value = (string) ($value ?? '');
+        if (preg_match('/[\r\n\0]/', $value)) {
+            throw new \InvalidArgumentException('Environment values cannot contain line breaks.');
+        }
+        if ($value === '' || preg_match('/^[A-Za-z0-9_.:\/@+,-]+$/', $value)) {
+            return $value;
+        }
+
+        return '"'.str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $value).'"';
     }
 
     public static function putEnv(array $values, ?string $path = null)

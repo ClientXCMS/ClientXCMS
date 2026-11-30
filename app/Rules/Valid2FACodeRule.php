@@ -43,7 +43,10 @@ class Valid2FACodeRule implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         $google = new Google2FA;
-        $user = auth('web')->user() ?? auth('admin')->user();
+        // On admin routes the staff account comes first, not a customer signed in with the same browser.
+        $user = request()->is(admin_prefix('*'))
+            ? (auth('admin')->user() ?? auth('web')->user())
+            : (auth('web')->user() ?? auth('admin')->user());
         $secret = $this->secret ?: $user->twoFactorSecret();
         try {
             if (! $google->verifyKey($secret, $value)) {

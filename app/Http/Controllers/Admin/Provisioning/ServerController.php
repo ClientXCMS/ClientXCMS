@@ -143,6 +143,10 @@ class ServerController extends AbstractCrudController
     public function test(Request $request, ServerConnectionTestPayload $payload)
     {
         $this->checkPermission('create');
+        // This GET handler connects to the requested host: it must only be reachable from the page's own fetch().
+        $fetchDest = $request->header('Sec-Fetch-Dest');
+        $fetchSite = $request->header('Sec-Fetch-Site');
+        abort_if(($fetchDest !== null && $fetchDest !== 'empty') || ($fetchSite !== null && ! in_array($fetchSite, ['same-origin', 'none'], true)), 403);
         $data = $request->only(['address', 'port', 'type', 'username', 'password', 'hostname', 'test_mode']);
         $copy = new Server;
         $server = null;

@@ -103,11 +103,15 @@ class ProfileController extends \App\Http\Controllers\Controller
     public function password(ProfilePasswordRequest $request)
     {
         $request->user('web')->update(['password' => $request->password]);
+        // Remember-me cookies of other devices stop working.
+        $request->user('web')->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
         $request->user('web')->revokeAllTwoFactorTrust();
         try {
-            \Auth::logoutOtherDevices($request->password);
+            \Auth::guard('web')->logoutOtherDevices($request->password);
         } catch (AuthenticationException $e) {
         }
+        // API tokens issued before the change could be in the wrong hands, as the API password change does.
+        $request->user('web')->tokens()->delete();
 
         return redirect()->route('front.profile.index')->with('success', __('client.profile.changepassword'));
     }
@@ -115,7 +119,8 @@ class ProfileController extends \App\Http\Controllers\Controller
     public function save2fa(Request $request)
     {
         $request->validate([
-            '2fa' => ['required', 'string', 'size:6', new \App\Rules\Valid2FACodeRule($request->session()->get('2fa_secret'))],
+            // Disabling 2FA is validated against the account's own secret, never against one left in the session.
+            '2fa' => ['required', 'string', 'size:6', new \App\Rules\Valid2FACodeRule($request->user('web')->twoFactorEnabled() ? null : $request->session()->get('2fa_secret'))],
         ]);
         if ($request->user('web')->twoFactorEnabled()) {
             ActionLog::log(ActionLog::TWO_FACTOR_DISABLED, Customer::class, $request->user()->id, null, $request->user()->id);

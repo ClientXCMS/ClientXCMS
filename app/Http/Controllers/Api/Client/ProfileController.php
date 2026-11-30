@@ -162,13 +162,13 @@ class ProfileController extends Controller
         $customer = $request->user();
 
         $validated = $request->validate([
-            'firstname' => ['sometimes', 'required', 'string', 'max:100'],
-            'lastname' => ['sometimes', 'required', 'string', 'max:100'],
-            'address' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'address2' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'city' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'firstname' => ['sometimes', 'required', 'string', 'max:100', 'regex:/^[^<>]*$/'],
+            'lastname' => ['sometimes', 'required', 'string', 'max:100', 'regex:/^[^<>]*$/'],
+            'address' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'address2' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'city' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
             'zipcode' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'region' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'region' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
             'country' => ['sometimes', 'nullable', 'string', 'size:2'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
             'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],

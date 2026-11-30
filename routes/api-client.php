@@ -23,7 +23,6 @@ use App\Http\Controllers\Api\Client\PaymentMethodController;
 use App\Http\Controllers\Api\Client\ProfileController;
 use App\Http\Controllers\Api\Client\ServiceController;
 use App\Http\Controllers\Api\Client\TicketController;
-use App\Http\Controllers\Webhook\HelpdeskInboundEmailController;
 use App\Http\Middleware\AuthorizeClientApi;
 use Illuminate\Support\Facades\Route;
 
@@ -39,8 +38,6 @@ use Illuminate\Support\Facades\Route;
 */
 
 // Public authentication routes (no auth required)
-
-Route::post('/webhooks/helpdesk/inbound-email', HelpdeskInboundEmailController::class)->middleware('throttle:30,1')->name('helpdesk.inbound-email');
 
 Route::prefix('auth')->name('auth.')->middleware('throttle:10,1')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->name('login');

@@ -46,7 +46,7 @@ class SubmitTicketRequest extends FormRequest
         return [
             'department_id' => 'required|exists:support_departments,id',
             'priority' => 'required|in:low,medium,high',
-            'subject' => 'required|string|max:255',
+            'subject' => 'required|string|max:255|regex:/^[^<>]*$/',
             'related_id' => ['nullable', 'string', new CustomerIsRelatedWith($this->related_type, $this->related_id)],
             'related_type' => 'nullable|string|in:service,invoice',
             'content' => 'required|min:5|string|max:10000',

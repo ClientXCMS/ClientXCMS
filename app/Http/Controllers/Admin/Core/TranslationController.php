@@ -21,7 +21,9 @@ namespace App\Http\Controllers\Admin\Core;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Permission;
+use App\Models\Traits\Translatable;
 use App\Services\Core\LocaleService;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 
 class TranslationController extends Controller
@@ -31,7 +33,12 @@ class TranslationController extends Controller
         staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
         $validated = $request->validate([
             'translations' => 'required|array',
-            'model' => 'required|string',
+            // The class name comes from the request: only accept translatable models.
+            'model' => ['required', 'string', function ($attribute, $value, $fail) {
+                if (! class_exists($value) || ! is_subclass_of($value, Model::class) || ! in_array(Translatable::class, class_uses_recursive($value), true)) {
+                    $fail(__('validation.in', ['attribute' => $attribute]));
+                }
+            }],
             'model_id' => 'required|integer',
         ]);
         LocaleService::storeTranslations($validated['model'], $validated['model_id'], $validated['translations']);

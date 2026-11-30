@@ -50,7 +50,14 @@ class IntelligentSearchDTO
 
     public function toArray()
     {
-        return $this->items->toArray();
+        // Titles contain customer-controlled text (service name, ticket subject): never let markup through.
+        return $this->items->map(function ($item) {
+            if (is_array($item) && isset($item['title'])) {
+                $item['title'] = str_replace(['<', '>'], '', (string) $item['title']);
+            }
+
+            return $item;
+        })->values()->toArray();
     }
 
     private function searchCustomers()

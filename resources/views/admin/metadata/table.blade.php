@@ -34,6 +34,8 @@
         @method('PATCH')
         <div id="metadata-container-{{ $i }}" data-count="0">
             @foreach($item->metadata as $metadata)
+                {{-- Credential keys are never editable from this form (see MetadataController). --}}
+                @continue(\App\Models\Metadata::isHiddenFromSerialization($metadata->key))
                 @if (strlen($metadata->value) < 25)
                     <div class="grid grid-cols-2 gap-1">
                 <span class="block py-2 flex flex-col">

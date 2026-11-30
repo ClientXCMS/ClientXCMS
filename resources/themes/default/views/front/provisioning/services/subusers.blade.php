@@ -238,7 +238,7 @@
                     @if (!empty($service->description))
                     <div class="px-5 pb-5">
                         <p class="text-xs block font-medium text-gray-800 dark:text-gray-600">
-                            {!! nl2br($service->description) !!}
+                            {!! nl2br(e($service->description)) !!}
                         </p>
                     </div>
                     @endif

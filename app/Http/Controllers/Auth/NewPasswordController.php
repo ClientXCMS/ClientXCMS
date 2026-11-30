@@ -75,6 +75,7 @@ class NewPasswordController extends Controller
                 // F3.1: a password reset is the action a compromised user takes;
                 // any device on the trusted-IP list could be the attacker's.
                 $user->revokeAllTwoFactorTrust();
+                $user->tokens()->delete();
                 ActionLog::log(ActionLog::PASSWORD_RESET, Customer::class, $user->id, null, $user->id);
                 event(new PasswordReset($user));
             }

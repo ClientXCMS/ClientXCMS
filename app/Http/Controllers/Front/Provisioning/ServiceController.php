@@ -31,6 +31,7 @@ use App\Rules\isValidBillingDayRule;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
+use App\Services\Store\RecurringService;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -93,7 +94,7 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
             abort(404);
         }
-        abort_if($service->state == 'pending', 404);
+        abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailable();
@@ -119,7 +120,7 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
             abort(404);
         }
-        abort_if($service->state == 'pending', 404);
+        abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         abort_if(! $product->isValid(), 404);
         if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
@@ -268,10 +269,24 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.billing')) {
             abort(404);
         }
+        // Only switching between recurring cycles is allowed from the client area: moving to (or from) a
+        // one-time or free cycle would wipe the expiry date without the one-time price ever being paid.
+        $recurringService = app(RecurringService::class);
+        $isRecurring = function (?string $billing) use ($recurringService): bool {
+            return $billing !== null && $recurringService->has($billing) && ($recurringService->get($billing)['months'] ?? 0) > 0;
+        };
+        if (! $isRecurring($service->billing) || $service->expires_at == null) {
+            abort(403);
+        }
         $recurrings = collect($service->pricingAvailable($service->currency))->map(function ($recurring) {
             return $recurring->recurring;
-        })->join(',');
+        })->filter($isRecurring)->join(',');
         $gateways = Gateway::getAvailable();
+        // Paying from here creates and pays a renewal: it is subject to the same rules as the renew action
+        // (status, grace window, max renewals), otherwise an expired or cancelled service could be revived.
+        if ($request->has('pay') && ! $service->canRenew()) {
+            return redirect()->route('front.services.show', ['service' => $service->uuid])->with('error', __('client.alerts.cannot_renew'));
+        }
         $this->validate($request, [
             'billing' => 'required|in:'.$recurrings,
             'gateway' => 'nullable|in:'.$gateways->pluck('uuid')->join(','),
@@ -305,7 +320,7 @@ class ServiceController extends Controller
             abort(404);
         }
         $this->validate($request, [
-            'name' => 'required|string|max:50',
+            'name' => 'required|string|max:50|regex:/^[^<>]*$/',
         ]);
         $service->name = $request->get('name');
         event(new \App\Events\Core\Service\ServiceChangeNameEvent($service, $request->get('name')));
@@ -324,6 +339,10 @@ class ServiceController extends Controller
             $request->request->set('expiration', 'now');
         }
         if ($service->cancelled_at != null) {
+            // Only a cancellation that has not taken effect yet can be reverted.
+            if (! $service->canUncancel()) {
+                return redirect()->route('front.services.show', ['service' => $service->uuid])->with('error', __('client.alerts.cannot_cancel'));
+            }
             $service->uncancel();
 
             return redirect()->route('front.services.show', ['service' => $service->uuid])->with('success', __('client.alerts.service_uncancelled'));

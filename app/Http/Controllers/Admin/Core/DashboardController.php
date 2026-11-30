@@ -26,6 +26,7 @@ use App\DTO\Admin\Dashboard\IntelligentSearchDTO;
 use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
 use App\Models\Helpdesk\SupportTicket;
+use App\Services\Core\ApiAccessService;
 use App\Services\Core\QueueHealthService;
 use App\Services\Core\ScheduledTasksHealthService;
 use Carbon\Carbon;
@@ -138,6 +139,13 @@ class DashboardController
         if ($notification_error) {
             $heathcheck['yellow'][] = __('admin.dashboard.notification_error', ['message' => $notification_error]);
         }
+        $licenseError = \Cache::get(\App\Http\Middleware\LicenseMiddleware::ERROR_CACHE_KEY);
+        if ($licenseError && staff_has_permission(Permission::MANAGE_LICENSE)) {
+            $heathcheck['yellow'][] = __('admin.dashboard.license_error', ['message' => $licenseError]);
+        }
+        if ($apiWarning = $this->apiRequirementWarning()) {
+            $heathcheck['yellow'][] = $apiWarning;
+        }
         if ($tickets_assigned) {
             $heathcheck['blue'][] = __('admin.dashboard.assigned_tickets', ['tickets' => $tickets_assigned]);
         }
@@ -183,5 +191,22 @@ class DashboardController
         }
 
         return $heathcheck;
+    }
+
+    /**
+     * An enabled extension that needs a disabled API scope silently stops
+     * working (e.g. the Discord bot), so it is surfaced on the dashboard.
+     */
+    private function apiRequirementWarning(): ?string
+    {
+        if (! staff_has_permission(Permission::MANAGE_API_KEYS)) {
+            return null;
+        }
+        $missing = app(ApiAccessService::class)->missingRequirements();
+        if ($missing === []) {
+            return null;
+        }
+
+        return __('admin.dashboard.api_required', ['extensions' => implode(', ', array_keys($missing))]);
     }
 }

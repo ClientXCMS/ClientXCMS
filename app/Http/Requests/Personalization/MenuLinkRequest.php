@@ -19,6 +19,7 @@
 
 namespace App\Http\Requests\Personalization;
 
+use App\Rules\SafeUrl;
 use Illuminate\Foundation\Http\FormRequest;
 
 class MenuLinkRequest extends FormRequest
@@ -40,7 +41,7 @@ class MenuLinkRequest extends FormRequest
     {
         return [
             'name' => 'string',
-            'url' => 'required|string|max:255',
+            'url' => ['required', 'string', 'max:255', new SafeUrl],
             'icon' => 'nullable|string|max:255',
             'badge' => 'nullable|string|max:255',
             'link_type' => 'required|string',
