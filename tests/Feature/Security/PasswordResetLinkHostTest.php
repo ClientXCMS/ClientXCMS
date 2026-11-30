@@ -50,4 +50,37 @@ class PasswordResetLinkHostTest extends TestCase
         $this->assertStringNotContainsString('evil.example', $body);
         $this->assertStringContainsString('https://billing.example.com/'.admin_prefix('reset-password/'), $body);
     }
+
+    public function test_reset_link_with_a_trailing_slash_in_app_url(): void
+    {
+        config(['app.url' => 'https://billing.example.com/']);
+        $this->seed(\Database\Seeders\EmailTemplateSeeder::class);
+        $victim = Customer::factory()->create(['email' => 'victim@example.test']);
+
+        $this->post('http://evil.example/forgot-password', ['email' => $victim->email]);
+
+        $body = $this->lastMailBody();
+        $this->assertStringNotContainsString('evil.example', $body);
+        $this->assertStringContainsString('https://billing.example.com/reset-password/', $body);
+        $this->assertStringNotContainsString('https://billing.example.com//', $body);
+    }
+
+    public function test_reset_link_keeps_the_sub_path_of_app_url(): void
+    {
+        config(['app.url' => 'https://example.com/billing']);
+        $this->seed(\Database\Seeders\EmailTemplateSeeder::class);
+        $this->seed(\Database\Seeders\AdminSeeder::class);
+        $victim = Customer::factory()->create(['email' => 'victim@example.test']);
+        $admin = Admin::first();
+
+        $this->post('http://evil.example/forgot-password', ['email' => $victim->email]);
+        $body = $this->lastMailBody();
+        $this->assertStringNotContainsString('evil.example', $body);
+        $this->assertStringContainsString('https://example.com/billing/reset-password/', $body);
+
+        $this->post('http://evil.example/'.admin_prefix('forgot-password'), ['email' => $admin->email]);
+        $body = $this->lastMailBody();
+        $this->assertStringNotContainsString('evil.example', $body);
+        $this->assertStringContainsString('https://example.com/billing/'.admin_prefix('reset-password/'), $body);
+    }
 }
