@@ -24,6 +24,7 @@ use App\Http\Requests\Helpdesk\ReplyTicketRequest;
 use App\Http\Requests\Helpdesk\SubmitTicketRequest;
 use App\Http\Requests\Helpdesk\UpdateTicketRequest;
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Helpdesk\SupportComment;
 use App\Models\Helpdesk\SupportMessage;
 use App\Models\Helpdesk\SupportTicket;
@@ -237,6 +238,9 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
     {
         $this->checkPermission('reply', $ticket);
         abort_if(! $ticket->staffCanView(auth('admin')->user()), 403);
+        if ($request->has('close')) {
+            $this->checkPermission('delete', $ticket);
+        }
         $message = $ticket->addMessage($request->get('content'), null, auth('admin')->id());
         foreach ($request->file('attachments', []) as $attachment) {
             $ticket->addAttachment($attachment, $ticket->customer_id, auth('admin')->id());
@@ -375,6 +379,16 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
                 'admin.reply_'.$tablename,
             ],
         ];
+    }
+
+    protected function checkPermission(string $action, ?Model $model = null)
+    {
+        // Being able to see a ticket's department lets an agent show, reply to and update its tickets
+        // (beforePermissionCheck), but closing or deleting a ticket always requires the dedicated permission.
+        if ($action === 'delete') {
+            abort_if(! staff_has_permission(Permission::CLOSE_TICKETS), 403);
+        }
+        parent::checkPermission($action, $model);
     }
 
     protected function beforePermissionCheck(?Model $model = null)
