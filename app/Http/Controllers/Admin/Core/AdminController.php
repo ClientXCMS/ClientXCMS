@@ -74,6 +74,7 @@ class AdminController extends AbstractCrudController
     public function update(UpdateStaffRequest $request, Admin $staff)
     {
         $this->checkPermission('update', $staff);
+        $this->ensureCanManageStaff($staff);
         $validated = $request->validated();
         if ($request->password != null) {
             $validated['password'] = \Hash::make($request->password);
@@ -81,7 +82,7 @@ class AdminController extends AbstractCrudController
             unset($validated['password']);
         }
         if ($role = Role::find($request->role_id)) {
-            if ($role->level > auth('admin')->user()->role->level) {
+            if (! $this->canAssignRole($role)) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
         }
@@ -104,7 +105,7 @@ class AdminController extends AbstractCrudController
         $validated['password'] = \Hash::make($validated['password']);
 
         if ($role = Role::find($request->role_id)) {
-            if ($role->level > auth('admin')->user()->role->level) {
+            if (! $this->canAssignRole($role)) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
         }
@@ -119,9 +120,32 @@ class AdminController extends AbstractCrudController
     public function destroy(Admin $staff)
     {
         $this->checkPermission('delete', $staff);
+        $this->ensureCanManageStaff($staff);
         $staff->delete();
 
         return $this->deleteRedirect($staff);
+    }
+
+    /**
+     * A staff member may only edit, delete or change the avatar of staff members
+     * whose role is not ranked above their own: not a higher level, and not a
+     * full admin role unless they hold one themselves.
+     */
+    private function ensureCanManageStaff(Admin $staff): void
+    {
+        if ($staff->role !== null && ! $this->canAssignRole($staff->role)) {
+            abort(403);
+        }
+    }
+
+    private function canAssignRole(Role $role): bool
+    {
+        $actorRole = auth('admin')->user()->role;
+        if ($actorRole === null || $role->level > $actorRole->level) {
+            return false;
+        }
+
+        return ! $role->is_admin || $actorRole->is_admin;
     }
 
     public function profile(Request $request)
@@ -334,6 +358,7 @@ class AdminController extends AbstractCrudController
     public function uploadStaffAvatar(AvatarUploadRequest $request, Admin $staff, AvatarService $avatars): RedirectResponse
     {
         $this->checkPermission('update', $staff);
+        $this->ensureCanManageStaff($staff);
         $avatars->upload($staff, $request->file('avatar'));
 
         return back()->with('success', __('client.profile.avatar.updated'));
@@ -342,6 +367,7 @@ class AdminController extends AbstractCrudController
     public function deleteStaffAvatar(Request $request, Admin $staff, AvatarService $avatars): RedirectResponse
     {
         $this->checkPermission('update', $staff);
+        $this->ensureCanManageStaff($staff);
         $avatars->delete($staff);
 
         return back()->with('success', __('client.profile.avatar.removed'));
