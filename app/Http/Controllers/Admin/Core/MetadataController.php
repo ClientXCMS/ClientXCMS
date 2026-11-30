@@ -32,7 +32,23 @@ class MetadataController
         if (class_exists($model)) {
             $model = $model::find($modelId);
             if ($model && method_exists($model, 'syncMetadata')) {
-                $model->syncMetadata(array_combine($metadata['metadata_key'] ?? [], $metadata['metadata_value'] ?? []));
+                if ($model instanceof \App\Models\Admin\Admin) {
+                    abort_unless((bool) auth('admin')->user()?->role?->is_admin, 403);
+                }
+                // Credential-like keys (2FA, social login, tokens...) are never added, changed or removed from this
+                // form, and the other keys are updated one by one instead of wiping everything first.
+                $submitted = array_combine($metadata['metadata_key'] ?? [], $metadata['metadata_value'] ?? []);
+                $reserved = fn ($key) => \App\Models\Metadata::isHiddenFromSerialization((string) $key);
+                foreach ($model->metadata()->get() as $row) {
+                    if (! $reserved($row->key) && ! array_key_exists($row->key, $submitted)) {
+                        $model->detachMetadata($row->key);
+                    }
+                }
+                foreach ($submitted as $key => $value) {
+                    if ((string) $key !== '' && ! $reserved($key)) {
+                        $model->attachMetadata((string) $key, $value);
+                    }
+                }
 
                 return back()->with('success', __('admin.metadata.updated'));
             }
