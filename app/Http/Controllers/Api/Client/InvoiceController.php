@@ -331,7 +331,7 @@ class InvoiceController extends Controller
         }
 
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0',
+            'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
 
         $customer = $request->user();

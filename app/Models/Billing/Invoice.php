@@ -646,7 +646,10 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addBalance(float $amount): bool
     {
-        if ($amount <= 0 || ! $this->canPay()) {
+        // Work in whole cents: invoices.balance is stored with 2 decimals, so a sub-cent amount would be
+        // debited from the customer as is but credited to the invoice rounded up.
+        $amount = round($amount, 2);
+        if ($amount < 0.01 || ! $this->canPay()) {
             return false;
         }
         // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
@@ -664,7 +667,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return true;
         }
 
-        $this->balance += $amount;
+        $this->balance = round((float) $this->balance + $amount, 2);
         $this->save();
         $this->recalculate();
 

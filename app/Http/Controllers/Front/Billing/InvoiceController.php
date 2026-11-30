@@ -138,7 +138,7 @@ class InvoiceController extends Controller
         abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.balance'), 404);
         abort_if(! setting('allow_add_balance_to_invoices'), 404);
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0',
+            'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;
