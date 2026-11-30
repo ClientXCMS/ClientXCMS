@@ -22,10 +22,12 @@ namespace App\Http\Controllers\Admin\Personalization;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Models\Admin\Permission;
 use App\Models\Personalization\Section;
+use App\Rules\SafeUrl;
 use App\Services\Core\LocaleService;
 use App\Theme\ThemeManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class SectionController extends AbstractCrudController
 {
@@ -258,6 +260,7 @@ class SectionController extends AbstractCrudController
                 if (! is_array($value)) {
                     $value = json_decode($value, true) ?? [];
                 }
+                $this->validateRepeaterUrls($field, $value);
                 $section->setSetting($key, $value);
 
                 continue;
@@ -286,6 +289,27 @@ class SectionController extends AbstractCrudController
         ThemeManager::clearCache();
 
         return $this->updateRedirect($section);
+    }
+
+    /**
+     * Repeater rows (e.g. partners) carry their own URL sub-fields, printed into an href.
+     */
+    private function validateRepeaterUrls(array $field, array $rows): void
+    {
+        $urlKeys = collect($field['fields'] ?? [])->where('type', 'url')->pluck('key')->all();
+        foreach ($rows as $index => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            foreach ($urlKeys as $urlKey) {
+                $value = $row[$urlKey] ?? null;
+                if ($value !== null && (! is_string($value) || ! SafeUrl::isSafe($value))) {
+                    throw ValidationException::withMessages([
+                        "{$field['key']}.{$index}.{$urlKey}" => __('validation.url', ['attribute' => $urlKey]),
+                    ]);
+                }
+            }
+        }
     }
 
     private function buildValidationRules(array $fields, array $locales): array
@@ -320,6 +344,11 @@ class SectionController extends AbstractCrudController
                         $fieldRules[] = 'max:2048';
                         break;
                 }
+            }
+
+            // Link targets are printed into an href: only safe schemes.
+            if ($field['type'] === 'url') {
+                $fieldRules[] = new SafeUrl;
             }
 
             if ($field['translatable'] ?? false) {

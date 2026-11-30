@@ -20,11 +20,13 @@
 namespace App\Services\Core;
 
 use App\Models\Admin\Setting;
+use App\Rules\SafeUrl;
 use App\Services\Content\SafeHtml;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\ValidationException;
 
 class LocaleService
 {
@@ -253,6 +255,17 @@ class LocaleService
 
     public static function storeTranslations(string $model, int $model_id, array $translations)
     {
+        // Translated link targets (menu links) are printed into an href like the base value:
+        // refuse unsafe schemes before anything is written.
+        foreach ($translations as $locale => $values) {
+            foreach ((array) $values as $key => $value) {
+                if ($key === 'url' && $value !== null && (! is_string($value) || ! SafeUrl::isSafe($value))) {
+                    throw ValidationException::withMessages([
+                        "translations.{$locale}.{$key}" => __('validation.url', ['attribute' => $key]),
+                    ]);
+                }
+            }
+        }
         collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
             $translations = collect($array)->filter(function ($key, $array) {
                 return $key != null;
