@@ -215,6 +215,16 @@ class ServiceController extends AbstractCrudController
         return redirect()->route($this->routePath.'.show', [$service])->with('success', __('client.services.subscription.success', ['date' => $subscription->getNextPaymentDate()->format('d/m')]));
     }
 
+    public function massAction(Request $request)
+    {
+        // Mass delivery provisions services like the delivery route, which has its own permission.
+        if ($request->get('action') === 'deliver') {
+            staff_aborts_permission('admin.deliver_services');
+        }
+
+        return parent::massAction($request);
+    }
+
     public function upgrade(UpgradeServiceRequest $request, Service $service)
     {
         // Changes the service (and can skip the invoice): manage permission, not read-only.
