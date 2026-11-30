@@ -276,6 +276,8 @@ class InvoiceService
             'invoice_id' => $invoice->id,
         ] + $dto->toInvoiceItem($newProduct, $upgrade));
         $upgrade->update(['invoice_id' => $invoice->id]);
+        // The renewal line above loaded the items: reload them so the upgrade line is counted.
+        $invoice->unsetRelation('items');
         $invoice->recalculate();
         event(new InvoiceCreated($invoice));
 

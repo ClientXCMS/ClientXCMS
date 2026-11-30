@@ -91,10 +91,9 @@ class UpgradeDTO
         } else {
             $prorata = round($diffInDays / 30 * $priceDifference, 2);
         }
+        // When the renewal is forced, the next period is charged (and credited to the
+        // service) by the renewal line that createInvoiceFromUpgrade adds to the invoice.
         $firstpayment = $prorata;
-        if ($diffInDays <= setting('minimum_days_to_force_renewal_with_upgrade', 3)) {
-            $firstpayment = $prorata + $price->price_ht;
-        }
         $setupHt = setting('add_setupfee_on_upgrade', 'true') == 'true' ? $price->setupHT() : 0.0;
 
         return new ProductPriceDTO(
