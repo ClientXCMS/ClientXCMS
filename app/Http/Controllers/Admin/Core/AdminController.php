@@ -179,7 +179,8 @@ class AdminController extends AbstractCrudController
     public function save2fa(Request $request)
     {
         $request->validate([
-            '2fa' => ['required', 'string', 'size:6', new \App\Rules\Valid2FACodeRule($request->session()->get('2fa_secret_admin'))],
+            // Disabling 2FA is validated against the account's own secret, never against one left in the session.
+            '2fa' => ['required', 'string', 'size:6', new \App\Rules\Valid2FACodeRule($request->user('admin')->twoFactorEnabled() ? null : $request->session()->get('2fa_secret_admin'))],
         ]);
         if ($request->user('admin')->twoFactorEnabled()) {
             $request->user('admin')->twoFactorDisable();
