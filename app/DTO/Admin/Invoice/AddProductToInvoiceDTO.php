@@ -51,9 +51,9 @@ class AddProductToInvoiceDTO implements Arrayable
         $this->invoice = $invoice;
         $this->product = $product;
         $this->unit_price_ttc = $validatedData['unit_price_ttc'];
-        $this->unit_price_ht = TaxesService::getPriceWithoutVat($this->unit_price_ttc);
+        $this->unit_price_ht = TaxesService::getPriceWithoutVat($this->unit_price_ttc, null, $invoice->customer);
         $this->unit_setup_ttc = $validatedData['unit_setup_ttc'];
-        $this->unit_setup_ht = TaxesService::getPriceWithoutVat($this->unit_setup_ttc);
+        $this->unit_setup_ht = TaxesService::getPriceWithoutVat($this->unit_setup_ttc, null, $invoice->customer);
         $this->quantity = $validatedData['quantity'];
         $this->name = $validatedData['name'];
         $this->description = $validatedData['description'] ?? '';
@@ -104,7 +104,7 @@ class AddProductToInvoiceDTO implements Arrayable
 
     public function tax()
     {
-        return TaxesService::getTaxAmount($this->subtotal(), tax_percent());
+        return TaxesService::getTaxAmount($this->subtotal(), TaxesService::getVatPercent(null, $this->invoice->customer));
     }
 
     public function subtotal()

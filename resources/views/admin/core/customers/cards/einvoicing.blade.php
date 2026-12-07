@@ -57,6 +57,9 @@ $profileStatus = $profileService->status($customer);
                 <div id="admin-fiscal-tax-registration">
                     @include('admin/shared/input', ['name'=>'tax_registration_number','label'=>__('einvoicing.profile.tax_registration_number'),'value'=>old('tax_registration_number', $customer->tax_registration_number),'optional'=>true])
                 </div>
+                <div id="admin-fiscal-company-country">
+                    @include('admin/shared/select', ['name'=>'company_country','label'=>__('einvoicing.profile.company_country'),'options'=>['' => '—'] + $countries,'value'=>old('company_country', $customer->company_country),'help'=>__('einvoicing.profile.company_country_help'),'optional'=>true])
+                </div>
             </div>
         </div>
     </section>

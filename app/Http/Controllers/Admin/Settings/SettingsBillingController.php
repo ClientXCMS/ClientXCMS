@@ -58,6 +58,7 @@ class SettingsBillingController extends Controller
         $rates = [
             TaxesService::VAT_RATE_BY_COUNTRY => __('billing.admin.settings.fields.rates.vat_rate_by_country'),
             TaxesService::VAT_RATE_FIXED => __('billing.admin.settings.fields.rates.vat_rate_fixed'),
+            TaxesService::VAT_RATE_BY_COMPANY_COUNTRY => __('billing.admin.settings.fields.rates.vat_rate_by_company_country'),
         ];
 
         return view('admin/settings/billing/billing', compact('countries', 'billingCountries', 'billing_modes', 'options', 'currencies', 'keys', 'rates', 'options2'));
@@ -79,11 +80,12 @@ class SettingsBillingController extends Controller
             'billing_mode' => 'required|in:invoice,proforma',
             'remove_pending_invoice' => 'required|integer|min:0',
             'remove_pending_invoice_type' => 'required|in:cancel,delete',
-            'store_vat_rate' => 'required',
+            'store_vat_rate' => ['required', \Illuminate\Validation\Rule::in([TaxesService::VAT_RATE_BY_COUNTRY, TaxesService::VAT_RATE_FIXED, TaxesService::VAT_RATE_BY_COMPANY_COUNTRY])],
             'display_product_price' => 'required|in:tax_included,tax_excluded',
             'add_setupfee_on_upgrade' => 'in:true,false',
             'minimum_days_to_force_renewal_with_upgrade' => 'required|integer|min:0',
-            'vat_default_country' => 'required_if:store_vat_rate,'.TaxesService::VAT_RATE_BY_COUNTRY.'|nullable',
+            // Only the fixed rate reads this country, so only it requires one.
+            'vat_default_country' => ['required_if:store_vat_rate,'.TaxesService::VAT_RATE_FIXED, 'nullable', \Illuminate\Validation\Rule::in(array_keys(TaxesService::arrayVatPercents()))],
             'allow_add_balance_to_invoices' => 'in:true,false',
             'store_enabled' => 'in:true,false',
             'store_redirect_url' => 'nullable|url',

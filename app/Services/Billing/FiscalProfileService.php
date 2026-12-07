@@ -5,6 +5,7 @@ namespace App\Services\Billing;
 use App\Helpers\Countries;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
+use App\Services\Store\TaxesService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -41,6 +42,7 @@ class FiscalProfileService
             'siret' => $customer->siret,
             'vat_number' => $customer->vat_number,
             'tax_registration_number' => $customer->tax_registration_number,
+            'company_country' => $customer->company_country,
             'rna_number' => $customer->rna_number,
             'address' => $customer->address,
             'address2' => $customer->address2,
@@ -68,6 +70,7 @@ class FiscalProfileService
             'siret' => ['nullable', 'regex:/^\d{14}$/'],
             'vat_number' => ['nullable', Rule::requiredIf(fn () => ($input['customer_type'] ?? null) === Customer::TYPE_ASSOCIATION && ($input['tax_subject_status'] ?? null) === Customer::TAX_STATUS_VAT_LIABLE), 'string', 'max:32', 'regex:/^[A-Za-z0-9. -]+$/'],
             'tax_registration_number' => ['nullable', Rule::requiredIf(fn () => $this->requiresForeignTaxIdentifier($input, $country)), 'string', 'max:64', 'regex:/^[A-Za-z0-9. _-]+$/'],
+            'company_country' => ['nullable', 'string', Rule::in(array_keys(Countries::names()))],
             'rna_number' => ['nullable', 'regex:/^W\d{9}$/i'],
             'address' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
             'address2' => ['nullable', 'string', 'max:250', 'regex:/^[^<>]*$/'],
@@ -87,6 +90,7 @@ class FiscalProfileService
                 'siret' => null,
                 'vat_number' => null,
                 'tax_registration_number' => null,
+                'company_country' => null,
                 'rna_number' => null,
                 'is_public_entity' => false,
                 'chorus_service_code' => null,
@@ -225,7 +229,7 @@ class FiscalProfileService
             ],
             'delivery' => null,
             'tax' => [
-                'country' => $customer->country,
+                'country' => TaxesService::resolveVatCountry($customer),
                 'operation_category' => setting('billing_operation_category', 'services'),
                 'vat_on_debits' => filter_var(setting('billing_vat_on_debits', false), FILTER_VALIDATE_BOOL),
                 'electronic_routing' => $this->electronicRouting($customer),
