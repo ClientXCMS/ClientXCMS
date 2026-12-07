@@ -550,8 +550,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             'type' => 'custom_item',
             'related_id' => $id,
             'data' => [],
-            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc']),
-            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc']),
+            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
+            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
         ]);
     }
 
@@ -569,7 +569,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $subtotal += $item->price() - $item->discountTotal();
             $setupfees += $item->unit_setup_ht * $item->quantity;
         }
-        $vat = TaxesService::getTaxAmount($subtotal, tax_percent());
+        $vat = TaxesService::getTaxAmount($subtotal, TaxesService::getVatPercent(null, $this->customer));
         // An instalment is money already paid, so it comes off the tax-inclusive amount: taking it off the subtotal used to drop the tax owed on it.
         $this->total = $subtotal + $vat - $this->balance;
         $this->subtotal = $subtotal;

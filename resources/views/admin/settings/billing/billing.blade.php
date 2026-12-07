@@ -133,7 +133,7 @@
             </div>
             <div>
                 <div class="parent">
-                    @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.vat_default_country'), 'name' => 'vat_default_country', 'value' => env('STORE_DEFAULT_COUNTRY', 'FR'), 'options' => $countries])
+                    @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.vat_default_country'), 'name' => 'vat_default_country', 'value' => runtime_env('STORE_VAT_COUNTRY') ?: setting('vat_default_country', 'FR'), 'options' => $countries])
                 </div>
             </div>
             <div class="col-span-2">

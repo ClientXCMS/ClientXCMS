@@ -5,6 +5,7 @@ namespace Tests\Unit\Services\Billing;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Services\Billing\FiscalProfileService;
+use App\Services\Store\TaxesService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -40,6 +41,7 @@ class FiscalProfilePersistenceTest extends TestCase
             $table->string('siret', 14)->nullable();
             $table->string('vat_number')->nullable();
             $table->string('tax_registration_number')->nullable();
+            $table->string('company_country', 2)->nullable();
             $table->string('rna_number', 10)->nullable();
             $table->string('address')->default('1 rue du Test');
             $table->string('address2')->nullable();
@@ -73,6 +75,25 @@ class FiscalProfilePersistenceTest extends TestCase
         $this->assertSame('Canonical SAS', $customer->company_name);
         $this->assertSame('Référence client 42', $customer->billing_details);
         $this->assertTrue($customer->fiscal_profile_completed);
+    }
+
+    public function test_company_country_is_kept_for_a_company_and_cleared_for_an_individual(): void
+    {
+        setting()->set('store_vat_rate', TaxesService::VAT_RATE_BY_COMPANY_COUNTRY);
+        $customer = (new FiscalProfileService)->update(Customer::create(), [
+            'customer_type' => 'business', 'legal_name' => 'Example GmbH', 'tax_registration_number' => 'DE123456789',
+            'company_country' => 'DE', 'address' => '2 rue du Test', 'zipcode' => '69001',
+            'city' => 'Lyon', 'region' => 'Auvergne-Rhône-Alpes', 'country' => 'FR', 'siren' => '123456789',
+        ]);
+        $this->assertSame('DE', $customer->company_country);
+
+        $invoice = new Invoice(['currency' => 'EUR', 'paymethod' => 'stripe']);
+        $invoice->setRelation('customer', $customer);
+        $invoice->billing_address = $customer->generateBillingAddress();
+        $this->assertSame('DE', (new FiscalProfileService)->snapshot($invoice)['tax']['country']);
+
+        $customer = (new FiscalProfileService)->update($customer, ['customer_type' => 'individual']);
+        $this->assertNull($customer->company_country);
     }
 
     public function test_additional_billing_details_are_frozen_in_the_snapshot(): void

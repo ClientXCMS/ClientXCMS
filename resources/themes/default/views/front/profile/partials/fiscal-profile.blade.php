@@ -56,6 +56,11 @@ $profileStatus = app(\App\Services\Billing\FiscalProfileService::class)->status(
                 <div id="front-fiscal-vat">
                     @include('shared.input', ['name' => 'vat_number', 'label' => __('einvoicing.profile.vat_number'), 'value' => old('vat_number', $customer->vat_number), 'optional' => true])
                 </div>
+                @if(setting('store_vat_rate') === \App\Services\Store\TaxesService::VAT_RATE_BY_COMPANY_COUNTRY)
+                <div id="front-fiscal-company-country">
+                    @include('shared.select', ['name' => 'company_country', 'label' => __('einvoicing.profile.company_country'), 'options' => ['' => '—'] + $countries, 'value' => old('company_country', $customer->company_country), 'help' => __('einvoicing.profile.company_country_help'),'optional'=>true])
+                </div>
+                @endif
             </div>
         </div>
     </section>

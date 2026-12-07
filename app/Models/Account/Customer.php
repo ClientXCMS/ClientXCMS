@@ -135,6 +135,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer withoutTrashed()
  *
  * @property string|null $company_name
+ * @property string|null $company_country
  * @property string|null $billing_details
  * @property int $gdpr_compliment
  *
@@ -311,6 +312,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         'siret',
         'vat_number',
         'tax_registration_number',
+        'company_country',
         'rna_number',
         'avatar_path',
         'gdpr_compliment',
@@ -732,6 +734,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
             'siret' => $this->siret,
             'vat_number' => $this->vat_number,
             'tax_registration_number' => $this->tax_registration_number,
+            'company_country' => $this->company_country,
             'rna_number' => $this->rna_number,
             'tax_subject_status' => $this->tax_subject_status,
         ];

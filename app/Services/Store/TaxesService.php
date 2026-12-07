@@ -19,6 +19,8 @@
 
 namespace App\Services\Store;
 
+use App\Models\Account\Customer;
+
 class TaxesService
 {
     const MODE_TAX_INCLUDED = 'tax_included';
@@ -32,6 +34,8 @@ class TaxesService
     const VAT_RATE_BY_COUNTRY = 'vat_rate_by_country';
 
     const VAT_RATE_FIXED = 'vat_rate_fixed';
+
+    const VAT_RATE_BY_COMPANY_COUNTRY = 'vat_rate_by_company_country';
 
     const PRICE_HT = 'tax_excluded';
 
@@ -63,22 +67,26 @@ class TaxesService
         return store_round($price, 2);
     }
 
-    public static function getVatPrice(float $ht, ?string $iso = null): float
+    public static function getVatPrice(float $ht, ?string $iso = null, ?Customer $customer = null): float
     {
-        return $ht * (self::getVatPercent($iso) / 100);
+        return $ht * (self::getVatPercent($iso, $customer) / 100);
     }
 
-    public static function getPriceWithVat(float $ht, ?string $iso = null)
+    public static function getPriceWithVat(float $ht, ?string $iso = null, ?Customer $customer = null)
     {
-        return $ht + self::getVatPrice($ht, $iso);
+        return $ht + self::getVatPrice($ht, $iso, $customer);
     }
 
-    public static function getPriceWithoutVat(float $ttc, ?string $iso = null)
+    public static function getPriceWithoutVat(float $ttc, ?string $iso = null, ?Customer $customer = null)
     {
-        return $ttc / (1 + (self::getVatPercent($iso) / 100));
+        return $ttc / (1 + (self::getVatPercent($iso, $customer) / 100));
     }
 
-    public static function getVatPercent(?string $iso = null)
+    /**
+     * Without a country, the rate follows the given customer, or the logged-in one when none is given:
+     * a renewal built by the scheduler or an invoice edited by staff has no logged-in customer.
+     */
+    public static function getVatPercent(?string $iso = null, ?Customer $customer = null)
     {
         $enabled = setting('store_vat_enabled', true);
         if (! $enabled) {
@@ -88,20 +96,36 @@ class TaxesService
             if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
                 return runtime_env('STORE_FIXED_VAT_RATE');
             }
-            if (auth()->check()) {
-                $iso = auth()->user()->country;
-                if (auth()->user()->getMetadata(self::VAT_PERCENT_METADATA_KEY)) {
-                    return floatval(auth()->user()->getMetadata(self::VAT_PERCENT_METADATA_KEY));
+            $customer ??= auth()->user() instanceof Customer ? auth()->user() : null;
+            if ($customer != null) {
+                if ($customer->getMetadata(self::VAT_PERCENT_METADATA_KEY)) {
+                    return floatval($customer->getMetadata(self::VAT_PERCENT_METADATA_KEY));
                 }
-                if (auth()->user()->getMetadata(self::VAT_DISABLED_METADATA_KEY)) {
+                if ($customer->getMetadata(self::VAT_DISABLED_METADATA_KEY)) {
                     return 0;
                 }
-            } else {
-                $iso = runtime_env('STORE_VAT_COUNTRY', 'FR');
             }
+            $iso = self::resolveVatCountry($customer);
         }
 
         return self::arrayVatPercents()[strtoupper($iso)] ?? 20;
+    }
+
+    /**
+     * The country whose rate applies: a paying company may be taxed in its own country rather than the account's one.
+     */
+    public static function resolveVatCountry(?Customer $customer): string
+    {
+        if ($customer == null) {
+            return runtime_env('STORE_VAT_COUNTRY') ?: 'FR';
+        }
+        if (setting('store_vat_rate') === self::VAT_RATE_BY_COMPANY_COUNTRY
+            && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)
+            && filled($customer->company_country)) {
+            return $customer->company_country;
+        }
+
+        return $customer->country ?: 'FR';
     }
 
     public static function arrayVatPercents(): array
