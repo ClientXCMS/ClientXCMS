@@ -91,5 +91,6 @@ return [
     'updated' => 'L\'extension a été mise à jour avec succès.',
     'uninstalled' => 'L\'extension a été désinstallée avec succès.',
     'uninstall_must_disable_first' => 'L\'extension doit être désactivée avant d\'être désinstallée.',
+    'uninstall_failed' => 'La désinstallation a échoué.',
   ],
 ];

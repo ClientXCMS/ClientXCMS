@@ -30,6 +30,7 @@ return [
     'added' => 'Ce produit a été ajouté à votre panier',
     'quantity_changed' => 'La quantité a été modifiée',
     'already_ordered' => 'Vous avez déjà commandé un service :product',
+    'validation_failed' => 'La validation du panier a échoué.',
   ],
   'checkout' => [
     'title' => 'Commande',
@@ -47,6 +48,9 @@ return [
     'payment_method_not_found' => 'Moyen de paiement non trouvé',
     'not_use_payment_method' => 'Ne pas utiliser de moyen de paiement enregistré',
     'choose_payment_method_description' => 'Vous pouvez choisir un moyen de paiement enregistré pour éviter de saisir vos informations de paiement à chaque commande.',
+    'empty' => 'Votre panier est vide.',
+    'mustbeconfirmed' => 'Vous devez confirmer votre commande.',
+    'redirecting' => 'Redirection vers le paiement...',
   ],
   'product' => [
     'setupmessage' => 'Premier paiement de :first :currency :tax puis :recurring :currency :tax par :unit',
@@ -55,6 +59,8 @@ return [
     'outofstock' => 'En rupture de stock',
     'personalized' => 'Personnalisé',
     'noproduct' => 'Aucun produit trouvé',
+    'new' => 'Nouveau produit',
+    'old' => 'Ancien produit',
   ],
   'config' => [
     'title' => 'Configurez votre offre',

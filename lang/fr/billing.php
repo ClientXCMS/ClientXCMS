@@ -47,6 +47,8 @@ return [
           'title' => 'Mode de taxe',
           'tax_included' => 'Taxe incluse',
           'tax_excluded' => 'Taxe exclue',
+          'excluded' => 'Hors taxe (HT)',
+          'included' => 'Taxe incluse (TTC)',
         ],
         'store_enabled' => 'Boutique activée',
         'store_redirect_url' => 'URL de redirection (si désactivée)',

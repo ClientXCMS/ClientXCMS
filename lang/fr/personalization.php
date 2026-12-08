@@ -176,6 +176,7 @@ return [
             'notfound' => 'La section n\'a pas été trouvée',
             'advanced_personalization' => 'Veuillez activer le module de personnalisation avancée pour accéder à cette section',
             'sanitized_content' => 'Le contenu contient des directives PHP ou Blade interdites.',
+            'not_configurable' => 'Cette section n\'est pas configurable.',
         ],
         'subheading' => 'Voici les sections pour la page :name',
         'description' => 'Personnalisez les sections de l\'espace client',
