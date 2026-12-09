@@ -41,9 +41,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('auth')->name('auth.')->middleware('throttle:10,1')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->name('login');
-    Route::post('/register', [AuthController::class, 'register'])->name('register');
-    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->name('forgot-password');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('reset-password');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register')->name('register');
+    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-email')->name('forgot-password');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-store')->name('reset-password');
 });
 
 // Protected routes (auth required)

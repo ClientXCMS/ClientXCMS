@@ -49,6 +49,13 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('passkey-login', fn (Request $request) => Limit::perMinute(12)->by($request->ip()));
         RateLimiter::for('passkey-confirm', fn (Request $request) => Limit::perMinute(6)->by(($request->user('web')?->getAuthIdentifier() ?? $request->ip()).'|'.$request->ip()));
         RateLimiter::for('passkey-management', fn (Request $request) => Limit::perMinute(6)->by(($request->user('web')?->getAuthIdentifier() ?? $request->ip()).'|'.$request->ip()));
+        // Named so each action keeps its own counter, shared by the web form and the client API.
+        RateLimiter::for('register', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->ip()));
+        RateLimiter::for('password-email', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->ip()));
+        RateLimiter::for('password-store', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
+        RateLimiter::for('admin-password-email', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->ip()));
+        RateLimiter::for('admin-password-store', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
+        RateLimiter::for('gdpr-export', fn (Request $request) => Limit::perDay(3)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
         Route::middleware(['api', 'auth:sanctum', \App\Http\Middleware\AuthorizeApplicationApi::class])
             ->prefix('api/application')
             ->name('api.application.')

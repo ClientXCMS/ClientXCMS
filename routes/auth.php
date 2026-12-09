@@ -37,7 +37,7 @@ Route::get('/register', [RegisterController::class, 'showForm'])
     ->name('register');
 
 Route::post('/register', [RegisteredUserController::class, 'store'])
-    ->middleware(['guest', 'throttle:5,10']); // no mass account creation
+    ->middleware(['guest', 'throttle:register']); // no mass account creation
 
 Route::post('/login', [AuthenticatedSessionController::class, 'store'])
     ->middleware('guest');
@@ -61,13 +61,13 @@ Route::get('/forgot-password', [PasswordResetLinkController::class, 'showForm'])
     ->name('password.request');
 
 Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])
-    ->middleware(['guest', 'throttle:5,10'])->name('password.email'); // no mail bombing
+    ->middleware(['guest', 'throttle:password-email'])->name('password.email'); // no mail bombing
 
 Route::get('/reset-password/{token}', [NewPasswordController::class, 'showForm'])
     ->middleware('guest')
     ->name('password.reset');
 Route::post('/reset-password', [NewPasswordController::class, 'store'])
-    ->middleware(['guest', 'throttle:10,10'])
+    ->middleware(['guest', 'throttle:password-store'])
     ->name('password.store');
 
 Route::get('/verify-email/{id}/{hash}', VerifyEmailController::class)

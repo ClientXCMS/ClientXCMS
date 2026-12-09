@@ -24,6 +24,28 @@ class GdprExportTest extends TestCase
         $response->assertSessionHas('gdpr_export_url');
     }
 
+    public function test_export_limit_window_stays_one_day_after_another_limited_route(): void
+    {
+        $customer = Customer::factory()->create();
+        $this->actingAs($customer, 'web')->post(route('password.confirm.store'), ['password' => 'wrong'])->assertSessionHasErrors('password');
+        for ($i = 0; $i < 3; $i++) {
+            $this->actingAs($customer, 'web')->post(route('front.profile.export'))->assertSessionHas('gdpr_export_url');
+        }
+        $this->travel(61)->seconds();
+
+        $this->actingAs($customer, 'web')->post(route('front.profile.export'))->assertSessionHas('error')->assertSessionMissing('gdpr_export_url');
+    }
+
+    public function test_export_does_not_use_up_the_budget_of_other_limited_routes(): void
+    {
+        $customer = Customer::factory()->create();
+        $this->actingAs($customer, 'web')->post(route('front.profile.export'))->assertSessionHas('gdpr_export_url');
+
+        for ($i = 0; $i < 6; $i++) {
+            $this->actingAs($customer, 'web')->post(route('password.confirm.store'), ['password' => 'wrong'])->assertSessionHasErrors('password');
+        }
+    }
+
     public function test_export_archive_contains_expected_files(): void
     {
         $customer = Customer::factory()->create();

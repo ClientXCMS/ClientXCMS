@@ -45,7 +45,7 @@ Route::prefix('/client')->name('front.')->group(function () {
         Route::post('/', [\App\Http\Controllers\Front\ProfileController::class, 'update'])->name('.update');
         Route::post('/password', [\App\Http\Controllers\Front\ProfileController::class, 'password'])->name('.password');
         Route::post('/export', [\App\Http\Controllers\Front\ProfileController::class, 'export'])
-            ->middleware('throttle:3,1440')
+            ->middleware('throttle:gdpr-export')
             ->name('.export');
         Route::get('/export/download/{path}', [\App\Http\Controllers\Front\ProfileController::class, 'downloadExport'])
             ->where('path', '.*')
