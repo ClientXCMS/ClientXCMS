@@ -10,6 +10,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class FiscalProfileService
 {
@@ -102,21 +103,54 @@ class FiscalProfileService
         } elseif ($data['tax_subject_status'] === Customer::TAX_STATUS_NON_TAXABLE) {
             $data['vat_number'] = null;
         }
-        if ($data['customer_type'] !== Customer::TYPE_INDIVIDUAL && blank($data['company_country'] ?? null)) {
-            $data['company_country'] = TaxesService::countryFromVatNumber($data['vat_number'] ?? null);
+        $vatNumberValidatedAt = $this->vatNumberValidatedAt($customer, $data['vat_number'] ?? null);
+        // Only a number VIES confirmed may choose the company country, otherwise any prefix could pick a lower rate.
+        if ($data['customer_type'] !== Customer::TYPE_INDIVIDUAL && blank($data['company_country'] ?? null) && $vatNumberValidatedAt !== null) {
+            $data['company_country'] = TaxesService::countryFromVatNumber($data['vat_number']);
         }
         if ($data['customer_type'] !== Customer::TYPE_INDIVIDUAL && $country !== 'FR') {
             $data['siren'] = null;
             $data['siret'] = null;
         }
 
-        DB::transaction(function () use ($customer, $data) {
+        DB::transaction(function () use ($customer, $data, $vatNumberValidatedAt) {
             $customer->fill($data + ['company_name' => $data['legal_name'] ?? null]);
+            $customer->vat_number_validated_at = $vatNumberValidatedAt;
             $customer->fiscal_profile_completed = $this->isComplete($customer);
             $customer->save();
         });
 
         return $customer->refresh();
+    }
+
+    /**
+     * When VIES last confirmed the number, or null when it is unconfirmed. A new number VIES rejects is refused;
+     * an outage or a disabled check accepts it unconfirmed so the customer is never blocked.
+     */
+    private function vatNumberValidatedAt(Customer $customer, ?string $vatNumber): ?\DateTimeInterface
+    {
+        if (blank($vatNumber)) {
+            return null;
+        }
+        $validator = app(VatNumberValidator::class);
+        $changed = $validator->normalize($vatNumber) !== $validator->normalize($customer->vat_number);
+        if (! $changed && $customer->vat_number_validated_at !== null) {
+            return $customer->vat_number_validated_at;
+        }
+        if (! VatNumberValidator::isEnabled() || ! $validator->supports($vatNumber)) {
+            return null;
+        }
+
+        $result = $validator->check($vatNumber);
+        if ($result === VatNumberValidator::VALID) {
+            return now();
+        }
+        // An unchanged number saved before this check is left as is rather than blocking the profile.
+        if ($result === VatNumberValidator::INVALID && $changed) {
+            throw ValidationException::withMessages(['vat_number' => __('einvoicing.profile.vat_number_invalid')]);
+        }
+
+        return null;
     }
 
     public function isComplete(Customer $customer): bool

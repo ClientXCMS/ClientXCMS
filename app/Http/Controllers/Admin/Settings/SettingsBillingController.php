@@ -87,6 +87,7 @@ class SettingsBillingController extends Controller
             // Only the fixed rate reads this country, so only it requires one.
             'vat_default_country' => ['required_if:store_vat_rate,'.TaxesService::VAT_RATE_FIXED, 'nullable', \Illuminate\Validation\Rule::in(array_keys(TaxesService::arrayVatPercents()))],
             'allow_add_balance_to_invoices' => 'in:true,false',
+            'billing_vies_check' => 'in:true,false',
             'store_enabled' => 'in:true,false',
             'store_redirect_url' => 'nullable|url',
             'billing_legal_name' => ['required', 'string', 'max:255'],
@@ -110,6 +111,7 @@ class SettingsBillingController extends Controller
         $validated['store_enabled'] = $validated['store_enabled'] ?? 'false';
         $validated['store_vat_enabled'] = $validated['store_vat_enabled'] ?? 'false';
         $validated['allow_add_balance_to_invoices'] = $validated['allow_add_balance_to_invoices'] ?? 'false';
+        $validated['billing_vies_check'] = $validated['billing_vies_check'] ?? 'false';
         $validated['checkout_customermustbeconfirmed'] = $validated['checkout_customermustbeconfirmed'] ?? 'false';
         $validated['add_setupfee_on_upgrade'] = $validated['add_setupfee_on_upgrade'] ?? 'false';
         $validated['billing_vat_on_debits'] = $validated['billing_vat_on_debits'] ?? 'false';

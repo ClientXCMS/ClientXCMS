@@ -114,8 +114,20 @@ class TaxesServiceTest extends TestCase
         $customer = $this->companyCustomer(TaxesService::VAT_RATE_BY_COMPANY_COUNTRY);
         $customer->company_country = null;
         $customer->vat_number = 'DE123456789';
+        $customer->vat_number_validated_at = now();
 
         $this->assertEquals(19, TaxesService::getVatPercent(null, $customer));
+    }
+
+    public function test_an_unconfirmed_vat_number_does_not_drive_the_rate(): void
+    {
+        $customer = $this->companyCustomer(TaxesService::VAT_RATE_BY_COMPANY_COUNTRY);
+        $customer->company_country = null;
+        $customer->vat_number = 'LU12345678';
+        $customer->vat_number_validated_at = null;
+
+        $this->assertSame('FR', TaxesService::resolveVatCountry($customer));
+        $this->assertEquals(20, TaxesService::getVatPercent(null, $customer));
     }
 
     public function test_chosen_company_country_wins_over_the_vat_number(): void
