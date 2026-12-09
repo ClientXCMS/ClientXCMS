@@ -24,6 +24,7 @@ use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Models\Traits\ModelStatutTrait;
 use App\Models\Traits\Translatable;
+use App\Rules\SafeUrl;
 use App\Services\Store\CurrencyService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -258,7 +259,7 @@ class Group extends Model
     public function route(bool $absolute = true)
     {
 
-        if ($this->hasMetadata('group_url')) {
+        if ($this->hasMetadata('group_url') && SafeUrl::isSafe($this->getMetadata('group_url'))) {
             return $this->getMetadata('group_url');
         }
         if ($this->parent_id) {

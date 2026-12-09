@@ -22,6 +22,8 @@ namespace App\Http\Controllers\Admin\Core;
 use App\Http\Requests\Admin\Metadata\UpdateMetadataRequest;
 use App\Models\Admin\Admin;
 use App\Models\Metadata;
+use App\Rules\SafeUrl;
+use Illuminate\Validation\ValidationException;
 
 class MetadataController
 {
@@ -41,6 +43,9 @@ class MetadataController
         \App\Models\Store\Coupon::class,
         \App\Models\Personalization\MenuLink::class,
     ];
+
+    // Store links that the themes print into an href.
+    private const LINK_KEYS = ['group_url', 'basket_url', 'personalized_product_url'];
 
     public function update(UpdateMetadataRequest $request)
     {
@@ -81,6 +86,9 @@ class MetadataController
                 abort_unless($fullAdmin, 403);
 
                 continue;
+            }
+            if (in_array($key, self::LINK_KEYS, true) && ! SafeUrl::isSafe($value)) {
+                throw ValidationException::withMessages(['metadata_value' => __('validation.url', ['attribute' => $key])]);
             }
             $submitted[$key] = $value;
         }

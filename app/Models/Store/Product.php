@@ -30,6 +30,7 @@ use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Models\Traits\ModelStatutTrait;
 use App\Models\Traits\Translatable;
+use App\Rules\SafeUrl;
 use App\Services\Domain\DomainPricingService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -289,11 +290,11 @@ class Product extends Model
 
     public function basket_url()
     {
-        if ($this->hasMetadata('basket_url')) {
+        if ($this->hasMetadata('basket_url') && SafeUrl::isSafe($this->getMetadata('basket_url'))) {
             return $this->getMetadata('basket_url');
         }
         if ($this->hasMetadata('is_personalized_product')) {
-            if ($this->hasMetadata('personalized_product_url')) {
+            if ($this->hasMetadata('personalized_product_url') && SafeUrl::isSafe($this->getMetadata('personalized_product_url'))) {
                 return $this->getMetadata('personalized_product_url');
             }
 
