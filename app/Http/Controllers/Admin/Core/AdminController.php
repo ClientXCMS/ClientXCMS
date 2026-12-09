@@ -215,7 +215,6 @@ class AdminController extends AbstractCrudController
     public function save2faOptions(Request $request)
     {
         $request->user('admin')->setTwoFactorEmailOnNewIp($request->has('2fa_email_new_ip'));
-        $request->user('admin')->trustTwoFactorIp($request->ip(), $request->userAgent());
 
         return back()->with('success', __('client.profile.2fa.options_saved'));
     }

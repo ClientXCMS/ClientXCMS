@@ -137,7 +137,6 @@ class ProfileController extends \App\Http\Controllers\Controller
     public function save2faOptions(Request $request): RedirectResponse
     {
         $request->user('web')->setTwoFactorEmailOnNewIp($request->has('2fa_email_new_ip'));
-        $request->user('web')->trustTwoFactorIp($request->ip(), $request->userAgent());
 
         return redirect()->route('front.profile.index')->with('success', __('client.profile.2fa.options_saved'));
     }

@@ -130,6 +130,28 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->assertNull($this->user->getMetadata('2fa_secret'));
     }
 
+    public function test_two_factor_options_require_a_recent_password_confirmation()
+    {
+        $this->user->setTwoFactorEmailOnNewIp(true);
+
+        $this->withSession(['2fa_verified_web' => true])
+            ->post(route('front.profile.2fa_options'))
+            ->assertRedirect(route('password.confirm'));
+
+        $this->assertTrue($this->user->fresh()->twoFactorEmailOnNewIpEnabled());
+        $this->assertEmpty($this->user->fresh()->twoFactorTrustedIps());
+    }
+
+    public function test_two_factor_options_are_saved_after_a_password_confirmation()
+    {
+        $this->withSession(['auth.password_confirmed_at' => time()])
+            ->post(route('front.profile.2fa_options'), ['2fa_email_new_ip' => 'on'])
+            ->assertRedirect(route('front.profile.index'));
+
+        $this->assertEmpty($this->user->fresh()->twoFactorTrustedIps());
+        $this->assertTrue($this->user->fresh()->twoFactorEmailOnNewIpEnabled());
+    }
+
     public function test_downloads_recovery_codes()
     {
         $this->user->attachMetadata('2fa_verified', true);

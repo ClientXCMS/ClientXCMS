@@ -33,7 +33,7 @@ Route::put('/profile', [AdminController::class, 'updateProfile']);
 Route::post('/profile/layout/toggle', [AdminController::class, 'toggleLayout'])->name('profile.layout.toggle');
 Route::post('/profile/layout/choose', [AdminController::class, 'chooseLayout'])->name('profile.layout.choose');
 Route::post('/profile/2fa', [AdminController::class, 'save2fa'])->name('profile.2fa');
-Route::post('/profile/2fa/options', [AdminController::class, 'save2faOptions'])->name('profile.2fa_options');
+Route::post('/profile/2fa/options', [AdminController::class, 'save2faOptions'])->name('profile.2fa_options')->middleware('password.confirm.admin');
 Route::post('/profile/2fa/trusted/revoke', [AdminController::class, 'revokeTrustedDevice'])->name('profile.2fa_trusted_revoke');
 Route::post('/profile/2fa/trusted/revoke-all', [AdminController::class, 'revokeAllTrustedDevices'])->name('profile.2fa_trusted_revoke_all');
 Route::get('/profile/download-codes', [AdminController::class, 'downloadCodes'])->name('profile.2fa_codes');
