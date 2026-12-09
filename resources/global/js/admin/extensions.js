@@ -350,70 +350,90 @@ class ExtensionManager {
             const isEnabled = data.enabled;
             const isActivable = itemElement?.dataset.extensionActivable === '1';
 
-            let actionBtn = '';
-            if (isActivable) {
-                if (isEnabled) {
-                    actionBtn = `<button class="ajax-action-btn btn btn-danger flex items-center justify-center gap-2" data-action="disable" data-type="${data.type}s" data-uuid="${data.uuid}">
-                        <i class="bi bi-ban"></i>${this.translations.disable}
-                    </button>`;
-                } else if (isInstalled) {
-                    actionBtn = `<button class="ajax-action-btn btn btn-success flex items-center justify-center gap-2" data-action="enable" data-type="${data.type}s" data-uuid="${data.uuid}">
-                        <i class="bi bi-check-circle"></i>${this.translations.enable}
-                    </button>`;
-                } else {
-                    actionBtn = `<button class="ajax-action-btn btn btn-primary flex items-center justify-center gap-2" data-action="install" data-type="${data.type}s" data-uuid="${data.uuid}">
-                        <i class="bi bi-cloud-download"></i>${this.translations.install}
-                    </button>`;
-                }
-            } else if (api.route) {
-                actionBtn = `<a href="${api.route}" target="_blank" class="btn btn-primary flex items-center justify-center gap-2">
-                    <i class="bi bi-cart"></i>${this.translations.buyNow}
-                </a>`;
-            }
-
-            const tagsHtml = tags.map(tag => `
-                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs bg-gray-100 dark:bg-slate-700 text-gray-700 dark:text-gray-300">
-                    <i class="${tag.icon} mr-1"></i>${tag.name}
-                </span>
-            `).join('');
-
             modalContent.innerHTML = `
                 <div class="p-6">
                     <div class="flex items-start gap-5 mb-6 pb-6 border-b border-gray-200 dark:border-slate-700">
                         <div class="flex-shrink-0 w-20 h-20 bg-gradient-to-br from-gray-100 to-gray-50 dark:from-slate-800 dark:to-slate-900 rounded-xl flex items-center justify-center overflow-hidden">
-                            <img src="${api.thumbnail || 'https://via.placeholder.com/150'}" class="max-h-full max-w-full object-contain" alt="${api.name || data.uuid}">
+                            <img data-modal="thumbnail" class="max-h-full max-w-full object-contain">
                         </div>
                         <div class="flex-1 min-w-0">
-                            <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-1">${api.name || data.uuid}</h2>
+                            <h2 data-modal="name" class="text-xl font-bold text-gray-900 dark:text-white mb-1"></h2>
                             <div class="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400 mb-2">
-                                <span>${this.translations.author}: <strong>${api.author?.name || 'Unknown'}</strong></span>
-                                ${data.version ? `<span class="px-2 py-0.5 bg-gray-100 dark:bg-slate-700 rounded font-mono text-xs">${data.version}</span>` : ''}
+                                <span><span data-modal="author-label"></span>: <strong data-modal="author"></strong></span>
+                                <span data-modal="version" class="px-2 py-0.5 bg-gray-100 dark:bg-slate-700 rounded font-mono text-xs"></span>
                             </div>
-                            <div class="text-xl font-bold text-indigo-600 dark:text-indigo-400">
-                                ${api.formatted_price || 'Free'}
-                            </div>
+                            <div data-modal="price" class="text-xl font-bold text-indigo-600 dark:text-indigo-400"></div>
                         </div>
                     </div>
 
-                    <div class="prose prose-sm dark:prose-invert max-w-none mb-6 text-gray-600 dark:text-gray-300 leading-relaxed modal-description">
-                        ${marked.parse(api.description || api.short_description || '')}
+                    <div data-modal="description" class="prose prose-sm dark:prose-invert max-w-none mb-6 text-gray-600 dark:text-gray-300 leading-relaxed modal-description"></div>
+
+                    <div data-modal="tags-section" class="mb-6">
+                        <div data-modal="tags-label" class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"></div>
+                        <div data-modal="tags" class="flex flex-wrap gap-2"></div>
                     </div>
 
-                    ${tags.length > 0 ? `
-                    <div class="mb-6">
-                        <div class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">${this.translations.tags}</div>
-                        <div class="flex flex-wrap gap-2">${tagsHtml}</div>
-                    </div>
-                    ` : ''}
-
-                    <div class="flex gap-3 pt-4 border-t border-gray-200 dark:border-slate-700">
-                        ${actionBtn}
-                        ${api.route ? `<a href="${api.route}" target="_blank" class="btn btn-secondary flex items-center justify-center gap-2">
-                            <i class="bi bi-box-arrow-up-right"></i>${this.translations.viewDetails}
-                        </a>` : ''}
-                    </div>
+                    <div data-modal="actions" class="flex gap-3 pt-4 border-t border-gray-200 dark:border-slate-700"></div>
                 </div>
             `;
+            // Marketplace data is set as text and attributes only; the description arrives already sanitized by the server.
+            const field = (name) => modalContent.querySelector(`[data-modal="${name}"]`);
+            const name = api.name || data.uuid;
+            Object.assign(field('thumbnail'), { src: api.thumbnail || 'https://via.placeholder.com/150', alt: name });
+            field('name').textContent = name;
+            field('author-label').textContent = this.translations.author;
+            field('author').textContent = api.author?.name || 'Unknown';
+            if (data.version) {
+                field('version').textContent = data.version;
+            } else {
+                field('version').remove();
+            }
+            field('price').textContent = api.formatted_price || 'Free';
+            field('description').innerHTML = data.description_html || '';
+            if (tags.length > 0) {
+                field('tags-label').textContent = this.translations.tags;
+                field('tags').append(...tags.map(tag => {
+                    const badge = document.createElement('span');
+                    badge.className = 'inline-flex items-center px-3 py-1 rounded-full text-xs bg-gray-100 dark:bg-slate-700 text-gray-700 dark:text-gray-300';
+                    const icon = document.createElement('i');
+                    icon.className = [tag.icon, 'mr-1'].join(' ');
+                    badge.append(icon, tag.name ?? '');
+                    return badge;
+                }));
+            } else {
+                field('tags-section').remove();
+            }
+
+            const actionElement = (tagName, className, icon, label) => {
+                const element = document.createElement(tagName);
+                element.className = `${className} flex items-center justify-center gap-2`;
+                const iconElement = document.createElement('i');
+                iconElement.className = `bi bi-${icon}`;
+                element.append(iconElement, label);
+                return element;
+            };
+            const marketplaceLink = (className, icon, label) => {
+                const link = actionElement('a', className, icon, label);
+                link.href = api.route;
+                link.target = '_blank';
+                return link;
+            };
+            const actions = field('actions');
+            if (isActivable) {
+                const [action, className, icon, label] = isEnabled
+                    ? ['disable', 'btn btn-danger', 'ban', this.translations.disable]
+                    : isInstalled
+                        ? ['enable', 'btn btn-success', 'check-circle', this.translations.enable]
+                        : ['install', 'btn btn-primary', 'cloud-download', this.translations.install];
+                const button = actionElement('button', `ajax-action-btn ${className}`, icon, label);
+                Object.assign(button.dataset, { action, type: data.type + 's', uuid: data.uuid });
+                actions.append(button);
+            } else if (api.route) {
+                actions.append(marketplaceLink('btn btn-primary', 'cart', this.translations.buyNow));
+            }
+            if (api.route) {
+                actions.append(marketplaceLink('btn btn-secondary', 'box-arrow-up-right', this.translations.viewDetails));
+            }
 
             modal.classList.remove('hidden');
             document.body.style.overflow = 'hidden';
