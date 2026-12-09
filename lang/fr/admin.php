@@ -492,13 +492,8 @@ return [
     'deliveryqueued' => 'La livraison du produit a été mise en file d\'attente avec succès',
     'notified' => 'Le client a été notifié',
     'regenerate_pdf' => 'Régénérer le PDF',
-    'notify' => [
-      'not_pending' => 'Seules les factures en attente peuvent être notifiées.',
-      'sent' => 'La notification a été envoyée.',
-    ],
-    'edit' => [
-      'not_pending' => 'Seules les factures en attente peuvent être modifiées.',
-    ],
+    'notify' => 'Notifier le client',
+    'edit' => 'Editer la facture',
     'deliver' => 'Livrer',
     'delivered_at' => 'Livré le :date',
     'cancelled_at' => 'Annulé le :date',
@@ -588,6 +583,9 @@ return [
     'payinvoicetitle' => 'Payer la facture',
     'payinvoicedescription' => 'Débitez à partir d\'une source du client pour payer la facture.',
     'regenerated_pdf_success' => 'Le PDF de la facture a été régénéré avec succès.',
+    'edit_not_pending' => 'Seules les factures en attente peuvent être modifiées.',
+    'notify_not_pending' => 'Seules les factures en attente peuvent être notifiées.',
+    'notify_sent' => 'La notification a été envoyée.',
   ],
   'admins' => [
     'title' => 'Personnels',
