@@ -19,10 +19,12 @@
 
 namespace App\Mail\Auth;
 
+use App\Http\Middleware\UseApplicationUrl;
 use App\Models\Admin\Admin;
 use App\Models\Admin\EmailTemplate;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Bus\Queueable;
+use Illuminate\Support\Str;
 
 class ResetPasswordEmail extends ResetPassword implements \Illuminate\Contracts\Queue\ShouldQueue
 {
@@ -31,12 +33,11 @@ class ResetPasswordEmail extends ResetPassword implements \Illuminate\Contracts\
     public function toMail($notifiable)
     {
         $route = $notifiable instanceof Admin ? 'admin.password.reset' : 'password.reset';
-        // Built from APP_URL, never from the Host header of the (unauthenticated) request
-        // that asked for the reset: a forged Host would send the token to another site.
-        $resetUrl = rtrim((string) config('app.url'), '/').route($route, [
+        // Rebased on APP_URL even when no origin is forced: the Host of this unauthenticated request must never receive the token.
+        $resetUrl = rtrim(UseApplicationUrl::origin(), '/').Str::after(route($route, [
             'token' => $this->token,
             'email' => $notifiable->getEmailForPasswordReset(),
-        ], false);
+        ]), url('/'));
         $mail = EmailTemplate::getMailMessage('reset', $resetUrl, ['count' => config('auth.passwords.'.config('auth.defaults.passwords').'.expire'), 'customer' => $notifiable], $notifiable);
         $mail->metadata('disable_save', true);
 

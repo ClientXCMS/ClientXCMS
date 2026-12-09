@@ -97,7 +97,9 @@ class RecaptchaMiddleware
         if ($request->method() == 'GET') {
             return false;
         }
-        if (! in_array($request->url(), $this->getProtectedUrls())) {
+        // Paths only: generated URLs follow APP_URL, whatever Host or scheme the request carries.
+        $protectedPaths = array_map(fn ($url) => parse_url($url, PHP_URL_PATH), $this->getProtectedUrls());
+        if (! in_array(parse_url($request->url(), PHP_URL_PATH), $protectedPaths, true)) {
             return false;
         }
 

@@ -60,6 +60,19 @@ class PasswordResetLinkHostTest extends TestCase
         $this->assertStringContainsString('https://billing.example.com/'.admin_prefix('reset-password/'), $body);
     }
 
+    public function test_reset_link_ignores_a_forged_host_while_app_url_is_the_localhost_placeholder(): void
+    {
+        config(['app.url' => 'http://localhost']);
+        $this->seed(\Database\Seeders\EmailTemplateSeeder::class);
+        $victim = Customer::factory()->create(['email' => 'victim@example.test']);
+
+        $this->post('http://evil.example/forgot-password', ['email' => $victim->email]);
+
+        $body = $this->lastMailBody();
+        $this->assertStringNotContainsString('evil.example', $body);
+        $this->assertStringContainsString('http://localhost/reset-password/', $body);
+    }
+
     public function test_reset_link_with_a_trailing_slash_in_app_url(): void
     {
         config(['app.url' => 'https://billing.example.com/']);
