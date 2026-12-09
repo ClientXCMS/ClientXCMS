@@ -56,6 +56,8 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('admin-password-email', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->ip()));
         RateLimiter::for('admin-password-store', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
         RateLimiter::for('gdpr-export', fn (Request $request) => Limit::perDay(3)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        // Every basket route that accepts a coupon shares this budget; requests without one are not counted.
+        RateLimiter::for('basket-coupon', fn (Request $request) => $request->has('coupon') ? Limit::perMinutes(10, 10)->by($request->ip()) : Limit::none());
         // Keyed by account, not address: changing IP does not reset the budget of a signed-in session.
         RateLimiter::for('profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
         RateLimiter::for('payment-method-add', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
