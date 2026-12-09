@@ -52,7 +52,7 @@ $profileStatus = $profileService->status($customer);
                     @include('admin/shared/input', ['name'=>'chorus_commitment_number','label'=>__('einvoicing.profile.chorus_commitment_number'),'value'=>old('chorus_commitment_number', $customer->chorus_commitment_number),'optional'=>true])
                 </div>
                 <div id="admin-fiscal-vat">
-                    @include('admin/shared/input', ['name'=>'vat_number','label'=>__('einvoicing.profile.vat_number'),'value'=>old('vat_number', $customer->vat_number),'optional'=>true])
+                    @include('admin/shared/input', ['name'=>'vat_number','label'=>__('einvoicing.profile.vat_number'),'value'=>old('vat_number', $customer->vat_number),'optional'=>true,'help'=>$customer->vat_number_validated_at ? __('einvoicing.profile.vat_number_validated', ['date' => $customer->vat_number_validated_at->format('d/m/Y')]) : (filled($customer->vat_number) ? __('einvoicing.profile.vat_number_unvalidated') : null)])
                 </div>
                 <div id="admin-fiscal-tax-registration">
                     @include('admin/shared/input', ['name'=>'tax_registration_number','label'=>__('einvoicing.profile.tax_registration_number'),'value'=>old('tax_registration_number', $customer->tax_registration_number),'optional'=>true])

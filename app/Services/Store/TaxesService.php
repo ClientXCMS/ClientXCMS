@@ -121,7 +121,9 @@ class TaxesService
         }
         if (setting('store_vat_rate') === self::VAT_RATE_BY_COMPANY_COUNTRY
             && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)) {
-            $companyCountry = $customer->company_country ?: self::countryFromVatNumber($customer->vat_number);
+            // Only a VIES-confirmed number may drive the rate; the check runs when the profile is saved, never here.
+            $companyCountry = $customer->company_country
+                ?: ($customer->vat_number_validated_at !== null ? self::countryFromVatNumber($customer->vat_number) : null);
             if (filled($companyCountry)) {
                 return $companyCountry;
             }
