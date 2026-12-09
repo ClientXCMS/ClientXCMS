@@ -12,7 +12,7 @@ document.querySelector('#test-connection').addEventListener('click', function (e
         } else{
             document.getElementById('failedTest').classList.remove('hidden');
             response.text().then(function (text) {
-                document.getElementById('failedTest').innerHTML = text;
+                document.getElementById('failedTest').textContent = text;
             })
         }
     }).finally(function () {

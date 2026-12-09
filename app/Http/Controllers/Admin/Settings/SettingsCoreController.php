@@ -117,7 +117,7 @@ class SettingsCoreController extends Controller
         try {
             $request->user('admin')->notify(new MailTested($request->user('admin')));
         } catch (\Exception $exception) {
-            return response($exception->getMessage(), 500);
+            return response($exception->getMessage(), 500, ['Content-Type' => 'text/plain']);
         }
 
         return response('', 204);
