@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Security;
 
+use App\Events\Core\Service\ServiceDelivered;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 /**
@@ -58,5 +60,20 @@ class ServiceDeliverMassActionTest extends TestCase
         $this->assertSame(Service::STATUS_PENDING, $service->status);
         $this->assertSame(0, (int) $service->delivery_attempts);
         $this->assertSame(403, $response->status());
+    }
+
+    public function test_mass_deliver_only_provisions_pending_services(): void
+    {
+        $active = $this->createServiceModel(Customer::factory()->create()->id, Service::STATUS_ACTIVE);
+        $active->type = 'none';
+        $active->save();
+        $attempts = (int) $active->fresh()->delivery_attempts;
+        Event::fake([ServiceDelivered::class]);
+
+        $this->performAdminAction('POST', route('admin.services.mass_action'),
+            ['action' => 'deliver', 'ids' => (string) $active->id], ['admin.manage_services', 'admin.deliver_services']);
+
+        $this->assertSame($attempts, (int) $active->fresh()->delivery_attempts);
+        Event::assertNotDispatched(ServiceDelivered::class);
     }
 }
