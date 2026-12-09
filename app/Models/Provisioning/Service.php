@@ -154,6 +154,11 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     /** Suspension reason stored by services:expire (a translation key, translated on display). */
     const SUSPEND_REASON_EXPIRED = 'client.alerts.suspended_reason_expired';
 
+    /** Suspension reasons stored when the customer is banned or suspended, lifted by its reactivation only. */
+    const SUSPEND_REASON_CUSTOMER_BANNED = 'Customer banned';
+
+    const SUSPEND_REASON_CUSTOMER_SUSPENDED = 'Customer suspended';
+
     const STATUS_CANCELLED = 'cancelled';
 
     const STATUS_PENDING = 'pending';

@@ -23,6 +23,7 @@ use App\Events\Core\Customer\CustomerBanned;
 use App\Events\Core\Customer\CustomerReactivated;
 use App\Events\Core\Customer\CustomerSuspended;
 use App\Models\Admin\Admin;
+use App\Models\Provisioning\Service;
 use App\Notifications\CustomerBlockMail;
 
 trait CanBlocked
@@ -63,7 +64,7 @@ trait CanBlocked
             if ($suspendServices) {
                 $servicesOnlines = $this->services()->where('status', 'active')->get();
                 foreach ($servicesOnlines as $service) {
-                    $service->suspend('Customer banned');
+                    $service->suspend(Service::SUSPEND_REASON_CUSTOMER_BANNED);
                 }
             }
             if ($notify) {
@@ -89,7 +90,7 @@ trait CanBlocked
             if ($suspendServices) {
                 $servicesOnlines = $this->services()->where('status', 'active')->get();
                 foreach ($servicesOnlines as $service) {
-                    $service->suspend('Customer suspended');
+                    $service->suspend(Service::SUSPEND_REASON_CUSTOMER_SUSPENDED);
                 }
             }
             if ($notify) {
@@ -113,7 +114,9 @@ trait CanBlocked
         $this->detachMetadata('suspended_at');
         $this->detachMetadata('suspended_by');
         try {
-            $servicesSuspended = $this->services()->where('status', 'suspended')->get();
+            $servicesSuspended = $this->services()->where('status', 'suspended')
+                ->whereIn('suspend_reason', [Service::SUSPEND_REASON_CUSTOMER_BANNED, Service::SUSPEND_REASON_CUSTOMER_SUSPENDED])
+                ->get();
             foreach ($servicesSuspended as $service) {
                 $service->unsuspend();
             }
