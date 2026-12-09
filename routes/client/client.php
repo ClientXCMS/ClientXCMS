@@ -75,7 +75,7 @@ Route::prefix('/client')->name('front.')->group(function () {
         Route::get('/{email}', [EmailController::class, 'show'])->middleware(['auth', 'verified', 'untrusted.html'])->name('show');
     });
     Route::prefix('/payment-methods')->name('payment-methods.')->group(function () {
-        Route::post('/{gateway}/add', [PaymentMethodController::class, 'add'])->middleware(['auth'])->name('add');
+        Route::post('/{gateway}/add', [PaymentMethodController::class, 'add'])->middleware(['auth', 'throttle:payment-method-add'])->name('add');
         Route::get('/', [PaymentMethodController::class, 'index'])->middleware(['auth'])->name('index');
         Route::post('/default/{paymentMethod}', [PaymentMethodController::class, 'default'])->name('default');
         Route::delete('/{paymentMethod}', [PaymentMethodController::class, 'delete'])->middleware(['auth'])->name('delete');

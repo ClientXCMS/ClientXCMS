@@ -103,7 +103,7 @@ Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function (
         Route::prefix('payment-methods')->name('payment-methods.')->group(function () {
             Route::get('/', [PaymentMethodController::class, 'index'])->name('index');
             Route::get('/gateways', [PaymentMethodController::class, 'gateways'])->name('gateways');
-            Route::post('/{gateway}', [PaymentMethodController::class, 'add'])->name('add');
+            Route::post('/{gateway}', [PaymentMethodController::class, 'add'])->middleware('throttle:payment-method-add')->name('add');
             Route::put('/{source}/default', [PaymentMethodController::class, 'setDefault'])->name('default');
             Route::delete('/{source}', [PaymentMethodController::class, 'delete'])->name('delete');
         });
