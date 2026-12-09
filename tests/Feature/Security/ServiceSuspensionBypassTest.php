@@ -255,4 +255,36 @@ class ServiceSuspensionBypassTest extends TestCase
         $this->assertFalse($service->canRenew());
         $this->assertSame(self::STAFF_REASON, $service->suspendReasonLabel());
     }
+
+    public function test_the_renew_action_keeps_a_staff_suspension_in_every_locale_and_still_renews_an_expired_service(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $customer = $this->createCustomerModel();
+        $staff = $this->suspendedByStaff($customer, ['expires_at' => now()->addDays(3)]);
+        $expired = $this->suspendedByStaff($customer, [
+            'expires_at' => now()->subDay(),
+            'suspend_reason' => trans(Service::SUSPEND_REASON_EXPIRED, [], 'fr'),
+        ]);
+        $this->assertNotSame(Service::SUSPEND_REASON_EXPIRED, $expired->suspend_reason);
+
+        foreach (['en', 'fr', 'es'] as $locale) {
+            app()->setLocale($locale);
+            $this->actingAs($customer)
+                ->get(route('front.services.renew', ['service' => $staff->uuid, 'gateway' => 'balance']))
+                ->assertRedirect(route('front.services.show', ['service' => $staff->uuid]))
+                ->assertSessionHas('error');
+            $this->actingAs($customer)
+                ->post(route('front.services.billing', ['service' => $staff->uuid]), ['billing' => 'monthly', 'gateway' => 'balance', 'pay' => 1])
+                ->assertRedirect(route('front.services.show', ['service' => $staff->uuid]));
+        }
+        app()->setLocale('en');
+
+        $this->assertSame(0, InvoiceItem::where('type', 'renewal')->where('related_id', $staff->id)->count());
+        $this->assertSame(Service::STATUS_SUSPENDED, $staff->fresh()->status);
+        $this->assertSame(self::STAFF_REASON, $staff->fresh()->suspend_reason);
+
+        $this->actingAs($customer)
+            ->get(route('front.services.renew', ['service' => $expired->uuid, 'gateway' => 'balance']));
+        $this->assertSame(1, InvoiceItem::where('type', 'renewal')->where('related_id', $expired->id)->count());
+    }
 }
