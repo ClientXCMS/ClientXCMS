@@ -64,7 +64,8 @@ class AuthorizeApplicationApi
                 : [Permission::MANAGE_SERVICES],
             'tickets' => match ($action) {
                 'index', 'show' => [Permission::MANAGE_TICKETS],
-                'close', 'reopen' => [Permission::CLOSE_TICKETS, Permission::MANAGE_TICKETS],
+                'close', 'delete' => [Permission::CLOSE_TICKETS],
+                'reopen' => [Permission::CLOSE_TICKETS, Permission::MANAGE_TICKETS],
                 default => [Permission::MANAGE_TICKETS],
             },
             'departments' => [Permission::MANAGE_DEPARTMENTS],
