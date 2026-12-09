@@ -109,6 +109,34 @@ class TaxesServiceTest extends TestCase
         $this->assertEquals(20, TaxesService::getVatPercent(null, $customer));
     }
 
+    public function test_company_country_is_deduced_from_the_vat_number(): void
+    {
+        $customer = $this->companyCustomer(TaxesService::VAT_RATE_BY_COMPANY_COUNTRY);
+        $customer->company_country = null;
+        $customer->vat_number = 'DE123456789';
+
+        $this->assertEquals(19, TaxesService::getVatPercent(null, $customer));
+    }
+
+    public function test_chosen_company_country_wins_over_the_vat_number(): void
+    {
+        $customer = $this->companyCustomer(TaxesService::VAT_RATE_BY_COMPANY_COUNTRY);
+        $customer->company_country = 'BE';
+        $customer->vat_number = 'DE123456789';
+
+        $this->assertEquals(21, TaxesService::getVatPercent(null, $customer));
+    }
+
+    public function test_country_from_vat_number(): void
+    {
+        $this->assertSame('DE', TaxesService::countryFromVatNumber('de 123 456 789'));
+        $this->assertSame('GR', TaxesService::countryFromVatNumber('EL123456789'));
+        $this->assertSame('GB', TaxesService::countryFromVatNumber('XI123456789'));
+        $this->assertNull(TaxesService::countryFromVatNumber('CHE-123.456.789'));
+        $this->assertNull(TaxesService::countryFromVatNumber('123456789'));
+        $this->assertNull(TaxesService::countryFromVatNumber(null));
+    }
+
     public function test_customer_vat_metadata_wins_over_company_country(): void
     {
         $customer = $this->companyCustomer(TaxesService::VAT_RATE_BY_COMPANY_COUNTRY);

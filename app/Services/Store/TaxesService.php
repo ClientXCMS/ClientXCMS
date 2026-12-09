@@ -120,12 +120,25 @@ class TaxesService
             return runtime_env('STORE_VAT_COUNTRY') ?: 'FR';
         }
         if (setting('store_vat_rate') === self::VAT_RATE_BY_COMPANY_COUNTRY
-            && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)
-            && filled($customer->company_country)) {
-            return $customer->company_country;
+            && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)) {
+            $companyCountry = $customer->company_country ?: self::countryFromVatNumber($customer->vat_number);
+            if (filled($companyCountry)) {
+                return $companyCountry;
+            }
         }
 
         return $customer->country ?: 'FR';
+    }
+
+    /**
+     * An EU VAT number starts with its country code; Greece uses EL and Northern Ireland XI.
+     */
+    public static function countryFromVatNumber(?string $vatNumber): ?string
+    {
+        $prefix = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $vatNumber), 0, 2));
+        $prefix = ['EL' => 'GR', 'XI' => 'GB'][$prefix] ?? $prefix;
+
+        return array_key_exists($prefix, self::arrayVatPercents()) ? $prefix : null;
     }
 
     public static function arrayVatPercents(): array

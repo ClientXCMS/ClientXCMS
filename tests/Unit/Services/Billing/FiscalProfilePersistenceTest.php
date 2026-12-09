@@ -96,6 +96,20 @@ class FiscalProfilePersistenceTest extends TestCase
         $this->assertNull($customer->company_country);
     }
 
+    public function test_company_country_is_filled_from_the_vat_number_only_when_left_empty(): void
+    {
+        $input = [
+            'customer_type' => 'business', 'legal_name' => 'Example SPRL', 'vat_number' => 'BE0123456789',
+            'address' => '1 rue du Test', 'zipcode' => '75001', 'city' => 'Paris', 'region' => 'Île-de-France',
+            'country' => 'FR', 'siren' => '123456789',
+        ];
+        $customer = (new FiscalProfileService)->update(Customer::create(), $input);
+        $this->assertSame('BE', $customer->company_country);
+
+        $customer = (new FiscalProfileService)->update($customer, ['company_country' => 'LU'] + $input);
+        $this->assertSame('LU', $customer->company_country);
+    }
+
     public function test_additional_billing_details_are_frozen_in_the_snapshot(): void
     {
         $customer = Customer::create(['billing_details' => 'Purchase order 42']);

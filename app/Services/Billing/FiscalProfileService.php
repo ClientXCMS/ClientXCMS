@@ -102,6 +102,9 @@ class FiscalProfileService
         } elseif ($data['tax_subject_status'] === Customer::TAX_STATUS_NON_TAXABLE) {
             $data['vat_number'] = null;
         }
+        if ($data['customer_type'] !== Customer::TYPE_INDIVIDUAL && blank($data['company_country'] ?? null)) {
+            $data['company_country'] = TaxesService::countryFromVatNumber($data['vat_number'] ?? null);
+        }
         if ($data['customer_type'] !== Customer::TYPE_INDIVIDUAL && $country !== 'FR') {
             $data['siren'] = null;
             $data['siret'] = null;
