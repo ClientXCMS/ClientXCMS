@@ -36,7 +36,7 @@ use App\Services\Billing\InvoiceFilterService;
 use App\Services\InvoiceExporterService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 use Spatie\QueryBuilder\QueryBuilder;
@@ -221,13 +221,10 @@ class CustomerController extends AbstractCrudController
     public function update(UpdateCustomerRequest $request, Customer $customer)
     {
         $this->checkPermission('update', $customer);
-        $data = $request->validated();
-        if ($request->has('password') && $request->password != '') {
-            $data['password'] = Hash::make($request->password);
-        } else {
-            unset($data['password']);
+        $customer->update(Arr::except($request->validated(), 'password'));
+        if ($request->filled('password')) {
+            $customer->changePassword($request->password);
         }
-        $customer->update($data);
 
         return $this->updateRedirect($customer);
     }

@@ -102,10 +102,7 @@ class ProfileController extends \App\Http\Controllers\Controller
 
     public function password(ProfilePasswordRequest $request)
     {
-        $request->user('web')->update(['password' => $request->password]);
-        // Remember-me cookies of other devices stop working.
-        $request->user('web')->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
-        $request->user('web')->revokeTrustAfterPasswordChange();
+        $request->user('web')->changePassword($request->password);
         try {
             \Auth::guard('web')->logoutOtherDevices($request->password);
         } catch (AuthenticationException $e) {

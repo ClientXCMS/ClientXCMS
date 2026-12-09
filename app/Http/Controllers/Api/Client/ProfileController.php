@@ -30,7 +30,6 @@ use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
 /**
@@ -252,11 +251,7 @@ class ProfileController extends Controller
             'password' => ['required', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
         ]);
 
-        $currentTokenId = $request->user()->currentAccessToken()?->id;
-        $request->user()->update(['password' => Hash::make($request->password)]);
-        $request->user()->tokens()
-            ->when($currentTokenId, fn ($q) => $q->where('id', '!=', $currentTokenId))
-            ->delete();
+        $request->user()->changePassword($request->password, $request->user()->currentAccessToken()?->id);
 
         return response()->json([
             'message' => __('client.profile.changepassword'),

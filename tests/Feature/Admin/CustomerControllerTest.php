@@ -417,4 +417,41 @@ class CustomerControllerTest extends TestCase
         $response->assertSessionHas('success');
         $this->assertEquals(0, $customer->fresh()->twoFactorEnabled());
     }
+
+    private function customerPayload(Customer $customer, array $overrides = []): array
+    {
+        return array_merge([
+            'id' => $customer->id, 'firstname' => 'Martin', 'lastname' => 'Test', 'email' => $customer->email,
+            'zipcode' => '59100', 'region' => 'Test', 'country' => 'FR', 'city' => 'Test', 'address' => 'Test',
+        ], $overrides);
+    }
+
+    public function test_admin_customer_password_change_revokes_api_tokens_and_trusted_devices(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->createToken('client-api', ['client-api']);
+        $customer->trustTwoFactorIp('192.0.2.10');
+
+        $this->performAdminAction('PUT', self::API_URL.'/'.$customer->id, $this->customerPayload($customer, ['password' => 'Changed-Passw0rd-2026!']))
+            ->assertRedirect();
+
+        $fresh = $customer->fresh();
+        $this->assertTrue(Hash::check('Changed-Passw0rd-2026!', $fresh->password));
+        $this->assertSame(0, $fresh->tokens()->count());
+        $this->assertSame([], $fresh->twoFactorTrustedIps());
+    }
+
+    public function test_admin_customer_update_without_password_keeps_api_tokens_and_trusted_devices(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->createToken('client-api', ['client-api']);
+        $customer->trustTwoFactorIp('192.0.2.10');
+
+        $this->performAdminAction('PUT', self::API_URL.'/'.$customer->id, $this->customerPayload($customer))->assertRedirect();
+
+        $fresh = $customer->fresh();
+        $this->assertSame('Martin', $fresh->firstname);
+        $this->assertSame(1, $fresh->tokens()->count());
+        $this->assertCount(1, $fresh->twoFactorTrustedIps());
+    }
 }

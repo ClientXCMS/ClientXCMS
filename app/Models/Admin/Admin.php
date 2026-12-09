@@ -24,6 +24,7 @@ use App\Mail\Auth\ResetPasswordEmail;
 use App\Mail\MailTested;
 use App\Models\Account\Customer;
 use App\Models\Traits\CanUse2FA;
+use App\Models\Traits\ChangesPassword;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use Illuminate\Contracts\Notifications\Dispatcher;
@@ -122,7 +123,7 @@ class Admin extends Authenticatable implements NotifiablePlaceholderInterface
 
     public const LAYOUT_VERTICAL = 'vertical';
 
-    use CanUse2FA, HasApiTokens, HasFactory, HasMetadata, Loggable, Notifiable, softDeletes;
+    use CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, Loggable, Notifiable, softDeletes;
 
     protected static function booted(): void
     {

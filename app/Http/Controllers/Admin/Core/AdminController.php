@@ -77,11 +77,7 @@ class AdminController extends AbstractCrudController
         $this->checkPermission('update', $staff);
         $this->ensureCanManageStaff($staff);
         $validated = $request->validated();
-        if ($request->password != null) {
-            $validated['password'] = \Hash::make($request->password);
-        } else {
-            unset($validated['password']);
-        }
+        unset($validated['password']);
         if ($role = Role::find($request->role_id)) {
             if (! $this->canAssignRole($role)) {
                 return back()->with('error', __('admin.roles.error_update'));
@@ -92,6 +88,9 @@ class AdminController extends AbstractCrudController
             $validated['expires_at'] = null;
         }
         $staff->update($validated);
+        if ($request->password != null) {
+            $staff->changePassword($request->password);
+        }
 
         return $this->updateRedirect($staff);
     }
@@ -315,11 +314,7 @@ class AdminController extends AbstractCrudController
 
         $request->validate($rules);
 
-        $admin->update([
-            'password' => \Hash::make($request->password),
-            'remember_token' => \Str::random(60),
-        ]);
-        $admin->revokeTrustAfterPasswordChange();
+        $admin->changePassword($request->password);
         try {
             \Auth::guard('admin')->logoutOtherDevices($request->password);
         } catch (\Illuminate\Auth\AuthenticationException $e) {

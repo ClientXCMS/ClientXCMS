@@ -186,10 +186,12 @@ trait CanUse2FA
     }
 
     // A password change or reset is what a compromised user does: trusted devices and API tokens could be the attacker's.
-    public function revokeTrustAfterPasswordChange(): void
+    public function revokeTrustAfterPasswordChange(?int $keepTokenId = null): void
     {
         $this->revokeAllTwoFactorTrust();
-        $this->tokens()->delete();
+        $this->tokens()
+            ->when($keepTokenId, fn ($query) => $query->where('id', '!=', $keepTokenId))
+            ->delete();
     }
 
     public function trustTwoFactorIp(?string $ip, ?string $userAgent = null): void

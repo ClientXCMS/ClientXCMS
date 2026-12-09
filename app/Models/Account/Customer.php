@@ -32,6 +32,7 @@ use App\Models\Helpdesk\SupportTicket;
 use App\Models\Provisioning\Service;
 use App\Models\Traits\CanBlocked;
 use App\Models\Traits\CanUse2FA;
+use App\Models\Traits\ChangesPassword;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HasPaymentMethods;
 use App\Models\Traits\Loggable;
@@ -163,7 +164,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public const TAX_STATUS_VAT_LIABLE = 'vat_liable';
 
-    use CanBlocked, CanUse2FA, HasApiTokens, HasFactory, HasMetadata, HasPaymentMethods, Loggable, MustVerifyEmail, Notifiable, PasskeyAuthenticatable, softDeletes;
+    use CanBlocked, CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, HasPaymentMethods, Loggable, MustVerifyEmail, Notifiable, PasskeyAuthenticatable, softDeletes;
 
     /**
      * The attributes that are mass assignable.
