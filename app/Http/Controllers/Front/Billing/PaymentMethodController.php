@@ -138,8 +138,9 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
         $source = $request->get('paymentmethod', '');
         try {
-            $source = $invoice->customer->getSourceById($source);
-            $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
+            // Resolved on the signed-in customer, as at checkout: a sub-user never spends the owner's saved means.
+            $source = auth('web')->user()->getSourceById($source);
+            $result = auth('web')->user()->payInvoiceWithPaymentMethod($invoice, $source);
             if ($result->success) {
                 $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
 
