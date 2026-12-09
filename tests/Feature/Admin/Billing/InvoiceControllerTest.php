@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin\Billing;
 
 use App\Abstracts\PaymentMethodSourceDTO;
+use App\Mail\Invoice\InvoiceCreatedEmail;
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use App\Models\Billing\CustomItem;
@@ -10,6 +11,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 
 class InvoiceControllerTest extends \Tests\TestCase
 {
@@ -156,13 +158,53 @@ class InvoiceControllerTest extends \Tests\TestCase
 
     public function test_admin_can_notify_invoice(): void
     {
+        Notification::fake();
+        $this->seed(\Database\Seeders\AdminSeeder::class);
+        $admin = Admin::first();
+        $customer = Customer::factory()->create();
+        $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PENDING]);
+
+        $response = $this->actingAs($admin, 'admin')->post(route('admin.invoices.notify', ['invoice' => $invoice->id]));
+        $response->assertStatus(302)->assertSessionHas('success');
+        Notification::assertSentTo($customer, InvoiceCreatedEmail::class);
+    }
+
+    private function notifyAs(array $permissions): Customer
+    {
+        Notification::fake();
+        $customer = Customer::factory()->create();
+        $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PENDING]);
+        $this->performAdminAction('POST', route('admin.invoices.notify', ['invoice' => $invoice->id]), [], $permissions);
+
+        return $customer;
+    }
+
+    public function test_notify_invoice_needs_the_manage_permission(): void
+    {
+        $this->notifyAs(['admin.show_invoices']);
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_notify_invoice_with_the_manage_permission_sends_the_email(): void
+    {
+        $customer = $this->notifyAs(['admin.manage_invoices']);
+
+        Notification::assertSentTo($customer, InvoiceCreatedEmail::class);
+    }
+
+    public function test_notify_invoice_by_get_does_not_send_the_email(): void
+    {
+        Notification::fake();
         $this->seed(\Database\Seeders\AdminSeeder::class);
         $admin = Admin::first();
         $customer = Customer::factory()->create();
         $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PENDING]);
 
         $response = $this->actingAs($admin, 'admin')->get(route('admin.invoices.notify', ['invoice' => $invoice->id]));
-        $response->assertStatus(302)->assertSessionHas('success');
+
+        Notification::assertNothingSent();
+        $this->assertContains($response->status(), [404, 405]);
     }
 
     public function test_admin_can_validate_invoice(): void

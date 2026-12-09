@@ -477,7 +477,7 @@ class InvoiceController extends AbstractCrudController
 
     public function notify(Invoice $invoice)
     {
-        $this->checkPermission('show');
+        $this->checkPermission('update');
         $invoice->notifyCustomer();
 
         return back()->with('success', __('admin.invoices.notified'));

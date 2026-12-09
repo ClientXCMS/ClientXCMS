@@ -300,11 +300,22 @@ class CustomerControllerTest extends TestCase
         $id = $customer->id;
         Notification::fake();
 
-        $response = $this->performAdminAction('get', route('admin.customers.send_password', ['customer' => $id], false));
-        // send_password kept GET intentionally; not part of CSRF migration batch.
+        $response = $this->performAdminAction('post', route('admin.customers.send_password', ['customer' => $id], false));
         $response->assertStatus(302);
         $response->assertSessionHas('success');
         Notification::assertSentTo($customer, ResetPasswordEmail::class);
+    }
+
+    public function test_admin_customer_send_forgot_password_by_get_does_not_send_the_email(): void
+    {
+        $customer = Customer::factory()->create();
+        Notification::fake();
+
+        $response = $this->performAdminAction('get', route('admin.customers.send_password', ['customer' => $customer->id], false));
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $customer->email]);
+        $this->assertContains($response->status(), [404, 405]);
     }
 
     public function test_admin_customer_autologin()

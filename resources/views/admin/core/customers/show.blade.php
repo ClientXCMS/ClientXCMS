@@ -119,10 +119,12 @@
                                             </button>
                                         </form>
                                     @endif
-                                    <a class="flex items-center gap-x-3.5 py-2 px-3 rounded-lg text-sm text-gray-800 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-gray-700"
-                                        href="{{ route($routePath . '.send_password', ['customer' => $item]) }}">
-                                        <i class="bi bi-key"></i>{{ __($translatePrefix . '.show.send_password') }}
-                                    </a>
+                                    <form method="POST" action="{{ route($routePath . '.send_password', ['customer' => $item]) }}" class="contents">
+                                        @csrf
+                                        <button type="submit" class="w-full flex items-center gap-x-3.5 py-2 px-3 rounded-lg text-sm text-gray-800 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-gray-700 text-left">
+                                            <i class="bi bi-key"></i>{{ __($translatePrefix . '.show.send_password') }}
+                                        </button>
+                                    </form>
                                 </div>
                                 <div class="p-1 space-y-0.5">
                                     <span
