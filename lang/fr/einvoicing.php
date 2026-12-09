@@ -18,7 +18,7 @@ return [
     'vat_number' => 'Numéro de TVA',
     'tax_registration_number' => 'Identifiant fiscal local',
     'company_country' => 'Pays de l’entreprise',
-    'company_country_help' => 'Pays dont la TVA s’applique lorsque ce mode est activé. Laissez vide pour utiliser le pays du compte.',
+    'company_country_help' => 'Pays dont la TVA s’applique lorsque ce mode est activé. Laissez vide pour le déduire du numéro de TVA, ou à défaut utiliser le pays du compte.',
     'tax_subject_status' => 'Situation fiscale de l’association',
     'tax_subject_status_help' => 'Cette information détermine si la transaction relève de la facturation électronique ou de l’e-reporting.',
     'tax_status_unknown' => 'Je ne sais pas encore',
