@@ -46,4 +46,17 @@ class ServiceDeliverMassActionTest extends TestCase
             ['action' => 'disable_suspension', 'ids' => (string) $service->id], ['admin.manage_services']);
         $this->assertTrue((bool) $service->fresh()->getMetadata('disable_suspension'));
     }
+
+    public function test_mass_deliver_without_the_delivery_permission_leaves_the_service_untouched(): void
+    {
+        $service = $this->pendingService();
+
+        $response = $this->performAdminAction('POST', route('admin.services.mass_action'),
+            ['action' => 'deliver', 'ids' => (string) $service->id], ['admin.manage_services']);
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_PENDING, $service->status);
+        $this->assertSame(0, (int) $service->delivery_attempts);
+        $this->assertSame(403, $response->status());
+    }
 }
