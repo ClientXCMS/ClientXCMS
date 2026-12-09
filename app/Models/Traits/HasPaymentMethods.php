@@ -68,6 +68,9 @@ trait HasPaymentMethods
 
     public function payInvoiceWithPaymentMethod(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO)
     {
+        if (! $invoice->canPay()) {
+            throw new WrongPaymentException(__('client.invoices.invoice_not_payable'));
+        }
         $gateway = Gateway::getAvailable()->where('uuid', $sourceDTO->gateway_uuid)->first();
 
         if ($gateway === null) {
