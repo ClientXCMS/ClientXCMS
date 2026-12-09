@@ -402,6 +402,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'import' => 'Importer un service',
         'new' => 'Créer un nouveau service',
         'created' => 'Le service a été créé avec succès',
+        'created_pending' => 'Le service a été créé. Il reste en attente jusqu\'à sa livraison par un membre de l\'équipe autorisé à livrer les services.',
       ],
       'show' => [
         'customerbtn' => 'Fiche client',

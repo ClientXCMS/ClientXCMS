@@ -583,9 +583,13 @@ class ServiceController extends AbstractCrudController
     private function createNew(StoreServiceRequest $request, Service $service)
     {
         $this->checkPermission('create');
+        // Provisioning has its own permission, like the delivery route: without it the service stays pending.
+        $canDeliver = staff_has_permission('admin.deliver_services');
         $service->attachMetadata('service_created_by', auth('admin')->id());
         $service->attachMetadata('service_created_at', now());
-        $service->attachMetadata('must_created_manually', '1');
+        if ($canDeliver) {
+            $service->attachMetadata('must_created_manually', '1');
+        }
         $service->save();
         if ($service->product_id != null) {
             Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service');
@@ -603,8 +607,8 @@ class ServiceController extends AbstractCrudController
 
             /** @var ServiceStateChangeDTO $result */
             try {
-                $result = $service->deliver();
-                if ($result->success) {
+                $result = $canDeliver ? $service->deliver() : null;
+                if ($result?->success) {
                     $service->delivery_errors = null;
                     $service->status = Service::STATUS_ACTIVE;
                     $service->save();
@@ -616,7 +620,7 @@ class ServiceController extends AbstractCrudController
             }
         }
 
-        return $this->storeRedirect($service)->with('success', __('provisioning.admin.services.create.created'));
+        return $this->storeRedirect($service)->with('success', __($canDeliver ? 'provisioning.admin.services.create.created' : 'provisioning.admin.services.create.created_pending'));
     }
 
     protected function queryIndex(): LengthAwarePaginator

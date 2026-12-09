@@ -297,6 +297,45 @@ class ServiceControllerTest extends TestCase
         ]);
     }
 
+    private function storeToCreate(array $permissions): array
+    {
+        $customer = $this->createCustomerModel();
+        $response = $this->performAdminAction('POST', self::API_URL, [
+            'name' => 'Manual service',
+            'customer_id' => $customer->id,
+            'type' => 'none',
+            'currency' => 'USD',
+            'product_id' => 'none',
+            'server_id' => 'none',
+            'billing' => 'monthly',
+            'create' => true,
+            'pricing' => ['monthly' => ['price' => 10, 'setup' => 0]],
+        ], $permissions);
+
+        return [$response, \App\Models\Provisioning\Service::where('customer_id', $customer->id)->first()];
+    }
+
+    public function test_admin_service_store_to_create_without_the_delivery_permission_leaves_it_pending(): void
+    {
+        [$response, $service] = $this->storeToCreate(['admin.manage_services']);
+
+        $this->assertNotNull($service);
+        $this->assertNull($service->getMetadata('must_created_manually'));
+        $this->artisan('invoices:delivery');
+        $this->assertSame(\App\Models\Provisioning\Service::STATUS_PENDING, $service->fresh()->status);
+        $response->assertRedirect()->assertSessionHas('success', __('provisioning.admin.services.create.created_pending'));
+    }
+
+    public function test_admin_service_store_to_create_is_provisioned_with_the_delivery_permission(): void
+    {
+        [$response, $service] = $this->storeToCreate(['admin.manage_services', 'admin.deliver_services']);
+
+        $response->assertSessionHas('success', __('provisioning.admin.services.create.created'));
+        $this->assertNotNull($service);
+        $this->artisan('invoices:delivery');
+        $this->assertSame(\App\Models\Provisioning\Service::STATUS_ACTIVE, $service->fresh()->status);
+    }
+
     public function test_admin_service_store_with_product(): void
     {
         $this->seed(AdminSeeder::class);
