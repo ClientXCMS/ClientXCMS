@@ -85,6 +85,25 @@ class RuntimeEnvironmentTest extends TestCase
         $this->assertSame('argon', config('hashing.driver'));
     }
 
+    public function test_env_literals_imported_from_env_file_read_like_env(): void
+    {
+        Setting::whereIn('name', ['env_mail_username', 'env_mail_encryption', 'env_mail_password', 'env_mail_from_name', 'env_paypal_sandbox', 'env_mollie_test_mode', 'env_sumup_merchant_code'])->delete();
+        config(['mail.mailers.smtp.username' => null, 'mail.mailers.smtp.encryption' => null]);
+        $path = $this->writeEnvFile("MAIL_USERNAME=null\nMAIL_ENCRYPTION=(NULL)\nMAIL_PASSWORD=empty\nMAIL_FROM_NAME=(empty)\nPAYPAL_SANDBOX=(true)\nMOLLIE_TEST_MODE=(false)\nSUMUP_MERCHANT_CODE=MC123\n");
+
+        $imported = RuntimeEnvironment::importFromEnvFile($path);
+        RuntimeEnvironment::applyToConfig();
+
+        $this->assertEqualsCanonicalizing(['PAYPAL_SANDBOX', 'MOLLIE_TEST_MODE', 'SUMUP_MERCHANT_CODE'], $imported);
+        $this->assertNull(config('mail.mailers.smtp.username'));
+        $this->assertNull(config('mail.mailers.smtp.encryption'));
+        $this->assertDatabaseMissing('settings', ['name' => 'env_mail_password']);
+        $this->assertDatabaseMissing('settings', ['name' => 'env_mail_from_name']);
+        $this->assertDatabaseHas('settings', ['name' => 'env_paypal_sandbox', 'value' => 'true']);
+        $this->assertDatabaseHas('settings', ['name' => 'env_mollie_test_mode', 'value' => 'false']);
+        $this->assertDatabaseHas('settings', ['name' => 'env_sumup_merchant_code', 'value' => 'MC123']);
+    }
+
     public function test_flag_parses_strings_and_booleans(): void
     {
         RuntimeEnvironment::put(['MOLLIE_TEST_MODE' => 'false', 'PAYPAL_SANDBOX' => true]);

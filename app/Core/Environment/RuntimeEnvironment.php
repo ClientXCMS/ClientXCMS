@@ -194,6 +194,13 @@ class RuntimeEnvironment
         foreach (array_keys(self::MANAGED_KEYS) as $key) {
             $value = $values[$key] ?? null;
             $name = self::settingName($key);
+            // Dotenv::parse() keeps the env() literals as text, read them the way env() does.
+            $value = match (strtolower($value ?? '')) {
+                '(true)' => 'true',
+                '(false)' => 'false',
+                'null', '(null)', 'empty', '(empty)' => '',
+                default => $value,
+            };
             if ($value === null || $value === '' || Setting::where('name', $name)->exists()) {
                 continue;
             }
