@@ -152,12 +152,21 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->assertTrue($this->user->fresh()->twoFactorEmailOnNewIpEnabled());
     }
 
+    public function test_recovery_codes_require_a_recent_password_confirmation()
+    {
+        $this->user->twoFactorEnable('SOMESECRET2FAKEY');
+
+        $this->withSession(['2fa_verified_web' => true])
+            ->get(route('front.profile.2fa_codes'))
+            ->assertRedirect(route('password.confirm'));
+    }
+
     public function test_downloads_recovery_codes()
     {
         $this->user->attachMetadata('2fa_verified', true);
         $codes = $this->user->twoFactorRecoveryCodes();
 
-        $response = $this->get(route('front.profile.2fa_codes'));
+        $response = $this->withSession(['auth.password_confirmed_at' => time()])->get(route('front.profile.2fa_codes'));
 
         $response->assertStatus(200);
         $response->assertHeader('Content-Disposition', 'attachment; filename=2fa_recovery_codes_'.\Str::slug(config('app.name')).'.txt');

@@ -66,7 +66,9 @@ Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function (
             Route::put('/password', [ProfileController::class, 'password'])->name('password');
             Route::get('/2fa/setup', [ProfileController::class, 'setup2fa'])->name('2fa.setup');
             Route::post('/2fa', [ProfileController::class, 'toggle2fa'])->name('2fa');
-            Route::get('/2fa/recovery-codes', [ProfileController::class, 'recoveryCodes'])->name('2fa.recovery-codes');
+            Route::middleware('throttle:6,1,api-2fa-recovery-codes')
+                ->post('/2fa/recovery-codes', [ProfileController::class, 'recoveryCodes'])
+                ->name('2fa.recovery-codes');
             Route::post('/security-question', [ProfileController::class, 'saveSecurityQuestion'])->name('security-question');
             Route::delete('/', [ProfileController::class, 'deleteAccount'])->name('delete');
         });

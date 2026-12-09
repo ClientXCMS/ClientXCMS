@@ -36,4 +36,28 @@ class AdminProfileTwoFactorTest extends TestCase
         $this->assertEmpty($admin->fresh()->twoFactorTrustedIps());
         $this->assertTrue($admin->fresh()->twoFactorEmailOnNewIpEnabled());
     }
+
+    public function test_recovery_codes_require_a_recent_password_confirmation(): void
+    {
+        $admin = Admin::factory()->create();
+        $admin->twoFactorEnable('SOMESECRET2FAKEY');
+
+        $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => true])
+            ->get(route('admin.profile.2fa_codes'))
+            ->assertRedirect(route('admin.password.confirm'));
+    }
+
+    public function test_recovery_codes_are_downloaded_after_a_password_confirmation(): void
+    {
+        $admin = Admin::factory()->create();
+        $admin->twoFactorEnable('SOMESECRET2FAKEY');
+        $code = $admin->twoFactorRecoveryCodes()[0];
+
+        $response = $this->actingAs($admin, 'admin')
+            ->withSession(['2fa_verified_admin' => true, RequireAdminPassword::SESSION_KEY => time()])
+            ->get(route('admin.profile.2fa_codes'));
+
+        $response->assertOk();
+        $this->assertStringContainsString($code, $response->streamedContent());
+    }
 }

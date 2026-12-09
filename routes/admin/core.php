@@ -36,7 +36,7 @@ Route::post('/profile/2fa', [AdminController::class, 'save2fa'])->name('profile.
 Route::post('/profile/2fa/options', [AdminController::class, 'save2faOptions'])->name('profile.2fa_options')->middleware('password.confirm.admin');
 Route::post('/profile/2fa/trusted/revoke', [AdminController::class, 'revokeTrustedDevice'])->name('profile.2fa_trusted_revoke');
 Route::post('/profile/2fa/trusted/revoke-all', [AdminController::class, 'revokeAllTrustedDevices'])->name('profile.2fa_trusted_revoke_all');
-Route::get('/profile/download-codes', [AdminController::class, 'downloadCodes'])->name('profile.2fa_codes');
+Route::get('/profile/download-codes', [AdminController::class, 'downloadCodes'])->name('profile.2fa_codes')->middleware('password.confirm.admin');
 Route::put('/profile/password', [AdminController::class, 'updatePassword'])->name('profile.password');
 Route::post('/profile/security-question', [AdminController::class, 'saveSecurityQuestion'])->name('profile.security_question');
 Route::post('/profile/avatar', [AdminController::class, 'uploadOwnAvatar'])->name('profile.avatar.upload');

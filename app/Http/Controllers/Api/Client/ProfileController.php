@@ -379,11 +379,21 @@ class ProfileController extends Controller
     }
 
     /**
-     * @OA\Get(
+     * @OA\Post(
      *     path="/client/profile/2fa/recovery-codes",
      *     summary="Get 2FA recovery codes",
      *     tags={"Customer Profile"},
      *     security={{"bearerAuth": {}}},
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(
+     *             required={"code"},
+     *
+     *             @OA\Property(property="code", type="string", description="Current 2FA code", example="123456")
+     *         )
+     *     ),
      *
      *     @OA\Response(
      *         response=200,
@@ -405,6 +415,11 @@ class ProfileController extends Controller
                 'error' => __('client.profile.2fa.not_enabled'),
             ], 400);
         }
+
+        // Recovery codes stand in for the second factor, so reading them takes a current code, not the token alone.
+        $request->validate([
+            'code' => ['required', 'string', 'size:6', new Valid2FACodeRule($customer->twoFactorSecret())],
+        ]);
 
         ActionLog::log(ActionLog::TWO_FACTOR_RECOVERY_CODES_GENERATED, Customer::class, $customer->id, null, $customer->id);
 

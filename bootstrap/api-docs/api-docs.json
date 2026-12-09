@@ -1457,12 +1457,32 @@
             }
         },
         "/client/profile/2fa/recovery-codes": {
-            "get": {
+            "post": {
                 "tags": [
                     "Customer Profile"
                 ],
                 "summary": "Get 2FA recovery codes",
                 "operationId": "bef337b2e034797a819a712097c9f26e",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "code"
+                                ],
+                                "properties": {
+                                    "code": {
+                                        "description": "Current 2FA code",
+                                        "type": "string",
+                                        "example": "123456"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "description": "Recovery codes",
