@@ -302,4 +302,49 @@ class AuthControllerTest extends TestCase
 
         $response->assertForbidden();
     }
+
+    private function registrationPayload(string $email): array
+    {
+        return [
+            'email' => $email, 'password' => 'Password123!', 'password_confirmation' => 'Password123!', 'firstname' => 'John',
+            'lastname' => 'Doe', 'country' => 'FR', 'address' => '123 Main St', 'city' => 'Anytown', 'zipcode' => '85000',
+            'phone' => '0612345678', 'region' => 'Test',
+        ];
+    }
+
+    public function test_customer_registration_refuses_a_banned_domain_behind_a_quoted_local_part(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        $this->postJson('/api/client/auth/register', $this->registrationPayload('"a@b"@banned.example'))->assertForbidden();
+
+        $this->assertFalse(Customer::where('email', '"a@b"@banned.example')->exists());
+    }
+
+    public function test_customer_can_register_with_a_quoted_local_part_on_an_allowed_domain(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        $this->postJson('/api/client/auth/register', $this->registrationPayload('"a@b"@allowed.example'))->assertCreated();
+
+        $this->assertTrue(Customer::where('email', '"a@b"@allowed.example')->exists());
+    }
+
+    public function test_customer_registration_rejects_an_email_domain_that_is_not_a_host_name(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        foreach (['a@(x)banned.example', 'a@[banned.example]'] as $email) {
+            $this->postJson('/api/client/auth/register', $this->registrationPayload($email))->assertJsonValidationErrors('email');
+
+            $this->assertFalse(Customer::where('email', $email)->exists());
+        }
+    }
+
+    public function test_customer_can_register_with_an_address_literal_domain(): void
+    {
+        $this->postJson('/api/client/auth/register', $this->registrationPayload('a@[192.0.2.1]'))->assertCreated();
+
+        $this->assertTrue(Customer::where('email', 'a@[192.0.2.1]')->exists());
+    }
 }

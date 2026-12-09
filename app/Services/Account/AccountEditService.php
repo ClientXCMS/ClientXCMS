@@ -23,6 +23,7 @@ use App\Helpers\Countries;
 use App\Rules\PhoneRule;
 use App\Rules\ZipCode;
 use App\Services\Core\LocaleService;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
@@ -68,6 +69,9 @@ class AccountEditService
                     if (str_contains($value, '+') && ! setting('allow_plus_in_email', false)) {
                         $fail('The :attribute must not contain the character "+".');
                     }
+                    if (! self::isHostDomain(Str::afterLast($value, '@'))) {
+                        $fail('validation.email')->translate();
+                    }
                 },
             ];
         }
@@ -78,13 +82,23 @@ class AccountEditService
         return $rules;
     }
 
-    // Security: compare in lower case, "X@BANNED.COM" used to get through the domain ban.
+    // Compared in lower case, and the domain is read after the last "@": a quoted local part may contain one.
     public static function isBannedEmail(?string $email): bool
     {
         $bannedEmails = collect(explode(',', (string) setting('banned_emails', '')))->map(fn ($banned) => strtolower(trim($banned)))->filter();
         $candidate = strtolower(trim((string) $email));
 
-        return $bannedEmails->contains($candidate) || $bannedEmails->contains(explode('@', $candidate)[1] ?? '');
+        return $bannedEmails->contains($candidate) || $bannedEmails->contains(Str::afterLast($candidate, '@'));
+    }
+
+    // RFC 5321: a deliverable domain is a host name or an address literal, never a comment or a bracketed name.
+    private static function isHostDomain(string $domain): bool
+    {
+        if (filter_var(preg_replace('/^\[(ipv6:)?|\]$/i', '', $domain), FILTER_VALIDATE_IP)) {
+            return true;
+        }
+
+        return $domain !== '' && filter_var(idn_to_ascii($domain) ?: $domain, FILTER_VALIDATE_DOMAIN, FILTER_FLAG_HOSTNAME) !== false;
     }
 
     public static function saveCurrentCustomer(array $all): bool

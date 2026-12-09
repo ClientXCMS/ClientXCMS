@@ -295,4 +295,49 @@ class RegistrationTest extends TestCase
             'value' => 'https://example.com',
         ]);
     }
+
+    private function registrationPayload(string $email): array
+    {
+        return [
+            'firstname' => 'Test User', 'lastname' => 'Test User', 'zipcode' => '59100', 'region' => 'Test User', 'country' => 'FR',
+            'email' => $email, 'address' => 'test', 'city' => 'test', 'phone' => '0176010380',
+            'password' => 'ValidPassword123', 'password_confirmation' => 'ValidPassword123',
+        ];
+    }
+
+    public function test_register_refuses_a_banned_domain_behind_a_quoted_local_part(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        $this->post('/register', $this->registrationPayload('"a@b"@banned.example'))->assertSessionHas('error');
+
+        $this->assertFalse(Customer::where('email', '"a@b"@banned.example')->exists());
+    }
+
+    public function test_register_accepts_a_quoted_local_part_on_an_allowed_domain(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        $this->post('/register', $this->registrationPayload('"a@b"@allowed.example'))->assertSessionMissing('error');
+
+        $this->assertTrue(Customer::where('email', '"a@b"@allowed.example')->exists());
+    }
+
+    public function test_register_rejects_an_email_domain_that_is_not_a_host_name(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        foreach (['a@(x)banned.example', 'a@[banned.example]'] as $email) {
+            $this->post('/register', $this->registrationPayload($email))->assertSessionHasErrors('email');
+
+            $this->assertFalse(Customer::where('email', $email)->exists());
+        }
+    }
+
+    public function test_register_accepts_an_address_literal_domain(): void
+    {
+        $this->post('/register', $this->registrationPayload('a@[192.0.2.1]'))->assertSessionHasNoErrors();
+
+        $this->assertTrue(Customer::where('email', 'a@[192.0.2.1]')->exists());
+    }
 }
