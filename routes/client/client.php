@@ -43,7 +43,7 @@ Route::prefix('/client')->name('front.')->group(function () {
     Route::prefix('/profile')->name('profile')->middleware(['auth'])->group(function () {
         Route::get('/', [\App\Http\Controllers\Front\ProfileController::class, 'show'])->name('.index');
         Route::post('/', [\App\Http\Controllers\Front\ProfileController::class, 'update'])->name('.update');
-        Route::post('/password', [\App\Http\Controllers\Front\ProfileController::class, 'password'])->name('.password');
+        Route::post('/password', [\App\Http\Controllers\Front\ProfileController::class, 'password'])->middleware('throttle:profile-secret')->name('.password');
         Route::post('/export', [\App\Http\Controllers\Front\ProfileController::class, 'export'])
             ->middleware('throttle:gdpr-export')
             ->name('.export');
@@ -51,13 +51,13 @@ Route::prefix('/client')->name('front.')->group(function () {
             ->where('path', '.*')
             ->name('.export.download')
             ->middleware('signed');
-        Route::post('/2fa', [\App\Http\Controllers\Front\ProfileController::class, 'save2fa'])->name('.2fa');
+        Route::post('/2fa', [\App\Http\Controllers\Front\ProfileController::class, 'save2fa'])->middleware('throttle:profile-secret')->name('.2fa');
         Route::post('/2fa/options', [\App\Http\Controllers\Front\ProfileController::class, 'save2faOptions'])->name('.2fa_options')->middleware('password.confirm');
         Route::post('/2fa/trusted/revoke', [\App\Http\Controllers\Front\ProfileController::class, 'revokeTrustedDevice'])->name('.2fa_trusted_revoke');
         Route::post('/2fa/trusted/revoke-all', [\App\Http\Controllers\Front\ProfileController::class, 'revokeAllTrustedDevices'])->name('.2fa_trusted_revoke_all');
         Route::get('/download_codes', [\App\Http\Controllers\Front\ProfileController::class, 'downloadCodes'])->name('.2fa_codes')->middleware('password.confirm');
-        Route::delete('/delete', [\App\Http\Controllers\Front\ProfileController::class, 'deleteAccount'])->name('.delete.confirm');
-        Route::post('/security-question', [\App\Http\Controllers\Front\ProfileController::class, 'saveSecurityQuestion'])->name('.security_question');
+        Route::delete('/delete', [\App\Http\Controllers\Front\ProfileController::class, 'deleteAccount'])->middleware('throttle:profile-secret')->name('.delete.confirm');
+        Route::post('/security-question', [\App\Http\Controllers\Front\ProfileController::class, 'saveSecurityQuestion'])->middleware('throttle:profile-secret')->name('.security_question');
         Route::post('/avatar', [\App\Http\Controllers\Front\ProfileController::class, 'uploadAvatar'])->name('.avatar.upload');
         Route::delete('/avatar', [\App\Http\Controllers\Front\ProfileController::class, 'deleteAvatar'])->name('.avatar.delete');
         Route::middleware([EnsurePasskeysEnabled::class, 'password.confirm', 'throttle:passkey-management'])->group(function () {

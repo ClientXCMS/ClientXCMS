@@ -43,7 +43,7 @@ Route::post('/2fa', [TwoFactorAuthenticationController::class, 'verify'])
     ->withoutMiddleware('auth');
 Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store')->middleware('throttle:admin-password-store')->withoutMiddleware('admin');
 Route::get('/confirm-password', [AuthenticatedSessionController::class, 'confirmPassword'])->name('password.confirm')->middleware('admin');
-Route::post('/confirm-password', [AuthenticatedSessionController::class, 'confirm'])->middleware('admin');
+Route::post('/confirm-password', [AuthenticatedSessionController::class, 'confirm'])->middleware(['admin', 'throttle:admin-profile-secret']);
 Route::get('/login', [LoginController::class, 'showForm'])->name('login')->withoutMiddleware('admin');
 Route::post('/login', [AuthenticatedSessionController::class, 'store'])->withoutMiddleware('admin');
 Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout')->withoutMiddleware('admin');

@@ -32,13 +32,13 @@ Route::get('/profile', [AdminController::class, 'profile'])->name('staffs.profil
 Route::put('/profile', [AdminController::class, 'updateProfile']);
 Route::post('/profile/layout/toggle', [AdminController::class, 'toggleLayout'])->name('profile.layout.toggle');
 Route::post('/profile/layout/choose', [AdminController::class, 'chooseLayout'])->name('profile.layout.choose');
-Route::post('/profile/2fa', [AdminController::class, 'save2fa'])->name('profile.2fa');
+Route::post('/profile/2fa', [AdminController::class, 'save2fa'])->middleware('throttle:admin-profile-secret')->name('profile.2fa');
 Route::post('/profile/2fa/options', [AdminController::class, 'save2faOptions'])->name('profile.2fa_options')->middleware('password.confirm.admin');
 Route::post('/profile/2fa/trusted/revoke', [AdminController::class, 'revokeTrustedDevice'])->name('profile.2fa_trusted_revoke');
 Route::post('/profile/2fa/trusted/revoke-all', [AdminController::class, 'revokeAllTrustedDevices'])->name('profile.2fa_trusted_revoke_all');
 Route::get('/profile/download-codes', [AdminController::class, 'downloadCodes'])->name('profile.2fa_codes')->middleware('password.confirm.admin');
-Route::put('/profile/password', [AdminController::class, 'updatePassword'])->name('profile.password');
-Route::post('/profile/security-question', [AdminController::class, 'saveSecurityQuestion'])->name('profile.security_question');
+Route::put('/profile/password', [AdminController::class, 'updatePassword'])->middleware('throttle:admin-profile-secret')->name('profile.password');
+Route::post('/profile/security-question', [AdminController::class, 'saveSecurityQuestion'])->middleware('throttle:admin-profile-secret')->name('profile.security_question');
 Route::post('/profile/avatar', [AdminController::class, 'uploadOwnAvatar'])->name('profile.avatar.upload');
 Route::delete('/profile/avatar', [AdminController::class, 'deleteOwnAvatar'])->name('profile.avatar.delete');
 Route::post('/staffs/{staff}/avatar', [AdminController::class, 'uploadStaffAvatar'])->name('staffs.avatar.upload');

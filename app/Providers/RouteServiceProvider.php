@@ -56,6 +56,9 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('admin-password-email', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->ip()));
         RateLimiter::for('admin-password-store', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
         RateLimiter::for('gdpr-export', fn (Request $request) => Limit::perDay(3)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        // Keyed by account, not address: changing IP does not reset the budget of a signed-in session.
+        RateLimiter::for('profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        RateLimiter::for('admin-profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user('admin')?->getAuthIdentifier() ?? $request->ip()));
         Route::middleware(['api', 'auth:sanctum', \App\Http\Middleware\AuthorizeApplicationApi::class])
             ->prefix('api/application')
             ->name('api.application.')

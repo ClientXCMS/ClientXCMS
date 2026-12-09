@@ -63,14 +63,12 @@ Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function (
             Route::get('/', [ProfileController::class, 'show'])->name('show');
             Route::put('/', [ProfileController::class, 'update'])->name('update');
             Route::put('/fiscal', [ProfileController::class, 'updateFiscal'])->name('fiscal.update');
-            Route::put('/password', [ProfileController::class, 'password'])->name('password');
+            Route::put('/password', [ProfileController::class, 'password'])->middleware('throttle:profile-secret')->name('password');
             Route::get('/2fa/setup', [ProfileController::class, 'setup2fa'])->name('2fa.setup');
-            Route::post('/2fa', [ProfileController::class, 'toggle2fa'])->name('2fa');
-            Route::middleware('throttle:6,1,api-2fa-recovery-codes')
-                ->post('/2fa/recovery-codes', [ProfileController::class, 'recoveryCodes'])
-                ->name('2fa.recovery-codes');
-            Route::post('/security-question', [ProfileController::class, 'saveSecurityQuestion'])->name('security-question');
-            Route::delete('/', [ProfileController::class, 'deleteAccount'])->name('delete');
+            Route::post('/2fa', [ProfileController::class, 'toggle2fa'])->middleware('throttle:profile-secret')->name('2fa');
+            Route::post('/2fa/recovery-codes', [ProfileController::class, 'recoveryCodes'])->middleware('throttle:profile-secret')->name('2fa.recovery-codes');
+            Route::post('/security-question', [ProfileController::class, 'saveSecurityQuestion'])->middleware('throttle:profile-secret')->name('security-question');
+            Route::delete('/', [ProfileController::class, 'deleteAccount'])->middleware('throttle:profile-secret')->name('delete');
         });
 
         // Tickets

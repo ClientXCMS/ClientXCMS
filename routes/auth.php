@@ -54,7 +54,7 @@ Route::middleware(EnsurePasskeysEnabled::class)->group(function () {
 });
 
 Route::get('/confirm-password', [ConfirmPasswordController::class, 'show'])->middleware('auth:web')->name('password.confirm');
-Route::post('/confirm-password', [ConfirmPasswordController::class, 'store'])->middleware(['auth:web', 'throttle:6,1'])->name('password.confirm.store');
+Route::post('/confirm-password', [ConfirmPasswordController::class, 'store'])->middleware(['auth:web', 'throttle:profile-secret'])->name('password.confirm.store');
 
 Route::get('/forgot-password', [PasswordResetLinkController::class, 'showForm'])
     ->middleware('guest')
