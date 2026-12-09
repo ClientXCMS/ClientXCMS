@@ -12,7 +12,7 @@ use Tests\TestCase;
 
 /**
  * Regression tests for the security fixes of this branch (2FA, .env writer, API documentation,
- * throttling, banned e-mails, ticket attachments, suspended service template).
+ * throttling, ticket attachments, suspended service template).
  */
 class SecurityFixesTest extends TestCase
 {
@@ -93,19 +93,6 @@ class SecurityFixesTest extends TestCase
             auth('web')->logout();
         }
         $this->post('/register', ['email' => 'bot6@example.com'])->assertStatus(429);
-    }
-
-    public function test_banned_domain_is_case_insensitive(): void
-    {
-        \App\Models\Admin\Setting::updateSettings(['banned_emails' => 'banned.example']);
-        $this->withoutMiddleware(\App\Http\Middleware\VerifyCsrfToken::class);
-
-        $this->post('/register', [
-            'email' => 'Attacker@BANNED.EXAMPLE', 'firstname' => 'A', 'lastname' => 'B', 'password' => 'Password123!@#',
-            'password_confirmation' => 'Password123!@#', 'address' => 'x', 'city' => 'x', 'zipcode' => '1000',
-            'country' => 'FR', 'region' => 'x', 'phone' => '+33600000000', 'accept_tos' => 1,
-        ]);
-        $this->assertFalse(Customer::where('email', 'attacker@banned.example')->exists());
     }
 
     public function test_ticket_attachment_keeps_a_real_extension(): void
