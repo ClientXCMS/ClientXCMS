@@ -35,7 +35,7 @@ class EnsureApiEnabled
 
     public function handle(Request $request, Closure $next): Response
     {
-        $scope = $this->access->scopeForPath($request->path());
+        $scope = $this->access->scopeForPath($request->decodedPath());
         if ($scope !== null && ! $this->access->isEnabled($scope)) {
             return response()->json(['message' => 'Not Found'], 404);
         }

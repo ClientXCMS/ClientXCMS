@@ -41,6 +41,23 @@ class ApiAccessTest extends TestCase
         $this->withToken($token)->getJson('/api/application/servers')->assertOk();
     }
 
+    public function test_disabled_scopes_answer_404_whatever_the_path_encoding(): void
+    {
+        $this->disable(ApiAccessService::SCOPE_APPLICATION);
+        $this->disable(ApiAccessService::SCOPE_CLIENT);
+        $token = Admin::factory()->create()->createToken('full', ['*'])->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/%61pplication/servers')->assertNotFound();
+        $this->postJson('/api/%63lient/auth/login', ['email' => 'a@b.c', 'password' => 'x'])->assertNotFound();
+    }
+
+    public function test_enabled_scope_serves_a_percent_encoded_path(): void
+    {
+        $token = Admin::factory()->create()->createToken('full', ['*'])->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/%61pplication/servers')->assertOk();
+    }
+
     public function test_scope_is_resolved_from_the_path_prefix_only(): void
     {
         $access = new ApiAccessService;
