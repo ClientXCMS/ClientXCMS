@@ -114,7 +114,7 @@ class LoginRequest extends FormRequest
 
     protected function getRedirectUrl()
     {
-        if ($this->has('redirect')) {
+        if (is_local_url($this->get('redirect'))) {
             return $this->get('redirect');
         }
 

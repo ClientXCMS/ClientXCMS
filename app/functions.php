@@ -602,16 +602,23 @@ if (! function_exists('sanitize')) {
     }
 }
 
+if (! function_exists('is_local_url')) {
+    function is_local_url(mixed $url): bool
+    {
+        if (! is_string($url) || $url === '') {
+            return false;
+        }
+        // Read the target as a browser does: control characters trimmed, tabs and newlines dropped, "\" taken for "/".
+        $target = str_replace(['\\', "\t", "\n", "\r"], ['/', '', '', ''], trim(url($url), "\x00..\x20"));
+
+        return in_array(strtolower((string) parse_url($target, PHP_URL_SCHEME)), ['http', 'https'], true)
+            && parse_url($target, PHP_URL_HOST) === parse_url(url('/'), PHP_URL_HOST);
+    }
+}
+
 if (! function_exists('secure_redirect')) {
     function secure_redirect(string $url): \Illuminate\Http\RedirectResponse
     {
-        $redirectUrl = $url;
-        $redirectDomain = parse_url($redirectUrl, PHP_URL_HOST);
-        $currentDomain = parse_url(url('/'), PHP_URL_HOST);
-        if ($redirectDomain === $currentDomain) {
-            return redirect($redirectUrl);
-        }
-
-        return redirect(url('/'));
+        return redirect(is_local_url($url) ? $url : url('/'));
     }
 }

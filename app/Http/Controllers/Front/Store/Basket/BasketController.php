@@ -328,16 +328,10 @@ class BasketController extends \App\Http\Controllers\Controller
     private function resolveCouponRedirect(?string $redirectTo): string
     {
         $default = route('front.store.basket.show');
-        if ($redirectTo === null || $redirectTo === '') {
+        if (! is_local_url($redirectTo)) {
             return $default;
         }
-        $appHost = parse_url(config('app.url'), PHP_URL_HOST);
-        $parsed = parse_url($redirectTo);
-        $host = $parsed['host'] ?? null;
-        if ($host !== null && $host !== $appHost) {
-            return $default;
-        }
-        $path = $parsed['path'] ?? '';
+        $path = (string) parse_url($redirectTo, PHP_URL_PATH);
         if (str_contains($path, '..')) {
             return $default;
         }
