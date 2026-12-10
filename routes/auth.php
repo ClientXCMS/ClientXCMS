@@ -91,4 +91,4 @@ Route::post('/2fa/reset', [TwoFactorAuthenticationController::class, 'reset'])
     ->middleware(['auth', 'throttle:6,1'])
     ->name('auth.2fa.reset');
 Route::post('/2fa', [TwoFactorAuthenticationController::class, 'verify'])
-    ->middleware(['auth', 'throttle:6,1']);
+    ->middleware(['auth', 'throttle:profile-secret']);

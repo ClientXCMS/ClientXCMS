@@ -50,7 +50,7 @@ Route::prefix('auth')->name('auth.')->middleware('throttle:10,1')->group(functio
 Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function () {
     // Auth
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
-    Route::middleware(['abilities:2fa:pending', 'throttle:6,1,api-2fa-verify'])
+    Route::middleware(['abilities:2fa:pending', 'throttle:profile-secret'])
         ->post('/auth/2fa/verify', [AuthController::class, 'verify2fa'])
         ->name('auth.2fa.verify');
     Route::middleware(['abilities:2fa:pending', 'throttle:3,1,api-2fa-email'])
