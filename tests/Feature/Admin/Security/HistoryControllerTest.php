@@ -100,6 +100,55 @@ class HistoryControllerTest extends TestCase
             @rmdir($folder);
         }
     }
+
+    public function test_file_link_outside_the_logs_folder_shows_nothing(): void
+    {
+        $this->withLogOutsideTheLogsFolder(function (string $file) {
+            $this->performAdminAction('GET', route('admin.history.index', ['l' => Crypt::encryptString($file)]), [], ['admin.show_logs'])
+                ->assertDontSee('outside content');
+        });
+    }
+
+    public function test_download_link_outside_the_logs_folder_is_not_found(): void
+    {
+        $this->withLogOutsideTheLogsFolder(function (string $file) {
+            $this->performAdminAction('GET', route('admin.history.download', ['dl' => Crypt::encryptString($file)]), [], ['admin.show_logs'])
+                ->assertNotFound();
+        });
+    }
+
+    public function test_folder_link_outside_the_logs_folder_lists_nothing(): void
+    {
+        $this->withLogOutsideTheLogsFolder(function (string $file) {
+            $this->performAdminAction('GET', route('admin.history.index', ['f' => Crypt::encryptString(storage_path('logs').str_repeat('/..', 16).dirname($file))]), [], ['admin.show_logs'])
+                ->assertDontSee(basename($file));
+        });
+    }
+
+    public function test_absolute_links_inside_the_logs_folder_open_the_log(): void
+    {
+        $file = storage_path('logs/history-absolute-check.log');
+        file_put_contents($file, 'absolute check'.PHP_EOL);
+        try {
+            $this->performAdminAction('GET', route('admin.history.index', ['l' => Crypt::encryptString($file)]), [], ['admin.show_logs'])
+                ->assertOk()->assertSee('absolute check');
+            $this->get(route('admin.history.download', ['dl' => Crypt::encryptString($file)]))->assertOk()->assertDownload(basename($file));
+        } finally {
+            @unlink($file);
+        }
+    }
+
+    private function withLogOutsideTheLogsFolder(callable $assertions): void
+    {
+        $folder = sys_get_temp_dir().'/history-outside-check/storage/logs';
+        @mkdir($folder, 0777, true);
+        file_put_contents($folder.'/outside.log', 'outside content'.PHP_EOL);
+        try {
+            $assertions($folder.'/outside.log');
+        } finally {
+            @unlink($folder.'/outside.log');
+        }
+    }
 }
 
 class HistoryLinkProbe

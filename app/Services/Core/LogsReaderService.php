@@ -52,7 +52,8 @@ class LogsReaderService
 
     public function setFolder(string $folder): void
     {
-        if (! str_contains($folder, 'storage/logs') || $this->isValidFolder($folder)) {
+        $path = app('files')->exists($folder) ? $folder : $this->storage_path.'/'.$folder;
+        if (! $this->isInside($path, $this->storage_path) || $this->isValidFolder($folder)) {
             throw new \Exception('No such log file: '.$folder);
         }
         if (app('files')->exists($folder)) {
@@ -99,40 +100,28 @@ class LogsReaderService
      */
     public function pathToLogFile(string $file): string
     {
-
-        if (app('files')->exists($file)) { // try the absolute path
-
-            return $file;
-        }
-        if (is_array($this->storage_path)) {
-
-            foreach ($this->storage_path as $folder) {
-                if (app('files')->exists($folder.'/'.$file)) { // try the absolute path
-                    $file = $folder.'/'.$file;
-                    break;
-                }
-            }
-
-            return $file;
-        }
-
         $logsPath = $this->storage_path;
-        $logsPath .= ($this->folder) ? '/'.$this->folder : '';
-        $file = $logsPath.'/'.$file;
+        if (! app('files')->exists($file)) { // an absolute path is kept, a name is looked up in the logs folder
+            $logsPath .= ($this->folder) ? '/'.$this->folder : '';
+            $file = $logsPath.'/'.$file;
+        }
         // Defense-in-depth: reject symlinks anywhere in the chain and
         // require the real path to stay strictly under the logs root.
         // Without this, an admin who can plant a symlink under storage/logs
         // can read /etc/passwd or another tenant's volume on a shared FS.
-        $realFile = realpath($file);
-        $realRoot = realpath($logsPath);
-        if ($realFile === false || $realRoot === false || ! str_starts_with($realFile, $realRoot.DIRECTORY_SEPARATOR)) {
-            throw new \Exception('No such log file: '.$file);
-        }
-        if (is_link($file) || is_link($logsPath)) {
+        if (! $this->isInside($file, $logsPath) || is_link($file) || is_link($logsPath)) {
             throw new \Exception('No such log file: '.$file);
         }
 
         return $file;
+    }
+
+    private function isInside(string $path, string $root): bool
+    {
+        $realPath = realpath($path);
+        $realRoot = realpath($root);
+
+        return $realPath !== false && $realRoot !== false && str_starts_with($realPath, $realRoot.DIRECTORY_SEPARATOR);
     }
 
     public function all(): ?array

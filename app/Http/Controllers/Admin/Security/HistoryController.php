@@ -74,7 +74,12 @@ class HistoryController extends Controller
         } catch (\Illuminate\Contracts\Encryption\DecryptException $e) {
             abort(400, 'Invalid download link');
         }
+        try {
+            $path = (new LogsReaderService)->pathToLogFile($file);
+        } catch (\Exception $e) {
+            abort(404);
+        }
 
-        return response()->download((new LogsReaderService)->pathToLogFile($file));
+        return response()->download($path);
     }
 }
