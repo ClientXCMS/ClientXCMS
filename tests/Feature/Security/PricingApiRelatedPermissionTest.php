@@ -4,12 +4,13 @@ namespace Tests\Feature\Security;
 
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
+use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Store\Pricing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * A pricing row of a customer's service or of a coupon is governed by the services or
+ * A pricing row of a customer's service, of an option of that service or of a coupon is governed by the services or
  * coupons permission (role and token ability), not only by manage_products.
  */
 class PricingApiRelatedPermissionTest extends TestCase
@@ -71,5 +72,23 @@ class PricingApiRelatedPermissionTest extends TestCase
         $this->apiAs($admin, ['*'], 'POST', "/api/application/pricings/{$couponPricing->id}",
             ['related_id' => $coupon->id, 'related_type' => 'coupon', 'currency' => 'USD', 'monthly' => 20])->assertOk();
         $this->assertSame(20.0, (float) $couponPricing->fresh()->monthly);
+    }
+
+    public function test_service_option_pricing_needs_services_access(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id);
+        $serviceOption = ConfigOptionService::create([
+            'config_option_id' => $this->createOptionModel('text', 'ram')->id, 'service_id' => $service->id, 'key' => 'ram', 'value' => '4',
+        ]);
+        $this->createPriceModel($serviceOption->id, 'USD', ['monthly' => 5], 'config_options_service');
+        $pricing = Pricing::where('related_id', $serviceOption->id)->where('related_type', 'config_options_service')->firstOrFail();
+
+        $productsOnly = $this->createAdminWithPermissions([Permission::MANAGE_PRODUCTS]);
+        $this->apiAs($productsOnly, ['pricings:delete'], 'DELETE', "/api/application/pricings/{$pricing->id}")->assertForbidden();
+        $this->assertTrue(Pricing::whereKey($pricing->id)->exists());
+
+        $servicesStaff = $this->createAdminWithPermissions([Permission::MANAGE_PRODUCTS, Permission::MANAGE_SERVICES]);
+        $this->apiAs($servicesStaff, ['pricings:delete', 'services:update'], 'DELETE', "/api/application/pricings/{$pricing->id}")->assertOk();
+        $this->assertFalse(Pricing::whereKey($pricing->id)->exists());
     }
 }

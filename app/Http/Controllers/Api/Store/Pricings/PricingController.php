@@ -300,7 +300,7 @@ class PricingController extends AbstractApiController
     private function authorizeRelatedType(Request $request, ?string $relatedType): void
     {
         $resource = match ($relatedType) {
-            'service', 'configoption_service' => 'services',
+            'service', 'configoption_service', 'config_options_service' => 'services',
             'coupon' => 'coupons',
             default => null,
         };
