@@ -293,6 +293,17 @@ if (! function_exists('staff_has_permission')) {
         abort_if(! staff_has_permission($permission), 403);
     }
 }
+if (! function_exists('report_failure')) {
+    /**
+     * Reports an unexpected failure; its raw message (paths, SQL, provider replies) is only handed back in debug mode.
+     */
+    function report_failure(\Throwable $exception): ?string
+    {
+        report($exception);
+
+        return config('app.debug') ? $exception->getMessage() : null;
+    }
+}
 if (! function_exists('runtime_env')) {
     /**
      * Admin-editable environment value: settings table first, then .env.

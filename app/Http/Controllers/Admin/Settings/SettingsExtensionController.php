@@ -71,7 +71,7 @@ class SettingsExtensionController
             $extensiondto = app('extension')->getExtension($type, $extension);
             $prerequisites = app('extension')->checkPrerequisitesForEnable($type, $extension);
         } catch (\Exception $e) {
-            return $this->respondWithError($e->getMessage());
+            return $this->respondWithFailure($e, __('extensions.flash.cannot_enable'));
         }
         if (! empty($prerequisites)) {
             return $this->respondWithError(implode(', ', $prerequisites));
@@ -83,7 +83,7 @@ class SettingsExtensionController
             }
             app('extension')->enable($type, $extension);
         } catch (\Exception $e) {
-            return $this->respondWithError($e->getMessage());
+            return $this->respondWithFailure($e, __('extensions.flash.cannot_enable'));
         }
         \Artisan::call('cache:clear');
         \Artisan::call('view:clear');
@@ -125,8 +125,6 @@ class SettingsExtensionController
         try {
             app('extension')->update($type, $extension);
         } catch (\Throwable $e) {
-            report($e);
-
             return $this->extensionUpdateErrorResponse($e);
         }
         ActionLog::log(ActionLog::EXTENSION_UPDATED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
@@ -214,10 +212,11 @@ class SettingsExtensionController
                         break;
                 }
             } catch (\Throwable $e) {
-                report($e);
-                $results['errors'][] = ['uuid' => $uuid] + (in_array($action, ['install', 'update'], true)
-                    ? $this->extensionUpdateErrorPayload($e, 'message')
-                    : ['message' => $e->getMessage()]);
+                $results['errors'][] = ['uuid' => $uuid] + $this->failurePayload($e, match ($action) {
+                    'enable' => __('extensions.flash.cannot_enable'),
+                    'disable' => __('extensions.processing_error'),
+                    default => __('extensions.flash.update_failed'),
+                }, 'message');
             }
         }
 
@@ -256,24 +255,32 @@ class SettingsExtensionController
 
     private function extensionUpdateErrorResponse(\Throwable $exception): JsonResponse
     {
-        return response()->json($this->extensionUpdateErrorPayload($exception), 400);
+        return response()->json($this->failurePayload($exception, __('extensions.flash.update_failed'), 'error'), 400);
     }
 
-    private function extensionUpdateErrorPayload(\Throwable $exception, string $messageKey = 'error'): array
+    private function failurePayload(\Throwable $exception, string $message, string $key): array
     {
         // A missing account link is actionable by the admin, unlike an internal failure.
-        $payload = [$messageKey => $exception instanceof AccountLinkRequiredException ? $exception->getMessage() : __('extensions.flash.update_failed')];
-        if (config('app.debug')) {
-            $payload['debug_details'] = $exception->getMessage();
+        $payload = [$key => $exception instanceof AccountLinkRequiredException ? $exception->getMessage() : $message];
+        $details = report_failure($exception);
+        if ($details !== null) {
+            $payload['debug_details'] = $details;
         }
 
         return $payload;
     }
 
-    private function respondWithError(string $message)
+    private function respondWithFailure(\Throwable $exception, string $message)
+    {
+        $payload = $this->failurePayload($exception, $message, 'error');
+
+        return $this->respondWithError($payload['error'], $payload['debug_details'] ?? null);
+    }
+
+    private function respondWithError(string $message, ?string $details = null)
     {
         if (request()->ajax() || request()->wantsJson()) {
-            return response()->json(['success' => false, 'error' => $message], 400);
+            return response()->json(['success' => false, 'error' => $message] + ($details !== null ? ['debug_details' => $details] : []), 400);
         }
 
         return redirect()->back()->with('error', $message);
