@@ -1,0 +1,108 @@
+<?php
+
+namespace Tests\Feature\Security;
+
+use App\Models\Admin\Admin;
+use App\Models\Admin\Permission;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Models\Store\Basket\Basket;
+use App\Models\Store\DomainTld;
+use App\Models\Store\DomainTldPrice;
+use App\Services\Billing\InvoiceService;
+use Database\Seeders\PermissionSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class DomainTransferAuthCodeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const CODE = 'EPP-CODE-7f3c';
+
+    private const DOMAIN = 'example-transfer.com';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::fake();
+    }
+
+    public function test_transfer_auth_code_is_stored_encrypted_on_the_invoice_item(): void
+    {
+        [, $item] = $this->orderTransfer();
+
+        $raw = (string) DB::table('invoice_items')->where('id', $item->id)->value('data');
+        $this->assertStringContainsString(self::DOMAIN, $raw);
+        $this->assertStringNotContainsString(self::CODE, $raw);
+        $this->assertSame(self::CODE, Crypt::decryptString(json_decode($raw, true)['auth_code_encrypted']));
+    }
+
+    public function test_application_api_omits_the_transfer_auth_code_from_invoice_items(): void
+    {
+        [$invoice] = $this->orderTransfer();
+        $token = $this->apiToken([Permission::SHOW_INVOICES], ['invoices:show']);
+
+        $response = $this->withToken($token)->getJson('/api/application/invoices/'.$invoice->id.'?include=items')->assertOk();
+
+        $this->assertStringContainsString(self::DOMAIN, $response->getContent());
+        $this->assertStringNotContainsString(self::CODE, $response->getContent());
+        $this->assertStringNotContainsString('auth_code', $response->getContent());
+    }
+
+    public function test_service_gets_the_auth_code_and_application_api_omits_it(): void
+    {
+        [$invoice, $item] = $this->orderTransfer();
+        [$service] = InvoiceService::createServicesFromInvoiceItem($invoice, $item);
+        $this->assertSame(self::CODE, $service->data['auth_code']);
+        $token = $this->apiToken([Permission::SHOW_SERVICES], ['services:show']);
+
+        $response = $this->withToken($token)->getJson('/api/application/services/'.$service->id)->assertOk();
+
+        $this->assertStringContainsString(self::DOMAIN, $response->getContent());
+        $this->assertStringNotContainsString(self::CODE, $response->getContent());
+        $this->assertStringNotContainsString('auth_code', $response->getContent());
+    }
+
+    /** @return array{0: Invoice, 1: InvoiceItem} */
+    private function orderTransfer(): array
+    {
+        $this->withoutVite();
+        // Tests share one basket uuid: close any basket left open so the posted row lands in this one.
+        Basket::where('uuid', 'aaaa-aaaa-aaaa-aaaa')->whereNull('completed_at')->update(['completed_at' => now()]);
+        $customer = $this->createCustomerModel();
+        $product = $this->createProductModel('active', 10, []);
+        $product->type = 'domain';
+        $product->save();
+        $tld = DomainTld::create(['extension' => '.com', 'status' => 'active', 'default_nameservers' => ['ns1.example.net', 'ns2.example.net']]);
+        foreach (['register', 'transfer', 'renew'] as $action) {
+            DomainTldPrice::create(['domain_tld_id' => $tld->id, 'currency' => 'USD', 'action' => $action, 'billing' => 'annually', 'price' => 10, 'setup' => 0]);
+        }
+        $gateway = $this->createGatewayModel();
+        $basket = $this->createBasketForCustomer($customer);
+
+        $this->actingAs($customer, 'web')->post(route('front.store.basket.config', $product), [
+            'currency' => 'USD', 'billing' => 'annually', 'domain' => self::DOMAIN, 'tld' => '.com',
+            'operation' => 'transfer', 'auth_code' => self::CODE,
+        ])->assertRedirect();
+
+        $invoice = InvoiceService::createInvoiceFromBasket($basket->fresh(), $gateway);
+
+        return [$invoice, $invoice->items()->where('type', 'domain')->firstOrFail()];
+    }
+
+    private function apiToken(array $permissions, array $abilities): string
+    {
+        $this->seed(PermissionSeeder::class);
+        $admin = Admin::factory()->create();
+        $admin->role->is_admin = false;
+        $admin->role->save();
+        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
+        app('auth')->forgetGuards();
+
+        return $admin->fresh()->createToken('t', $abilities)->plainTextToken;
+    }
+}
