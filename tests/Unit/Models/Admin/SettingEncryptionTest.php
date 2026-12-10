@@ -2,8 +2,10 @@
 
 namespace Tests\Unit\Models\Admin;
 
+use App\Models\ActionLog;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -12,6 +14,12 @@ class SettingEncryptionTest extends TestCase
     use RefreshDatabase;
 
     private const SECRET = 'smtp-secret-value';
+
+    private const WEBHOOK = 'https://192.0.2.10/api/webhooks/123456/wh-token-under-test';
+
+    private const NEWLY_SECRET = ['helpdesk_webhook_url', 'webhook_renewal_url', 'store_checkout_webhook_url', 'app_license_refresh_token'];
+
+    private const UPGRADE_MIGRATION = '2026_12_10_000001_encrypt_webhook_urls_and_license_token';
 
     public function test_a_sensitive_setting_is_not_stored_in_clear(): void
     {
@@ -65,5 +73,70 @@ class SettingEncryptionTest extends TestCase
             $this->assertSame('Encrypted', $entry->new_value, 'the audit trail must mask the value of a secret setting');
             $this->assertNotSame(self::SECRET, $entry->old_value);
         }
+    }
+
+    public function test_webhook_urls_and_the_license_token_are_not_stored_in_clear(): void
+    {
+        foreach (self::NEWLY_SECRET as $name) {
+            Setting::updateSettings([$name => self::WEBHOOK], null, false);
+
+            $this->assertStringNotContainsString('wh-token-under-test', (string) DB::table('settings')->where('name', $name)->value('value'), $name);
+            $this->assertSame(self::WEBHOOK, Setting::where('name', $name)->first()->value, $name);
+        }
+    }
+
+    public function test_a_webhook_url_change_is_masked_in_the_audit_trail(): void
+    {
+        Setting::updateSettings(['helpdesk_webhook_url' => self::WEBHOOK, 'app_name' => 'Example']);
+
+        $this->assertSame(0, DB::table('action_log_entries')->where('new_value', 'like', '%wh-token-under-test%')->count(), 'the webhook credential must not reach the audit trail');
+        $this->assertSame('Example', DB::table('action_log_entries')->where('attribute', 'app_name')->value('new_value'));
+    }
+
+    public function test_a_runtime_secret_change_is_masked_in_the_audit_trail(): void
+    {
+        Setting::updateSettings(['env_stripe_private_key' => self::SECRET, 'app_name' => 'Example']);
+
+        $this->assertSame(0, DB::table('action_log_entries')->where('new_value', 'like', '%'.self::SECRET.'%')->count());
+        $this->assertSame('Example', DB::table('action_log_entries')->where('attribute', 'app_name')->value('new_value'));
+    }
+
+    public function test_upgrading_encrypts_values_saved_before_they_were_secret(): void
+    {
+        foreach (self::NEWLY_SECRET as $name) {
+            DB::table('settings')->insert(['name' => $name, 'value' => self::WEBHOOK]);
+        }
+        DB::table('settings')->insert(['name' => 'app_name', 'value' => 'Example']);
+        Setting::updateSettings(['helpdesk_webhook_url' => self::WEBHOOK], null, false);
+
+        $this->replayUpgrade();
+        $this->replayUpgrade();
+
+        foreach (self::NEWLY_SECRET as $name) {
+            $this->assertStringNotContainsString('wh-token-under-test', (string) DB::table('settings')->where('name', $name)->value('value'), $name);
+            $this->assertSame(self::WEBHOOK, Setting::where('name', $name)->first()->value, $name);
+        }
+        $this->assertSame('Example', DB::table('settings')->where('name', 'app_name')->value('value'));
+    }
+
+    public function test_upgrading_masks_values_already_in_the_audit_trail(): void
+    {
+        $logId = DB::table('action_logs')->insertGetId(['action' => ActionLog::SETTINGS_UPDATED, 'model' => Setting::class, 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('action_log_entries')->insert([
+            ['action_log_id' => $logId, 'attribute' => 'helpdesk_webhook_url', 'old_value' => null, 'new_value' => self::WEBHOOK],
+            ['action_log_id' => $logId, 'attribute' => 'app_name', 'old_value' => 'Old', 'new_value' => 'Example'],
+        ]);
+
+        $this->replayUpgrade();
+
+        $this->assertSame(0, DB::table('action_log_entries')->where('new_value', 'like', '%wh-token-under-test%')->count());
+        $this->assertSame('Example', DB::table('action_log_entries')->where('attribute', 'app_name')->value('new_value'));
+    }
+
+    private function replayUpgrade(): void
+    {
+        // An install upgraded from 2.17 has not run this release's migrations yet.
+        DB::table('migrations')->where('migration', self::UPGRADE_MIGRATION)->delete();
+        $this->assertSame(0, Artisan::call('migrate'));
     }
 }

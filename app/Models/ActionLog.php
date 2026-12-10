@@ -425,7 +425,7 @@ class ActionLog extends Model
         foreach ($old as $attribute => $oldValue) {
             $newValue = Arr::get($new, $attribute);
             if ($oldValue != $newValue && ! in_array($attribute, $ignored, true)) {
-                if (in_array($attribute, (new Setting)->encrypt)) {
+                if ((new Setting)->isEncrypted($attribute)) {
                     $oldValue = 'Encrypted';
                     $newValue = 'Encrypted';
                 }
