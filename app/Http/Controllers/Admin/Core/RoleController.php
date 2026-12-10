@@ -20,6 +20,7 @@
 namespace App\Http\Controllers\Admin\Core;
 
 use App\Http\Controllers\Admin\AbstractCrudController;
+use App\Models\ActionLog;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Role;
 use Illuminate\Http\Request;
@@ -95,7 +96,7 @@ class RoleController extends AbstractCrudController
             }
         }
         $role->save();
-        $role->permissions()->sync($permissions);
+        $this->syncPermissions($role, $permissions);
 
         return $this->storeRedirect($role);
     }
@@ -130,13 +131,13 @@ class RoleController extends AbstractCrudController
         $role->level = $request->level;
         if ($request->get('is_admin') && $userRole->is_admin) {
             $role->is_admin = true;
-            $role->permissions()->sync([]);
+            $this->syncPermissions($role, []);
         } else {
             if (! $this->canGrantPermissions($userRole, (array) $request->permissions, $role)) {
                 return back()->with('error', __('admin.roles.error_grant'));
             }
             $role->is_admin = false;
-            $role->permissions()->sync($request->permissions);
+            $this->syncPermissions($role, (array) $request->permissions);
         }
         $role->update();
 
@@ -191,6 +192,17 @@ class RoleController extends AbstractCrudController
         $allowed = $allowed->map(fn ($id) => (string) $id)->all();
 
         return array_diff(array_map('strval', $permissions), $allowed) === [];
+    }
+
+    private function syncPermissions(Role $role, array $permissions): void
+    {
+        $before = $role->permissions()->pluck('name')->sort()->implode(', ');
+        $changes = $role->permissions()->sync($permissions);
+        if ($changes['attached'] === [] && $changes['detached'] === []) {
+            return;
+        }
+        $after = $role->permissions()->pluck('name')->sort()->implode(', ');
+        ActionLog::log(ActionLog::RESOURCE_UPDATED, Role::class, $role->id, auth('admin')->id(), null, [], ['permissions' => $before], ['permissions' => $after]);
     }
 
     private function permissions()

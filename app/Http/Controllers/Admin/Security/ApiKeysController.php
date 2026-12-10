@@ -20,12 +20,14 @@
 namespace App\Http\Controllers\Admin\Security;
 
 use App\Http\Controllers\Admin\AbstractCrudController;
+use App\Models\ActionLog;
 use App\Models\Admin\Permission;
 use App\Services\Core\ApiAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\RequiredIf;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class ApiKeysController extends AbstractCrudController
 {
@@ -186,6 +188,7 @@ class ApiKeysController extends AbstractCrudController
         }
         $expiresAt = isset($validated['expires_at']) ? Carbon::parse($validated['expires_at']) : null;
         $token = auth('admin')->user()->createToken($validated['name'], $validated['permissions'], $expiresAt);
+        $this->logToken(ActionLog::RESOURCE_CREATED, $token->accessToken);
 
         return redirect()->route('admin.api-keys.index')->with('success', __('admin.api_keys.created', ['name' => $validated['name'], 'key' => $token->plainTextToken]));
     }
@@ -207,6 +210,7 @@ class ApiKeysController extends AbstractCrudController
         staff_aborts_permission(Permission::MANAGE_API_KEYS);
         $token = auth('admin')->user()->tokens()->findOrFail($id);
         $token->delete();
+        $this->logToken(ActionLog::RESOURCE_DELETED, $token);
 
         return redirect()->route('admin.api-keys.index')->with('success', __($this->flashs['deleted']));
     }
@@ -220,7 +224,15 @@ class ApiKeysController extends AbstractCrudController
         }
         $newToken = auth('admin')->user()->createToken($token->name, $token->abilities, $token->expires_at);
         $token->delete();
+        $this->logToken(ActionLog::RESOURCE_DELETED, $token);
+        $this->logToken(ActionLog::RESOURCE_CREATED, $newToken->accessToken);
 
         return redirect()->route('admin.api-keys.index')->with('success', __('admin.api_keys.created', ['name' => $token->name, 'key' => $newToken->plainTextToken]));
+    }
+
+    // Name and abilities only: the token value is never written to the log.
+    private function logToken(string $action, PersonalAccessToken $token): void
+    {
+        ActionLog::log($action, PersonalAccessToken::class, $token->id, auth('admin')->id(), null, ['name' => $token->name, 'abilities' => $token->abilities]);
     }
 }
