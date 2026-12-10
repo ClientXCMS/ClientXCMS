@@ -205,7 +205,8 @@ class StripeType extends AbstractGatewayType
     private function getCustomerStripe(Customer $customer, bool $create = true): \Stripe\Customer
     {
         $customers = $this->stripe->customers->search([
-            'query' => 'email:'.'"'.$customer->email.'"',
+            // Stripe search syntax: a backslash escapes quotes, so the email stays inside its quoted clause.
+            'query' => 'email:"'.addcslashes($customer->email, '\\"').'"',
         ]);
         if (empty($customers->data) && $create) {
             return $this->stripe->customers->create([
