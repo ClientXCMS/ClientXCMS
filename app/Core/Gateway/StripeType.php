@@ -202,14 +202,32 @@ class StripeType extends AbstractGatewayType
         return $this->stripe;
     }
 
-    private function getCustomerStripe(Customer $customer, bool $create = true): \Stripe\Customer
+    private function ownedStripeCustomers(Customer $customer): \Illuminate\Support\Collection
     {
         $customers = $this->stripe->customers->search([
             // Stripe search syntax: a backslash escapes quotes, so the email stays inside its quoted clause.
             'query' => 'email:"'.addcslashes($customer->email, '\\"').'"',
+            'limit' => 100,
         ]);
-        // Other Stripe customers can carry the same email: only the one created for this account is used.
-        $owned = collect($customers->data)->first(fn ($found) => ($found->metadata->id ?? null) === (string) $customer->id);
+
+        // Other Stripe customers can carry the same email: only the ones created for this account are used.
+        return collect($customers->data)->filter(fn ($found) => ($found->metadata->id ?? null) === (string) $customer->id)->values();
+    }
+
+    private function getCustomerStripe(Customer $customer, bool $create = true): \Stripe\Customer
+    {
+        $stripeCustomer = $this->findCustomerStripe($customer, $create);
+        // Remembered on the account: the search goes by email, which staff can change later.
+        if ($customer->getMetadata('stripe_customer_id') !== $stripeCustomer->id) {
+            $customer->attachMetadata('stripe_customer_id', $stripeCustomer->id);
+        }
+
+        return $stripeCustomer;
+    }
+
+    private function findCustomerStripe(Customer $customer, bool $create): \Stripe\Customer
+    {
+        $owned = $this->ownedStripeCustomers($customer)->first();
         if ($owned === null && $create) {
             return $this->stripe->customers->create([
                 'email' => $customer->email,
@@ -315,6 +333,35 @@ class StripeType extends AbstractGatewayType
             $this->stripe->paymentMethods->detach($sourceDTO->id);
         } catch (\Exception $e) {
             logger()->error($e->getMessage());
+        }
+    }
+
+    public function forgetCustomer(Customer $customer): void
+    {
+        try {
+            $this->initStripe();
+        } catch (WrongPaymentException) {
+            return;
+        }
+        $owned = $this->ownedStripeCustomers($customer)->pluck('id');
+        // Deleting the Stripe customer also removes its saved cards and the contact details sent with it.
+        foreach ($owned as $id) {
+            $this->stripe->customers->delete($id);
+        }
+        $remembered = $customer->getMetadata('stripe_customer_id');
+        if ($remembered === null || $owned->contains($remembered)) {
+            return;
+        }
+        try {
+            $found = $this->stripe->customers->retrieve($remembered);
+        } catch (InvalidRequestException $e) {
+            if ($e->getHttpStatus() === 404) {
+                return;
+            }
+            throw $e;
+        }
+        if (($found->metadata->id ?? null) === (string) $customer->id) {
+            $this->stripe->customers->delete($remembered);
         }
     }
 

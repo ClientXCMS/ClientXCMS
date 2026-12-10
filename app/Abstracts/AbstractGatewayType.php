@@ -114,6 +114,14 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
         return [];
     }
 
+    // Called before an account is deleted: whatever the provider keeps for this customer goes with it.
+    public function forgetCustomer(Customer $customer): void
+    {
+        foreach ($this->getSources($customer) as $source) {
+            $this->removeSource($source);
+        }
+    }
+
     public function sourceForm(): string
     {
         return '';

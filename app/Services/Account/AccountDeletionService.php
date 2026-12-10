@@ -19,8 +19,10 @@
 
 namespace App\Services\Account;
 
+use App\Abstracts\AbstractGatewayType;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
+use App\Models\Billing\Gateway;
 use App\Models\Provisioning\Service;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -78,6 +80,7 @@ class AccountDeletionService
             );
         }
 
+        $this->forgetPaymentProviders($customer);
         $this->cancelScheduledServices($customer);
 
         return DB::transaction(function () use ($customer, $reason) {
@@ -118,6 +121,26 @@ class AccountDeletionService
 
             return true;
         });
+    }
+
+    // Runs before the transaction: providers find the customer through its metadata, and no lock is held during their calls.
+    private function forgetPaymentProviders(Customer $customer): void
+    {
+        foreach (Gateway::all() as $gateway) {
+            try {
+                $type = $gateway->paymentType();
+                if ($type instanceof AbstractGatewayType) {
+                    $type->forgetCustomer($customer);
+                }
+            } catch (\Throwable $e) {
+                // The provider message can echo the customer details: only the exception class is kept.
+                logger()->warning('Payment provider data could not be removed on account deletion.', [
+                    'gateway' => $gateway->uuid,
+                    'customer_id' => $customer->id,
+                    'error' => $e::class,
+                ]);
+            }
+        }
     }
 
     private function cancelScheduledServices(Customer $customer): void

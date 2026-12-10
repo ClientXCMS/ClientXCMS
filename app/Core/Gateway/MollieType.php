@@ -239,6 +239,22 @@ class MollieType extends AbstractGatewayType
         }
     }
 
+    public function forgetCustomer(Customer $customer): void
+    {
+        $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+        if (! $mollieCustomerId) {
+            return;
+        }
+        $this->initMollie();
+        // The stored id is editable metadata: only the Mollie customer created for this account is deleted.
+        $mollieCustomer = Mollie::api()->customers->get($mollieCustomerId);
+        if ((string) ($mollieCustomer->metadata->customer_id ?? '') !== (string) $customer->id) {
+            return;
+        }
+        // Mollie revokes the mandates of a deleted customer.
+        Mollie::api()->customers->delete($mollieCustomerId);
+    }
+
     public function getSources(Customer $customer): array
     {
         $this->initMollie();
