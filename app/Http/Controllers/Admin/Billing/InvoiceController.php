@@ -163,6 +163,7 @@ class InvoiceController extends AbstractCrudController
     public function deliver(Invoice $invoice, InvoiceItem $invoiceItem)
     {
         $this->checkPermission('update');
+        $this->ensureItemOf($invoice, $invoiceItem);
         try {
             $invoiceItem->tryDeliver();
 
@@ -206,6 +207,7 @@ class InvoiceController extends AbstractCrudController
     public function deleteItem(Invoice $invoice, InvoiceItem $invoiceItem)
     {
         $this->checkPermission('update');
+        $this->ensureItemOf($invoice, $invoiceItem);
         if (! $invoice->isDraft()) {
             return back()->with('error', __('admin.invoices.draft.notallowed'));
         }
@@ -218,6 +220,7 @@ class InvoiceController extends AbstractCrudController
     public function cancelItem(Invoice $invoice, InvoiceItem $invoiceItem)
     {
         $this->checkPermission('update');
+        $this->ensureItemOf($invoice, $invoiceItem);
         $invoiceItem->cancel();
         $invoice->recalculate();
 
@@ -227,6 +230,7 @@ class InvoiceController extends AbstractCrudController
     public function updateItem(Invoice $invoice, InvoiceItem $invoiceItem, Request $request)
     {
         $this->checkPermission('update');
+        $this->ensureItemOf($invoice, $invoiceItem);
         if (! $invoice->isDraft()) {
             return back()->with('error', __('admin.invoices.draft.notallowed'));
         }
@@ -538,5 +542,11 @@ class InvoiceController extends AbstractCrudController
         }
 
         return $saved;
+    }
+
+    // The state checks are made on {invoice}: the item must belong to it.
+    private function ensureItemOf(Invoice $invoice, InvoiceItem $invoiceItem): void
+    {
+        abort_if((int) $invoiceItem->invoice_id !== (int) $invoice->id, 404);
     }
 }

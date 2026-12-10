@@ -312,4 +312,29 @@ class InvoiceControllerTest extends \Tests\TestCase
 
         $response->assertStatus(200)->assertHeader('Content-Type', 'application/pdf');
     }
+
+    public function test_invoice_items_are_only_reachable_through_their_own_invoice(): void
+    {
+        $customer = Customer::factory()->create();
+        $draft = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_DRAFT]);
+        $paid = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PAID]);
+        $item = InvoiceItem::factory()->create([
+            'invoice_id' => $paid->id, 'quantity' => 1, 'unit_price_ht' => 50, 'unit_price_ttc' => 60,
+            'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => 'custom_item', 'related_id' => 0,
+        ]);
+        $paid->recalculate();
+        $totalBefore = (float) $paid->fresh()->total;
+        $through = ['invoice' => $draft->id, 'invoiceItem' => $item->id];
+        $line = ['quantity' => 1, 'unit_price_ht' => 0, 'unit_price_ttc' => 0, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'name' => 'Line'];
+
+        $this->performAdminAction('PATCH', route('admin.invoices.updateitem', $through), $line, ['admin.manage_invoices'])->assertNotFound();
+        $this->performAdminAction('POST', route('admin.invoices.cancelitem', $through), [], ['admin.manage_invoices'])->assertNotFound();
+        $this->performAdminAction('POST', route('admin.invoices.deliver', $through), [], ['admin.manage_invoices'])->assertNotFound();
+        $this->performAdminAction('DELETE', route('admin.invoices.deleteitem', $through), [], ['admin.manage_invoices'])->assertNotFound();
+
+        $this->assertNotSoftDeleted('invoice_items', ['id' => $item->id]);
+        $this->assertSame(50.0, (float) $item->fresh()->unit_price_ht);
+        $this->assertNull($item->fresh()->cancelled_at);
+        $this->assertSame($totalBefore, (float) $paid->fresh()->total);
+    }
 }
