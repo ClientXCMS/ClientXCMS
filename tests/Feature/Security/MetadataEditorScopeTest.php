@@ -85,4 +85,34 @@ class MetadataEditorScopeTest extends TestCase
         $this->assertSame('x', $fresh->getMetadata('note'));
         $this->assertTrue($fresh->twoFactorEnabled());
     }
+
+    public function test_delivery_flag_needs_the_delivery_permission(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id, 'pending');
+        $save = fn (array $values, array $permissions) => $this->saveMetadata(['model' => get_class($service), 'model_id' => $service->id, 'metadata_key' => array_keys($values), 'metadata_value' => array_values($values)], $permissions);
+
+        $save(['must_created_manually' => '1', 'panel_note' => 'x'], ['admin.manage_metadata'])->assertRedirect();
+        $this->assertNull($service->fresh()->getMetadata('must_created_manually'));
+        $this->assertSame('x', $service->fresh()->getMetadata('panel_note'));
+
+        $save(['must_created_manually' => '1'], ['admin.manage_metadata', 'admin.deliver_services'])->assertRedirect();
+        $this->assertSame('1', $service->fresh()->getMetadata('must_created_manually'));
+
+        $save(['panel_note' => 'y'], ['admin.manage_metadata'])->assertRedirect();
+        $this->assertSame('1', $service->fresh()->getMetadata('must_created_manually'));
+    }
+
+    public function test_editor_lists_the_delivery_flag_only_for_staff_who_can_deliver(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id, 'pending');
+        $editor = function (array $permissions) use ($service) {
+            $this->saveMetadata(['model' => get_class($service), 'model_id' => $service->id, 'metadata_key' => ['panel_note'], 'metadata_value' => ['x']], $permissions)->assertRedirect();
+            $service->attachMetadata('must_created_manually', '1');
+
+            return $this->view('admin.metadata.table', ['item' => $service->fresh()]);
+        };
+
+        $editor(['admin.manage_metadata'])->assertSee('value="panel_note"', false)->assertDontSee('must_created_manually');
+        $editor(['admin.manage_metadata', 'admin.deliver_services'])->assertSee('value="panel_note"', false)->assertSee('value="must_created_manually"', false);
+    }
 }

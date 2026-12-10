@@ -19,6 +19,7 @@
 
 namespace App\Models;
 
+use App\Models\Admin\Permission;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -59,6 +60,11 @@ class Metadata extends Model
         'post_install_ssh_executor',
     ];
 
+    // Keys that trigger an action guarded by a permission: only staff holding it may write them.
+    private const PERMISSION_KEYS = [
+        'must_created_manually' => Permission::DELIVER_SERVICES,
+    ];
+
     private const HIDDEN_PREFIXES = ['2fa_', 'social_', 'autologin_', 'signup_social'];
 
     private const HIDDEN_FRAGMENTS = ['password', 'token', 'secret', 'key'];
@@ -77,6 +83,13 @@ class Metadata extends Model
         return in_array($key, self::CREDENTIAL_KEYS, true)
             || Str::startsWith($key, self::HIDDEN_PREFIXES)
             || Str::contains($key, self::HIDDEN_FRAGMENTS);
+    }
+
+    public static function isEditableByCurrentStaff(string $key): bool
+    {
+        $permission = self::PERMISSION_KEYS[$key] ?? null;
+
+        return $permission === null || staff_has_permission($permission);
     }
 
     public function newCollection(array $models = []): MetadataCollection

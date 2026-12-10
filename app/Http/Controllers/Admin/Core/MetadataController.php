@@ -87,13 +87,16 @@ class MetadataController
 
                 continue;
             }
+            if (! Metadata::isEditableByCurrentStaff($key)) {
+                continue;
+            }
             if (in_array($key, self::LINK_KEYS, true) && ! SafeUrl::isSafe($value)) {
                 throw ValidationException::withMessages(['metadata_value' => __('validation.url', ['attribute' => $key])]);
             }
             $submitted[$key] = $value;
         }
         foreach ($model->metadata()->get() as $row) {
-            if (! Metadata::isHiddenFromSerialization($row->key) && ! array_key_exists($row->key, $submitted)) {
+            if (! Metadata::isHiddenFromSerialization($row->key) && Metadata::isEditableByCurrentStaff($row->key) && ! array_key_exists($row->key, $submitted)) {
                 $model->detachMetadata($row->key);
             }
         }
