@@ -30,6 +30,7 @@ use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HidesSecretData;
 use Database\Factories\Core\InvoiceItemFactory;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -183,6 +184,9 @@ class InvoiceItem extends Model
      */
     public const SECRET_DATA_KEYS = ['auth_code', 'auth_code_encrypted'];
 
+    // A reservation older than this was left by a stopped run and can be taken again; it outlasts a slow provisioning.
+    public const DELIVERY_RESERVATION_MINUTES = 30;
+
     /**
      * Encrypt the transfer auth code of basket data before it is stored on the item.
      */
@@ -305,6 +309,7 @@ class InvoiceItem extends Model
         return self::where('delivered_at', null)
             ->where('cancelled_at', null)
             ->where('refunded_at', null)
+            ->notBeingDelivered()
             ->select('invoice_items.*')
             ->where('invoices.status', Invoice::STATUS_PAID)
             ->join('invoices', 'invoice_items.invoice_id', '=', 'invoices.id')
@@ -317,6 +322,28 @@ class InvoiceItem extends Model
             && $this->cancelled_at === null
             && $this->refunded_at === null
             && $this->invoice?->status === Invoice::STATUS_PAID;
+    }
+
+    public function scopeNotBeingDelivered(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query->whereNull('invoice_items.delivering_at')
+            ->orWhere('invoice_items.delivering_at', '<', now()->subMinutes(self::DELIVERY_RESERVATION_MINUTES)));
+    }
+
+    /**
+     * Runs $deliver only for the caller whose atomic write reserves this undelivered line, so a paid line is delivered once.
+     */
+    public function whileReservedForDelivery(callable $deliver, mixed $whenBusy = false): mixed
+    {
+        $reserved = static::whereKey($this->id)->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])->notBeingDelivered()->toBase()->update(['delivering_at' => now()]) === 1;
+        if (! $reserved) {
+            return $whenBusy;
+        }
+        try {
+            return $deliver();
+        } finally {
+            static::whereKey($this->id)->toBase()->update(['delivering_at' => null]);
+        }
     }
 
     public function hasDiscount()
@@ -423,7 +450,7 @@ class InvoiceItem extends Model
         });
 
         if ($itemType) {
-            return $itemType->tryDeliver($this);
+            return $this->whileReservedForDelivery(fn () => $itemType->tryDeliver($this));
         }
 
         return false;

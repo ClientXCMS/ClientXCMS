@@ -20,6 +20,7 @@
 namespace App\Console;
 
 use App\Models\Admin\Setting;
+use App\Models\Billing\InvoiceItem;
 use App\Services\Core\QueueHealthService;
 use App\Services\Core\ScheduledTasksHealthService;
 use Illuminate\Console\Scheduling\Schedule;
@@ -52,6 +53,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('invoices:delivery')
             ->name('invoices:delivery')->sentryMonitor()
             ->sendOutputTo(storage_path('logs/invoices-delivery.log'))
+            ->withoutOverlapping(InvoiceItem::DELIVERY_RESERVATION_MINUTES)
             ->everyMinute();
         $schedule->command('services:expire')
             ->everyMinute()

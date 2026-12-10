@@ -2,16 +2,36 @@
 
 namespace Tests\Feature\Console;
 
+use App\Events\Core\Service\ServiceRenewed;
 use App\Models\Account\Customer;
+use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Provisioning\Service;
+use App\Services\Billing\InvoiceService;
+use App\Services\Core\LocaleService;
+use App\Services\Provisioning\ServiceService;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class InvoiceDeliveryCommandTest extends TestCase
 {
     use RefreshDatabase;
+
+    private bool $secondRunStarted = false;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+    }
 
     public function test_unsupported_paid_items_make_command_fail_without_stopping_the_batch(): void
     {
@@ -41,5 +61,171 @@ class InvoiceDeliveryCommandTest extends TestCase
         $this->artisan('invoices:delivery')
             ->expectsOutputToContain("Skipping invoice item {$item->id}")
             ->assertExitCode(Command::SUCCESS);
+    }
+
+    public function test_funds_are_credited_once_by_successive_delivery_runs(): void
+    {
+        $customer = Customer::factory()->create(['balance' => 0]);
+        $item = $this->paidFundItem($customer);
+
+        Artisan::call('invoices:delivery');
+        Artisan::call('invoices:delivery');
+
+        $this->assertNotNull($item->fresh()->delivered_at);
+        $this->assertEqualsWithDelta(50.0, (float) $customer->fresh()->balance, 0.001);
+    }
+
+    public function test_funds_are_credited_once_when_two_delivery_runs_overlap(): void
+    {
+        $customer = Customer::factory()->create(['balance' => 0]);
+        $item = $this->paidFundItem($customer);
+        // A second run starts while the first one has credited the balance but not yet marked the line delivered.
+        ActionLog::creating(fn () => $this->startSecondDeliveryRunOnce());
+
+        Artisan::call('invoices:delivery');
+
+        $this->assertTrue($this->secondRunStarted);
+        $this->assertNotNull($item->fresh()->delivered_at);
+        $this->assertEqualsWithDelta(50.0, (float) $customer->fresh()->balance, 0.001, 'a paid fund line is credited once even when two delivery runs overlap');
+    }
+
+    public function test_funds_are_credited_once_when_a_delivery_starts_from_an_outdated_copy_of_the_line(): void
+    {
+        $customer = Customer::factory()->create(['balance' => 0]);
+        $item = $this->paidFundItem($customer);
+        $first = InvoiceItem::find($item->id);
+        $outdated = InvoiceItem::find($item->id);
+
+        $this->assertTrue($first->tryDeliver());
+        $outdated->tryDeliver();
+
+        $this->assertEqualsWithDelta(50.0, (float) $customer->fresh()->balance, 0.001, 'a line already delivered is not delivered again from a copy loaded before');
+    }
+
+    public function test_a_line_cancelled_after_it_was_loaded_is_not_delivered(): void
+    {
+        $customer = Customer::factory()->create(['balance' => 0]);
+        $item = $this->paidFundItem($customer);
+        $outdated = InvoiceItem::find($item->id);
+        DB::table('invoice_items')->where('id', $item->id)->update(['cancelled_at' => now()]);
+
+        $outdated->tryDeliver();
+
+        $this->assertEqualsWithDelta(0.0, (float) $customer->fresh()->balance, 0.001, 'a line cancelled in the meantime is not delivered from a copy loaded before');
+    }
+
+    public function test_a_line_being_delivered_is_not_delivered_again(): void
+    {
+        $customer = Customer::factory()->create(['balance' => 0]);
+        $item = $this->paidFundItem($customer);
+        $this->assertTrue(Schema::hasColumn('invoice_items', 'delivering_at'), 'delivery runs record the line they are delivering');
+        DB::table('invoice_items')->where('id', $item->id)->update(['delivering_at' => now()->subMinutes(5)]);
+
+        $this->assertFalse($item->fresh()->tryDeliver());
+        $this->assertNull($item->fresh()->delivered_at);
+        $this->assertEqualsWithDelta(0.0, (float) $customer->fresh()->balance, 0.001, 'a line another run is delivering is left to that run');
+    }
+
+    public function test_a_line_left_reserved_by_a_stopped_run_is_delivered_later(): void
+    {
+        $customer = Customer::factory()->create(['balance' => 0]);
+        $item = $this->paidFundItem($customer);
+        $this->assertTrue(Schema::hasColumn('invoice_items', 'delivering_at'), 'delivery runs record the line they are delivering');
+        DB::table('invoice_items')->where('id', $item->id)->update(['delivering_at' => now()->subMinutes(InvoiceItem::DELIVERY_RESERVATION_MINUTES + 1)]);
+
+        Artisan::call('invoices:delivery');
+
+        $this->assertNotNull($item->fresh()->delivered_at);
+        $this->assertEqualsWithDelta(50.0, (float) $customer->fresh()->balance, 0.001);
+    }
+
+    public function test_a_paid_order_creates_one_service_with_a_later_delivery_run(): void
+    {
+        $customer = Customer::factory()->create();
+        $invoice = $this->pendingServiceInvoice($customer);
+
+        $invoice->complete();
+        Artisan::call('invoices:delivery');
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $this->assertSame(1, Service::where('customer_id', $customer->id)->count());
+        $this->assertNotNull($invoice->items()->first()->delivered_at, 'the delivery run delivers the line once the order is completed');
+    }
+
+    public function test_a_paid_order_creates_one_service_when_a_delivery_run_starts_during_completion(): void
+    {
+        $customer = Customer::factory()->create();
+        $invoice = $this->pendingServiceInvoice($customer);
+        // The scheduled run fires once the invoice is paid, while the completion listeners still create the service.
+        Service::created(fn () => $this->startSecondDeliveryRunOnce());
+
+        $invoice->complete();
+
+        $this->assertTrue($this->secondRunStarted);
+        $this->assertSame(1, Service::where('customer_id', $customer->id)->count(), 'one paid order line creates one service even when a delivery run starts during completion');
+    }
+
+    public function test_a_paid_renewal_renews_once_when_a_delivery_starts_during_completion(): void
+    {
+        $customer = Customer::factory()->create();
+        $service = $this->createServiceModel($customer->id);
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly', InvoiceService::CREATE_INVOICE);
+        $itemId = $invoice->items()->first()->id;
+        // A staff member delivers the line while the completion listeners renew the service.
+        Event::listen(ServiceRenewed::class, function () use ($itemId) {
+            if (! $this->secondRunStarted) {
+                $this->secondRunStarted = true;
+                InvoiceItem::find($itemId)->tryDeliver();
+            }
+        });
+
+        $invoice->fresh()->complete();
+
+        $this->assertTrue($this->secondRunStarted);
+        $this->assertSame(1, (int) $service->fresh()->renewals, 'a paid renewal line renews the service once');
+    }
+
+    private function paidFundItem(Customer $customer): InvoiceItem
+    {
+        $invoice = Invoice::factory()->create([
+            'customer_id' => $customer->id,
+            'status' => Invoice::STATUS_PAID,
+            'paid_at' => now()->subHour(),
+        ]);
+
+        return InvoiceItem::factory()->create([
+            'invoice_id' => $invoice->id,
+            'type' => 'add_fund',
+            'quantity' => 1,
+            'unit_price_ht' => 50,
+            'unit_price_ttc' => 50,
+        ]);
+    }
+
+    private function pendingServiceInvoice(Customer $customer): Invoice
+    {
+        $product = $this->createProductModel();
+        $invoice = Invoice::create([
+            'customer_id' => $customer->id, 'status' => Invoice::STATUS_PENDING,
+            'total' => 12, 'subtotal' => 10, 'tax' => 2, 'setupfees' => 0, 'notes' => '',
+            'currency' => 'EUR', 'due_date' => now()->addDays(7),
+        ]);
+        InvoiceItem::create([
+            'invoice_id' => $invoice->id, 'name' => 'Service', 'description' => 'Service', 'quantity' => 1,
+            'unit_price_ht' => 10, 'unit_price_ttc' => 12, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0,
+            'type' => 'service', 'related_id' => $product->id,
+            'data' => ['billing' => 'monthly', 'currency' => 'EUR'],
+        ]);
+
+        return $invoice->fresh();
+    }
+
+    private function startSecondDeliveryRunOnce(): void
+    {
+        if ($this->secondRunStarted) {
+            return;
+        }
+        $this->secondRunStarted = true;
+        Artisan::call('invoices:delivery');
     }
 }

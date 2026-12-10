@@ -29,16 +29,18 @@ class RenewServiceListerner
         $invoice = $event->invoice;
         foreach ($invoice->items as $item) {
             if ($item->type == 'renewal' && $item->delivered_at == null) {
-                $service = $item->relatedType();
-                if ($service) {
-                    $service->renew($item->data['billing'] ?? null);
-                }
-                $item->delivered_at = now();
-                $item->save();
-                ServiceRenewals::where('invoice_id', $invoice->id)->update([
-                    'renewed_at' => now(),
-                    'status' => ServiceRenewals::STATUS_PAID,
-                ]);
+                $item->whileReservedForDelivery(function () use ($item, $invoice) {
+                    $service = $item->relatedType();
+                    if ($service) {
+                        $service->renew($item->data['billing'] ?? null);
+                    }
+                    $item->delivered_at = now();
+                    $item->save();
+                    ServiceRenewals::where('invoice_id', $invoice->id)->update([
+                        'renewed_at' => now(),
+                        'status' => ServiceRenewals::STATUS_PAID,
+                    ]);
+                });
             }
         }
     }
