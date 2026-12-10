@@ -363,18 +363,11 @@ class Basket extends Model
 
     public function applyCoupon(string $couponName, bool $force = false): bool
     {
-        /** @var Coupon $coupon */
+        /** @var Coupon|null $coupon */
         $coupon = Coupon::where('code', $couponName)->first();
-        if ($coupon == null) {
-            Session::flash('error', __('coupon.not_found'));
-
-            return false;
-        }
-        if (! $coupon->isValid($this, true)) {
-            return false;
-        }
-        if (! $coupon->canBeAppliedToBasket($this) && ! $force) {
-            Session::flash('error', __('coupon.coupon_not_applicable'));
+        // One message for every refusal, so a refusal never tells whether the code exists.
+        if ($coupon === null || ! $coupon->isValid($this, false) || (! $force && ! $coupon->canBeAppliedToBasket($this))) {
+            Session::flash('error', __('coupon.invalid_or_not_applicable'));
 
             return false;
         }

@@ -103,7 +103,7 @@ class CouponReservationTest extends TestCase
         $basket = $this->basketWithCoupon($this->createCustomerModel(), null);
 
         $this->assertFalse($basket->applyCoupon($coupon->code));
-        $this->assertSame(__('coupon.coupon_max_uses'), Session::get('error'));
+        $this->assertSame(__('coupon.invalid_or_not_applicable'), Session::get('error'));
         $this->assertNull($basket->fresh()->coupon_id);
     }
 
