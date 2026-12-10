@@ -208,7 +208,9 @@ class StripeType extends AbstractGatewayType
             // Stripe search syntax: a backslash escapes quotes, so the email stays inside its quoted clause.
             'query' => 'email:"'.addcslashes($customer->email, '\\"').'"',
         ]);
-        if (empty($customers->data) && $create) {
+        // Other Stripe customers can carry the same email: only the one created for this account is used.
+        $owned = collect($customers->data)->first(fn ($found) => ($found->metadata->id ?? null) === (string) $customer->id);
+        if ($owned === null && $create) {
             return $this->stripe->customers->create([
                 'email' => $customer->email,
                 'name' => $customer->firstname.' '.$customer->lastname,
@@ -224,8 +226,8 @@ class StripeType extends AbstractGatewayType
                 ],
             ]);
         } else {
-            if (! empty($customers->data)) {
-                return $customers->data[0];
+            if ($owned !== null) {
+                return $owned;
             }
             throw new WrongPaymentException(sprintf('Customer not found for %s', $customer->email));
         }
