@@ -74,10 +74,10 @@ Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function (
         // Tickets
         Route::prefix('tickets')->name('tickets.')->group(function () {
             Route::get('/', [TicketController::class, 'index'])->name('index');
-            Route::post('/', [TicketController::class, 'store'])->name('store');
+            Route::post('/', [TicketController::class, 'store'])->middleware('throttle:ticket-message')->name('store');
             Route::get('/departments', [TicketController::class, 'departments'])->name('departments');
             Route::get('/{ticket}', [TicketController::class, 'show'])->name('show');
-            Route::post('/{ticket}/reply', [TicketController::class, 'reply'])->name('reply');
+            Route::post('/{ticket}/reply', [TicketController::class, 'reply'])->middleware('throttle:ticket-message')->name('reply');
             Route::post('/{ticket}/close', [TicketController::class, 'close'])->middleware('throttle:ticket-status')->name('close');
             Route::post('/{ticket}/reopen', [TicketController::class, 'reopen'])->middleware('throttle:ticket-status')->name('reopen');
             Route::get('/{ticket}/attachments/{attachment}', [TicketController::class, 'downloadAttachment'])->name('attachment');
