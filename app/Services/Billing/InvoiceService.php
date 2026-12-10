@@ -476,7 +476,7 @@ class InvoiceService
                 'tax' => $item->tax(),
                 'type' => $item->product->productType()->type(),
                 'related_id' => $item->product->id,
-                'data' => InvoiceItem::protectData($item->data),
+                'data' => $item->data,
                 'discount' => $item->getDiscountArray(),
             ]);
             $billing = $item->billing;

@@ -26,6 +26,13 @@ use App\Models\Provisioning\Service;
 
 class InvoiceItemObserver
 {
+    public function saving(InvoiceItem $model): void
+    {
+        if ($model->isDirty('data')) {
+            $model->data = InvoiceItem::protectData($model->data);
+        }
+    }
+
     public function creating(InvoiceItem $model): void
     {
         if (blank($model->operation_category)) {

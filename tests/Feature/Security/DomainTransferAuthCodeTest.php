@@ -9,6 +9,7 @@ use App\Models\Billing\InvoiceItem;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\DomainTld;
 use App\Models\Store\DomainTldPrice;
+use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -67,13 +68,28 @@ class DomainTransferAuthCodeTest extends TestCase
         $this->assertStringNotContainsString('auth_code', $response->getContent());
     }
 
-    /** @return array{0: Invoice, 1: InvoiceItem} */
-    private function orderTransfer(): array
+    public function test_transfer_auth_code_added_to_a_draft_invoice_is_stored_encrypted(): void
     {
-        $this->withoutVite();
-        // Tests share one basket uuid: close any basket left open so the posted row lands in this one.
-        Basket::where('uuid', 'aaaa-aaaa-aaaa-aaaa')->whereNull('completed_at')->update(['completed_at' => now()]);
-        $customer = $this->createCustomerModel();
+        $product = $this->domainProduct();
+        $invoice = Invoice::factory()->create([
+            'customer_id' => $this->createCustomerModel()->id, 'status' => Invoice::STATUS_DRAFT,
+            'subtotal' => 0, 'tax' => 0, 'total' => 0, 'currency' => 'USD',
+        ]);
+
+        $this->performAdminAction('POST', route('admin.invoices.draft', ['invoice' => $invoice->id]), [
+            'name' => 'Domain transfer', 'unit_price_ttc' => 10, 'unit_setup_ttc' => 0, 'quantity' => 1,
+            'related' => 'product', 'related_id' => $product->id, 'billing' => 'annually',
+            'domain' => self::DOMAIN, 'tld' => '.com', 'operation' => 'transfer', 'auth_code' => self::CODE,
+        ])->assertSessionHas('success');
+
+        $raw = (string) DB::table('invoice_items')->where('invoice_id', $invoice->id)->value('data');
+        $this->assertStringContainsString(self::DOMAIN, $raw);
+        $this->assertStringNotContainsString(self::CODE, $raw);
+        $this->assertSame(self::CODE, InvoiceItem::revealData(json_decode($raw, true))['auth_code']);
+    }
+
+    private function domainProduct(): Product
+    {
         $product = $this->createProductModel('active', 10, []);
         $product->type = 'domain';
         $product->save();
@@ -81,6 +97,18 @@ class DomainTransferAuthCodeTest extends TestCase
         foreach (['register', 'transfer', 'renew'] as $action) {
             DomainTldPrice::create(['domain_tld_id' => $tld->id, 'currency' => 'USD', 'action' => $action, 'billing' => 'annually', 'price' => 10, 'setup' => 0]);
         }
+
+        return $product;
+    }
+
+    /** @return array{0: Invoice, 1: InvoiceItem} */
+    private function orderTransfer(): array
+    {
+        $this->withoutVite();
+        // Tests share one basket uuid: close any basket left open so the posted row lands in this one.
+        Basket::where('uuid', 'aaaa-aaaa-aaaa-aaaa')->whereNull('completed_at')->update(['completed_at' => now()]);
+        $customer = $this->createCustomerModel();
+        $product = $this->domainProduct();
         $gateway = $this->createGatewayModel();
         $basket = $this->createBasketForCustomer($customer);
 
