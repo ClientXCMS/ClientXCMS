@@ -20,6 +20,7 @@
 namespace App\Http\Requests\Admin\Auth;
 
 use App\Models\Admin\Admin;
+use App\Services\Auth\DummyPasswordHash;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
@@ -60,13 +61,14 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
         $admin = Admin::where('email', $this->input('email'))->first();
+        $passwordMatches = \Hash::check($this->input('password'), $admin?->password ?? DummyPasswordHash::get());
         if (! $admin) {
             RateLimiter::hit($this->throttleKey());
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
         }
-        if (\Hash::check($this->input('password'), $admin->password) && ($admin->expires_at == null || $admin->expires_at > now())) {
+        if ($passwordMatches && ($admin->expires_at == null || $admin->expires_at > now())) {
             if (\Hash::needsRehash($admin->password)) {
                 $admin->forceFill(['password' => \Hash::make($this->input('password'))])->save();
             }
