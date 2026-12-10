@@ -310,7 +310,7 @@ class AuthController extends Controller
         $data['email'] = strtolower($request->email);
         $data['phone'] = $this->formatPhone($request->phone, $request->country ?? '');
 
-        $validator = \Validator::make($data, $rules);
+        $validator = AccountEditService::registrationValidator($data, $rules);
         if ($validator->fails()) {
             throw new ValidationException($validator);
         }

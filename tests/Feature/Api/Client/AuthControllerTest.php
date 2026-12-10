@@ -6,6 +6,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Password;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
@@ -14,6 +15,13 @@ class AuthControllerTest extends TestCase
 {
     use RefreshDatabase;
     use RefreshExtensionDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Http::fake(['raw.githubusercontent.com/*' => Http::response('', 404)]);
+    }
 
     public function test_customer_can_login_with_valid_credentials(): void
     {
@@ -122,10 +130,15 @@ class AuthControllerTest extends TestCase
             'firstname' => 'John',
             'lastname' => 'Doe',
             'country' => 'FR',
+            'address' => '123 Main St',
+            'city' => 'Anytown',
+            'zipcode' => '85000',
+            'region' => 'Test',
         ]);
 
         $response->assertUnprocessable()
             ->assertJsonValidationErrors(['email']);
+        $this->assertSame(1, Customer::where('email', 'existing@example.com')->count());
     }
 
     public function test_customer_cannot_register_when_registration_disabled(): void

@@ -60,7 +60,7 @@ class RegisteredUserController extends Controller
                 $data['origin_other'] = $request->origin_other;
             }
         }
-        $validator = \Validator::make($data, $rules);
+        $validator = AccountEditService::registrationValidator($data, $rules);
         if ($validator->fails()) {
             if ($request->has('redirect') && $request->get('redirect') != null) {
                 return secure_redirect($request->get('redirect'))->withErrors($validator)->withInput();

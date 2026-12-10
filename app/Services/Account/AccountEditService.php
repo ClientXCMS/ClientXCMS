@@ -23,9 +23,11 @@ use App\Helpers\Countries;
 use App\Rules\PhoneRule;
 use App\Rules\ZipCode;
 use App\Services\Core\LocaleService;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\Rules\Unique;
 
 class AccountEditService
 {
@@ -80,6 +82,20 @@ class AccountEditService
         }
 
         return $rules;
+    }
+
+    // Uniqueness is checked only once the rest of the form is valid, so an incomplete sign-up never tells whether an email or phone has an account.
+    public static function registrationValidator(array $data, array $rules): \Illuminate\Validation\Validator
+    {
+        $withoutUnique = array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => ! $rule instanceof Unique) : $fieldRules, $rules);
+        $validator = Validator::make($data, $withoutUnique);
+        if ($validator->fails()) {
+            return $validator;
+        }
+        // Only the uniqueness rules run again, so costly rules (breached password lookup) run once; "nullable" keeps an empty phone out of the lookup.
+        $uniqueOnly = array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => $rule instanceof Unique || $rule === 'nullable') : [], $rules);
+
+        return Validator::make($data, $uniqueOnly);
     }
 
     // Compared in lower case, and the domain is read after the last "@": a quoted local part may contain one.

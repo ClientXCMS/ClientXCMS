@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
+use Illuminate\Validation\Rules\Password;
 use Tests\TestCase;
 
 class RegistrationAccountExistenceTest extends TestCase
@@ -40,12 +41,60 @@ class RegistrationAccountExistenceTest extends TestCase
         $this->assertSame(1, Customer::count());
     }
 
+    public function test_incomplete_form_answers_the_same_whether_the_email_has_an_account_or_not(): void
+    {
+        $unknown = $this->outcome($this->post('/register', ['firstname' => ''] + $this->registration('nobody@example.com')));
+        $known = $this->outcome($this->post('/register', ['firstname' => ''] + $this->registration($this->customer->email)));
+
+        $this->assertSame(['firstname'], array_keys($known['errors']));
+        $this->assertSame($known, $unknown);
+    }
+
+    public function test_incomplete_form_answers_the_same_whether_the_phone_has_an_account_or_not(): void
+    {
+        Customer::factory()->create(['phone' => '+33 6 12 34 56 78']);
+
+        $unknown = $this->outcome($this->post('/register', ['firstname' => '', 'phone' => '0698765432'] + $this->registration('nobody@example.com')));
+        $known = $this->outcome($this->post('/register', ['firstname' => '', 'phone' => '0612345678'] + $this->registration('nobody@example.com')));
+
+        $this->assertSame(['firstname'], array_keys($known['errors']));
+        $this->assertSame($known, $unknown);
+    }
+
+    public function test_complete_form_with_an_email_already_used_still_creates_no_second_account(): void
+    {
+        $this->post('/register', $this->registration($this->customer->email))->assertSessionHasErrors('email');
+
+        $this->assertGuest('web');
+        $this->assertSame(1, Customer::where('email', $this->customer->email)->count());
+    }
+
     public function test_open_registration_creates_the_account(): void
     {
         $this->post('/register', $this->registration('new@example.com'))->assertRedirect();
 
         $this->assertAuthenticated('web');
         $this->assertSame(1, Customer::where('email', 'new@example.com')->count());
+    }
+
+    public function test_sign_up_checks_the_password_against_breached_passwords_only_once(): void
+    {
+        Http::fake(['api.pwnedpasswords.com/*' => Http::response('', 200)]);
+        Password::defaults(fn () => Password::min(12)->uncompromised());
+
+        $this->post('/register', $this->registration('new@example.com'))->assertRedirect();
+
+        $this->assertAuthenticated('web');
+        $this->assertCount(1, Http::recorded(fn ($request) => str_contains($request->url(), 'api.pwnedpasswords.com')));
+    }
+
+    public function test_sign_up_without_a_phone_works_when_other_accounts_have_none(): void
+    {
+        Customer::query()->whereKey($this->customer->id)->update(['phone' => null]);
+
+        $this->post('/register', $this->registration('new@example.com'))->assertSessionHasNoErrors();
+
+        $this->assertAuthenticated('web');
     }
 
     private function registration(string $email): array
