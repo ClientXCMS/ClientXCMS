@@ -166,6 +166,9 @@ class InvoiceController extends AbstractCrudController
         $this->checkPermission('update');
         staff_aborts_permission(Permission::DELIVER_SERVICES);
         $this->ensureItemOf($invoice, $invoiceItem);
+        if (! $invoiceItem->setRelation('invoice', $invoice)->isDeliverable()) {
+            return back()->with('error', __('admin.invoices.not_deliverable'));
+        }
         try {
             $invoiceItem->tryDeliver();
 
@@ -303,7 +306,7 @@ class InvoiceController extends AbstractCrudController
     public function show(Invoice $invoice)
     {
         $this->checkPermission('show');
-        $invoice->load(['logs' => function ($query) {
+        $invoice->load(['items.invoice', 'logs' => function ($query) {
             $query->with(['staff', 'customer'])->latest();
         }]);
         $params['item'] = $invoice;

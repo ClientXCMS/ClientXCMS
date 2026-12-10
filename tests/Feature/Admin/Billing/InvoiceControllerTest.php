@@ -289,7 +289,7 @@ class InvoiceControllerTest extends \Tests\TestCase
         $this->seed(\Database\Seeders\AdminSeeder::class);
         $admin = Admin::first();
         $customer = Customer::factory()->create();
-        $invoice = Invoice::factory()->create(['customer_id' => $customer->id]);
+        $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PAID]);
         $invoiceItem = InvoiceItem::factory()->create(['invoice_id' => $invoice->id]);
 
         $response = $this->actingAs($admin, 'admin')->post(route('admin.invoices.deliver', [

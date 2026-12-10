@@ -311,6 +311,14 @@ class InvoiceItem extends Model
             ->get();
     }
 
+    public function isDeliverable(): bool
+    {
+        return $this->delivered_at === null
+            && $this->cancelled_at === null
+            && $this->refunded_at === null
+            && $this->invoice?->status === Invoice::STATUS_PAID;
+    }
+
     public function hasDiscount()
     {
         if ($this->discount == null) {
