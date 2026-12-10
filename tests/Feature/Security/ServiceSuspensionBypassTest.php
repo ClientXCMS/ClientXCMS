@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Upgrade;
@@ -31,6 +32,8 @@ class ServiceSuspensionBypassTest extends TestCase
         $this->seed(StoreSeeder::class);
         $this->seed(GatewaySeeder::class);
         $this->seed(CancellationReasonSeeder::class);
+        // Services are priced in USD here, and the balance only settles invoices in the store currency.
+        Setting::updateSettings(['store_currency' => 'USD']);
     }
 
     private function suspendedByStaff($customer, array $attributes = []): Service

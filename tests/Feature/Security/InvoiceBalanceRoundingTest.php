@@ -6,7 +6,9 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
@@ -19,12 +21,20 @@ class InvoiceBalanceRoundingTest extends TestCase
     use RefreshDatabase;
     use RefreshExtensionDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+    }
+
     private function proformaInvoice(Customer $customer, float $amount = 100): Invoice
     {
         Setting::updateSettings(['allow_add_balance_to_invoices' => 'true', 'billing_mode' => 'proforma']);
         $invoice = Invoice::factory()->create([
             'customer_id' => $customer->id,
             'status' => Invoice::STATUS_PENDING,
+            'currency' => 'EUR',
             'issued_at' => null,
         ]);
         InvoiceItem::factory()->create([

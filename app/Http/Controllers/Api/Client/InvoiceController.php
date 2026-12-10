@@ -317,7 +317,7 @@ class InvoiceController extends Controller
      *         response=200,
      *         description="Balance added"
      *     ),
-     *     @OA\Response(response=400, description="Insufficient balance")
+     *     @OA\Response(response=400, description="Insufficient balance, or invoice not in the store currency")
      * )
      */
     public function balance(Request $request, Invoice $invoice): JsonResponse
@@ -333,6 +333,10 @@ class InvoiceController extends Controller
         $validated = $request->validate([
             'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
+
+        if (! $invoice->canPayWithBalance()) {
+            return response()->json(['error' => __('client.invoices.balance.currency_mismatch')], 400);
+        }
 
         $customer = $request->user();
         if ($validated['amount'] > $customer->balance) {

@@ -139,6 +139,9 @@ class InvoiceController extends Controller
         $validated = $request->validate([
             'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
+        if (! $invoice->canPayWithBalance()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
+        }
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;
         if ($amount > $userBalance) {
