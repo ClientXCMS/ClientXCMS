@@ -67,7 +67,9 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
             return back()->with('success', __('client.payment-methods.success'));
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
         }
     }
 
@@ -146,10 +148,12 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
                 return back()->with('success', __('admin.invoices.paidsuccess'));
             } else {
-                return back()->with('error', $result->message);
+                return back()->with('error', __('client.alerts.invoice_payment_failed'));
             }
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
         }
     }
 }

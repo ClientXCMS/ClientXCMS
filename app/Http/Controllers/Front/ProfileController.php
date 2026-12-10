@@ -27,6 +27,7 @@ use App\Http\Requests\Profile\ProfileUpdateRequest;
 use App\Models\Account\Customer;
 use App\Models\Account\CustomerAccountAccess;
 use App\Models\ActionLog;
+use App\Services\Account\AccountDeletionException;
 use App\Services\Account\AccountDeletionService;
 use App\Services\Account\AvatarService;
 use App\Services\Account\GdprExportService;
@@ -172,7 +173,7 @@ class ProfileController extends \App\Http\Controllers\Controller
     public function deleteAccount(DeleteAccountRequest $request): RedirectResponse
     {
         $customer = $request->user('web');
-        $deletionService = new AccountDeletionService;
+        $deletionService = app(AccountDeletionService::class);
 
         try {
             $deletionService->delete($customer);
@@ -182,10 +183,14 @@ class ProfileController extends \App\Http\Controllers\Controller
 
             return redirect()->route('front.index')
                 ->with('success', __('client.profile.delete.success'));
+        } catch (AccountDeletionException $e) {
+            $message = $e->getMessage();
         } catch (\Exception $e) {
-            return redirect()->route('front.profile.delete')
-                ->with('error', $e->getMessage());
+            report_failure($e);
+            $message = __('client.profile.delete.error');
         }
+
+        return redirect()->to(route('front.profile.index').'#pane-danger')->with('error', $message);
     }
 
     /**

@@ -81,7 +81,13 @@ trait HasPaymentMethods
             throw new WrongPaymentException(__('store.checkout.gateway_not_found'));
         }
 
-        return $paymentType->payInvoice($invoice, $sourceDTO);
+        $result = $paymentType->payInvoice($invoice, $sourceDTO);
+        if (! $result->success) {
+            // The gateway reply can carry provider internals: customers get a generic message, the reply stays here.
+            logger()->warning('Saved payment method charge failed.', ['invoice_id' => $invoice->id, 'gateway' => $gateway->uuid, 'reason' => $result->message]);
+        }
+
+        return $result;
     }
 
     public function getSourceById(string $id): PaymentMethodSourceDTO

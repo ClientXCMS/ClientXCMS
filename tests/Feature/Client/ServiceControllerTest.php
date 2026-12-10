@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Client;
 
+use App\Events\Core\Invoice\InvoiceCreated;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -15,6 +16,7 @@ use Database\Seeders\ServerSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class ServiceControllerTest extends TestCase
@@ -166,6 +168,23 @@ class ServiceControllerTest extends TestCase
             'old_product_id' => $service->product_id,
             'new_product_id' => $product->id,
         ]);
+    }
+
+    public function test_services_upgrade_process_failure_shows_a_generic_message(): void
+    {
+        config()->set('app.debug', false);
+        $this->seed(ServerSeeder::class);
+        $this->seed(StoreSeeder::class);
+        $product = $this->createProductModel();
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id);
+        $service->update(['product_id' => $product->id, 'status' => 'active']);
+        $product = $this->createProductModel();
+        Event::listen(InvoiceCreated::class, fn () => throw new \RuntimeException('SQLSTATE[HY000] /srv/app/storage'));
+
+        $this->actingAs($customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]))
+            ->assertRedirect(route('front.services.upgrade', ['service' => $service->uuid]))
+            ->assertSessionHas('error', __('client.alerts.power_error'));
     }
 
     public function test_service_show_upgrade_process_service_expiring_soon(): void

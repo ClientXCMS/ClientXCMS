@@ -130,7 +130,9 @@ class ServiceController extends Controller
         try {
             $invoice = InvoiceService::createInvoiceFromUpgrade($service, $product);
         } catch (\Exception $e) {
-            return redirect()->route('front.services.upgrade', ['service' => $service->uuid])->with('error', $e->getMessage());
+            report_failure($e);
+
+            return redirect()->route('front.services.upgrade', ['service' => $service->uuid])->with('error', __('client.alerts.power_error'));
         }
 
         return redirect()->route('front.invoices.show', ['invoice' => $invoice->id]);
