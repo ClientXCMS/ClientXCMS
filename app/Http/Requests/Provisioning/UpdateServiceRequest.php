@@ -44,7 +44,7 @@ class UpdateServiceRequest extends FormRequest
             'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')],
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', 'string', 'max:255', Rule::in($types)],
-            'status' => ['required', 'string', 'max:255', Rule::in($states)],
+            'status' => ['required', 'string', 'max:255', Rule::in($states), $this->activationRule()],
             'billing' => ['required', 'string', 'max:255', Rule::in($billing)],
             'server_id' => ['nullable', 'integer', Rule::exists('servers', 'id')],
             'expires_at' => ['nullable', 'date'],
@@ -64,6 +64,18 @@ class UpdateServiceRequest extends FormRequest
             'resync' => ['nullable'],
         ], $this->pricingRules(! $this->has('resync')));
 
+    }
+
+    // Activating a service without delivering it is a delivery decision, like the delivery route.
+    private function activationRule(): \Closure
+    {
+        $current = $this->route('service')->status;
+
+        return function (string $attribute, mixed $value, \Closure $fail) use ($current) {
+            if ($value === Service::STATUS_ACTIVE && $current !== Service::STATUS_ACTIVE && ! staff_has_permission('admin.deliver_services')) {
+                $fail(__('provisioning.admin.services.show.activate_requires_delivery'));
+            }
+        };
     }
 
     protected function prepareForValidation()

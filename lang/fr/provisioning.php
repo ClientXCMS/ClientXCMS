@@ -413,6 +413,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'notes_help' => 'Vous pouvez ajouter une note pour ce service. Elle ne sera pas visible par le client.',
         'title' => 'Fiche service :name',
         'max_renewals' => 'Renouvellements maximum',
+        'activate_requires_delivery' => 'Seul un membre de l\'équipe autorisé à livrer les services peut passer un service à l\'état actif.',
         'subheading' => 'Voici les informations liées au service de :owner créé le :date',
         'panel' => [
           'title' => 'Panel de gestion',

@@ -120,7 +120,10 @@
                             <div class="flex flex-col">
                                 @include('/admin/shared/select', ['name' => 'type', 'label' => __('provisioning.admin.services.show.type'), 'options' => $types, 'value' => $item->type])
                                 @include('/admin/shared/input', ['name' => 'max_renewals', 'label' => __('provisioning.admin.services.show.max_renewals'), 'value' => $item->max_renewals, 'type' => 'number', 'help' => __('admin.blanktonolimit')])
-                                @include('/admin/shared/select', ['name' => 'status', 'label' => __('global.state'), 'options' => $item::getStatuses(), 'value' => $item->status])
+                                @php
+                                    $canActivate = $item->status === $item::STATUS_ACTIVE || staff_has_permission('admin.deliver_services');
+                                @endphp
+                                @include('/admin/shared/select', ['name' => 'status', 'label' => __('global.state'), 'options' => $canActivate ? $item::getStatuses() : \Illuminate\Support\Arr::except($item::getStatuses(), [$item::STATUS_ACTIVE]), 'value' => $item->status, 'help' => $canActivate ? null : __('provisioning.admin.services.show.activate_requires_delivery')])
 
                             </div>
                             <div class="flex flex-col">

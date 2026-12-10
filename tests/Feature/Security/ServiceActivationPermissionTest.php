@@ -1,0 +1,97 @@
+<?php
+
+namespace Tests\Feature\Security;
+
+use App\Models\Account\Customer;
+use App\Models\Provisioning\Service;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class ServiceActivationPermissionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const EDITOR = ['admin.manage_services', 'admin.show_services'];
+
+    private const DELIVERER = ['admin.manage_services', 'admin.show_services', 'admin.deliver_services'];
+
+    private function serviceWithStatus(string $status): Service
+    {
+        return $this->createServiceModel(Customer::factory()->create()->id, $status);
+    }
+
+    private function editStatus(Service $service, string $status, array $permissions): TestResponse
+    {
+        return $this->performAdminAction('PUT', route('admin.services.update', $service), [
+            'name' => 'Edited service',
+            'customer_id' => $service->customer_id,
+            'type' => 'none',
+            'status' => $status,
+            'currency' => 'USD',
+            'product_id' => 'none',
+            'server_id' => 'none',
+            'billing' => 'monthly',
+            'pricing' => ['monthly' => ['price' => 10, 'setup' => 0]],
+        ], $permissions);
+    }
+
+    public function test_staff_without_the_delivery_permission_cannot_activate_a_pending_service_by_editing_it(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $response = $this->editStatus($service, Service::STATUS_ACTIVE, self::EDITOR);
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+        $this->assertSame('Test Service', $service->fresh()->name);
+        $this->assertSame(__('provisioning.admin.services.show.activate_requires_delivery'), $response->json('errors.status.0'));
+    }
+
+    public function test_staff_without_the_delivery_permission_cannot_activate_a_suspended_service_by_editing_it(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_SUSPENDED);
+
+        $this->editStatus($service, Service::STATUS_ACTIVE, self::EDITOR);
+
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+    }
+
+    public function test_staff_with_the_delivery_permission_can_activate_a_pending_service_by_editing_it(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->editStatus($service, Service::STATUS_ACTIVE, self::DELIVERER)->assertRedirect();
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+    }
+
+    public function test_staff_without_the_delivery_permission_still_edits_an_active_service(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_ACTIVE);
+
+        $this->editStatus($service, Service::STATUS_ACTIVE, self::EDITOR)->assertRedirect();
+
+        $this->assertSame('Edited service', $service->fresh()->name);
+    }
+
+    public function test_the_edit_form_keeps_the_active_status_of_an_active_service_for_any_editor(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_ACTIVE);
+
+        $this->performAdminAction('GET', route('admin.services.show', $service), [], self::EDITOR)->assertOk()
+            ->assertSee('<option value="active" selected', false);
+    }
+
+    public function test_the_edit_form_offers_the_active_status_only_to_staff_who_can_deliver(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+        $url = route('admin.services.show', $service);
+
+        $this->performAdminAction('GET', $url, [], self::EDITOR)->assertOk()
+            ->assertDontSee('<option value="active"', false)
+            ->assertSee(__('provisioning.admin.services.show.activate_requires_delivery'));
+        $this->performAdminAction('GET', $url, [], self::DELIVERER)->assertOk()
+            ->assertSee('<option value="active"', false)
+            ->assertDontSee(__('provisioning.admin.services.show.activate_requires_delivery'));
+    }
+}
