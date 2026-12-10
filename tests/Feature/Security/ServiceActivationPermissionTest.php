@@ -4,8 +4,12 @@ namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use Tests\Fixtures\RecordingImportService;
+use Tests\Fixtures\RecordingProductType;
+use Tests\Fixtures\RecordingServerType;
 use Tests\TestCase;
 
 class ServiceActivationPermissionTest extends TestCase
@@ -93,5 +97,68 @@ class ServiceActivationPermissionTest extends TestCase
         $this->performAdminAction('GET', $url, [], self::DELIVERER)->assertOk()
             ->assertSee('<option value="active"', false)
             ->assertDontSee(__('provisioning.admin.services.show.activate_requires_delivery'));
+    }
+
+    private function importableProduct(RecordingImportService $importer): Product
+    {
+        $driver = new RecordingServerType;
+        $driver->importer = $importer;
+        app('extension')->addProductType(new RecordingProductType($driver));
+        $product = $this->createProductModel();
+        $product->update(['type' => RecordingServerType::UUID]);
+
+        return $product;
+    }
+
+    private function import(Product $product, array $permissions): TestResponse
+    {
+        return $this->performAdminAction('POST', route('admin.services.store'), [
+            'name' => 'Imported service',
+            'customer_id' => Customer::factory()->create()->id,
+            'type' => RecordingServerType::UUID,
+            'product_id' => $product->id,
+            'server_id' => 'none',
+            'currency' => 'USD',
+            'billing' => 'monthly',
+            'import' => true,
+            'pricing' => ['monthly' => ['price' => 10, 'setup' => 0]],
+        ], $permissions);
+    }
+
+    public function test_staff_without_the_delivery_permission_cannot_import_a_service(): void
+    {
+        $importer = new RecordingImportService;
+        $product = $this->importableProduct($importer);
+
+        $response = $this->import($product, self::EDITOR);
+
+        $this->assertSame(0, Service::where('name', 'Imported service')->count());
+        $this->assertSame([], $importer->imported);
+        $this->assertSame(403, $response->status());
+    }
+
+    public function test_staff_with_the_delivery_permission_imports_a_service(): void
+    {
+        $importer = new RecordingImportService;
+        $product = $this->importableProduct($importer);
+
+        $this->import($product, self::DELIVERER)->assertRedirect();
+
+        $service = Service::where('name', 'Imported service')->first();
+        $this->assertSame([$service->id], $importer->imported);
+        $this->assertSame(Service::STATUS_ACTIVE, $service->status);
+    }
+
+    public function test_the_import_tab_is_shown_only_to_staff_who_can_deliver(): void
+    {
+        $product = $this->importableProduct(new RecordingImportService);
+        $url = route('admin.services.create', ['customer_id' => Customer::factory()->create()->id, 'product_id' => $product->id, 'type' => RecordingServerType::UUID]);
+
+        $this->performAdminAction('GET', $url, [], self::EDITOR)->assertOk()
+            ->assertDontSee(RecordingImportService::FORM)
+            ->assertDontSee('id="bar-import"', false);
+        $this->performAdminAction('GET', $url, [], self::DELIVERER)->assertOk()
+            ->assertSee(RecordingImportService::FORM)
+            ->assertSee('id="bar-import"', false);
     }
 }

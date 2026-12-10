@@ -310,7 +310,7 @@ class ServiceController extends AbstractCrudController
                 $params['item']->fill(['server_id' => $server->id]);
             }
             $server = $params['item']->productType()->server();
-            $params['importHTML'] = ($server != null && $server->importService()) ? $server->importService()->render($params['item'], $data) : null;
+            $params['importHTML'] = ($server != null && $server->importService() && staff_has_permission('admin.deliver_services')) ? $server->importService()->render($params['item'], $data) : null;
             $params['dataHTML'] = ($server != null && $params['item']->productType()->data($product ?? null) != null) ? $params['item']->productType()->data($product ?? null)->renderAdmin(new ProductDataDTO($params['item']->product ?? (new Product(['id' => -1])), $request->all() + ['in_admin' => true, 'service_creation' => true], [], [])) : null;
             $params['recurrings'] = app(RecurringService::class)->getRecurrings();
             $params['pricing'] = $params['item']->getPricing();
@@ -341,6 +341,10 @@ class ServiceController extends AbstractCrudController
     public function store(StoreServiceRequest $request)
     {
         $this->checkPermission('create');
+        // Importing marks an existing account as active: a delivery decision, checked before anything is created.
+        if (array_key_exists('import', $request->all())) {
+            staff_aborts_permission('admin.deliver_services');
+        }
         $service = Service::create($request->validated());
         $service->saveOptions($request->get('options', []) ?? []);
         if (array_key_exists('import', $request->all())) {

@@ -227,14 +227,14 @@
                                     {{ __('admin.create') }}
                                 </button>
                         </div>
+                        @if (!empty($importHTML))
                         <div id="bar-import" class="hidden" role="tabpanel" aria-labelledby="bar-import-item">
-                            @if ($importHTML != null)
-                                {!! $importHTML !!}
-                            @endif
+                            {!! $importHTML !!}
                             <button class="btn btn-primary mt-2" name="import">
                                 {{ __($translatePrefix . '.create.importbtn') }}
                             </button>
                         </div>
+                        @endif
                     </div>
                 </div>
                     @endif

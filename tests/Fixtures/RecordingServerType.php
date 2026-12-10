@@ -2,6 +2,7 @@
 
 namespace Tests\Fixtures;
 
+use App\Contracts\Provisioning\ImportServiceInterface;
 use App\Core\NoneServerType;
 use App\DTO\Provisioning\ConnectionResponse;
 use App\Models\Provisioning\Server;
@@ -21,6 +22,8 @@ class RecordingServerType extends NoneServerType
     // Like the HTTP drivers, query the target so the test sees what an answer from it leads to.
     public bool $fetchesTarget = false;
 
+    public ?ImportServiceInterface $importer = null;
+
     protected string $uuid = self::UUID;
 
     public function findServer(Product $product): ?Server
@@ -30,6 +33,11 @@ class RecordingServerType extends NoneServerType
         }
 
         return parent::findServer($product);
+    }
+
+    public function importService(): ?ImportServiceInterface
+    {
+        return $this->importer;
     }
 
     public function testConnection(array $params): ConnectionResponse
