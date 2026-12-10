@@ -34,12 +34,12 @@ class HistoryController extends Controller
         try {
 
             if ($request->input('f')) {
-                $reader->setFolder(Crypt::decrypt($request->input('f')));
+                $reader->setFolder(Crypt::decryptString($request->input('f')));
                 $folderFiles = $reader->getFolderFiles(true);
             }
 
             if ($request->input('l')) {
-                $reader->setFile(Crypt::decrypt($request->input('l')));
+                $reader->setFile(Crypt::decryptString($request->input('l')));
             }
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
@@ -70,7 +70,7 @@ class HistoryController extends Controller
             return back()->with('error', 'Invalid download link');
         }
         try {
-            $file = Crypt::decrypt($request->input('dl'));
+            $file = Crypt::decryptString($request->input('dl'));
         } catch (\Illuminate\Contracts\Encryption\DecryptException $e) {
             abort(400, 'Invalid download link');
         }

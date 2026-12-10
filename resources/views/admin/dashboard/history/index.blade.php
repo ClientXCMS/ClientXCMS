@@ -34,7 +34,7 @@
                     </div>
                 @endforeach
                 @foreach($files as $file)
-                    <a href="?l={{ \Illuminate\Support\Facades\Crypt::encrypt($file) }}"
+                    <a href="?l={{ \Illuminate\Support\Facades\Crypt::encryptString($file) }}"
                        class="inline-flex items-center gap-x-2 py-3 px-4 text-sm font-medium bg-white border border-gray-200  -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 @if ($current_file == $file) text-primary dark:text-primary @else text-gray-800 dark:text-white @endif">
                         <i class="bi bi-file-earmark"></i> {{$file}}
                     </a>
@@ -58,8 +58,8 @@
             <div class="flex">
 
                 @if($current_file)
-                    <a class="btn btn-secondary mr-2" href="{{ route('admin.history.download')  }}?dl={{ \Illuminate\Support\Facades\Crypt::encrypt($current_file) }}{{ ($current_folder) ? '&f=' . \Illuminate\Support\Facades\Crypt::encrypt($current_folder) : '' }}">
-                        <span class="bi bi-download"></span>
+                    <a class="btn btn-secondary mr-2" aria-label="{{ __('global.download') }}" href="{{ route('admin.history.download')  }}?dl={{ \Illuminate\Support\Facades\Crypt::encryptString($current_file) }}{{ ($current_folder) ? '&f=' . \Illuminate\Support\Facades\Crypt::encryptString($current_folder) : '' }}">
+                        <span class="bi bi-download" aria-hidden="true"></span>
                     </a>
                 @endif
             </div>

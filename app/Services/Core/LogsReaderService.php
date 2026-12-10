@@ -310,7 +310,7 @@ class LogsReaderService
                 $show = last($exploded);
 
                 echo '<div class="inline-flex items-center gap-x-3.5 py-3 px-4 text-sm font-medium bg-white border border-gray-200 text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
-				    <a href="?f='.\Illuminate\Support\Facades\Crypt::encrypt($k).'">
+				    <a href="?f='.\Illuminate\Support\Facades\Crypt::encryptString($k).'">
 					    <i
 						    class="bi bi-archive mr-2"></i> '.$show.'
 				    </a>
@@ -328,7 +328,7 @@ class LogsReaderService
                 $file = $v;
 
                 echo '<div class="inline-flex items-center gap-x-3.5 py-3 px-4 text-sm font-medium bg-white border border-gray-200 text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
-				    <a href="?l='.\Illuminate\Support\Facades\Crypt::encrypt($file).'&f='.\Illuminate\Support\Facades\Crypt::encrypt($folder).'">
+				    <a href="?l='.\Illuminate\Support\Facades\Crypt::encryptString($file).'&f='.\Illuminate\Support\Facades\Crypt::encryptString($folder).'">
 					   <i class="bi bi-file-earmark mr-2"></i> '.$show2.'
 				    </a>
 			    </div>';
