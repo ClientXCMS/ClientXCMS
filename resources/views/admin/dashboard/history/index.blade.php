@@ -24,22 +24,9 @@
     @include('admin/shared/alerts')
     <div class="grid sm:grid-cols-6 grid-cols-1 gap-4">
         <div class="col-span-1">
-    <div class="max-w-xs flex flex-col">
-                @foreach($folders as $folder)
-                    <div class="max-w-xs flex flex-col">
-                            <?php
-                            \App\Services\Core\LogsReaderService::DirectoryTreeStructure( $storage_path, $structure );
-                            ?>
-
-                    </div>
-                @endforeach
-                @foreach($files as $file)
-                    <a href="?l={{ \Illuminate\Support\Facades\Crypt::encryptString($file) }}"
-                       class="inline-flex items-center gap-x-2 py-3 px-4 text-sm font-medium bg-white border border-gray-200  -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 @if ($current_file == $file) text-primary dark:text-primary @else text-gray-800 dark:text-white @endif">
-                        <i class="bi bi-file-earmark"></i> {{$file}}
-                    </a>
-                @endforeach
-            </div>
+            <nav class="max-w-xs flex flex-col" aria-label="{{ __('admin.history.files') }}">
+                @include('admin.dashboard.history.tree', ['node' => $structure])
+            </nav>
         </div>
     <div class="col-span-5">
 
@@ -58,7 +45,7 @@
             <div class="flex">
 
                 @if($current_file)
-                    <a class="btn btn-secondary mr-2" aria-label="{{ __('global.download') }}" href="{{ route('admin.history.download')  }}?dl={{ \Illuminate\Support\Facades\Crypt::encryptString($current_file) }}{{ ($current_folder) ? '&f=' . \Illuminate\Support\Facades\Crypt::encryptString($current_folder) : '' }}">
+                    <a class="btn btn-secondary mr-2" aria-label="{{ __('global.download') }}" href="{{ route('admin.history.download') }}?dl={{ \Illuminate\Support\Facades\Crypt::encryptString($current_path) }}">
                         <span class="bi bi-download" aria-hidden="true"></span>
                     </a>
                 @endif

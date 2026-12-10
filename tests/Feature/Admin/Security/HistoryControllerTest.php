@@ -25,7 +25,7 @@ class HistoryControllerTest extends TestCase
             $mock->shouldReceive('getFolderName')->andReturn(null);
             $mock->shouldReceive('getFiles')->with(true)->andReturn([]);
             $mock->shouldReceive('getFileName')->andReturn(null);
-            $mock->shouldReceive('foldersAndFiles')->andReturn([]);
+            $mock->shouldReceive('tree')->andReturn(['folders' => [], 'files' => []]);
             $mock->shouldReceive('getStoragePath')->andReturn('/fake/path');
             $mock->shouldReceive('get')->andReturn('log content');
         });
@@ -80,25 +80,81 @@ class HistoryControllerTest extends TestCase
         }
     }
 
-    public function test_folder_tree_links_carry_paths_the_reader_opens(): void
+    public function test_file_in_a_subfolder_opens_from_the_tree_and_downloads(): void
     {
-        $folder = storage_path('logs/history-tree-check');
-        @mkdir($folder);
-        file_put_contents($folder.'/inner.log', 'tree check'.PHP_EOL);
-        try {
-            ob_start();
-            LogsReaderService::directoryTreeStructure(storage_path('logs'), [$folder => [$folder.'/inner.log']]);
-            $tree = ob_get_clean();
-            $this->assertSame(1, preg_match('/href="\?f=([^"&]+)"/', $tree, $folderLink));
-            $this->assertSame(1, preg_match('/href="\?l=([^"&]+)&f=/', $tree, $fileLink));
-            $this->assertSame($folder.'/inner.log', Crypt::decryptString($fileLink[1]));
+        $this->withLogTree(function () {
+            $page = $this->openReader();
+            $this->assertStringContainsString('history-tree-check', $page);
+            $this->assertSame(1, preg_match('/href="\?l=([^"&]+)"[^>]*>\s*<i[^>]*><\/i>\s*inner\.log/', $page, $link));
 
-            $this->performAdminAction('GET', route('admin.history.index').'?f='.$folderLink[1], [], ['admin.show_logs'])
-                ->assertOk()->assertJsonPath('folder_files', ['inner.log']);
+            $page = $this->get(route('admin.history.index').'?l='.html_entity_decode($link[1]))->assertOk()->assertSee('tree check')->getContent();
+            $this->assertSame(1, preg_match('/href="\?l=[^"&]+"[^>]*aria-current="page"[^>]*>\s*<i[^>]*><\/i>\s*inner\.log/', $page));
+            $this->assertSame(1, substr_count($page, 'aria-current="page"'));
+            $this->assertMatchesRegularExpression('/<li[^>]*>\s*<a href="\?l=[^"&]+"\s+aria-current="page"\s+class="[^"]*\bfont-semibold\b/', $page);
+            $this->assertMatchesRegularExpression('/<nav[^>]*aria-label="'.preg_quote(__('admin.history.files'), '/').'"/', $page);
+            $this->assertSame(1, preg_match('/href="[^"]*\?dl=([^"&]+)"/', $page, $download));
+
+            $this->get(route('admin.history.download').'?dl='.html_entity_decode($download[1]))->assertOk()->assertDownload('inner.log');
+        });
+    }
+
+    public function test_every_file_link_of_the_tree_opens_a_log_inside_the_logs_folder(): void
+    {
+        $this->withLogTree(function () {
+            $page = $this->openReader();
+            preg_match_all('/href="\?l=([^"&]+)/', $page, $links);
+            $this->assertGreaterThanOrEqual(2, count($links[1]));
+
+            $root = realpath(storage_path('logs')).DIRECTORY_SEPARATOR;
+            foreach ($links[1] as $link) {
+                $link = html_entity_decode($link);
+                $this->assertStringStartsWith($root, (string) realpath(Crypt::decryptString($link)));
+                $this->get(route('admin.history.index').'?l='.$link)->assertOk();
+            }
+        });
+    }
+
+    public function test_log_names_are_escaped_in_the_tree(): void
+    {
+        $file = storage_path('logs/history-<em>escaped.log');
+        $folder = storage_path('logs/history-<em>folder');
+        file_put_contents($file, 'escaped check'.PHP_EOL);
+        @mkdir($folder);
+        file_put_contents($folder.'/nested.log', 'escaped check'.PHP_EOL);
+        try {
+            $page = $this->openReader();
+            $this->assertStringContainsString('history-&lt;em&gt;escaped.log', $page);
+            $this->assertStringContainsString('history-&lt;em&gt;folder', $page);
+            $this->assertStringNotContainsString('<em>escaped', $page);
+            $this->assertStringNotContainsString('<em>folder', $page);
         } finally {
-            @unlink($folder.'/inner.log');
+            @unlink($file);
+            @unlink($folder.'/nested.log');
             @rmdir($folder);
         }
+    }
+
+    public function test_folder_link_with_an_absolute_path_lists_its_files(): void
+    {
+        $this->withLogTree(function (string $folder) {
+            $this->performAdminAction('GET', route('admin.history.index', ['f' => Crypt::encryptString($folder)]), [], ['admin.show_logs'])
+                ->assertOk()->assertJsonPath('folder_files', ['inner.log']);
+        });
+    }
+
+    public function test_plain_file_and_download_links_are_refused(): void
+    {
+        $this->withLogTree(function (string $folder) {
+            $this->performAdminAction('GET', route('admin.history.index', ['l' => $folder.'/inner.log']), [], ['admin.show_logs'])
+                ->assertSessionHas('error', 'The payload is invalid.');
+            $this->get(route('admin.history.download', ['dl' => $folder.'/inner.log']))->assertStatus(400);
+        });
+    }
+
+    public function test_reader_is_refused_without_the_logs_permission(): void
+    {
+        $this->performAdminAction('GET', route('admin.history.index'), [], ['admin.manage_invoices'])->assertForbidden();
+        $this->get(route('admin.history.download', ['dl' => Crypt::encryptString(storage_path('logs/laravel.log'))]))->assertForbidden();
     }
 
     public function test_file_link_outside_the_logs_folder_shows_nothing(): void
@@ -135,6 +191,36 @@ class HistoryControllerTest extends TestCase
             $this->get(route('admin.history.download', ['dl' => Crypt::encryptString($file)]))->assertOk()->assertDownload(basename($file));
         } finally {
             @unlink($file);
+        }
+    }
+
+    private function openReader(): string
+    {
+        $this->performAdminAction('GET', route('admin.history.index'), [], ['admin.show_logs'])->assertOk();
+
+        return $this->get(route('admin.history.index'))->assertOk()->getContent();
+    }
+
+    private function withLogTree(callable $assertions): void
+    {
+        $folder = storage_path('logs/history-tree-check');
+        $outside = sys_get_temp_dir().'/history-tree-outside/storage/logs/linked.log';
+        @mkdir($folder);
+        @mkdir(dirname($outside), 0777, true);
+        file_put_contents($folder.'/inner.log', 'tree check'.PHP_EOL);
+        file_put_contents($outside, 'outside content'.PHP_EOL);
+        @unlink($folder.'/linked.log');
+        symlink($outside, $folder.'/linked.log');
+        try {
+            $assertions($folder);
+        } finally {
+            @unlink($folder.'/linked.log');
+            @unlink($folder.'/inner.log');
+            @rmdir($folder);
+            @unlink($outside);
+            @rmdir(dirname($outside));
+            @rmdir(dirname($outside, 2));
+            @rmdir(dirname($outside, 3));
         }
     }
 

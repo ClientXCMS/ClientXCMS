@@ -236,6 +236,7 @@ return [
     'title' => 'Historique',
     'subheading' => 'Voici l\'historique des messages d\'erreur du système',
     'file' => 'Fichier  :file',
+    'files' => 'Fichiers journaux',
     'description' => 'Consultez les logs système afin de diagnostiquer d’éventuelles erreurs, analyser les événements récents et suivre en détail les actions critiques effectuées sur l’instance..',
     'bigfile' => 'Ce fichier est trop volumineux pour être affiché (max :size)',
   ],

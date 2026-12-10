@@ -50,8 +50,9 @@ class HistoryController extends Controller
             'folder_files' => $folderFiles,
             'files' => $reader->getFiles(true),
             'current_file' => $reader->getFileName(),
+            'current_path' => $reader->getFilePath(),
             'standardFormat' => true,
-            'structure' => $reader->foldersAndFiles(),
+            'structure' => $reader->tree(),
             'storage_path' => $reader->getStoragePath(),
             'content' => $reader->get(),
         ];

@@ -214,32 +214,6 @@ class LogsReaderService
         return array_reverse($log);
     }
 
-    /**Creates a multidimensional array
-     * of subdirectories and files
-     *
-     * @param null $path
-     *
-     * @return array
-     */
-    public function foldersAndFiles($path = null): array
-    {
-        $contents = [];
-        $dir = $path ? $path : $this->storage_path;
-        foreach (scandir($dir) as $node) {
-            if ($node == '.' || $node == '..' || $node == '.gitignore') {
-                continue;
-            }
-            $path = $dir.'\\'.$node;
-            if (is_dir($path)) {
-                $contents[$path] = $this->foldersAndFiles($path);
-            } else {
-                $contents[] = $path;
-            }
-        }
-
-        return $contents;
-    }
-
     /**Returns an array of
      * all subdirectories of specified directory
      *
@@ -280,7 +254,7 @@ class LogsReaderService
         );
 
         foreach ($listObject as $fileinfo) {
-            if (! $fileinfo->isDir() && strtolower(pathinfo($fileinfo->getRealPath(), PATHINFO_EXTENSION)) == explode('.', $pattern)[1]) {
+            if (! $fileinfo->isDir() && strtolower(pathinfo($fileinfo->getRealPath(), PATHINFO_EXTENSION)) == explode('.', $pattern)[1] && $this->isInside($fileinfo->getRealPath(), $this->storage_path)) {
                 $files[] = $basename ? basename($fileinfo->getRealPath()) : $fileinfo->getRealPath();
             }
         }
@@ -290,40 +264,24 @@ class LogsReaderService
         return array_values($files);
     }
 
-    public static function directoryTreeStructure(string $storage_path, array $array): void
+    /** @return array{folders: array<string, array>, files: list<array{name: string, path: string}>} */
+    public function tree(): array
     {
-        foreach ($array as $k => $v) {
-            if (is_dir($k)) {
-
-                $exploded = explode('\\', $k);
-                $show = last($exploded);
-
-                echo '<div class="inline-flex items-center gap-x-3.5 py-3 px-4 text-sm font-medium bg-white border border-gray-200 text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
-				    <a href="?f='.\Illuminate\Support\Facades\Crypt::encryptString($k).'">
-					    <i
-						    class="bi bi-archive mr-2"></i> '.$show.'
-				    </a>
-			    </div>';
-
-                if (is_array($v)) {
-                    self::directoryTreeStructure($storage_path, $v);
-                }
-
-            } else {
-
-                $exploded = explode('\\', $v);
-                $show2 = last($exploded);
-                $folder = str_replace($storage_path, '', rtrim(str_replace($show2, '', $v), '\\'));
-                $file = $v;
-
-                echo '<div class="inline-flex items-center gap-x-3.5 py-3 px-4 text-sm font-medium bg-white border border-gray-200 text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
-				    <a href="?l='.\Illuminate\Support\Facades\Crypt::encryptString($file).'&f='.\Illuminate\Support\Facades\Crypt::encryptString($folder).'">
-					   <i class="bi bi-file-earmark mr-2"></i> '.$show2.'
-				    </a>
-			    </div>';
-
+        $tree = ['folders' => [], 'files' => []];
+        $root = realpath($this->storage_path);
+        foreach ($this->getFiles() as $path) {
+            $folders = explode(DIRECTORY_SEPARATOR, substr($path, strlen($root) + 1));
+            $name = array_pop($folders);
+            $node = &$tree;
+            foreach ($folders as $folder) {
+                $node['folders'][$folder] ??= ['folders' => [], 'files' => []];
+                $node = &$node['folders'][$folder];
             }
+            $node['files'][] = ['name' => $name, 'path' => $path];
+            unset($node);
         }
+
+        return $tree;
     }
 
     public function getStoragePath(): string
@@ -339,6 +297,11 @@ class LogsReaderService
     public function getFolderName(): string
     {
         return $this->folder;
+    }
+
+    public function getFilePath(): string
+    {
+        return $this->file;
     }
 
     public function getFileName(): string
