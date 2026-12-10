@@ -17,6 +17,7 @@ return [
   'send_email_messages' => 'Envoyer des emails',
   'dashboard_last_login' => 'Dernière connexion à l\'espace client',
   'show_logs' => 'Voir l\'historique des actions',
+  'manage_queues' => 'Relancer, libérer et supprimer les tâches des files d\'attente',
   'show_customers' => 'Voir les clients',
   'manage_customers' => 'Gérer les clients',
   'manage_staff' => 'Gérer le personnel',

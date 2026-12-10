@@ -57,6 +57,11 @@
         "group": "permissions.technical"
     },
     {
+        "name": "admin.manage_queues",
+        "label": "permissions.manage_queues",
+        "group": "permissions.technical"
+    },
+    {
         "name": "admin.show_customers",
         "label": "permissions.show_customers",
         "group": "permissions.customers"

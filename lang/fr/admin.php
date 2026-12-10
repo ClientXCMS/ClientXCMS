@@ -827,6 +827,8 @@ return [
     'empty' => 'Aucune tâche dans cet état.',
     'unknown_job' => 'Tâche inconnue',
     'confirm_action' => 'Confirmez-vous cette action ? Une relance forcée peut provoquer une double exécution.',
+    'select_all' => 'Sélectionner toutes les tâches affichées',
+    'select_job' => 'Sélectionner la tâche :id',
     'statuses' => [
       'waiting' => 'En attente',
       'delayed' => 'Différées',
