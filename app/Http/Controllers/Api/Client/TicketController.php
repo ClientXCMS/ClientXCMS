@@ -303,6 +303,10 @@ class TicketController extends Controller
      *     @OA\Response(
      *         response=200,
      *         description="Ticket closed"
+     *     ),
+     *     @OA\Response(
+     *         response=409,
+     *         description="Ticket already closed"
      *     )
      * )
      */
@@ -312,7 +316,9 @@ class TicketController extends Controller
             return response()->json(['error' => __('helpdesk.support.not_found')], 404);
         }
 
-        $ticket->close('customer', $request->user()->id);
+        if (! $ticket->close('customer', $request->user()->id)) {
+            return response()->json(['error' => __('helpdesk.support.ticket_already_closed')], 409);
+        }
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_closed'),
@@ -341,6 +347,10 @@ class TicketController extends Controller
      *     @OA\Response(
      *         response=400,
      *         description="Cannot reopen (too old)"
+     *     ),
+     *     @OA\Response(
+     *         response=409,
+     *         description="Ticket is not closed"
      *     )
      * )
      */
@@ -357,7 +367,9 @@ class TicketController extends Controller
             ], 400);
         }
 
-        $ticket->reopen();
+        if (! $ticket->reopen()) {
+            return response()->json(['error' => __('helpdesk.support.ticket_not_closed')], 409);
+        }
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_reopened'),

@@ -308,7 +308,9 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
     public function reopen(SupportTicket $ticket)
     {
         $this->checkPermission('update', $ticket);
-        $ticket->reopen();
+        if (! $ticket->reopen()) {
+            return redirect()->route($this->routePath.'.show', $ticket)->with('error', __('helpdesk.support.ticket_not_closed'));
+        }
 
         return redirect()->route($this->routePath.'.show', $ticket)->with('success', __('helpdesk.support.ticket_reopened'));
     }

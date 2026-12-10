@@ -154,7 +154,9 @@ class SupportController extends Controller
     public function close(SupportTicket $ticket)
     {
         abort_if($ticket->customer_id != auth()->id(), 404);
-        $ticket->close('customer', $ticket->customer_id);
+        if (! $ticket->close('customer', $ticket->customer_id)) {
+            return redirect()->route('front.support.index')->with('error', __('helpdesk.support.ticket_already_closed'));
+        }
 
         return redirect()->route('front.support.index')->with('success', __('helpdesk.support.ticket_closed'));
     }
@@ -163,10 +165,12 @@ class SupportController extends Controller
     {
         abort_if($ticket->customer_id != auth()->id(), 404);
         $days = setting('support_ticket_reopen_days', 7);
-        if ($ticket->closed_at->diffInDays(now()) > $days && $days > 0) {
+        if ($ticket->closed_at && $ticket->closed_at->diffInDays(now()) > $days && $days > 0) {
             return back()->with('error', __('helpdesk.support.ticket_reopen_days', ['days' => $days]));
         }
-        $ticket->reopen();
+        if (! $ticket->reopen()) {
+            return back()->with('error', __('helpdesk.support.ticket_not_closed'));
+        }
 
         return redirect()->route('front.support.index')->with('success', __('helpdesk.support.ticket_reopened'));
     }

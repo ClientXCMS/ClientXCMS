@@ -409,28 +409,47 @@ class SupportTicket extends Model implements ProvidesMailData
         return $this->status == self::STATUS_CLOSED;
     }
 
-    public function close(string $closedBy, ?int $closedById = null, ?string $reason = null)
+    public function close(string $closedBy, ?int $closedById = null, ?string $reason = null): bool
     {
-        $this->status = self::STATUS_CLOSED;
-        $this->closed_at = now();
-        $this->close_reason = $reason;
-        $this->closed_by = $closedBy;
-        $this->closed_by_id = $closedById;
-        $this->save();
+        if (! $this->changeStatus('!=', [
+            'status' => self::STATUS_CLOSED,
+            'closed_at' => now(),
+            'close_reason' => $reason,
+            'closed_by' => $closedBy,
+            'closed_by_id' => $closedById,
+        ])) {
+            return false;
+        }
         ActionLog::log(ActionLog::TICKET_CLOSED, get_class($this), $this->id, $closedById, $this->customer_id, ['subject' => $this->subject]);
         event(new HelpdeskTicketClosedEvent($this));
+
+        return true;
     }
 
-    public function reopen()
+    public function reopen(): bool
     {
-        $this->status = self::STATUS_OPEN;
-        $this->closed_at = null;
-        $this->close_reason = null;
-        $this->closed_by = null;
-        $this->closed_by_id = null;
-        $this->save();
+        if (! $this->changeStatus('=', [
+            'status' => self::STATUS_OPEN,
+            'closed_at' => null,
+            'close_reason' => null,
+            'closed_by' => null,
+            'closed_by_id' => null,
+        ])) {
+            return false;
+        }
         ActionLog::log(ActionLog::TICKET_REOPENED, get_class($this), $this->id, $this->assigned_to, $this->customer_id);
         event(new HelpdeskTicketReopenEvent($this));
+
+        return true;
+    }
+
+    // Conditional UPDATE: only the request that really closes or reopens the ticket logs it and notifies, even when two arrive together.
+    private function changeStatus(string $closedOperator, array $changes): bool
+    {
+        $changed = $this->newQueryWithoutScopes()->whereKey($this->getKey())->where('status', $closedOperator, self::STATUS_CLOSED)->update($changes) === 1;
+        $this->refresh();
+
+        return $changed;
     }
 
     public function relatedValue()

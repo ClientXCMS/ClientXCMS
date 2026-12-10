@@ -1858,6 +1858,9 @@
                 "responses": {
                     "200": {
                         "description": "Ticket closed"
+                    },
+                    "409": {
+                        "description": "Ticket already closed"
                     }
                 },
                 "security": [
@@ -1890,6 +1893,9 @@
                     },
                     "400": {
                         "description": "Cannot reopen (too old)"
+                    },
+                    "409": {
+                        "description": "Ticket is not closed"
                     }
                 },
                 "security": [
