@@ -304,5 +304,36 @@
             "button": "Ver ticket",
             "body": "Se ha realizado una nueva respuesta a su ticket de soporte. Por favor, haga clic en el botón de abajo para ver el ticket.<br/>\n<strong>Asunto</strong>: {{ ticket.subject }} <br/>\n<strong>Creado por</strong>: {{ ticket.customer.full_name }} <br/>\n<strong>Departamento</strong>: {{ ticket.department }} <br/>\n"
         }
+    },
+    "register_confirm": {
+        "fr_FR": {
+            "subject": "Confirmez la création de votre compte",
+            "button": "Confirmer et créer mon compte",
+            "body": "Vous recevez cet e-mail car une inscription a été demandée avec cette adresse.\nCliquez sur le bouton ci-dessous pour confirmer votre adresse et créer votre compte. Ce lien ne sert qu'une fois et expire rapidement.\nSi vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail : aucun compte ne sera créé."
+        },
+        "en_GB": {
+            "subject": "Confirm your account creation",
+            "button": "Confirm and create my account",
+            "body": "You are receiving this email because a sign-up was requested with this address.\nClick the button below to confirm your address and create your account. This link works only once and expires soon.\nIf you did not request this, ignore this email: no account will be created."
+        },
+        "es_ES": {
+            "subject": "Confirme la creación de su cuenta",
+            "button": "Confirmar y crear mi cuenta",
+            "body": "Está recibiendo este correo electrónico porque se solicitó un registro con esta dirección.\nHaga clic en el botón de abajo para confirmar su dirección y crear su cuenta. Este enlace solo sirve una vez y caduca en poco tiempo.\nSi no realizó esta solicitud, ignore este correo electrónico: no se creará ninguna cuenta."
+        }
+    },
+    "register_attempt": {
+        "fr_FR": {
+            "subject": "Tentative d'inscription avec votre adresse",
+            "body": "Quelqu'un a tenté de créer un compte avec votre adresse e-mail, alors qu'un compte existe déjà pour elle. Aucun nouveau compte n'a été créé et votre compte n'a pas été modifié.\nSi c'était vous, connectez-vous avec votre compte existant ; en cas d'oubli, utilisez « Mot de passe oublié » sur la page de connexion.\nSi ce n'était pas vous, aucune action n'est requise."
+        },
+        "en_GB": {
+            "subject": "Sign-up attempt with your address",
+            "body": "Someone tried to create an account with your email address, but an account already exists for it. No new account was created and your account was not changed.\nIf it was you, sign in with your existing account; if you forgot your password, use \"Forgot password\" on the sign-in page.\nIf it was not you, no action is required."
+        },
+        "es_ES": {
+            "subject": "Intento de registro con su dirección",
+            "body": "Alguien intentó crear una cuenta con su dirección de correo electrónico, pero ya existe una cuenta para ella. No se creó ninguna cuenta nueva y su cuenta no se modificó.\nSi fue usted, inicie sesión con su cuenta existente; si olvidó su contraseña, use «Olvidé mi contraseña» en la página de inicio de sesión.\nSi no fue usted, no es necesario realizar ninguna acción."
+        }
     }
 }

@@ -39,6 +39,14 @@ Route::get('/register', [RegisterController::class, 'showForm'])
 Route::post('/register', [RegisteredUserController::class, 'store'])
     ->middleware(['guest', 'throttle:register']); // no mass account creation
 
+Route::get('/register/confirm/{token}', [RegisteredUserController::class, 'showConfirm'])
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->name('register.confirm');
+
+Route::post('/register/confirm/{token}', [RegisteredUserController::class, 'confirm'])
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->name('register.confirm.store');
+
 Route::post('/login', [AuthenticatedSessionController::class, 'store'])
     ->middleware('guest');
 

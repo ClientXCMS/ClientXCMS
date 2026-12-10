@@ -5,6 +5,7 @@ namespace Tests\Feature\Security;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class BannedEmailCaseInsensitiveTest extends TestCase
@@ -24,7 +25,9 @@ class BannedEmailCaseInsensitiveTest extends TestCase
     {
         Setting::updateSettings(['banned_emails' => 'banned.example,Blocked@Example.com']);
 
+        Notification::fake();
         $this->post('/register', $this->payload('Someone@ALLOWED.EXAMPLE'))->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $this->confirmRegistration('someone@allowed.example');
 
         $this->assertTrue(Customer::where('email', 'someone@allowed.example')->exists());
     }
@@ -52,7 +55,9 @@ class BannedEmailCaseInsensitiveTest extends TestCase
     {
         Setting::updateSettings(['banned_emails' => 'banned.example,Blocked@Example.com']);
 
-        $this->postJson('/api/client/auth/register', $this->payload('Someone@ALLOWED.EXAMPLE'))->assertStatus(201);
+        Notification::fake();
+        $this->postJson('/api/client/auth/register', $this->payload('Someone@ALLOWED.EXAMPLE'))->assertStatus(202);
+        $this->confirmRegistration('someone@allowed.example');
 
         $this->assertTrue(Customer::where('email', 'someone@allowed.example')->exists());
     }

@@ -7,6 +7,7 @@ use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
@@ -21,6 +22,7 @@ class AuthControllerTest extends TestCase
         parent::setUp();
         Http::preventStrayRequests();
         Http::fake(['raw.githubusercontent.com/*' => Http::response('', 404)]);
+        Notification::fake();
     }
 
     public function test_customer_can_login_with_valid_credentials(): void
@@ -102,13 +104,9 @@ class AuthControllerTest extends TestCase
             'region' => 'Test',
         ]);
 
-        $response->assertCreated()
-            ->assertJsonStructure([
-                'message',
-                'token',
-                'token_type',
-                'customer' => ['id', 'email', 'firstname', 'lastname'],
-            ]);
+        $response->assertStatus(202)->assertExactJson(['message' => __('auth.register.success_check_email')]);
+        $this->assertDatabaseMissing('customers', ['email' => 'newuser@example.com']);
+        $this->confirmRegistration('newuser@example.com');
 
         $this->assertDatabaseHas('customers', [
             'email' => 'newuser@example.com',
@@ -136,8 +134,7 @@ class AuthControllerTest extends TestCase
             'region' => 'Test',
         ]);
 
-        $response->assertUnprocessable()
-            ->assertJsonValidationErrors(['email']);
+        $response->assertStatus(202)->assertExactJson(['message' => __('auth.register.success_check_email')]);
         $this->assertSame(1, Customer::where('email', 'existing@example.com')->count());
     }
 
@@ -338,7 +335,8 @@ class AuthControllerTest extends TestCase
     {
         Setting::updateSettings(['banned_emails' => 'banned.example']);
 
-        $this->postJson('/api/client/auth/register', $this->registrationPayload('"a@b"@allowed.example'))->assertCreated();
+        $this->postJson('/api/client/auth/register', $this->registrationPayload('"a@b"@allowed.example'))->assertStatus(202);
+        $this->confirmRegistration('"a@b"@allowed.example');
 
         $this->assertTrue(Customer::where('email', '"a@b"@allowed.example')->exists());
     }
@@ -356,7 +354,8 @@ class AuthControllerTest extends TestCase
 
     public function test_customer_can_register_with_an_address_literal_domain(): void
     {
-        $this->postJson('/api/client/auth/register', $this->registrationPayload('a@[192.0.2.1]'))->assertCreated();
+        $this->postJson('/api/client/auth/register', $this->registrationPayload('a@[192.0.2.1]'))->assertStatus(202);
+        $this->confirmRegistration('a@[192.0.2.1]');
 
         $this->assertTrue(Customer::where('email', 'a@[192.0.2.1]')->exists());
     }

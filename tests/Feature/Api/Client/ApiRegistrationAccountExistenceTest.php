@@ -39,7 +39,7 @@ class ApiRegistrationAccountExistenceTest extends TestCase
     public function test_complete_form_with_an_email_already_used_still_creates_no_second_account(): void
     {
         $this->postJson('/api/client/auth/register', $this->registration('known@example.com'))
-            ->assertUnprocessable()->assertJsonValidationErrors('email');
+            ->assertStatus(202);
 
         $this->assertSame(1, Customer::where('email', 'known@example.com')->count());
     }
@@ -47,7 +47,8 @@ class ApiRegistrationAccountExistenceTest extends TestCase
     public function test_complete_form_with_a_new_email_creates_the_account(): void
     {
         $this->postJson('/api/client/auth/register', $this->registration('new@example.com'))
-            ->assertCreated()->assertJsonStructure(['token']);
+            ->assertStatus(202);
+        $this->confirmRegistration('new@example.com');
 
         $this->assertSame(1, Customer::where('email', 'new@example.com')->count());
     }

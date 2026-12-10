@@ -16,6 +16,7 @@ use App\Models\Store\Product;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
@@ -286,5 +287,23 @@ abstract class TestCase extends BaseTestCase
         }
 
         return $coupon;
+    }
+
+    // Opens the sign-up link sent to this address and presses its button; needs Notification::fake() before the sign-up.
+    protected function confirmRegistration(string $email): TestResponse
+    {
+        $token = null;
+        Notification::assertSentOnDemand(\App\Mail\Auth\ConfirmRegistrationEmail::class, function ($notification, $channels, $notifiable) use ($email, &$token) {
+            if (($notifiable->routes['mail'] ?? null) !== strtolower($email)) {
+                return false;
+            }
+            $token = $notification->plainToken;
+
+            return true;
+        });
+
+        $this->get('/register/confirm/'.$token)->assertOk();
+
+        return $this->post('/register/confirm/'.$token);
     }
 }

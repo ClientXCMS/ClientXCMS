@@ -24,13 +24,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\Account\Customer;
 use App\Services\Account\AccountEditService;
+use App\Services\Account\RegistrationService;
 use App\Services\Auth\DummyPasswordHash;
 use App\Services\Auth\MfaConfig;
 use App\Services\Core\LocaleService;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\PasswordReset;
-use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -278,14 +278,12 @@ class AuthController extends Controller
      *     ),
      *
      *     @OA\Response(
-     *         response=201,
-     *         description="Registration successful",
+     *         response=202,
+     *         description="Registration requested: a confirmation link is sent to the address, the account is created when it is opened",
      *
      *         @OA\JsonContent(
      *
-     *             @OA\Property(property="message", type="string"),
-     *             @OA\Property(property="token", type="string"),
-     *             @OA\Property(property="customer", type="object")
+     *             @OA\Property(property="message", type="string")
      *         )
      *     ),
      *
@@ -293,7 +291,7 @@ class AuthController extends Controller
      *     @OA\Response(response=403, description="Registration disabled")
      * )
      */
-    public function register(Request $request): JsonResponse
+    public function register(Request $request, RegistrationService $registrations): JsonResponse
     {
         if (setting('allow_registration', true) === false) {
             return response()->json([
@@ -329,8 +327,8 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $customer = Customer::create([
-            'email' => strtolower($request->email),
+        $registrations->request([
+            'email' => $data['email'],
             'firstname' => $request->firstname,
             'lastname' => $request->lastname,
             'address' => $request->address,
@@ -340,30 +338,13 @@ class AuthController extends Controller
             'region' => $request->region,
             'phone' => $data['phone'],
             'country' => $request->country,
-            'password' => Hash::make($request->password),
+            'password' => (string) $request->password,
             'locale' => LocaleService::fetchCurrentLocale(),
         ]);
 
-        if (setting('auto_confirm_registration', false) === true) {
-            $customer->markEmailAsVerified();
-        }
-
-        event(new Registered($customer));
-
-        $token = $customer->createToken('client-api', ['client-api']);
-
         return response()->json([
-            'message' => __('auth.register.success'),
-            'token' => $token->plainTextToken,
-            'token_type' => 'Bearer',
-            'customer' => [
-                'id' => $customer->id,
-                'email' => $customer->email,
-                'firstname' => $customer->firstname,
-                'lastname' => $customer->lastname,
-                'email_verified' => $customer->hasVerifiedEmail(),
-            ],
-        ], 201);
+            'message' => __('auth.register.success_check_email'),
+        ], 202);
     }
 
     /**

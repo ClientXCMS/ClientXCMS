@@ -84,18 +84,16 @@ class AccountEditService
         return $rules;
     }
 
-    // Uniqueness is checked only once the rest of the form is valid, so an incomplete sign-up never tells whether an email or phone has an account.
+    // Uniqueness is left to the confirmation link (RegistrationService), so the sign-up answer never tells whether an email or phone has an account.
     public static function registrationValidator(array $data, array $rules): \Illuminate\Validation\Validator
     {
-        $withoutUnique = array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => ! $rule instanceof Unique) : $fieldRules, $rules);
-        $validator = Validator::make($data, $withoutUnique);
-        if ($validator->fails()) {
-            return $validator;
-        }
-        // Only the uniqueness rules run again, so costly rules (breached password lookup) run once; "nullable" keeps an empty phone out of the lookup.
-        $uniqueOnly = array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => $rule instanceof Unique || $rule === 'nullable') : [], $rules);
+        return Validator::make($data, array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => ! $rule instanceof Unique) : $fieldRules, $rules));
+    }
 
-        return Validator::make($data, $uniqueOnly);
+    // "nullable" keeps an empty phone out of the lookup.
+    public static function uniquenessValidator(array $data, array $rules): \Illuminate\Validation\Validator
+    {
+        return Validator::make($data, array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => $rule instanceof Unique || $rule === 'nullable') : [], $rules));
     }
 
     // Compared in lower case, and the domain is read after the last "@": a quoted local part may contain one.

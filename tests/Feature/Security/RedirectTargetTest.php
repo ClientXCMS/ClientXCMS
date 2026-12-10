@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 // Redirect targets taken from the request are followed only when a browser would land on the application host.
@@ -85,16 +86,15 @@ class RedirectTargetTest extends TestCase
 
     public function test_registration_follows_a_local_redirect_only(): void
     {
+        Notification::fake();
         $form = ['firstname' => 'Test', 'lastname' => 'User', 'zipcode' => '59100', 'region' => 'Nord', 'country' => 'FR', 'address' => 'test', 'city' => 'test', 'password' => 'ValidPassword123', 'password_confirmation' => 'ValidPassword123'];
 
-        $this->post('/register', $form + ['email' => 'local@example.com', 'phone' => '0176010380', 'redirect' => url('/client/services')])
-            ->assertRedirect(url('/client/services'));
-        $this->assertAuthenticated();
+        $this->post('/register', $form + ['email' => 'local@example.com', 'phone' => '0176010380', 'redirect' => url('/client/services')]);
+        $this->confirmRegistration('local@example.com')->assertRedirect(route('login', ['redirect' => url('/client/services')]));
 
-        $this->post('/logout');
         $target = $this->foreignTargets()[0];
-        $response = $this->post('/register', $form + ['email' => 'foreign@example.com', 'phone' => '0176010381', 'redirect' => $target]);
-        $this->assertAuthenticated();
+        $this->post('/register', $form + ['email' => 'foreign@example.com', 'phone' => '0176010381', 'redirect' => $target]);
+        $response = $this->confirmRegistration('foreign@example.com')->assertRedirect(route('login'));
         $this->assertStaysOnApplicationHost($response->headers->get('Location'), $target);
     }
 

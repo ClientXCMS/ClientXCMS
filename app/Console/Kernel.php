@@ -19,6 +19,7 @@
 
 namespace App\Console;
 
+use App\Models\Account\PendingRegistration;
 use App\Models\Admin\Setting;
 use App\Models\Billing\InvoiceItem;
 use App\Services\Core\QueueHealthService;
@@ -49,6 +50,8 @@ class Kernel extends ConsoleKernel
         $schedule->call(function () {
             app(ScheduledTasksHealthService::class)->pruneHistory();
         })->name('clientxcms:scheduler-history-prune')->dailyAt('00:30');
+        $schedule->command('model:prune', ['--model' => [PendingRegistration::class]])
+            ->name('clientxcms:prune-pending-registrations')->dailyAt('00:45');
 
         $schedule->command('invoices:delivery')
             ->name('invoices:delivery')->sentryMonitor()

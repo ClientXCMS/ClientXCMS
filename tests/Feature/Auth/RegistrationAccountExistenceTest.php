@@ -63,7 +63,7 @@ class RegistrationAccountExistenceTest extends TestCase
 
     public function test_complete_form_with_an_email_already_used_still_creates_no_second_account(): void
     {
-        $this->post('/register', $this->registration($this->customer->email))->assertSessionHasErrors('email');
+        $this->post('/register', $this->registration($this->customer->email))->assertSessionHasNoErrors();
 
         $this->assertGuest('web');
         $this->assertSame(1, Customer::where('email', $this->customer->email)->count());
@@ -71,9 +71,9 @@ class RegistrationAccountExistenceTest extends TestCase
 
     public function test_open_registration_creates_the_account(): void
     {
-        $this->post('/register', $this->registration('new@example.com'))->assertRedirect();
+        $this->post('/register', $this->registration('new@example.com'))->assertRedirect(route('login'));
+        $this->confirmRegistration('new@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
 
-        $this->assertAuthenticated('web');
         $this->assertSame(1, Customer::where('email', 'new@example.com')->count());
     }
 
@@ -83,8 +83,8 @@ class RegistrationAccountExistenceTest extends TestCase
         Password::defaults(fn () => Password::min(12)->uncompromised());
 
         $this->post('/register', $this->registration('new@example.com'))->assertRedirect();
+        $this->confirmRegistration('new@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
 
-        $this->assertAuthenticated('web');
         $this->assertCount(1, Http::recorded(fn ($request) => str_contains($request->url(), 'api.pwnedpasswords.com')));
     }
 
@@ -93,8 +93,7 @@ class RegistrationAccountExistenceTest extends TestCase
         Customer::query()->whereKey($this->customer->id)->update(['phone' => null]);
 
         $this->post('/register', $this->registration('new@example.com'))->assertSessionHasNoErrors();
-
-        $this->assertAuthenticated('web');
+        $this->confirmRegistration('new@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
     }
 
     private function registration(string $email): array

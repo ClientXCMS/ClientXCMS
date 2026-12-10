@@ -7,6 +7,7 @@ use App\Models\Admin\Setting;
 use App\Services\SettingsService;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
@@ -14,6 +15,12 @@ class RegistrationTest extends TestCase
 {
     use RefreshDatabase;
     use RefreshExtensionDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Notification::fake();
+    }
 
     public function test_new_users_can_register(): void
     {
@@ -32,8 +39,9 @@ class RegistrationTest extends TestCase
             'password_confirmation' => 'ValidPassword123',
         ]);
 
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client/onboarding');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
     }
 
     public function test_show_register_form(): void
@@ -81,7 +89,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
     }
 
     public function test_new_users_cannot_register_because_tos_not_accepted(): void
@@ -132,7 +142,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('admin@admin.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'admin@admin.com')->first()->hasVerifiedEmail());
     }
 
     public function test_register_with_banned_email()
@@ -191,8 +203,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
     }
 
     public function test_register_with_plus_in_email()
@@ -231,8 +244,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client/onboarding');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test+1@clientxcms.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test+1@clientxcms.com')->first()->hasVerifiedEmail());
     }
 
     public function test_register_with_xss_in_name()
@@ -288,8 +302,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client/onboarding');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
         $this->assertDatabaseHas('metadata', [
             'key' => 'origin_url',
             'value' => 'https://example.com',
@@ -320,6 +335,7 @@ class RegistrationTest extends TestCase
 
         $this->post('/register', $this->registrationPayload('"a@b"@allowed.example'))->assertSessionMissing('error');
 
+        $this->confirmRegistration('"a@b"@allowed.example');
         $this->assertTrue(Customer::where('email', '"a@b"@allowed.example')->exists());
     }
 
@@ -338,6 +354,7 @@ class RegistrationTest extends TestCase
     {
         $this->post('/register', $this->registrationPayload('a@[192.0.2.1]'))->assertSessionHasNoErrors();
 
+        $this->confirmRegistration('a@[192.0.2.1]');
         $this->assertTrue(Customer::where('email', 'a@[192.0.2.1]')->exists());
     }
 }
