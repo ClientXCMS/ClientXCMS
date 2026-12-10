@@ -152,8 +152,11 @@ class RoleController extends AbstractCrudController
         if ($role->is_default || $role->level >= auth('admin')->user()->role->level) {
             return back()->with('error', __('admin.roles.error_delete'));
         }
-        $role->permissions()->detach();
         $default = Role::where('is_default', true)->first();
+        if ($role->staffs()->exists() && ! ($default && auth('admin')->user()->role->canAssign($default))) {
+            return back()->with('error', __('admin.roles.error_delete_staffs'));
+        }
+        $role->permissions()->detach();
         $role->staffs->each(function ($staff) use ($default) {
             $staff->update(['role_id' => $default->id]);
         });

@@ -217,6 +217,8 @@ return [
     'error_grant' => 'Vous ne pouvez accorder que des permissions que vous possédez vous-même',
     'error_own_role' => 'Vous ne pouvez pas modifier votre propre rôle ni un rôle administrateur',
     'error_higher_account' => 'Vous ne pouvez pas modifier ni supprimer un compte dont le rôle est supérieur au vôtre',
+    'error_delete' => 'Vous ne pouvez pas supprimer le rôle par défaut ni un rôle de niveau égal ou supérieur au vôtre',
+    'error_delete_staffs' => 'Ce rôle compte des membres du personnel et vous ne pouvez pas leur attribuer le rôle par défaut : changez d’abord leur rôle',
     'admin_help' => 'Les rôles administrateurs ont accès à toutes les fonctionnalités du système',
     'subheading' => 'Voici la liste de tous les rôles du système',
     'create' => [

@@ -143,21 +143,7 @@ class AdminController extends AbstractCrudController
 
     private function canAssignRole(Role $role): bool
     {
-        $actorRole = auth('admin')->user()->role;
-        if ($actorRole === null || $role->level > $actorRole->level) {
-            return false;
-        }
-        if ($actorRole->is_admin) {
-            return true;
-        }
-        if ($role->is_admin) {
-            return false;
-        }
-
-        // A non-admin role may only hand out the permissions it holds itself.
-        return $role->permissions()
-            ->whereNotIn('permissions.id', $actorRole->permissions()->pluck('permissions.id'))
-            ->doesntExist();
+        return auth('admin')->user()->role?->canAssign($role) ?? false;
     }
 
     public function profile(Request $request)

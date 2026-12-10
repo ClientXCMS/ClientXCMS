@@ -135,6 +135,24 @@ class Role extends Model
         return $this->permissions->whereIn('name', $permissions)->count() == count($permissions);
     }
 
+    // A non-admin role may only hand out a role ranked no higher than itself and holding no permission it lacks.
+    public function canAssign(Role $role): bool
+    {
+        if ($role->level > $this->level) {
+            return false;
+        }
+        if ($this->is_admin) {
+            return true;
+        }
+        if ($role->is_admin) {
+            return false;
+        }
+
+        return $role->permissions()
+            ->whereNotIn('permissions.id', $this->permissions()->pluck('permissions.id'))
+            ->doesntExist();
+    }
+
     public function isAdmin()
     {
         return $this->is_admin;

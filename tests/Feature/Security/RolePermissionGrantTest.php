@@ -132,4 +132,46 @@ class RolePermissionGrantTest extends TestCase
         $this->actingAs($this->manager, 'admin')->delete(route('admin.roles.destroy', $adminRole))->assertSessionHas('error');
         $this->assertNotNull(Role::find($adminRole->id));
     }
+
+    public function test_deleting_a_role_does_not_move_its_staff_into_a_role_the_actor_cannot_assign(): void
+    {
+        Admin::first()->role->update(['is_admin' => true, 'level' => 100]);
+        $support = Role::create(['name' => 'Support', 'level' => 5, 'is_admin' => false]);
+        $staff = Admin::factory()->create(['role_id' => $support->id]);
+
+        $this->actingAs($this->manager, 'admin')->delete(route('admin.roles.destroy', $support))->assertSessionHas('error');
+
+        $this->assertNotNull(Role::find($support->id));
+        $this->assertEquals($support->id, $staff->fresh()->role_id);
+        $this->assertFalse($staff->fresh()->can(Permission::MANAGE_EXTENSIONS));
+    }
+
+    public function test_deleting_a_role_moves_its_staff_into_a_default_role_the_actor_can_assign(): void
+    {
+        Admin::first()->role->update(['is_default' => false]);
+        $fallback = Role::create(['name' => 'Fallback', 'level' => 1, 'is_admin' => false, 'is_default' => true]);
+        $fallback->permissions()->sync($this->ids([Permission::MANAGE_STAFF]));
+        $support = Role::create(['name' => 'Support', 'level' => 5, 'is_admin' => false]);
+        $staff = Admin::factory()->create(['role_id' => $support->id]);
+        $empty = Role::create(['name' => 'Empty', 'level' => 5, 'is_admin' => false]);
+
+        $this->actingAs($this->manager, 'admin')->delete(route('admin.roles.destroy', $support))->assertSessionMissing('error')->assertRedirect();
+        $this->actingAs($this->manager, 'admin')->delete(route('admin.roles.destroy', $empty))->assertSessionMissing('error')->assertRedirect();
+
+        $this->assertNull(Role::find($support->id));
+        $this->assertNull(Role::find($empty->id));
+        $this->assertEquals($fallback->id, $staff->fresh()->role_id);
+    }
+
+    public function test_full_admin_can_delete_a_role_that_has_staff(): void
+    {
+        $superAdmin = Admin::first();
+        $superAdmin->role->update(['is_admin' => true, 'level' => 100]);
+        $staff = Admin::factory()->create(['role_id' => $this->role->id]);
+
+        $this->actingAs($superAdmin, 'admin')->delete(route('admin.roles.destroy', $this->role))->assertSessionMissing('error')->assertRedirect();
+
+        $this->assertNull(Role::find($this->role->id));
+        $this->assertEquals($superAdmin->role_id, $staff->fresh()->role_id);
+    }
 }
