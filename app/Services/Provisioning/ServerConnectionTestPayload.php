@@ -28,6 +28,9 @@ class ServerConnectionTestPayload
 
     private const CREDENTIALS = ['username', 'password'];
 
+    // Drivers concatenate the port into their URL, so it must be a plain port number.
+    public const PORT_RULES = ['nullable', 'integer', 'between:1,65535'];
+
     /**
      * @throws CustomTargetRequiresCredentialsException
      */
@@ -37,10 +40,10 @@ class ServerConnectionTestPayload
             return $input;
         }
 
-        // Stored credentials only ever travel to the stored host: borrowing them for an address the caller chose would leak them.
-        $customTarget = $this->targetsAnotherHost($input, $server);
+        // Stored credentials only ever travel to the stored host and port: borrowing them for a target the caller chose would leak them.
+        $customTarget = $this->targetsAnotherHost($input, $server, self::INHERITABLE);
 
-        if ($this->requiresCredentials($input, $server) && ! $this->hasCredentials($input)) {
+        if ($customTarget && $this->storesCredentials($server) && ! $this->hasCredentials($input)) {
             throw new CustomTargetRequiresCredentialsException;
         }
 
@@ -60,9 +63,9 @@ class ServerConnectionTestPayload
         return $this->targetsAnotherHost($input, $server) && $this->storesCredentials($server);
     }
 
-    private function targetsAnotherHost(array $input, Server $server): bool
+    private function targetsAnotherHost(array $input, Server $server, array $fields = ['address', 'hostname']): bool
     {
-        foreach (['address', 'hostname'] as $field) {
+        foreach ($fields as $field) {
             if ($this->filled($input, $field) && $this->normalize($input[$field]) !== $this->normalize($server->{$field})) {
                 return true;
             }

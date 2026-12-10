@@ -347,6 +347,51 @@ class ServerControllerTest extends TestCase
         $this->assertSame([], $driver->received);
     }
 
+    public function test_admin_server_test_hands_the_stored_credentials_for_the_stored_port(): void
+    {
+        $driver = $this->registerRecordingServerType();
+        $id = $this->createRecordedServer();
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'server_id' => $id,
+            'type' => self::RECORDING_TYPE,
+            'address' => 'panel.example.com',
+            'port' => '443',
+        ])->assertOk();
+
+        $this->assertSame('stored-secret', $driver->received['password'] ?? null);
+    }
+
+    public function test_admin_server_test_never_sends_the_stored_credentials_to_another_port(): void
+    {
+        $driver = $this->registerRecordingServerType();
+        $id = $this->createRecordedServer();
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'server_id' => $id,
+            'type' => self::RECORDING_TYPE,
+            'address' => 'panel.example.com',
+            'port' => '1@elsewhere.example.net',
+        ]);
+
+        $this->assertSame([], $driver->received);
+    }
+
+    public function test_admin_server_test_only_accepts_a_port_number(): void
+    {
+        $driver = $this->registerRecordingServerType();
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'type' => self::RECORDING_TYPE,
+            'address' => 'panel.example.com',
+            'username' => 'caller-user',
+            'password' => 'caller-secret',
+            'port' => '1@elsewhere.example.net',
+        ])->assertJson(['success' => false]);
+
+        $this->assertSame([], $driver->received);
+    }
+
     private function createRecordedServer(): int
     {
         return Server::create([

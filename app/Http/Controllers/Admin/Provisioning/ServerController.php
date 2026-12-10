@@ -176,6 +176,7 @@ class ServerController extends AbstractCrudController
         }
         try {
             $validator = \Validator::make($data, $serverType->server()->validate());
+            $validator->addRules(['port' => ServerConnectionTestPayload::PORT_RULES]);
             if ($validator->fails()) {
                 $errors = collect($validator->errors())->map(function ($item) {
                     return $item[0];

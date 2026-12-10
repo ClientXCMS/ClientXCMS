@@ -85,6 +85,27 @@ class ServerConnectionTestPayloadTest extends TestCase
         $this->assertFalse($this->payload->requiresCredentials(['address' => '  Panel.Example.COM ', 'hostname' => 'PANEL.example.com', 'port' => 22], $server));
     }
 
+    public function test_it_borrows_the_stored_credentials_for_the_stored_port(): void
+    {
+        $resolved = $this->payload->resolve(['address' => 'panel.example.com', 'port' => '8006', 'password' => ''], $this->storedServer());
+
+        $this->assertSame('stored-secret', $resolved['password']);
+    }
+
+    public function test_it_refuses_to_send_the_stored_credentials_to_another_port(): void
+    {
+        $this->expectException(CustomTargetRequiresCredentialsException::class);
+
+        $this->payload->resolve(['address' => 'panel.example.com', 'port' => '22', 'password' => ''], $this->storedServer());
+    }
+
+    public function test_it_refuses_to_send_the_stored_credentials_with_a_port_that_is_not_a_number(): void
+    {
+        $this->expectException(CustomTargetRequiresCredentialsException::class);
+
+        $this->payload->resolve(['address' => 'panel.example.com', 'port' => '8006@elsewhere.example.net', 'password' => ''], $this->storedServer());
+    }
+
     public function test_credentials_are_not_required_when_the_server_stores_none(): void
     {
         $server = $this->storedServer(['username' => null, 'password' => null]);
