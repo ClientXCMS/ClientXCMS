@@ -21,6 +21,7 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use ReCaptcha\ReCaptcha;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -77,7 +78,7 @@ class RecaptchaMiddleware
 
     private function getProtectedUrls()
     {
-        return [
+        return array_merge([
             route('login'),
             route('register'),
             route('password.request'),
@@ -86,7 +87,7 @@ class RecaptchaMiddleware
             route('admin.password.request'),
             route('admin.auth.2fa'),
             route('front.store.basket.checkout'),
-        ] + app('extension')->getProtectedRoutes()->toArray();
+        ], app('extension')->getProtectedRoutes()->all());
     }
 
     private function isCaptchaIsUsable(Request $request): bool
@@ -96,6 +97,11 @@ class RecaptchaMiddleware
         }
         if ($request->method() == 'GET') {
             return false;
+        }
+        // A declared route name protects its URI, so the form posting back to a declared page is covered too.
+        $declaredUris = app('extension')->getProtectedRoutes()->map(fn ($name) => Route::getRoutes()->getByName($name)?->uri())->filter();
+        if ($declaredUris->containsStrict($request->route()?->uri())) {
+            return true;
         }
         // Paths only: generated URLs follow APP_URL, whatever Host or scheme the request carries.
         $protectedPaths = array_map(fn ($url) => parse_url($url, PHP_URL_PATH), $this->getProtectedUrls());
