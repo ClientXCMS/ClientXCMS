@@ -188,4 +188,133 @@ class ServiceActivationPermissionTest extends TestCase
         $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
         $this->assertSame(0, (int) $service->fresh()->delivery_attempts);
     }
+
+    private function act(Service $service, string $action, array $data = []): TestResponse
+    {
+        return $this->performAdminAction('POST', route('admin.services.action', ['service' => $service, 'action' => $action]), $data, self::EDITOR);
+    }
+
+    public function test_a_service_that_was_never_delivered_cannot_be_suspended_then_reactivated(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->act($service, 'suspend');
+        $this->act($service, 'unsuspend');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+        $this->assertNull($service->fresh()->suspended_at);
+    }
+
+    public function test_restoring_a_cancelled_pending_service_brings_it_back_to_pending(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->act($service, 'cancel_delivery');
+        $this->assertSame(Service::STATUS_CANCELLED, $service->fresh()->status);
+        $this->act($service, 'cancel');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+        $this->assertNull($service->fresh()->cancelled_at);
+    }
+
+    public function test_restoring_an_end_of_period_cancellation_keeps_the_status_of_the_service(): void
+    {
+        $pending = $this->serviceWithStatus(Service::STATUS_PENDING);
+        $active = $this->serviceWithStatus(Service::STATUS_ACTIVE);
+
+        foreach ([$pending, $active] as $service) {
+            $this->act($service, 'cancel', ['expiration' => 'end_of_period']);
+            $this->assertNotNull($service->fresh()->cancelled_at);
+            $this->act($service, 'cancel');
+            $this->assertNull($service->fresh()->cancelled_at);
+        }
+
+        $this->assertSame(Service::STATUS_PENDING, $pending->fresh()->status);
+        $this->assertSame(Service::STATUS_ACTIVE, $active->fresh()->status);
+    }
+
+    public function test_reactivating_a_pending_service_leaves_it_pending(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->act($service, 'unsuspend');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+    }
+
+    public function test_a_pending_service_suspended_by_editing_goes_back_to_pending_when_reactivated(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->editStatus($service, Service::STATUS_SUSPENDED, self::EDITOR)->assertRedirect();
+        $this->act($service, 'unsuspend');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+    }
+
+    public function test_a_pending_service_that_went_through_another_status_goes_back_to_pending_when_reactivated(): void
+    {
+        $expired = $this->serviceWithStatus(Service::STATUS_PENDING);
+        $hidden = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->act($expired, 'expire');
+        $this->editStatus($expired, Service::STATUS_SUSPENDED, self::EDITOR)->assertRedirect();
+        $this->act($expired, 'unsuspend');
+        $this->editStatus($hidden, Service::STATUS_HIDDEN, self::EDITOR)->assertRedirect();
+        $this->editStatus($hidden, Service::STATUS_CANCELLED, self::EDITOR)->assertRedirect();
+        $this->act($hidden, 'cancel');
+
+        $this->assertSame(Service::STATUS_PENDING, $expired->fresh()->status);
+        $this->assertSame(Service::STATUS_PENDING, $hidden->fresh()->status);
+    }
+
+    public function test_a_pending_service_cancelled_by_editing_goes_back_to_pending_when_restored(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->editStatus($service, Service::STATUS_CANCELLED, self::EDITOR)->assertRedirect();
+        $this->assertNotNull($service->fresh()->cancelled_at);
+        $this->act($service, 'cancel');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+    }
+
+    public function test_a_pending_service_cancelled_by_the_scheduler_goes_back_to_pending_when_restored(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+        $this->act($service, 'cancel', ['expiration' => 'end_of_period']);
+        Service::whereKey($service->id)->update(['cancelled_at' => now()->subMinute()]);
+
+        $this->artisan('services:expire');
+        $this->assertSame(Service::STATUS_CANCELLED, $service->fresh()->status);
+        $this->act($service, 'cancel');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+    }
+
+    public function test_a_service_delivered_after_a_cancelled_delivery_is_restored_as_active(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+        $this->act($service, 'cancel_delivery');
+        $this->editStatus($service, Service::STATUS_PENDING, self::EDITOR)->assertRedirect();
+        $this->performAdminAction('POST', route('admin.services.delivery', $service), [], self::DELIVERER);
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+
+        $this->act($service, 'cancel', ['expiration' => 'now']);
+        $this->assertSame(Service::STATUS_CANCELLED, $service->fresh()->status);
+        $this->act($service, 'cancel');
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+    }
+
+    public function test_an_active_service_can_still_be_suspended_and_reactivated(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_ACTIVE);
+
+        $this->act($service, 'suspend');
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+        $this->act($service, 'unsuspend');
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+    }
 }

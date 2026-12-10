@@ -259,6 +259,17 @@ trait ServerTypeTrait
 
     public function unsuspend(): ServiceStateChangeDTO
     {
+        if ($this->isPending()) {
+            return new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.delivery.not_delivered'));
+        }
+        if ($this->getMetadata('awaiting_delivery') === '1') {
+            ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
+            $this->status = self::STATUS_PENDING;
+            $this->suspended_at = null;
+            $this->save();
+
+            return new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' unsuspended');
+        }
         try {
             $server = $this->productType()->server();
             if ($server != null) {
@@ -329,10 +340,10 @@ trait ServerTypeTrait
         $this->cancellation_reason_id = null;
         // Undoing a cancellation must not lift a suspension that is still in place,
         // nor suspend an active service because of a stale suspension date.
-        if ($this->status === self::STATUS_CANCELLED) {
+        if ($this->status === self::STATUS_CANCELLED && $this->getMetadata('awaiting_delivery') === '1') {
+            $this->status = self::STATUS_PENDING;
+        } elseif ($this->status === self::STATUS_CANCELLED) {
             $this->status = $this->suspended_at !== null ? self::STATUS_SUSPENDED : self::STATUS_ACTIVE;
-        } elseif ($this->status !== self::STATUS_SUSPENDED) {
-            $this->status = self::STATUS_ACTIVE;
         }
         ActionLog::log(ActionLog::SERVICE_UNCANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['message' => 'Service uncanceled']);
         $this->save();

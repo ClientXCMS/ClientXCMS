@@ -87,6 +87,17 @@ class MetadataEditorScopeTest extends TestCase
         $this->assertTrue($fresh->twoFactorEnabled());
     }
 
+    public function test_awaiting_delivery_marker_is_kept_from_staff_who_cannot_deliver(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id, 'cancelled');
+        $service->attachMetadata('awaiting_delivery', '1');
+
+        $this->saveMetadata(['model' => get_class($service), 'model_id' => $service->id, 'metadata_key' => ['panel_note'], 'metadata_value' => ['x']], ['admin.manage_metadata'])->assertRedirect();
+
+        $this->assertSame('x', $service->fresh()->getMetadata('panel_note'));
+        $this->assertSame('1', $service->fresh()->getMetadata('awaiting_delivery'));
+    }
+
     public function test_delivery_flag_needs_the_delivery_permission(): void
     {
         $service = $this->createServiceModel($this->createCustomerModel()->id, 'pending');

@@ -63,6 +63,7 @@ class Metadata extends Model
     // Keys that trigger an action guarded by a permission: only staff holding it may write them.
     private const PERMISSION_KEYS = [
         'must_created_manually' => Permission::DELIVER_SERVICES,
+        'awaiting_delivery' => Permission::DELIVER_SERVICES,
     ];
 
     private const HIDDEN_PREFIXES = ['2fa_', 'social_', 'autologin_', 'signup_social'];

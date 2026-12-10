@@ -59,7 +59,7 @@ class ServiceServiceTest extends TestCase
 
     public function test_change_service_status_with_notify()
     {
-        $service = Service::factory()->create();
+        $service = Service::factory()->create(['status' => Service::STATUS_ACTIVE]);
         $mock = \Mockery::mock($service)->makePartial();
         $mock->shouldReceive('suspend')->once()->withAnyArgs();
         $request = request()->merge(['notify' => true]);

@@ -29,6 +29,12 @@ class ServiceObserver
         if ($model->isDirty('billing')) {
             event(new \App\Events\Core\Service\ServiceChangeBillingEvent($model, $model->billing));
         }
+        // Kept until delivery on every write path, so lifting a suspension or a cancellation never activates an undelivered service.
+        if ($model->isDirty('status') && $model->status === Service::STATUS_ACTIVE) {
+            $model->detachMetadata('awaiting_delivery');
+        } elseif ($model->isDirty('status') && $model->getOriginal('status') === Service::STATUS_PENDING && $model->status !== Service::STATUS_PENDING) {
+            $model->attachMetadata('awaiting_delivery', '1');
+        }
     }
 
     public function creating(Service $model)
