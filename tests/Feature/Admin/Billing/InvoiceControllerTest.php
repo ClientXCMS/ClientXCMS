@@ -329,7 +329,7 @@ class InvoiceControllerTest extends \Tests\TestCase
 
         $this->performAdminAction('PATCH', route('admin.invoices.updateitem', $through), $line, ['admin.manage_invoices'])->assertNotFound();
         $this->performAdminAction('POST', route('admin.invoices.cancelitem', $through), [], ['admin.manage_invoices'])->assertNotFound();
-        $this->performAdminAction('POST', route('admin.invoices.deliver', $through), [], ['admin.manage_invoices'])->assertNotFound();
+        $this->performAdminAction('POST', route('admin.invoices.deliver', $through), [], ['admin.manage_invoices', 'admin.deliver_services'])->assertNotFound();
         $this->performAdminAction('DELETE', route('admin.invoices.deleteitem', $through), [], ['admin.manage_invoices'])->assertNotFound();
 
         $this->assertNotSoftDeleted('invoice_items', ['id' => $item->id]);

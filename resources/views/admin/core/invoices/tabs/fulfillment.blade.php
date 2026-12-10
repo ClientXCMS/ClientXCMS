@@ -66,7 +66,7 @@
                 </td>
                 <td class="px-4 py-3">
                     <div class="flex items-center justify-end gap-2">
-                        @if (is_null($item->delivered_at))
+                        @if (is_null($item->delivered_at) && staff_has_permission('admin.deliver_services'))
                         <form method="POST" action="{{ route($routePath . '.deliver', ['invoiceItem' => $item, 'invoice' => $invoice]) }}">
                             @csrf
                             <button class="inline-flex items-center rounded-md px-2.5 py-1.5 text-xs font-semibold bg-primary text-white hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">
@@ -143,7 +143,7 @@
             </div>
 
             <div class="mt-3 grid grid-cols-2 gap-2">
-                @if (is_null($item->delivered_at))
+                @if (is_null($item->delivered_at) && staff_has_permission('admin.deliver_services'))
                 <form method="POST" action="{{ route($routePath . '.deliver', ['invoiceItem' => $item, 'invoice' => $invoice]) }}">
                     @csrf
                     <button class="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary text-white px-3 py-2 text-xs font-semibold shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500">

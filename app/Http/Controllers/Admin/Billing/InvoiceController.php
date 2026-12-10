@@ -29,6 +29,7 @@ use App\Http\Requests\Billing\InvoiceDraftRequest;
 use App\Http\Requests\Billing\StoreInvoiceRequest;
 use App\Http\Requests\Billing\UpdateInvoiceRequest;
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -163,6 +164,7 @@ class InvoiceController extends AbstractCrudController
     public function deliver(Invoice $invoice, InvoiceItem $invoiceItem)
     {
         $this->checkPermission('update');
+        staff_aborts_permission(Permission::DELIVER_SERVICES);
         $this->ensureItemOf($invoice, $invoiceItem);
         try {
             $invoiceItem->tryDeliver();
