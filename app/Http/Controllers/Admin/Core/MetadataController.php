@@ -47,6 +47,9 @@ class MetadataController
     // Store links that the themes print into an href.
     private const LINK_KEYS = ['group_url', 'basket_url', 'personalized_product_url'];
 
+    // The database compares keys ignoring case, accents and trailing spaces: a new key must be canonical so a lookalike never reaches a reserved row.
+    private const NEW_KEY_FORMAT = '/^[a-z0-9_]+\z/';
+
     public function update(UpdateMetadataRequest $request)
     {
         staff_aborts_permission('admin.manage_metadata');
@@ -64,6 +67,13 @@ class MetadataController
         abort_if($model instanceof Admin && ! $fullAdmin, 403);
 
         $values = array_combine($metadata['metadata_key'] ?? [], $metadata['metadata_value'] ?? []);
+        $existing = $model->metadata()->pluck('key')->all();
+        foreach (array_keys($values) as $key) {
+            $key = (string) $key;
+            if ($key !== '' && ! in_array($key, $existing, true) && ! preg_match(self::NEW_KEY_FORMAT, $key)) {
+                return back()->with('error', __('admin.metadata.invalid_key'));
+            }
+        }
         $this->_saveEditableMetadata($model, $values, $fullAdmin);
 
         return back()->with('success', __('admin.metadata.updated'));

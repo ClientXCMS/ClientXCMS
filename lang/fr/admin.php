@@ -877,6 +877,7 @@ return [
     'editwarning' => 'Attention, modifier ou supprimer une métadonnée peut avoir des conséquences sur le système. Veuillez être sûr de ce que vous faites.',
     'updated' => 'Les métadonnées ont été mises à jour avec succès.',
     'model_not_found' => 'L\'élément est introuvable.',
+    'invalid_key' => 'Une nouvelle clé ne peut contenir que des lettres minuscules sans accent, des chiffres et le caractère _.',
   ],
   'flash' => [
     'created' => 'Élément créé avec succès.',

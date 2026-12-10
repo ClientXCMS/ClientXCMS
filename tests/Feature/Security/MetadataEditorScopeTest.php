@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Models\Admin\Admin;
 use App\Models\Admin\Setting;
+use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Tests\TestCase;
@@ -114,5 +115,53 @@ class MetadataEditorScopeTest extends TestCase
 
         $editor(['admin.manage_metadata'])->assertSee('value="panel_note"', false)->assertDontSee('must_created_manually');
         $editor(['admin.manage_metadata', 'admin.deliver_services'])->assertSee('value="panel_note"', false)->assertSee('value="must_created_manually"', false);
+    }
+
+    public function test_lookalike_of_a_credential_key_is_refused(): void
+    {
+        $customer = $this->createCustomerModel();
+        $customer->attachMetadata('2fa_secret', Crypt::encryptString('ORIGINALSECRET22'));
+        $customer->attachMetadata('autologin_key', 'reserved-value');
+
+        foreach (["2f\u{E0}_s\u{E9}cret" => 'JBSWY3DPEHPK3PXP', "\u{E0}utologin_k\u{E9}y" => 'chosen-value', 'Note' => 'x'] as $key => $value) {
+            $this->saveMetadata(['model' => get_class($customer), 'model_id' => $customer->id, 'metadata_key' => [$key], 'metadata_value' => [$value]])->assertSessionHas('error');
+        }
+
+        $fresh = $customer->fresh();
+        $this->assertSame('ORIGINALSECRET22', $fresh->twoFactorSecret());
+        $this->assertSame('reserved-value', $fresh->getMetadata('autologin_key'));
+        $this->assertNull($fresh->getMetadata('Note'));
+    }
+
+    public function test_lookalike_of_the_delivery_flag_is_refused(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id, 'pending');
+
+        $this->saveMetadata(['model' => get_class($service), 'model_id' => $service->id, 'metadata_key' => ['MUST_CREATED_MANUALLY'], 'metadata_value' => ['1']])->assertSessionHas('error');
+
+        $this->assertSame([], Service::getItemsByMetadata('must_created_manually', '1')->all());
+    }
+
+    public function test_second_factor_enabled_after_a_save_is_enforced(): void
+    {
+        $customer = $this->createCustomerModel();
+        $this->saveMetadata(['model' => get_class($customer), 'model_id' => $customer->id, 'metadata_key' => ["2F\u{C0}_S\u{C9}CRET"], 'metadata_value' => ['x']]);
+
+        $customer = $customer->fresh();
+        $customer->twoFactorEnable('JBSWY3DPEHPK3PXP');
+
+        $this->assertTrue($customer->fresh()->twoFactorEnabled());
+    }
+
+    public function test_existing_keys_keep_their_spelling_and_new_keys_are_canonical(): void
+    {
+        $product = $this->createProductModel();
+        $product->attachMetadata('Legacy Label', 'old');
+
+        $this->saveMetadata(['model' => get_class($product), 'model_id' => $product->id, 'metadata_key' => ['Legacy Label', 'badge_2'], 'metadata_value' => ['new', 'hot']])->assertRedirect()->assertSessionMissing('error');
+
+        $fresh = $product->fresh();
+        $this->assertSame('new', $fresh->getMetadata('Legacy Label'));
+        $this->assertSame('hot', $fresh->getMetadata('badge_2'));
     }
 }
