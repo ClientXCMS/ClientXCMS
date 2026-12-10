@@ -76,9 +76,9 @@ trait HasMetadata
      */
     public function attachMetadata(string $key, $value)
     {
-        if ($this->metadata()->where('key', $key)->exists()) {
+        if ($this->exactMetadata([$key])->exists()) {
             $this->updateMetadata($key, $value);
-            $metadata = $this->metadata()->where('key', $key)->first();
+            $metadata = $this->exactMetadata([$key])->first();
         } else {
             $metadata = $this->metadata()->create([
                 'key' => $key,
@@ -128,30 +128,39 @@ trait HasMetadata
 
     public function detachMetadata(string $key)
     {
-        $this->metadata()->where('key', $key)->delete();
+        $this->exactMetadata([$key])->delete();
         $this->updateMetadataCache();
     }
 
     public function detachMetadatas(array $keys)
     {
-        $this->metadata()->whereIn('key', $keys)->delete();
+        $this->exactMetadata($keys)->delete();
         $this->updateMetadataCache();
     }
 
     public function updateMetadata(string $key, $value)
     {
-        $this->metadata()->where('key', $key)->update(['value' => $value]);
+        $this->exactMetadata([$key])->update(['value' => $value]);
         $this->updateMetadataCache();
     }
 
     public function updateMetadataOrCreate(string $key, $value)
     {
-        $metadata = $this->metadata()->where('key', $key)->first();
+        $metadata = $this->exactMetadata([$key])->first();
         if ($metadata === null) {
             $this->attachMetadata($key, $value);
         } else {
             $metadata->update(['value' => $value]);
         }
+    }
+
+    // The key column compares in the database collation (case, accents, trailing spaces): only the byte-equal key is the same entry.
+    private function exactMetadata(array $keys): MorphMany
+    {
+        $ids = $this->metadata()->whereIn('key', $keys)->get(['id', 'key'])
+            ->filter(fn (Metadata $row) => in_array($row->key, $keys, true))->modelKeys();
+
+        return $this->metadata()->whereKey($ids);
     }
 
     public function hasMetadata($key): bool
