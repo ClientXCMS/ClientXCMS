@@ -19,8 +19,13 @@
 
 namespace App\Services\Provisioning;
 
+use App\Contracts\Provisioning\ServerTypeInterface;
+use App\Core\Domain\DomainServerType;
 use App\Exceptions\CustomTargetRequiresCredentialsException;
 use App\Models\Provisioning\Server;
+use App\Rules\PublicHttpUrl;
+use Closure;
+use Illuminate\Support\Facades\Http;
 
 class ServerConnectionTestPayload
 {
@@ -30,6 +35,61 @@ class ServerConnectionTestPayload
 
     // Drivers concatenate the port into their URL, so it must be a plain port number.
     public const PORT_RULES = ['nullable', 'integer', 'between:1,65535'];
+
+    /**
+     * Rules on the target a driver connects to: private networks stay allowed (hypervisors often live there), loopback, link-local and reserved addresses never are.
+     */
+    public static function targetRules(ServerTypeInterface $server): array
+    {
+        if (! self::connectsToTarget($server)) {
+            return ['port' => self::PORT_RULES];
+        }
+        $host = function (string $attribute, mixed $value, Closure $fail) {
+            $value = trim((string) $value);
+            if ($value === '') {
+                return;
+            }
+            $target = self::targetHost($value);
+            $ips = $target === '' ? [] : PublicHttpUrl::resolveHost($target);
+            if ($ips === [] || collect($ips)->contains(fn (string $ip) => ! PublicHttpUrl::isPublicIp($ip, true))) {
+                $fail(__('provisioning.admin.servers.target_not_allowed'));
+            }
+        };
+
+        return ['port' => self::PORT_RULES, 'address' => [$host], 'hostname' => [$host]];
+    }
+
+    // Some modules expect a full web URL here; any other scheme is refused, since drivers that add their own scheme would connect to it as a host.
+    private static function targetHost(string $value): string
+    {
+        if (! str_contains($value, '://')) {
+            return $value;
+        }
+
+        return in_array(strtolower((string) parse_url($value, PHP_URL_SCHEME)), ['http', 'https'], true) ? (string) parse_url($value, PHP_URL_HOST) : '';
+    }
+
+    /**
+     * Runs the driver's connection test without following HTTP redirects: a redirect would lead it to a target these rules never checked.
+     */
+    public static function withoutRedirects(ServerTypeInterface $server, callable $test): mixed
+    {
+        if (! self::connectsToTarget($server)) {
+            return $test();
+        }
+        Http::globalOptions(['allow_redirects' => false]);
+        try {
+            return $test();
+        } finally {
+            Http::globalOptions([]);
+        }
+    }
+
+    // A domain server names a registrar in hostname; the registrar reaches its own fixed endpoints, never this address.
+    private static function connectsToTarget(ServerTypeInterface $server): bool
+    {
+        return ! $server instanceof DomainServerType;
+    }
 
     /**
      * @throws CustomTargetRequiresCredentialsException

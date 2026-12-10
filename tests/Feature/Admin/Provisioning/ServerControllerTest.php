@@ -3,9 +3,12 @@
 namespace Tests\Feature\Admin\Provisioning;
 
 use App\Models\Provisioning\Server;
+use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\RecordingProductType;
 use Tests\Fixtures\RecordingServerType;
+use Tests\Support\FakesHostResolution;
 use Tests\TestCase;
 
 class ServerControllerTest extends TestCase
@@ -16,7 +19,22 @@ class ServerControllerTest extends TestCase
 
     const RECORDING_TYPE = RecordingServerType::UUID;
 
+    use FakesHostResolution;
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // .invalid names never resolve through DNS (RFC 6761): only this table answers them.
+        $this->fakeHostResolution([
+            'test.com' => ['192.0.2.20'],
+            'test2.com' => ['192.0.2.21'],
+            'panel.example.com' => ['192.0.2.22'],
+            'attacker.example.net' => ['192.0.2.23'],
+            'localhost' => ['127.0.0.1', '::1'],
+            'dual-stack.invalid' => ['192.0.2.30', '::1'],
+        ]);
+    }
 
     public function test_admin_server_index(): void
     {
@@ -273,9 +291,10 @@ class ServerControllerTest extends TestCase
 
     public function test_admin_server_test_simple_successfully(): void
     {
+        $this->fakeOutgoingHttp();
         $response = $this->performAdminAction('GET', self::TEST_ENDPOINT, [
-            'address' => 'localhost',
-            'hostname' => 'localhost',
+            'address' => '192.0.2.10',
+            'hostname' => '192.0.2.10',
             'username' => '',
             'password' => '',
             'port' => 443,
@@ -390,6 +409,190 @@ class ServerControllerTest extends TestCase
         ])->assertJson(['success' => false]);
 
         $this->assertSame([], $driver->received);
+    }
+
+    public function test_admin_server_test_reaches_a_domain_registrar(): void
+    {
+        $response = $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'address' => '',
+            'hostname' => 'fake',
+            'username' => '',
+            'password' => '',
+            'type' => 'domain',
+        ]);
+
+        $response->assertOk();
+        $response->assertJson(['success' => true]);
+    }
+
+    public function test_admin_server_test_reaches_a_server_on_a_private_network(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'type' => self::RECORDING_TYPE,
+            'address' => '192.168.10.20',
+            'hostname' => '10.0.0.20',
+            'username' => 'caller-user',
+            'password' => 'caller-secret',
+            'port' => '8006',
+        ])->assertOk()->assertJson(['success' => true]);
+
+        $this->assertSame('192.168.10.20', $driver->received['address'] ?? null);
+    }
+
+    public function test_admin_server_test_reaches_a_panel_given_as_a_url(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'type' => self::RECORDING_TYPE,
+            'address' => 'https://panel.example.com/',
+            'hostname' => 'https://panel.example.com',
+            'username' => 'caller-user',
+            'password' => 'caller-secret',
+            'port' => '443',
+        ])->assertOk()->assertJson(['success' => true]);
+
+        $this->assertSame('https://panel.example.com/', $driver->received['address'] ?? null);
+    }
+
+    public function test_admin_server_test_never_connects_to_a_url_on_the_machine_itself(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+
+        foreach (['https://169.254.169.254/', 'https://[::1]:8006', 'http://localhost:8080/api', 'localhost://192.0.2.10', 'x://192.0.2.10'] as $target) {
+            $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+                'type' => self::RECORDING_TYPE,
+                'address' => 'panel.example.com',
+                'hostname' => $target,
+                'username' => 'caller-user',
+                'password' => 'caller-secret',
+                'port' => '443',
+            ])->assertJson(['success' => false]);
+
+            $this->assertSame([], $driver->received, "the connection test must not reach {$target}");
+        }
+    }
+
+    public function test_admin_server_test_runs_without_an_optional_host_name(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'type' => self::RECORDING_TYPE,
+            'address' => 'panel.example.com',
+            'hostname' => '',
+            'username' => 'caller-user',
+            'password' => 'caller-secret',
+            'port' => '443',
+        ])->assertOk()->assertJson(['success' => true]);
+
+        $this->assertSame('panel.example.com', $driver->received['address'] ?? null);
+    }
+
+    public function test_admin_server_test_never_connects_to_the_machine_itself_or_a_link_local_service(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+
+        foreach (['169.254.169.254', '127.0.0.1', 'localhost', '[::1]', '169.254.169.254/latest#'] as $target) {
+            $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+                'type' => self::RECORDING_TYPE,
+                'address' => $target,
+                'username' => 'caller-user',
+                'password' => 'caller-secret',
+                'port' => '443',
+            ])->assertJson(['success' => false]);
+
+            $this->assertSame([], $driver->received, "the connection test must not reach {$target}");
+        }
+    }
+
+    public function test_admin_server_test_checks_the_host_name_as_well(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'type' => self::RECORDING_TYPE,
+            'address' => '192.168.10.20',
+            'hostname' => '169.254.169.254',
+            'username' => 'caller-user',
+            'password' => 'caller-secret',
+            'port' => '443',
+        ])->assertJson(['success' => false]);
+
+        $this->assertSame([], $driver->received, 'drivers that connect by host name must not reach a link-local service');
+    }
+
+    public function test_admin_server_test_never_connects_a_stored_server_to_a_link_local_service(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+        $server = Server::create([
+            'name' => 'Stored server', 'address' => '169.254.169.254', 'hostname' => '169.254.169.254', 'status' => 'active',
+            'username' => 'stored-user', 'password' => 'stored-secret', 'type' => self::RECORDING_TYPE, 'port' => 443,
+        ]);
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT, ['server_id' => $server->id, 'type' => self::RECORDING_TYPE])
+            ->assertJson(['success' => false]);
+
+        $this->assertSame([], $driver->received, 'a stored server must not lead the connection test to a link-local service');
+    }
+
+    public function test_admin_server_test_checks_every_address_of_a_host_name(): void
+    {
+        $this->fakeOutgoingHttp();
+        $driver = $this->registerRecordingServerType();
+
+        foreach (['dual-stack.invalid', 'unresolved.invalid'] as $target) {
+            $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+                'type' => self::RECORDING_TYPE,
+                'address' => $target,
+                'hostname' => $target,
+                'username' => 'caller-user',
+                'password' => 'caller-secret',
+                'port' => '443',
+            ])->assertJson(['success' => false]);
+
+            $this->assertSame([], $driver->received, "every address of {$target} must be checked before the connection test");
+        }
+    }
+
+    public function test_admin_server_test_stays_on_the_requested_host(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404),
+            'https://192.0.2.10/*' => Http::response('', 302, ['Location' => 'http://169.254.169.254/latest/']),
+            'http://169.254.169.254/*' => Http::response('link-local answer'),
+        ]);
+        $driver = $this->registerRecordingServerType();
+        $driver->fetchesTarget = true;
+
+        $response = $this->performAdminAction('GET', self::TEST_ENDPOINT, [
+            'type' => self::RECORDING_TYPE,
+            'address' => '192.0.2.10',
+            'hostname' => '192.0.2.10',
+            'username' => 'caller-user',
+            'password' => 'caller-secret',
+            'port' => '443',
+        ]);
+
+        Http::assertSent(fn ($request) => str_starts_with($request->url(), 'https://192.0.2.10/'));
+        Http::assertNotSent(fn ($request) => str_contains($request->url(), '169.254.169.254'));
+        $this->assertStringNotContainsString('link-local answer', $response->getContent());
+    }
+
+    private function fakeOutgoingHttp(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
     }
 
     private function createRecordedServer(): int

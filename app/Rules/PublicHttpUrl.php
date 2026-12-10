@@ -2,6 +2,7 @@
 
 namespace App\Rules;
 
+use App\Services\Core\HostResolver;
 use Illuminate\Contracts\Validation\Rule;
 
 /**
@@ -31,19 +32,9 @@ class PublicHttpUrl implements Rule
         if (! in_array(strtolower($parts['scheme']), ['http', 'https'], true)) {
             return false;
         }
-        $host = trim($parts['host'], '[]');
-
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return self::isPublicIp($host);
-        }
-
-        $ips = gethostbynamel($host);
-        if ($ips === false || empty($ips)) {
-            $resolved = gethostbyname($host);
-            if ($resolved === $host) {
-                return false;
-            }
-            $ips = [$resolved];
+        $ips = self::resolveHost($parts['host']);
+        if ($ips === []) {
+            return false;
         }
         foreach ($ips as $ip) {
             if (! self::isPublicIp($ip)) {
@@ -54,7 +45,23 @@ class PublicHttpUrl implements Rule
         return true;
     }
 
-    public static function isPublicIp(string $ip): bool
+    /**
+     * @return string[] the address itself for an IP literal, else what the name resolves to (empty when it does not resolve)
+     */
+    public static function resolveHost(string $host): array
+    {
+        $host = trim($host, '[]');
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return [$host];
+        }
+
+        return app(HostResolver::class)->resolve($host);
+    }
+
+    /**
+     * $allowPrivate keeps private networks while still refusing loopback, link-local and reserved ranges.
+     */
+    public static function isPublicIp(string $ip, bool $allowPrivate = false): bool
     {
         if ($ip === '0.0.0.0' || $ip === '::') {
             return false;
@@ -63,7 +70,7 @@ class PublicHttpUrl implements Rule
         return filter_var(
             $ip,
             FILTER_VALIDATE_IP,
-            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+            $allowPrivate ? FILTER_FLAG_NO_RES_RANGE : FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
         ) !== false;
     }
 

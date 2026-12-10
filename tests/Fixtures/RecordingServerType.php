@@ -7,6 +7,7 @@ use App\DTO\Provisioning\ConnectionResponse;
 use App\Models\Provisioning\Server;
 use App\Models\Store\Product;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\Http;
 
 // Lives outside the test class on purpose: Pint rewrites testConnection() to test_connection() inside test classes, which silently breaks the override.
 class RecordingServerType extends NoneServerType
@@ -16,6 +17,9 @@ class RecordingServerType extends NoneServerType
     public array $received = [];
 
     public ?\Throwable $lookupFailure = null;
+
+    // Like the HTTP drivers, query the target so the test sees what an answer from it leads to.
+    public bool $fetchesTarget = false;
 
     protected string $uuid = self::UUID;
 
@@ -31,6 +35,9 @@ class RecordingServerType extends NoneServerType
     public function testConnection(array $params): ConnectionResponse
     {
         $this->received = $params;
+        if ($this->fetchesTarget) {
+            return new ConnectionResponse(Http::get('https://'.$params['address'].'/')->toPsrResponse());
+        }
 
         return new ConnectionResponse(new Response(200, [], 'recorded'));
     }

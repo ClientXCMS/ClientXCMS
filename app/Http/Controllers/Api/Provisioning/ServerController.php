@@ -336,7 +336,7 @@ class ServerController extends AbstractApiController
 
         try {
             $validator = \Validator::make($data, $serverType->server()->validate());
-            $validator->addRules(['port' => ServerConnectionTestPayload::PORT_RULES]);
+            $validator->addRules(ServerConnectionTestPayload::targetRules($serverType->server()));
             if ($validator->fails()) {
                 $errors = collect($validator->errors())->map(function ($item) {
                     return $item[0];
@@ -346,7 +346,7 @@ class ServerController extends AbstractApiController
             }
 
             // The driver rebuilds a Server from this payload, so it needs the credentials that $hidden keeps out of every other serialization.
-            $result = $serverType->server()->testConnection($copy->makeVisible(['username', 'password'])->toArray());
+            $result = ServerConnectionTestPayload::withoutRedirects($serverType->server(), fn () => $serverType->server()->testConnection($copy->makeVisible(['username', 'password'])->toArray()));
             if ($result->successful()) {
                 return response()->json(['success' => true, 'status' => $result->status(), 'message' => $result->toString()]);
             }
