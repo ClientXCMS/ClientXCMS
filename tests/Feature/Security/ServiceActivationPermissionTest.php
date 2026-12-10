@@ -99,6 +99,16 @@ class ServiceActivationPermissionTest extends TestCase
             ->assertDontSee(__('provisioning.admin.services.show.activate_requires_delivery'));
     }
 
+    public function test_the_activation_hint_is_visible_text_tied_to_the_status_field(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+
+        $this->performAdminAction('GET', route('admin.services.show', $service), [], self::EDITOR)->assertOk()
+            ->assertSee('aria-describedby="status-help"', false)
+            ->assertSeeInOrder(['<p id="status-help"', __('provisioning.admin.services.show.activate_requires_delivery'), '</p>'], false)
+            ->assertDontSee('aria-label="'.e(__('provisioning.admin.services.show.activate_requires_delivery')).'"', false);
+    }
+
     private function importableProduct(RecordingImportService $importer): Product
     {
         $driver = new RecordingServerType;

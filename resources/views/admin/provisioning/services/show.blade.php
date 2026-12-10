@@ -123,7 +123,10 @@
                                 @php
                                     $canActivate = $item->status === $item::STATUS_ACTIVE || staff_has_permission('admin.deliver_services');
                                 @endphp
-                                @include('/admin/shared/select', ['name' => 'status', 'label' => __('global.state'), 'options' => $canActivate ? $item::getStatuses() : \Illuminate\Support\Arr::except($item::getStatuses(), [$item::STATUS_ACTIVE]), 'value' => $item->status, 'help' => $canActivate ? null : __('provisioning.admin.services.show.activate_requires_delivery')])
+                                @include('/admin/shared/select', ['name' => 'status', 'label' => __('global.state'), 'options' => $canActivate ? $item::getStatuses() : \Illuminate\Support\Arr::except($item::getStatuses(), [$item::STATUS_ACTIVE]), 'value' => $item->status, 'attributes' => $canActivate ? [] : ['aria-describedby' => 'status-help']])
+                                @unless ($canActivate)
+                                    <p id="status-help" class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('provisioning.admin.services.show.activate_requires_delivery') }}</p>
+                                @endunless
 
                             </div>
                             <div class="flex flex-col">
