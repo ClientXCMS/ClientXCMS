@@ -762,6 +762,7 @@ return [
           'register_toslink' => 'Lien des conditions générales d\'utilisation à l\'inscription',
           'register_toslink_help' => 'Si renseigné, une case à cocher obligatoire avec ce lien s\'affiche sur le formulaire d\'inscription.',
           'allow_registration' => 'Autoriser l\'inscription',
+          'allow_api_registration' => 'Autoriser l\'inscription par l\'API client',
           'auto_confirm_registration' => 'Confirmation automatique de l\'inscription',
           'allow_reset_password' => 'Autoriser la réinitialisation du mot de passe',
           'allow_plus_in_email' => 'Autoriser le signe "+" dans les emails',

@@ -596,20 +596,14 @@
                     }
                 },
                 "responses": {
-                    "201": {
-                        "description": "Registration successful",
+                    "202": {
+                        "description": "Registration requested: a confirmation link is sent to the address, the account is created when it is opened",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "properties": {
                                         "message": {
                                             "type": "string"
-                                        },
-                                        "token": {
-                                            "type": "string"
-                                        },
-                                        "customer": {
-                                            "type": "object"
                                         }
                                     },
                                     "type": "object"
@@ -621,7 +615,7 @@
                         "description": "Validation error"
                     },
                     "403": {
-                        "description": "Registration disabled"
+                        "description": "Registration disabled, or sign-up through the API not allowed in the security settings"
                     }
                 }
             }

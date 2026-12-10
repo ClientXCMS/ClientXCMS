@@ -259,6 +259,11 @@
                 'checked' => setting('allow_registration'),
             ])
             @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.allow_api_registration'),
+                'name' => 'allow_api_registration',
+                'checked' => setting('allow_api_registration'),
+            ])
+            @include('admin/shared/checkbox', [
                 'label' => __('admin.settings.core.security.fields.auto_confirm_registration'),
                 'name' => 'auto_confirm_registration',
                 'checked' => setting('auto_confirm_registration'),

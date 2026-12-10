@@ -29,9 +29,9 @@ abstract class TestCase extends BaseTestCase
     {
         parent::setUp();
 
-        // The API is off by default in production; most API tests assume it is on.
-        // Tests covering the disabled state switch it off explicitly.
-        setting()->set(['api_application_enabled' => true, 'api_client_enabled' => true]);
+        // The API and sign-up through it are off by default in production; most API tests assume they are on.
+        // Tests covering the disabled state switch them off explicitly.
+        setting()->set(['api_application_enabled' => true, 'api_client_enabled' => true, 'allow_api_registration' => true]);
 
         $contents = @file_get_contents($this->app->environmentFilePath());
         $this->environmentFileSnapshot = $contents === false ? null : $contents;

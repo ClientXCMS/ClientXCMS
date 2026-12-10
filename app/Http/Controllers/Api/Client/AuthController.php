@@ -288,7 +288,7 @@ class AuthController extends Controller
      *     ),
      *
      *     @OA\Response(response=422, description="Validation error"),
-     *     @OA\Response(response=403, description="Registration disabled")
+     *     @OA\Response(response=403, description="Registration disabled, or sign-up through the API not allowed in the security settings")
      * )
      */
     public function register(Request $request, RegistrationService $registrations): JsonResponse
@@ -296,6 +296,12 @@ class AuthController extends Controller
         if (setting('allow_registration', true) === false) {
             return response()->json([
                 'error' => __('auth.register.error_registration_disabled'),
+            ], 403);
+        }
+
+        if (! setting('allow_api_registration', false)) {
+            return response()->json([
+                'error' => __('auth.register.error_api_registration_disabled'),
             ], 403);
         }
 

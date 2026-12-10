@@ -54,6 +54,7 @@ return [
     'success_validation_done' => 'Votre compte a bien été validé.',
     'error_banned_email' => 'Votre adresse email est bannie. Veuillez contacter le support.',
     'error_registration_disabled' => 'L\'inscription est désactivée pour le moment.',
+    'error_api_registration_disabled' => 'L\'inscription par l\'API est désactivée : créez votre compte depuis le site.',
     'success_check_email' => 'Si cette adresse peut être utilisée, un lien de confirmation vient d\'y être envoyé. Cliquez dessus pour créer votre compte.',
     'confirm_title' => 'Confirmer la création de votre compte',
     'confirm_description' => 'Votre adresse est vérifiée par ce lien. Cliquez sur le bouton pour créer votre compte, puis connectez-vous avec le mot de passe choisi à l\'inscription.',
