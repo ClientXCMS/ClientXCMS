@@ -91,6 +91,10 @@ trait ServerTypeTrait
     {
         $this->status = self::STATUS_ACTIVE;
         $this->delivery_errors = null;
+        // The manual creation flag asks the scheduler for one delivery: a later return to pending must not provision again.
+        if ($this->getMetadata('must_created_manually') === '1') {
+            $this->attachMetadata('must_created_manually', '0');
+        }
         event(new ServiceDelivered($this, $result));
         ActionLog::log(ActionLog::SERVICE_DELIVERED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => $result->message ?? 'Service delivered']);
         if ($this->product_id != null) {

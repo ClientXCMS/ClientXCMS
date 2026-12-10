@@ -59,6 +59,8 @@ class InvoiceDeliveryCommand extends Command
         $services->each(function (Service $service) use (&$successful) {
             try {
                 if (! $service->isPending()) {
+                    // Already delivered: the flag goes, so a later return to pending is not provisioned again.
+                    $service->attachMetadata('must_created_manually', '0');
                     $this->info("Service {$service->id} is not pending, skipping delivery.");
 
                     return;

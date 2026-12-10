@@ -161,4 +161,31 @@ class ServiceActivationPermissionTest extends TestCase
             ->assertSee(RecordingImportService::FORM)
             ->assertSee('id="bar-import"', false);
     }
+
+    public function test_a_delivered_service_set_back_to_pending_is_not_provisioned_again_by_the_scheduler(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_PENDING);
+        $service->attachMetadata('must_created_manually', '1');
+        $this->performAdminAction('POST', route('admin.services.delivery', $service), [], self::DELIVERER);
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+
+        $this->editStatus($service, Service::STATUS_PENDING, self::EDITOR)->assertRedirect();
+        $this->artisan('invoices:delivery');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+        $this->assertSame(1, $service->fresh()->delivery_attempts);
+    }
+
+    public function test_the_scheduler_retires_a_stale_manual_creation_flag_instead_of_provisioning_again(): void
+    {
+        $service = $this->serviceWithStatus(Service::STATUS_ACTIVE);
+        $service->attachMetadata('must_created_manually', '1');
+
+        $this->artisan('invoices:delivery');
+        $this->editStatus($service, Service::STATUS_PENDING, self::EDITOR)->assertRedirect();
+        $this->artisan('invoices:delivery');
+
+        $this->assertSame(Service::STATUS_PENDING, $service->fresh()->status);
+        $this->assertSame(0, (int) $service->fresh()->delivery_attempts);
+    }
 }
