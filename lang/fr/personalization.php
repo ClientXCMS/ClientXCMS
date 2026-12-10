@@ -147,6 +147,7 @@ return [
             'twitter_handle_help' => '@nomdutilisateur',
         ],
         'social_section' => 'Réseaux sociaux / Open Graph',
+        'scripts_reserved' => 'Les scripts ajoutés aux pages du site sont réservés aux rôles administrateurs.',
         'success' => 'Les paramètres SEO ont été enregistrés avec succès.',
     ],
     'primary' => [

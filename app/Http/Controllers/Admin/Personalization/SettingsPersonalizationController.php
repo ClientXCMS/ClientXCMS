@@ -27,6 +27,7 @@ use App\Models\Personalization\MenuLink;
 use App\Services\Content\SafeHtml;
 use App\Theme\ThemeManager;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class SettingsPersonalizationController extends Controller
 {
@@ -137,11 +138,13 @@ class SettingsPersonalizationController extends Controller
     public function storeSeoSettings(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
+        // Scripts run on every public page, administrators included: only an administrator role may set them.
+        $canSetScripts = (bool) auth('admin')->user()->role->is_admin;
         $data = $this->validate($request, [
-            'seo_headscripts' => 'nullable|string|max:65535',
+            'seo_headscripts' => ['nullable', 'string', 'max:65535', Rule::prohibitedIf(! $canSetScripts)],
             'seo_description' => 'nullable|string|max:1000',
             'seo_keywords' => 'nullable|string|max:1000',
-            'seo_footscripts' => 'nullable|string|max:65535',
+            'seo_footscripts' => ['nullable', 'string', 'max:65535', Rule::prohibitedIf(! $canSetScripts)],
             'seo_themecolor' => 'nullable|string|max:1000',
             'seo_disablereferencement' => 'in:true,false',
             'seo_site_title' => 'required|string|max:1000',
@@ -151,6 +154,9 @@ class SettingsPersonalizationController extends Controller
             'seo_twitter_handle' => 'nullable|string|max:50',
         ]);
         $data['seo_disablereferencement'] = $data['seo_disablereferencement'] ?? 'false';
+        if (! $canSetScripts) {
+            unset($data['seo_headscripts'], $data['seo_footscripts']);
+        }
 
         if ($request->hasFile('seo_og_image')) {
             $currentFile = setting('seo_og_image');
