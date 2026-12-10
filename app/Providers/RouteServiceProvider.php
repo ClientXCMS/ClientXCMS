@@ -19,6 +19,7 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\ThrottleRequests;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
@@ -43,9 +44,7 @@ class RouteServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        RateLimiter::for('api', function (Request $request) {
-            return Limit::perMinute(60)->by($request->user()?->id ?: $request->ip());
-        });
+        RateLimiter::for('api', fn (Request $request) => Limit::perMinute(60)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('passkey-login', fn (Request $request) => Limit::perMinute(12)->by($request->ip()));
         RateLimiter::for('passkey-confirm', fn (Request $request) => Limit::perMinute(6)->by(($request->user('web')?->getAuthIdentifier() ?? $request->ip()).'|'.$request->ip()));
         RateLimiter::for('passkey-management', fn (Request $request) => Limit::perMinute(6)->by(($request->user('web')?->getAuthIdentifier() ?? $request->ip()).'|'.$request->ip()));
@@ -55,14 +54,14 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('password-store', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
         RateLimiter::for('admin-password-email', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->ip()));
         RateLimiter::for('admin-password-store', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
-        RateLimiter::for('gdpr-export', fn (Request $request) => Limit::perDay(3)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        RateLimiter::for('gdpr-export', fn (Request $request) => Limit::perDay(3)->by(ThrottleRequests::requester($request)));
         // Every basket route that accepts a coupon shares this budget; requests without one are not counted.
         RateLimiter::for('basket-coupon', fn (Request $request) => $request->has('coupon') ? Limit::perMinutes(10, 10)->by($request->ip()) : Limit::none());
         // Keyed by account, not address: every TOTP, password or secret answer check of one account, sign-in included, shares this budget.
-        RateLimiter::for('profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
-        RateLimiter::for('payment-method-add', fn (Request $request) => Limit::perMinutes(10, 5)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
-        RateLimiter::for('ticket-status', fn (Request $request) => Limit::perMinute(6)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
-        RateLimiter::for('ticket-message', fn (Request $request) => Limit::perMinute(6)->by($request->user()?->getAuthIdentifier() ?? $request->ip()));
+        RateLimiter::for('profile-secret', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
+        RateLimiter::for('payment-method-add', fn (Request $request) => Limit::perMinutes(10, 5)->by(ThrottleRequests::requester($request)));
+        RateLimiter::for('ticket-status', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
+        RateLimiter::for('ticket-message', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('admin-profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user('admin')?->getAuthIdentifier() ?? $request->ip()));
         Route::middleware(['api', 'auth:sanctum', \App\Http\Middleware\AuthorizeApplicationApi::class])
             ->prefix('api/application')
