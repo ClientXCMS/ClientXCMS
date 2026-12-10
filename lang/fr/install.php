@@ -16,6 +16,14 @@ return [
     'detecteddomain' => 'Domaine détecté : :domain. Assurez-vous que le domaine correspond exactement à celui de votre licence (y compris le sous-domaine le cas échéant).',
     'eula' => 'En consultant cette page, vous acceptez les termes de la licence CLIENTXCMS disponible sur clientxcms.com/eula.',
   ],
+  'setup_secret' => [
+    'label' => 'Code de mise en service',
+    'help' => 'Pour l\'afficher, lancez « php artisan clientxcms:install-secret » dans le dossier de CLIENTXCMS sur votre serveur.',
+    'invalid' => 'Ce code de mise en service est incorrect.',
+    'command' => 'Code de mise en service à saisir sur la première page de l\'installation :',
+    'already_installed' => 'CLIENTXCMS est déjà installé : aucun code de mise en service n\'est nécessaire.',
+    'unreadable' => 'Le code de mise en service n\'a pas pu être créé ou lu : vérifiez que le serveur web et l\'utilisateur de la console peuvent tous deux lire et écrire dans le dossier storage de CLIENTXCMS.',
+  ],
   'register' => [
     'title' => 'Inscription',
     'btn' => 'Créer le compte',

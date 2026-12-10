@@ -26,12 +26,17 @@ use App\Models\Admin\Role;
 use App\Models\Admin\Setting;
 use App\Services\Core\LocaleService;
 use App\Services\TelemetryService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class InstallController extends Controller
 {
     public function showSettings()
     {
+        if (! app('installer')->isSetupUnlocked(request()->session())) {
+            return view('install.settings', ['step' => 1, 'setupLocked' => true]);
+        }
         $isMigrated = app('installer')->isMigrated();
         if (! $isMigrated) {
             \Session::flash('error', __('install.settings.migrationwarning'));
@@ -41,11 +46,14 @@ class InstallController extends Controller
             return [$key => $item['name']];
         })->toArray();
 
-        return view('install.settings', ['step' => 1, 'isMigrated' => $isMigrated, 'locales' => $locales]);
+        return view('install.settings', ['step' => 1, 'isMigrated' => $isMigrated, 'locales' => $locales, 'setupLocked' => false]);
     }
 
     public function storeSettings(Request $request)
     {
+        if (! app('installer')->isSetupUnlocked($request->session())) {
+            return $this->unlockSetup($request);
+        }
         $this->validate($request, [
             'app_name' => 'required|string|max:255',
             'client_id' => 'nullable|integer|required_with:client_secret',
@@ -66,6 +74,18 @@ class InstallController extends Controller
         Setting::updateSettings(['app_default_locale' => $request->input('locales')[0] ?? 'en_GB', 'app_install_settings_done' => 'true']);
 
         return $linkAccount ? redirect()->to(app('license')->getAuthorizationUrl()) : redirect()->route('install.register');
+    }
+
+    // A locked session sends the code and nothing else; once unlocked it goes back to its current step.
+    private function unlockSetup(Request $request): RedirectResponse
+    {
+        $installer = app('installer');
+        $data = $this->validate($request, ['setup_secret' => 'required|string'], [], ['setup_secret' => __('install.setup_secret.label')]);
+        if (! $installer->unlockSetup($request->session(), $data['setup_secret'])) {
+            throw ValidationException::withMessages(['setup_secret' => __($installer->setupSecret() === '' ? 'install.setup_secret.unreadable' : 'install.setup_secret.invalid')]);
+        }
+
+        return redirect()->route('install.settings');
     }
 
     public function showRegister()

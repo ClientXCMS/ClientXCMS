@@ -23,6 +23,14 @@
     <form method="POST" action="{{ route('install.settings') }}">
         @csrf
         @include('shared.alerts')
+        @if ($setupLocked)
+            <div class="mt-2">
+                @include('admin.shared.password', ['name' => 'setup_secret', 'label' => __('install.setup_secret.label'), 'help' => __('install.setup_secret.help'), 'attributes' => ['required' => 'required', 'autocomplete' => 'off']])
+            </div>
+            <button type="submit" class="mt-4 btn btn-primary w-full">
+                {{ __('install.settings.connect') }}
+            </button>
+        @else
         <div class="mt-2">
             @include('shared.input', ['name' => 'app_name', 'value' => env('APP_NAME'), 'label' => __('install.settings.hosting_name')])
         </div>
@@ -46,5 +54,6 @@
         <button type="submit" class="mt-4 btn btn-primary w-full" {{ !$isMigrated ? 'disabled' : '' }}>
             {{ __('install.settings.connect') }}
         </button>
+        @endif
     </form>
     @endsection

@@ -39,7 +39,8 @@ class InstallationMiddleware
             if ($isEnvFileIsValid->getStatusCode() != 200) {
                 return $isEnvFileIsValid;
             }
-            if ($request->is('licensing/return')) {
+            // The settings page stays reachable so a new session can send the setup code; RequireSetupSecret brings an unlocked one back to its step.
+            if ($request->is('licensing/return', 'install/settings')) {
                 return $next($request);
             }
             $step = $this->step();

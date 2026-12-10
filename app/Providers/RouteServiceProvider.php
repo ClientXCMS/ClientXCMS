@@ -65,6 +65,7 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('payment-method-add', fn (Request $request) => Limit::perMinutes(10, 5)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('ticket-status', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('ticket-message', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
+        RateLimiter::for('install-setup', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
         RateLimiter::for('admin-profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user('admin')?->getAuthIdentifier() ?? $request->ip()));
         // Extensions declare their own groups under this prefix: the account check follows the path, whatever the group.
         Route::matched(function (RouteMatched $event) {

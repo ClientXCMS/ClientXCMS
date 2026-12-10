@@ -15,6 +15,14 @@ return [
     'detecteddomain' => 'Detected domain: :domain. Make sure the domain exactly matches the one on your license (including subdomain if applicable).',
     'eula' => 'By viewing this page, you agree to the terms of the CLIENTXCMS license available at clientxcms.com/eula.',
   ],
+  'setup_secret' => [
+    'label' => 'Setup code',
+    'help' => 'To display it, run "php artisan clientxcms:install-secret" in the CLIENTXCMS folder on your server.',
+    'invalid' => 'This setup code is incorrect.',
+    'command' => 'Setup code to enter on the first page of the installation:',
+    'already_installed' => 'CLIENTXCMS is already installed: no setup code is needed.',
+    'unreadable' => 'The setup code could not be created or read: check that both the web server and the console user can read and write in the storage folder of CLIENTXCMS.',
+  ],
   'register' => [
     'title' => 'Registration',
     'btn' => 'Create account',
