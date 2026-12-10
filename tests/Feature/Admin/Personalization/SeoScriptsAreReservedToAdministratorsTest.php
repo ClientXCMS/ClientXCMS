@@ -89,4 +89,21 @@ class SeoScriptsAreReservedToAdministratorsTest extends TestCase
             ->assertDontSee('name="seo_footscripts"', false)
             ->assertSee(__('personalization.seo.scripts_reserved'));
     }
+
+    public function test_meta_values_stay_inside_their_attribute(): void
+    {
+        $this->withoutVite();
+        Setting::updateSettings([
+            'seo_description' => 'Shop "><b id="desc-marker">',
+            'seo_keywords' => 'hosting "><b id="keywords-marker">',
+            'seo_theme_color' => '#fff"><b id="color-marker">',
+        ]);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertDontSee('<b id="desc-marker">', false)
+            ->assertDontSee('<b id="keywords-marker">', false)
+            ->assertDontSee('<b id="color-marker">', false)
+            ->assertSee('<meta name="description" content="Shop &quot;&gt;&lt;b id=&quot;desc-marker&quot;&gt;">', false);
+    }
 }

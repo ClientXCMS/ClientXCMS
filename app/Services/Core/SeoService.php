@@ -119,13 +119,13 @@ class SeoService
     {
         $head = '';
         if (setting('seo_description') && ! str_contains((string) $append, '<meta name="description"')) {
-            $head .= '<meta name="description" content="'.setting('seo_description').'">';
+            $head .= '<meta name="description" content="'.e(setting('seo_description')).'">';
         }
         if (setting('seo_keywords')) {
-            $head .= '<meta name="keywords" content="'.setting('seo_keywords').'">';
+            $head .= '<meta name="keywords" content="'.e(setting('seo_keywords')).'">';
         }
         if (setting('seo_theme_color')) {
-            $head .= '<meta name="theme-color" content="'.setting('seo_theme_color').'">';
+            $head .= '<meta name="theme-color" content="'.e(setting('seo_theme_color')).'">';
         }
         if (setting('seo_headscripts')) {
             $head .= setting('seo_headscripts');
