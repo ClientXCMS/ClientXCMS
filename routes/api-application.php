@@ -122,10 +122,10 @@ Route::middleware(['ability:coupons:delete,*'])->delete('/coupons/{coupon}', [Co
 // Servers
 Route::middleware(['ability:servers:index,*'])->get('/servers', [ServerController::class, 'index'])->name('servers.index');
 Route::middleware(['ability:servers:store,*'])->post('/servers', [ServerController::class, 'store'])->name('servers.store');
+Route::middleware(['ability:servers:test,*'])->post('/servers/test', [ServerController::class, 'test'])->name('servers.test');
 Route::middleware(['ability:servers:show,*'])->get('/servers/{server}', [ServerController::class, 'show'])->name('servers.show');
 Route::middleware(['ability:servers:update,*'])->post('/servers/{server}', [ServerController::class, 'update'])->name('servers.update');
 Route::middleware(['ability:servers:delete,*'])->delete('/servers/{server}', [ServerController::class, 'destroy'])->name('servers.delete');
-Route::middleware(['ability:servers:test,*'])->post('/servers/test', [ServerController::class, 'test'])->name('servers.test');
 
 // Action Logs (read-only)
 Route::middleware(['ability:logs:index,*'])->get('/logs', [ActionLogController::class, 'index'])->name('logs.index');
