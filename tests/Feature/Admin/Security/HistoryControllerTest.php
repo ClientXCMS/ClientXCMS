@@ -98,6 +98,26 @@ class HistoryControllerTest extends TestCase
         });
     }
 
+    public function test_open_file_is_marked_by_a_bar_and_keeps_the_readable_text_colour(): void
+    {
+        $this->withLogTree(function (string $folder) {
+            $this->openReader();
+            $page = $this->get(route('admin.history.index', ['l' => Crypt::encryptString($folder.'/inner.log')]))->assertOk()->getContent();
+            $this->assertSame(1, preg_match('/aria-current="page"\s+class="([^"]*)"/', $page, $current));
+
+            $classes = preg_split('/\s+/', trim($current[1]));
+            $this->assertContains('border-s-4', $classes);
+            $this->assertContains('border-s-gray-800', $classes);
+            $this->assertContains('dark:border-s-white', $classes);
+            $this->assertContains('text-gray-800', $classes);
+            $this->assertContains('font-semibold', $classes);
+            $this->assertContains('dark:text-white', $classes);
+            $this->assertNotContains('text-primary', $classes);
+            $this->assertNotContains('dark:text-primary', $classes);
+            $this->assertSame(1, substr_count($page, 'border-s-4'));
+        });
+    }
+
     public function test_every_file_link_of_the_tree_opens_a_log_inside_the_logs_folder(): void
     {
         $this->withLogTree(function () {

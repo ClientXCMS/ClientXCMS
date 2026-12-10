@@ -13,7 +13,7 @@
         @foreach ($node['files'] as $file)
             <li class="flex flex-col">
                 <a href="?l={{ \Illuminate\Support\Facades\Crypt::encryptString($file['path']) }}" @if ($current_path === $file['path']) aria-current="page" @endif
-                   class="inline-flex items-center gap-x-2 py-3 px-4 text-sm bg-white border border-gray-200 -mt-px dark:bg-gray-800 dark:border-gray-700 @if ($current_path === $file['path']) font-semibold text-primary dark:text-primary @else font-medium text-gray-800 dark:text-white @endif">
+                   class="inline-flex items-center gap-x-2 py-3 px-4 text-sm bg-white border border-gray-200 -mt-px dark:bg-gray-800 dark:border-gray-700 text-gray-800 dark:text-white @if ($current_path === $file['path']) font-semibold border-s-4 border-s-gray-800 dark:border-s-white @else font-medium @endif">
                     <i class="bi bi-file-earmark" aria-hidden="true"></i> {{ $file['name'] }}
                 </a>
             </li>
