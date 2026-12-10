@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Api\Client;
 
 use App\Events\Core\Customer\CustomerRegistering;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
 use App\Models\Account\Customer;
 use App\Services\Account\AccountEditService;
 use App\Services\Auth\DummyPasswordHash;
@@ -83,17 +84,14 @@ class AuthController extends Controller
      *     @OA\Response(response=429, description="Too many attempts")
      * )
      */
-    public function login(Request $request): JsonResponse
+    public function login(LoginRequest $request): JsonResponse
     {
-        $request->validate([
-            'email' => ['required', 'string', 'email'],
-            'password' => ['required', 'string'],
-        ]);
-
+        $request->ensureIsNotRateLimited();
         $customer = Customer::where('email', strtolower($request->email))->first();
         $passwordMatches = Hash::check($request->password, $customer?->password ?? DummyPasswordHash::get());
 
         if (! $customer || ! $passwordMatches) {
+            $request->recordFailedAttempt();
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
@@ -101,12 +99,14 @@ class AuthController extends Controller
 
         // Check if customer is banned
         if ($customer->isBanned()) {
+            $request->recordFailedAttempt();
             $ban = $customer->getBlockedMessage();
             throw ValidationException::withMessages([
                 'email' => [$ban],
             ]);
         }
 
+        $request->clearFailedAttempts();
         $needs = $customer->twoFactorRequirements('web', $request->ip());
         if ($needs['totp']) {
             return $this->pendingSecondFactorResponse($customer, ['2fa:pending'], $needs['email'] ? 'totp_email' : 'totp');

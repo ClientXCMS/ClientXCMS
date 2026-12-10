@@ -29,6 +29,10 @@ use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    private const ACCOUNT_MAX_ATTEMPTS = 10;
+
+    private const ACCOUNT_DECAY_SECONDS = 600;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -59,7 +63,7 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
         if (! Auth::guard('web')->attempt($this->only('email', 'password'), $this->boolean('remember'))) {
-            RateLimiter::hit($this->throttleKey());
+            $this->recordFailedAttempt();
             $customer = \App\Models\Account\Customer::where('email', $this->input('email'))->first();
             if ($customer) {
                 event(new Failed('web', $customer, ['email' => $this->input('email')]));
@@ -75,13 +79,13 @@ class LoginRequest extends FormRequest
         if ($customer->isBanned()) {
             $reason = $customer->getMetadata('banned_reason');
             Auth::guard('web')->logout();
-            RateLimiter::hit($this->throttleKey());
+            $this->recordFailedAttempt();
             throw ValidationException::withMessages([
                 'email' => __('client.alerts.account_blocked', ['reason' => $reason]),
             ]);
         }
 
-        RateLimiter::clear($this->throttleKey());
+        $this->clearFailedAttempts();
     }
 
     /**
@@ -91,20 +95,34 @@ class LoginRequest extends FormRequest
      */
     public function ensureIsNotRateLimited(): void
     {
-        if (! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
-            return;
+        foreach ([$this->throttleKey() => 5, $this->accountThrottleKey() => self::ACCOUNT_MAX_ATTEMPTS] as $key => $maxAttempts) {
+            if (! RateLimiter::tooManyAttempts($key, $maxAttempts)) {
+                continue;
+            }
+
+            event(new Lockout($this));
+
+            $seconds = RateLimiter::availableIn($key);
+
+            throw ValidationException::withMessages([
+                'email' => trans('auth.throttle', [
+                    'seconds' => $seconds,
+                    'minutes' => ceil($seconds / 60),
+                ]),
+            ]);
         }
+    }
 
-        event(new Lockout($this));
+    public function recordFailedAttempt(): void
+    {
+        RateLimiter::hit($this->throttleKey());
+        RateLimiter::hit($this->accountThrottleKey(), self::ACCOUNT_DECAY_SECONDS);
+    }
 
-        $seconds = RateLimiter::availableIn($this->throttleKey());
-
-        throw ValidationException::withMessages([
-            'email' => trans('auth.throttle', [
-                'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
-            ]),
-        ]);
+    public function clearFailedAttempts(): void
+    {
+        RateLimiter::clear($this->throttleKey());
+        RateLimiter::clear($this->accountThrottleKey());
     }
 
     /**
@@ -113,6 +131,12 @@ class LoginRequest extends FormRequest
     public function throttleKey(): string
     {
         return Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
+    }
+
+    // Shared by the web form and the client API, whatever the IP, so rotating addresses does not reset an account's budget.
+    private function accountThrottleKey(): string
+    {
+        return 'login-account|'.Str::transliterate(Str::lower($this->input('email')));
     }
 
     protected function getRedirectUrl()
