@@ -80,6 +80,7 @@ class Kernel extends HttpKernel
             TrustProxiesMiddleware::class,
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
             \App\Http\Middleware\VerifyCsrfToken::class,
+            \App\Http\Middleware\RequireSetupSecret::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             LicenseMiddleware::class,
             MaintenanceMiddleware::class,
