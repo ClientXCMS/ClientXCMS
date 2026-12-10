@@ -68,6 +68,39 @@ class DomainTransferAuthCodeTest extends TestCase
         $this->assertStringNotContainsString('auth_code', $response->getContent());
     }
 
+    public function test_service_page_shows_the_order_data_without_the_transfer_code(): void
+    {
+        [$invoice, $item] = $this->orderTransfer();
+        [$service] = InvoiceService::createServicesFromInvoiceItem($invoice, $item);
+
+        $this->performAdminAction('GET', route('admin.services.show', ['service' => $service]), [], [Permission::SHOW_SERVICES, 'admin.manage_metadata'])
+            ->assertOk()->assertSee(self::DOMAIN, false)->assertDontSee(self::CODE, false);
+    }
+
+    public function test_saving_the_order_data_keeps_the_pending_transfer_code(): void
+    {
+        [$invoice, $item] = $this->orderTransfer();
+        [$service] = InvoiceService::createServicesFromInvoiceItem($invoice, $item);
+
+        $this->performAdminAction('POST', route('admin.services.update_data', ['service' => $service]), [
+            'data' => json_encode(['domain' => self::DOMAIN, 'note' => 'edited by staff']),
+        ])->assertRedirect();
+
+        $data = $service->fresh()->data;
+        $this->assertSame('edited by staff', $data['note']);
+        $this->assertSame(self::CODE, $data['auth_code'] ?? null);
+    }
+
+    public function test_invoice_fulfillment_shows_item_data_without_the_transfer_code(): void
+    {
+        [$invoice, $item] = $this->orderTransfer();
+        // Item written before the code was encrypted at rest.
+        DB::table('invoice_items')->where('id', $item->id)->update(['data' => json_encode(['domain' => self::DOMAIN, 'auth_code' => self::CODE])]);
+
+        $this->performAdminAction('GET', route('admin.invoices.show', ['invoice' => $invoice]))
+            ->assertOk()->assertSee(self::DOMAIN, false)->assertDontSee(self::CODE, false);
+    }
+
     public function test_transfer_auth_code_added_to_a_draft_invoice_is_stored_encrypted(): void
     {
         $product = $this->domainProduct();

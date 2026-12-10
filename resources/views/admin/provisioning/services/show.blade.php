@@ -885,7 +885,7 @@
             <div class="p-4">
                 <form method="POST" action="{{ route('admin.services.update_data', ['service' => $item]) }}#metadata">
                     @csrf
-                    @include('/admin/shared/textarea', ['name' => 'data', 'label' => __('provisioning.admin.services.data.orderdata'), 'value' => old('data', json_encode($item->data, JSON_PRETTY_PRINT)), 'rows' => 10])
+                    @include('/admin/shared/textarea', ['name' => 'data', 'label' => __('provisioning.admin.services.data.orderdata'), 'value' => old('data', json_encode(\App\Models\Billing\InvoiceItem::withoutSecrets($item->data), JSON_PRETTY_PRINT)), 'rows' => 10])
                     <button class="btn btn-primary w-full mt-2"> <i class="bi bi-check mr-2"></i>  {{ __('global.save') }}</button>
                 </form>
             </div>

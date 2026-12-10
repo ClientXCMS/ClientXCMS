@@ -31,6 +31,7 @@ use App\Http\Requests\Provisioning\UpdateServiceRequest;
 use App\Http\Requests\Provisioning\UpgradeServiceRequest;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
@@ -45,6 +46,7 @@ use App\Services\Store\RecurringService;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Spatie\QueryBuilder\QueryBuilder;
 
@@ -384,7 +386,12 @@ class ServiceController extends AbstractCrudController
         $validated = $request->validate([
             'data' => 'required|json|max:65535',
         ]);
-        $service->data = json_decode($validated['data']);
+        $data = json_decode($validated['data'], true);
+        if (is_array($data) && is_array($service->data)) {
+            // The form never shows the stored credentials: keep them unless new values are typed in.
+            $data += Arr::only($service->data, InvoiceItem::SECRET_DATA_KEYS);
+        }
+        $service->data = $data;
         $service->save();
 
         return $this->updateRedirect($service);
