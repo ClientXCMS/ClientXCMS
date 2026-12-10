@@ -3,6 +3,7 @@
 namespace Tests\Feature\Auth;
 
 use App\Core\Auth\PasswordPolicy;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -58,7 +59,7 @@ class RegisterTermsLinkTest extends TestCase
 
     private function saveSecurity(array $data): \Illuminate\Testing\TestResponse
     {
-        return $this->performAdminAction('PUT', route('admin.settings.security.security'), $data + [
+        return $this->withSession([RequireAdminPassword::SESSION_KEY => time()])->performAdminAction('PUT', route('admin.settings.security.security'), $data + [
             'hash_driver' => config('hashing.driver'),
             'admin_prefix' => admin_prefix(),
             'captcha_driver' => 'none',

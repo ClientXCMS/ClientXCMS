@@ -22,6 +22,7 @@ namespace App\Http\Controllers\Admin\Settings;
 use App\Core\Auth\MigratingHashManager;
 use App\Core\Auth\PasswordPolicy;
 use App\Core\Environment\RuntimeEnvironment;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Rules\SafeUrl;
@@ -75,7 +76,7 @@ class SettingsSecurityController
             'force_2fa_admin' => 'nullable|string|in:true,false',
             'passkeys_enabled' => 'nullable|string|in:true,false',
             'allow_plus_in_email' => 'nullable|string|in:true,false',
-            'password_timeout' => 'nullable|integer',
+            'password_timeout' => 'nullable|integer|min:0|max:'.RequireAdminPassword::MAX_TIMEOUT_SECONDS,
             PasswordPolicy::SETTING => ['required', 'string', Rule::in(PasswordPolicy::LEVELS)],
             'banned_emails' => 'nullable|string',
             'captcha_driver' => 'required|string',

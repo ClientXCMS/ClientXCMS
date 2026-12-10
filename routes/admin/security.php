@@ -50,6 +50,6 @@ Route::post('/api-keys/access', [\App\Http\Controllers\Admin\Security\ApiKeysCon
 Route::delete('/api-keys/{apiKey}', [\App\Http\Controllers\Admin\Security\ApiKeysController::class, 'destroy'])->name('api-keys.destroy')->middleware('password.confirm.admin');
 Route::put('/api-keys/{apiKey}', [\App\Http\Controllers\Admin\Security\ApiKeysController::class, 'rotate'])->name('api-keys.rotate')->middleware('password.confirm.admin');
 Route::name('settings.')->prefix('settings')->group(function () {
-    Route::put('/security/security', [SettingsSecurityController::class, 'storeSecurity'])->name('security.security');
+    Route::put('/security/security', [SettingsSecurityController::class, 'storeSecurity'])->name('security.security')->middleware('password.confirm.admin');
 });
 Route::resource('/security-questions', SecurityQuestionController::class)->names('security_questions')->except('edit');
