@@ -4,10 +4,13 @@ namespace Tests\Feature\Admin;
 
 use App\Mail\Auth\ResetPasswordEmail;
 use App\Models\Account\Customer;
+use App\Models\Provisioning\Service;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CustomerControllerTest extends TestCase
@@ -404,6 +407,27 @@ class CustomerControllerTest extends TestCase
         $response->assertStatus(302);
         $response->assertSessionHas('success');
         $this->assertEquals(1, $customer->fresh()->isBanned());
+    }
+
+    public static function blockingActions(): array
+    {
+        return [['suspend', 'active'], ['ban', 'active'], ['reactivate', 'suspended']];
+    }
+
+    #[DataProvider('blockingActions')]
+    public function test_admin_customer_action_hides_an_unexpected_service_failure(string $action, string $serviceStatus): void
+    {
+        config()->set('app.debug', false);
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $this->createServiceModel($customer->id, $serviceStatus)->update(['suspend_reason' => Service::SUSPEND_REASON_CUSTOMER_SUSPENDED]);
+        Event::listen('eloquent.retrieved: '.Service::class, fn () => throw new \RuntimeException('SQLSTATE[HY000] /srv/app/storage'));
+
+        $response = $this->performAdminAction('post', self::API_URL.'/'.$customer->id.'/action/'.$action, ['force' => 1]);
+
+        $response->assertSessionHas('success');
+        $this->assertStringNotContainsString('SQLSTATE', (string) session('error'));
+        $response->assertSessionHas('error', __('global.unexpected_error'));
     }
 
     public function test_admin_customer_disabled_2fa_customer()

@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Admin\Provisioning;
 
+use App\Exceptions\ProductConfigNotFoundException;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Server;
 use Database\Seeders\AdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Fixtures\RecordingProductType;
+use Tests\Fixtures\RecordingServerType;
 use Tests\TestCase;
 
 class ServiceControllerTest extends TestCase
@@ -255,6 +258,33 @@ class ServiceControllerTest extends TestCase
         $response->assertStatus(200);
         $response = $this->performAdminAction('GET', self::API_URL.'/create?customer_id='.$customer->id.'&product_id='.$product->id.'&type=none');
         $response->assertStatus(200);
+    }
+
+    public function test_admin_service_create_part_hides_an_unexpected_server_lookup_failure(): void
+    {
+        $response = $this->createPartWithFailingServerLookup(new \RuntimeException('SQLSTATE[HY000] /srv/app/storage'));
+
+        $this->assertStringNotContainsString('SQLSTATE', (string) session('error'));
+        $response->assertSessionHas('error', __('global.unexpected_error'));
+    }
+
+    public function test_admin_service_create_part_explains_a_missing_product_configuration(): void
+    {
+        $this->createPartWithFailingServerLookup(new ProductConfigNotFoundException('No recording config found for product Test Product'))
+            ->assertSessionHas('error', 'No recording config found for product Test Product');
+    }
+
+    private function createPartWithFailingServerLookup(\Exception $failure)
+    {
+        config()->set('app.debug', false);
+        $driver = new RecordingServerType;
+        $driver->lookupFailure = $failure;
+        app('extension')->addProductType(new RecordingProductType($driver));
+        $customer = $this->createCustomerModel();
+        $product = $this->createProductModel();
+        $product->update(['type' => RecordingServerType::UUID]);
+
+        return $this->performAdminAction('GET', self::API_URL.'/create?customer_id='.$customer->id.'&product_id='.$product->id.'&type='.RecordingServerType::UUID);
     }
 
     public function test_admin_service_store_without_product(): void

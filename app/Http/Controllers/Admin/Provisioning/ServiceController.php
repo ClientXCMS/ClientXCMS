@@ -25,6 +25,7 @@ use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
+use App\Exceptions\ProductConfigNotFoundException;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
@@ -294,8 +295,11 @@ class ServiceController extends AbstractCrudController
                 if ($productServer !== null) {
                     try {
                         $server = $productServer->findServer($product);
-                    } catch (\Exception $e) {
+                    } catch (ProductConfigNotFoundException $e) {
+                        // A missing product configuration is actionable by the admin, unlike an internal failure.
                         return back()->with('error', $e->getMessage());
+                    } catch (\Exception $e) {
+                        return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
                     }
                 }
                 if ($server === null) {

@@ -4,6 +4,8 @@ namespace Tests\Fixtures;
 
 use App\Core\NoneServerType;
 use App\DTO\Provisioning\ConnectionResponse;
+use App\Models\Provisioning\Server;
+use App\Models\Store\Product;
 use GuzzleHttp\Psr7\Response;
 
 // Lives outside the test class on purpose: Pint rewrites testConnection() to test_connection() inside test classes, which silently breaks the override.
@@ -13,7 +15,18 @@ class RecordingServerType extends NoneServerType
 
     public array $received = [];
 
+    public ?\Throwable $lookupFailure = null;
+
     protected string $uuid = self::UUID;
+
+    public function findServer(Product $product): ?Server
+    {
+        if ($this->lookupFailure !== null) {
+            throw $this->lookupFailure;
+        }
+
+        return parent::findServer($product);
+    }
 
     public function testConnection(array $params): ConnectionResponse
     {

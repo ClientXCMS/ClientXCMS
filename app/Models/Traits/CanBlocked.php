@@ -71,7 +71,7 @@ trait CanBlocked
                 $this->notify(new CustomerBlockMail($reason, 'customer_banned'));
             }
         } catch (\Exception $e) {
-            \Session::flash('error', $e->getMessage());
+            \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         event(new CustomerBanned($this, $reason, $admin));
     }
@@ -97,7 +97,7 @@ trait CanBlocked
                 $this->notify(new CustomerBlockMail($reason, 'customer_suspended'));
             }
         } catch (\Exception $e) {
-            \Session::flash('error', $e->getMessage());
+            \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         event(new CustomerSuspended($this, $reason, $admin));
     }
@@ -124,7 +124,7 @@ trait CanBlocked
                 $this->notify(new CustomerBlockMail('', 'customer_reactivated'));
             }
         } catch (\Exception $e) {
-            \Session::flash('error', $e->getMessage());
+            \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         event(new CustomerReactivated($this, $wasBanned));
 
