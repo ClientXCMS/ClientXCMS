@@ -70,7 +70,7 @@ class NewPasswordController extends Controller
         return $status == Password::PASSWORD_RESET
             ? redirect()->route('admin.login')->with('status', __('auth.reset.success'))
             : back()->withInput($request->only('email'))
-                ->withErrors(['email' => __($status)]);
+                ->withErrors(['email' => __('passwords.token')]);
     }
 
     protected function guard()
