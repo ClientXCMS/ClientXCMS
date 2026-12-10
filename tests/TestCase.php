@@ -210,6 +210,17 @@ abstract class TestCase extends BaseTestCase
         return Admin::factory()->create();
     }
 
+    protected function createCustomerAndAdminWithTheSameId(): array
+    {
+        $id = max(Customer::max('id'), Admin::max('id')) + 1;
+        $customer = Customer::factory()->create();
+        $customer->forceFill(['id' => $id])->save();
+        $admin = Admin::factory()->create();
+        $admin->forceFill(['id' => $id])->save();
+
+        return [$customer->fresh(), $admin->fresh()];
+    }
+
     protected function createServiceModel(int $customer_id, string $status = 'active', array $prices = ['monthly' => 10])
     {
         $service = new \App\Models\Provisioning\Service;

@@ -28,6 +28,7 @@ use App\Http\Middleware\LicenseMiddleware;
 use App\Http\Middleware\LocaleMiddleware;
 use App\Http\Middleware\MaintenanceMiddleware;
 use App\Http\Middleware\RecaptchaMiddleware;
+use App\Http\Middleware\ThrottleRequests;
 use App\Http\Middleware\TrustProxiesMiddleware;
 use App\Http\Middleware\Validate2FAMiddleware;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
@@ -85,7 +86,7 @@ class Kernel extends HttpKernel
             \App\Http\Middleware\AuthenticateGuardSessions::class,
             \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
             ApiJsonMiddleware::class,
-            \Illuminate\Routing\Middleware\ThrottleRequests::class.':api',
+            ThrottleRequests::class.':api',
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             MaintenanceMiddleware::class.':api',
             Validate2FAMiddleware::class,
@@ -115,7 +116,7 @@ class Kernel extends HttpKernel
         'precognitive' => \Illuminate\Foundation\Http\Middleware\HandlePrecognitiveRequests::class,
         'signed' => \App\Http\Middleware\ValidateSignature::class,
         'untrusted.html' => \App\Http\Middleware\IsolateUntrustedHtml::class,
-        'throttle' => \Illuminate\Routing\Middleware\ThrottleRequests::class,
+        'throttle' => ThrottleRequests::class,
         'verified' => \App\Http\Middleware\EnsureEmailIsVerified::class,
         'abilities' => \Laravel\Sanctum\Http\Middleware\CheckAbilities::class,
         'ability' => \Laravel\Sanctum\Http\Middleware\CheckForAnyAbility::class,
