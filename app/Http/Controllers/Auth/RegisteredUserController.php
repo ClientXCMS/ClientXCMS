@@ -42,6 +42,9 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request)
     {
+        if (setting('allow_registration', true) === false) {
+            return back()->with('error', __('auth.register.error_registration_disabled'));
+        }
         $rules = AccountEditService::rules($request->country ?? '', true, true);
         if (setting('register_toslink')) {
             $rules['accept_tos'] = ['accepted'];
@@ -66,9 +69,6 @@ class RegisteredUserController extends Controller
             return back()->withErrors($validator)->withInput();
         }
 
-        if (setting('allow_registration', true) === false) {
-            return back()->with('error', __('auth.register.error_registration_disabled'));
-        }
         if (AccountEditService::isBannedEmail($request->email)) {
             return back()->with('error', __('auth.register.error_banned_email'));
         }
