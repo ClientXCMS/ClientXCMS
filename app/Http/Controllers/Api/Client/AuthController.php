@@ -27,6 +27,8 @@ use App\Services\Account\AccountEditService;
 use App\Services\Auth\DummyPasswordHash;
 use App\Services\Auth\MfaConfig;
 use App\Services\Core\LocaleService;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
@@ -92,6 +94,9 @@ class AuthController extends Controller
 
         if (! $customer || ! $passwordMatches) {
             $request->recordFailedAttempt();
+            if ($customer) {
+                event(new Failed('sanctum', $customer, ['email' => $request->email]));
+            }
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
@@ -185,7 +190,7 @@ class AuthController extends Controller
         $pendingToken = $customer->currentAccessToken();
 
         if ($needs['totp'] && ! $customer->tokenCan('2fa:totp-done')) {
-            $this->assertSecondFactor($customer->verifyDeviceFactor($request->code));
+            $this->assertSecondFactor($customer, $customer->verifyDeviceFactor($request->code));
             $pendingToken->delete();
             if (! $needs['email']) {
                 return $this->fullAccessResponse($customer);
@@ -195,7 +200,7 @@ class AuthController extends Controller
             return $this->pendingSecondFactorResponse($customer, ['2fa:pending', '2fa:totp-done'], 'email');
         }
 
-        $this->assertSecondFactor($needs['email'] && $customer->isValidEmailTwoFactorCode(str_replace(' ', '', $request->code)));
+        $this->assertSecondFactor($customer, $needs['email'] && $customer->isValidEmailTwoFactorCode(str_replace(' ', '', $request->code)));
         $pendingToken->delete();
 
         return $this->fullAccessResponse($customer);
@@ -507,9 +512,10 @@ class AuthController extends Controller
         return $request->user()?->currentAccessToken() instanceof PersonalAccessToken;
     }
 
-    private function assertSecondFactor(bool $valid): void
+    private function assertSecondFactor(Customer $customer, bool $valid): void
     {
         if (! $valid) {
+            event(new Failed('sanctum', $customer, []));
             throw ValidationException::withMessages([
                 'code' => [__('auth.2fa.invalid')],
             ]);
@@ -531,6 +537,7 @@ class AuthController extends Controller
 
     private function fullAccessResponse(Customer $customer, array $extra = []): JsonResponse
     {
+        event(new Login('sanctum', $customer, false));
         $token = $customer->createToken('client-api', ['client-api']);
 
         return response()->json($extra + [

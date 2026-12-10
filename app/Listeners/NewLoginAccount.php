@@ -31,8 +31,8 @@ class NewLoginAccount
         if (\Session::has('autologin')) {
             return;
         }
-        if (($event->guard == 'web' || $event->guard == 'admin') && $event->user != null) {
-            if ($event->guard == 'web') {
+        if (in_array($event->guard, ['web', 'sanctum', 'admin'], true) && $event->user != null) {
+            if ($event->guard !== 'admin') {
                 if ($event instanceof Login) {
                     $event->user->last_ip = request()->ip();
                 }
