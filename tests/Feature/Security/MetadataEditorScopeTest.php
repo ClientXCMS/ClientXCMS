@@ -47,6 +47,23 @@ class MetadataEditorScopeTest extends TestCase
         $this->assertSame('enc-secret', $fresh->getMetadata('2fa_secret'));
     }
 
+    public function test_key_material_metadata_is_hidden_like_other_credentials(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id);
+        $service->attachMetadata('post_install_ssh_executor', json_encode(['private_key' => 'ssh-private-under-test']));
+        $service->attachMetadata('sso_key', 'sso-key-under-test');
+        $service->attachMetadata('panel_note', 'kept');
+
+        $this->assertSame(['panel_note'], collect($service->fresh()->metadata->toArray())->pluck('key')->all());
+
+        $this->saveMetadata(['model' => get_class($service), 'model_id' => $service->id, 'metadata_key' => ['sso_key'], 'metadata_value' => ['x']])->assertForbidden();
+        $this->saveMetadata(['model' => get_class($service), 'model_id' => $service->id, 'metadata_key' => ['panel_note'], 'metadata_value' => ['new']])->assertRedirect();
+        $fresh = $service->fresh();
+        $this->assertSame('new', $fresh->getMetadata('panel_note'));
+        $this->assertSame('sso-key-under-test', $fresh->getMetadata('sso_key'));
+        $this->assertNotNull($fresh->getMetadata('post_install_ssh_executor'));
+    }
+
     public function test_model_class_is_allow_listed(): void
     {
         $this->seed(\Database\Seeders\AdminSeeder::class);

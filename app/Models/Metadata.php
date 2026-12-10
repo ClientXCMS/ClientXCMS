@@ -55,11 +55,13 @@ class Metadata extends Model
         '2fa_email_code',
         '2fa_sms_code',
         'autologin_key',
+        // Holds the private SSH key of a pending post-install script.
+        'post_install_ssh_executor',
     ];
 
     private const HIDDEN_PREFIXES = ['2fa_', 'social_', 'autologin_', 'signup_social'];
 
-    private const HIDDEN_FRAGMENTS = ['password', 'token', 'secret'];
+    private const HIDDEN_FRAGMENTS = ['password', 'token', 'secret', 'key'];
 
     protected $fillable = [
         'model_type',
