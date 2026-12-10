@@ -690,11 +690,19 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return 'uuid';
     }
 
+    /**
+     * The account balance carries no currency of its own: it is held in the store currency.
+     */
+    public function canPayWithBalance(): bool
+    {
+        return strtoupper((string) $this->currency) === strtoupper((string) setting('store_currency', 'EUR'));
+    }
+
     public function addBalance(float $amount): bool
     {
         // invoices.balance keeps 2 decimals: the customer and the invoice move by the same whole cents.
         $amount = round($amount, 2);
-        if ($amount < 0.01 || ! $this->canPay()) {
+        if ($amount < 0.01 || ! $this->canPay() || ! $this->canPayWithBalance()) {
             return false;
         }
         // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.

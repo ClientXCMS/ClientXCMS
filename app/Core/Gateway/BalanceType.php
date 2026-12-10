@@ -48,6 +48,9 @@ class BalanceType extends AbstractGatewayType
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
+        if (! $invoice->canPayWithBalance()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
+        }
         // Atomic balance debit: the UPDATE ... WHERE balance >= total runs as a
         // single SQL statement, so two parallel invoice payments cannot both
         // succeed with a stale balance read. If the debit fails (insufficient
