@@ -7,15 +7,20 @@ use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Role;
 use App\Models\Billing\Invoice;
+use App\Models\Helpdesk\SupportDepartment;
+use App\Models\Helpdesk\SupportTicket;
 use App\Models\Provisioning\Service;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 /**
  * An application API ?include= that loads another resource (customer, invoices,
  * services, tickets) needs the same token ability and role permission as listing
- * that resource directly.
+ * that resource directly; a response that carries such a resource without asking
+ * for it (ticket messages, ticket write responses) leaves it out otherwise.
  */
 class ApiIncludeAuthorizationTest extends TestCase
 {
@@ -113,5 +118,72 @@ class ApiIncludeAuthorizationTest extends TestCase
             ->getJson("/api/application/customers?filter[id]={$customer->id}&include=invoices")
             ->assertOk()
             ->assertJsonPath('data.0.invoices.0.id', $invoice->id);
+    }
+
+    private function ticketWithCustomerMessage(): array
+    {
+        Mail::fake();
+        Notification::fake();
+        $customer = Customer::factory()->create();
+        $department = SupportDepartment::create(['name' => 'Support', 'description' => 'a', 'icon' => 'bi bi-life-preserver']);
+        $ticket = SupportTicket::factory()->create(['customer_id' => $customer->id, 'department_id' => $department->id]);
+        $ticket->addMessage('Hello, I need help', $customer->id);
+
+        return [$customer, $ticket];
+    }
+
+    public function test_ticket_messages_include_leaves_out_the_customer_record_without_customers_access(): void
+    {
+        [$customer] = $this->ticketWithCustomerMessage();
+        $token = $this->token([Permission::MANAGE_TICKETS], ['tickets:index']);
+
+        $response = $this->withToken($token)->getJson('/api/application/tickets?include=messages')
+            ->assertOk()
+            ->assertJsonPath('data.0.messages.0.customer_id', $customer->id);
+
+        $this->assertStringNotContainsString($customer->email, $response->getContent());
+    }
+
+    public function test_ticket_messages_include_carries_the_customer_record_with_customers_access(): void
+    {
+        [$customer] = $this->ticketWithCustomerMessage();
+        $token = $this->token([Permission::MANAGE_TICKETS, Permission::SHOW_CUSTOMERS], ['tickets:index', 'customers:index']);
+
+        $this->withToken($token)->getJson('/api/application/tickets?include=messages')
+            ->assertOk()
+            ->assertJsonPath('data.0.messages.0.customer.email', $customer->email);
+    }
+
+    private function ticketBody(Customer $customer, SupportTicket $ticket): array
+    {
+        return ['customer_id' => $customer->id, 'department_id' => $ticket->department_id, 'priority' => 'low', 'subject' => 'Follow-up', 'content' => 'Following up on your request'];
+    }
+
+    public function test_ticket_write_responses_leave_out_the_customer_record_without_customers_access(): void
+    {
+        [$customer, $ticket] = $this->ticketWithCustomerMessage();
+        $token = $this->token([Permission::MANAGE_TICKETS], ['tickets:store', 'tickets:reply']);
+
+        $created = $this->withToken($token)->postJson('/api/application/tickets', $this->ticketBody($customer, $ticket))
+            ->assertCreated()
+            ->assertJsonPath('customer_id', $customer->id);
+        $replied = $this->withToken($token)->postJson("/api/application/tickets/{$ticket->id}/reply", ['content' => 'We are on it'])
+            ->assertOk();
+
+        $this->assertStringNotContainsString($customer->email, $created->getContent());
+        $this->assertStringNotContainsString($customer->email, $replied->getContent());
+    }
+
+    public function test_ticket_write_responses_carry_the_customer_record_with_customers_access(): void
+    {
+        [$customer, $ticket] = $this->ticketWithCustomerMessage();
+        $token = $this->token([Permission::MANAGE_TICKETS, Permission::SHOW_CUSTOMERS], ['tickets:store', 'tickets:reply', 'customers:index']);
+
+        $this->withToken($token)->postJson('/api/application/tickets', $this->ticketBody($customer, $ticket))
+            ->assertCreated()
+            ->assertJsonPath('customer.email', $customer->email);
+        $this->withToken($token)->postJson("/api/application/tickets/{$ticket->id}/reply", ['content' => 'Any news on your side?'])
+            ->assertOk()
+            ->assertJsonPath('ticket.customer.email', $customer->email);
     }
 }

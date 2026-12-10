@@ -23,6 +23,7 @@ use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Middleware\AuthorizeApplicationApi;
 use App\Models\Admin\Admin;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Spatie\QueryBuilder\QueryBuilder;
@@ -57,25 +58,31 @@ class AbstractApiController
     {
         $this->authorizeIncludes($request);
 
-        return QueryBuilder::for($this->model)
+        $page = QueryBuilder::for($this->model)
             ->allowedFilters($this->filters)
             ->allowedSorts($this->sorts)
             ->allowedIncludes($this->relations)
             ->paginate($this->boundedPageSize($request, $this->perPage))
             ->appends(request()->query());
+        $this->hideUnlistableRelations($request, $page->items());
+
+        return $page;
     }
 
     protected function queryShow($id): LengthAwarePaginator
     {
         $this->authorizeIncludes(request());
 
-        return QueryBuilder::for($this->model)
+        $page = QueryBuilder::for($this->model)
             ->allowedFilters($this->filters)
             ->allowedSorts($this->sorts)
             ->allowedIncludes($this->relations)
             ->where('id', $id)
             ->paginate($this->boundedPageSize(request(), $this->perPage))
             ->appends(request()->query());
+        $this->hideUnlistableRelations(request(), $page->items());
+
+        return $page;
     }
 
     /**
@@ -100,6 +107,34 @@ class AbstractApiController
             if ($resource !== null && in_array($relation, $this->relations, true)
                 && ! AuthorizeApplicationApi::allows($user, $resource, 'index')) {
                 abort(403);
+            }
+        }
+    }
+
+    // A model can carry another resource without ?include= (a ticket message loads its author): left out unless the token and role may list it.
+    protected function hideUnlistableRelations(Request $request, iterable $models): void
+    {
+        $user = $request->user();
+        if (! $user instanceof Admin) {
+            return;
+        }
+        $hidden = array_keys(array_filter(self::INCLUDE_RESOURCES, fn (string $resource) => ! AuthorizeApplicationApi::allows($user, $resource, 'index')));
+        if ($hidden !== []) {
+            $this->hideRelations($models, $hidden, 3);
+        }
+    }
+
+    private function hideRelations(iterable $models, array $relations, int $depth): void
+    {
+        foreach ($models as $model) {
+            if (! $model instanceof Model) {
+                continue;
+            }
+            $model->makeHidden($relations);
+            if ($depth > 1) {
+                foreach ($model->getRelations() as $related) {
+                    $this->hideRelations($related instanceof Model ? [$related] : ($related ?? []), $relations, $depth - 1);
+                }
             }
         }
     }

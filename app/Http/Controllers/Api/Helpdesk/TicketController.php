@@ -25,6 +25,7 @@ use App\Http\Requests\Helpdesk\SubmitTicketRequest;
 use App\Http\Requests\Helpdesk\UpdateTicketRequest;
 use App\Models\Helpdesk\SupportTicket;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class TicketController extends AbstractApiController
 {
@@ -187,12 +188,13 @@ class TicketController extends AbstractApiController
      */
     public function store(SubmitTicketRequest $request)
     {
-        $validated = $request->validated();
-        $validated['customer_id'] = $request->input('customer_id');
+        $validated = $request->validated() + $request->validate([
+            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->withoutTrashed()],
+        ]);
         $ticket = SupportTicket::create($validated);
         $ticket->addMessage($validated['content'], null, auth('admin')->id());
 
-        return response()->json($ticket->load(['customer', 'department', 'messages']), 201);
+        return response()->json($this->withRelations($request, $ticket), 201);
     }
 
     /**
@@ -264,7 +266,7 @@ class TicketController extends AbstractApiController
     {
         $ticket->update($request->validated());
 
-        return response()->json($ticket->load(['customer', 'department', 'messages']), 200);
+        return response()->json($this->withRelations($request, $ticket), 200);
     }
 
     /**
@@ -353,7 +355,7 @@ class TicketController extends AbstractApiController
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_replied'),
-            'ticket' => $ticket->load(['customer', 'department', 'messages']),
+            'ticket' => $this->withRelations($request, $ticket),
         ], 200);
     }
 
@@ -399,7 +401,7 @@ class TicketController extends AbstractApiController
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_closed'),
-            'ticket' => $ticket->fresh(['customer', 'department', 'messages']),
+            'ticket' => $this->withRelations($request, $ticket->fresh()),
         ], 200);
     }
 
@@ -431,7 +433,7 @@ class TicketController extends AbstractApiController
      *     )
      * )
      */
-    public function reopen(SupportTicket $ticket)
+    public function reopen(Request $request, SupportTicket $ticket)
     {
         if (! $ticket->isClosed()) {
             return response()->json(['message' => 'Ticket is not closed'], 400);
@@ -441,7 +443,15 @@ class TicketController extends AbstractApiController
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_reopened'),
-            'ticket' => $ticket->fresh(['customer', 'department', 'messages']),
+            'ticket' => $this->withRelations($request, $ticket->fresh()),
         ], 200);
+    }
+
+    private function withRelations(Request $request, SupportTicket $ticket): SupportTicket
+    {
+        $ticket->load(['customer', 'department', 'messages']);
+        $this->hideUnlistableRelations($request, [$ticket]);
+
+        return $ticket;
     }
 }
