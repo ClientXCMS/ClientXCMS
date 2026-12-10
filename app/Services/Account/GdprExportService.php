@@ -33,9 +33,6 @@ class GdprExportService
 {
     public const STORAGE_DIR = 'gdpr';
 
-    // Catch-all for the keys extensions add: a value named like a credential never goes in the archive.
-    private const METADATA_EXCLUDED_PATTERNS = ['secret', 'password', 'token', 'code', 'key'];
-
     public function buildArchive(Customer $customer): string
     {
         $tmpDir = storage_path('app/'.self::STORAGE_DIR.'/'.$customer->id);
@@ -367,23 +364,8 @@ class GdprExportService
     private function metadata(Customer $c): array
     {
         return collect($c->getCachedMetadata())
-            ->reject(fn ($value, $key) => $this->isCredential((string) $key))
+            ->reject(fn ($value, $key) => Metadata::isSecret((string) $key))
             ->all();
-    }
-
-    private function isCredential(string $key): bool
-    {
-        if (in_array($key, Metadata::CREDENTIAL_KEYS, true)) {
-            return true;
-        }
-
-        foreach (self::METADATA_EXCLUDED_PATTERNS as $pattern) {
-            if (str_contains(strtolower($key), $pattern)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function encode(array $data): string

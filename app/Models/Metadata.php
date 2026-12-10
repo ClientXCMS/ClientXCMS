@@ -66,9 +66,10 @@ class Metadata extends Model
         'awaiting_delivery' => Permission::DELIVER_SERVICES,
     ];
 
+    // Internal sign-in state: kept from staff, but it is data about the person, so the data export keeps it.
     private const HIDDEN_PREFIXES = ['2fa_', 'social_', 'autologin_', 'signup_social'];
 
-    private const HIDDEN_FRAGMENTS = ['password', 'token', 'secret', 'key'];
+    private const SECRET_FRAGMENTS = ['password', 'token', 'secret', 'key', 'code'];
 
     protected $fillable = [
         'model_type',
@@ -77,13 +78,16 @@ class Metadata extends Model
         'value',
     ];
 
-    public static function isHiddenFromSerialization(string $key): bool
+    public static function isSecret(string $key): bool
     {
         $key = strtolower($key);
 
-        return in_array($key, self::CREDENTIAL_KEYS, true)
-            || Str::startsWith($key, self::HIDDEN_PREFIXES)
-            || Str::contains($key, self::HIDDEN_FRAGMENTS);
+        return in_array($key, self::CREDENTIAL_KEYS, true) || Str::contains($key, self::SECRET_FRAGMENTS);
+    }
+
+    public static function isHiddenFromSerialization(string $key): bool
+    {
+        return self::isSecret($key) || Str::startsWith(strtolower($key), self::HIDDEN_PREFIXES);
     }
 
     public static function isEditableByCurrentStaff(string $key): bool

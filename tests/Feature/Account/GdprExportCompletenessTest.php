@@ -55,6 +55,49 @@ class GdprExportCompletenessTest extends TestCase
         $this->assertStringNotContainsString('extension-secret-value', $metadata, 'A key an extension called a secret must not ride along either');
     }
 
+    public function test_each_secret_is_left_out_of_the_archive_and_hidden_from_staff(): void
+    {
+        $secrets = [
+            'panel_password' => 'password-value-under-test',
+            'sso_key' => 'key-value-under-test',
+            'some_api_token' => 'token-value-under-test',
+            'oauth_client_secret' => 'secret-value-under-test',
+            'email_verification_code' => 'code-value-under-test',
+            'social_github_refresh_token' => 'refresh-value-under-test',
+            'Post_Install_SSH_Executor' => 'executor-value-under-test',
+            'secret_answer_hint' => 'answer-value-under-test',
+        ];
+        foreach ($secrets as $key => $value) {
+            $this->customer->attachMetadata($key, $value);
+        }
+
+        $metadata = $this->entry('metadata.json');
+        $serialized = json_encode($this->customer->fresh()->metadata) ?: '';
+
+        $this->assertSame([], array_keys(array_filter($secrets, fn ($value) => str_contains($metadata, $value))), 'No secret goes in the archive');
+        $this->assertSame([], array_keys(array_filter($secrets, fn ($value) => str_contains($serialized, $value))), 'No secret is shown to staff');
+    }
+
+    public function test_personal_data_kept_from_staff_is_still_exported(): void
+    {
+        $personal = [
+            'social_github' => 'provider-id-under-test',
+            'social_github_email' => 'linked-address-under-test',
+            'Social_GitLab' => 'legacy-spelling-under-test',
+            'signup_social' => 'signup-flag-under-test',
+            '2fa_email_burned_at' => 'burned-date-under-test',
+        ];
+        foreach ($personal as $key => $value) {
+            $this->customer->attachMetadata($key, $value);
+        }
+
+        $metadata = $this->entry('metadata.json');
+        $serialized = json_encode($this->customer->fresh()->metadata) ?: '';
+
+        $this->assertSame([], array_keys(array_filter($personal, fn ($value) => ! str_contains($metadata, $value))), 'Data about the person goes in the archive');
+        $this->assertSame([], array_keys(array_filter($personal, fn ($value) => str_contains($serialized, $value))), 'Internal sign-in state stays hidden from staff');
+    }
+
     public function test_the_passkeys_are_exported_without_their_credential(): void
     {
         $this->customer->passkeys()->create([
