@@ -54,6 +54,7 @@ trait CanUse2FA
         Session::put($this->twoFactorSessionKey(), true);
         $this->detachMetadata('2fa_secret');
         $this->detachMetadata('2fa_recovery_codes');
+        $this->detachMetadata('2fa_totp_last_step');
     }
 
     public function twoFactorEnable(string $secret): void
@@ -490,7 +491,11 @@ trait CanUse2FA
         $code = str_replace(' ', '', $code);
         $secret = $this->twoFactorSecret();
 
-        if ($secret && (new Google2FA)->verifyKey($secret, $code)) {
+        // The accepted time step is kept so a code seen once cannot sign in again within its window.
+        $step = $secret ? (new Google2FA)->verifyKeyNewer($secret, $code, (int) $this->getMetadata('2fa_totp_last_step')) : false;
+        if ($step !== false) {
+            $this->attachMetadata('2fa_totp_last_step', $step);
+
             return true;
         }
 
