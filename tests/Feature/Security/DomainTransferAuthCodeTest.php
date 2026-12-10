@@ -13,6 +13,7 @@ use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -25,6 +26,8 @@ class DomainTransferAuthCodeTest extends TestCase
     private const CODE = 'EPP-CODE-7f3c';
 
     private const DOMAIN = 'example-transfer.com';
+
+    private const UPGRADE_MIGRATION = '2026_12_10_000005_encrypt_stored_domain_transfer_codes';
 
     protected function setUp(): void
     {
@@ -119,6 +122,68 @@ class DomainTransferAuthCodeTest extends TestCase
         $this->assertStringContainsString(self::DOMAIN, $raw);
         $this->assertStringNotContainsString(self::CODE, $raw);
         $this->assertSame(self::CODE, InvoiceItem::revealData(json_decode($raw, true))['auth_code']);
+    }
+
+    public function test_upgrading_encrypts_transfer_codes_saved_in_clear(): void
+    {
+        $this->assertFileExists(database_path('migrations/'.self::UPGRADE_MIGRATION.'.php'));
+        [$invoice, $item] = $this->orderTransfer();
+        DB::table('invoices')->where('id', $invoice->id)->update(['issued_at' => now()]);
+        $row = (array) DB::table('invoice_items')->find($item->id);
+        unset($row['id']);
+        $clear = json_encode(['domain' => self::DOMAIN, 'auth_code' => self::CODE, 'operation' => 'transfer']);
+        DB::table('invoice_items')->where('id', $item->id)->update(['data' => $clear]);
+        // More rows than one batch, so every batch of the upgrade is checked.
+        foreach (array_chunk(array_fill(0, 499, ['data' => $clear] + $row), 100) as $rows) {
+            DB::table('invoice_items')->insert($rows);
+        }
+        $spacedId = DB::table('invoice_items')->insertGetId(['data' => '{"domain": "'.self::DOMAIN.'", "operation": "transfer", "auth_code": "'.self::CODE.'"}'] + $row);
+        $deletedId = DB::table('invoice_items')->insertGetId(['data' => $clear, 'deleted_at' => now()] + $row);
+        $untouched = collect([
+            json_encode(['domain' => self::DOMAIN, 'auth_code_encrypted' => Crypt::encryptString(self::CODE)]),
+            json_encode(['domain' => self::DOMAIN, 'operation' => 'register']),
+            json_encode(['domain' => self::DOMAIN, 'operation' => 'register', 'auth_code' => null]),
+        ])->mapWithKeys(fn (string $data) => [DB::table('invoice_items')->insertGetId(['data' => $data] + $row) => $data])
+            ->map(fn (string $data, int $id) => DB::table('invoice_items')->where('id', $id)->value('data'));
+
+        // Run twice: the second run of an upgrade must leave encrypted codes as they are.
+        foreach ([1, 2] as $run) {
+            $this->replayUpgrade();
+
+            $this->assertSame(0, DB::table('invoice_items')->where('data', 'like', '%'.self::CODE.'%')->count(), "run {$run}");
+            foreach ($untouched as $id => $data) {
+                $this->assertSame($data, DB::table('invoice_items')->where('id', $id)->value('data'), "row {$id} rewritten on run {$run}");
+            }
+            $revealed = DB::table('invoice_items')->where('invoice_id', $invoice->id)->whereNotIn('id', $untouched->keys())->pluck('data', 'id')
+                ->map(fn (string $data) => InvoiceItem::revealData(json_decode($data, true)));
+            $this->assertCount(502, $revealed);
+            $this->assertSame(self::CODE, $revealed[$deletedId]['auth_code']);
+            $this->assertSame(self::CODE, $revealed[$spacedId]['auth_code']);
+            foreach ($revealed as $data) {
+                $this->assertSame(['domain' => self::DOMAIN, 'operation' => 'transfer', 'auth_code' => self::CODE], $data);
+            }
+        }
+    }
+
+    public function test_rolling_back_the_upgrade_keeps_transfer_codes_encrypted(): void
+    {
+        $this->assertFileExists(database_path('migrations/'.self::UPGRADE_MIGRATION.'.php'));
+        [, $item] = $this->orderTransfer();
+        DB::table('invoice_items')->where('id', $item->id)->update(['data' => json_encode(['domain' => self::DOMAIN, 'auth_code' => self::CODE])]);
+
+        $this->replayUpgrade();
+        $this->assertSame(0, Artisan::call('migrate:rollback', ['--step' => 1]));
+
+        $raw = (string) DB::table('invoice_items')->where('id', $item->id)->value('data');
+        $this->assertStringNotContainsString(self::CODE, $raw);
+        $this->assertSame(self::CODE, InvoiceItem::revealData(json_decode($raw, true))['auth_code']);
+    }
+
+    private function replayUpgrade(): void
+    {
+        // An install upgraded from 2.17 has not run this release's migrations yet.
+        DB::table('migrations')->where('migration', self::UPGRADE_MIGRATION)->delete();
+        $this->assertSame(0, Artisan::call('migrate'));
     }
 
     private function domainProduct(): Product
