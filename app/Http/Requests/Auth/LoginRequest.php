@@ -19,19 +19,15 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Http\Requests\Concerns\LimitsFailedSignIns;
 use Illuminate\Auth\Events\Failed;
-use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
-    private const ACCOUNT_MAX_ATTEMPTS = 10;
-
-    private const ACCOUNT_DECAY_SECONDS = 600;
+    use LimitsFailedSignIns;
 
     /**
      * Determine if the user is authorized to make this request.
@@ -88,55 +84,9 @@ class LoginRequest extends FormRequest
         $this->clearFailedAttempts();
     }
 
-    /**
-     * Ensure the login request is not rate limited.
-     *
-     * @throws \Illuminate\Validation\ValidationException
-     */
-    public function ensureIsNotRateLimited(): void
+    protected function accountThrottlePrefix(): string
     {
-        foreach ([$this->throttleKey() => 5, $this->accountThrottleKey() => self::ACCOUNT_MAX_ATTEMPTS] as $key => $maxAttempts) {
-            if (! RateLimiter::tooManyAttempts($key, $maxAttempts)) {
-                continue;
-            }
-
-            event(new Lockout($this));
-
-            $seconds = RateLimiter::availableIn($key);
-
-            throw ValidationException::withMessages([
-                'email' => trans('auth.throttle', [
-                    'seconds' => $seconds,
-                    'minutes' => ceil($seconds / 60),
-                ]),
-            ]);
-        }
-    }
-
-    public function recordFailedAttempt(): void
-    {
-        RateLimiter::hit($this->throttleKey());
-        RateLimiter::hit($this->accountThrottleKey(), self::ACCOUNT_DECAY_SECONDS);
-    }
-
-    public function clearFailedAttempts(): void
-    {
-        RateLimiter::clear($this->throttleKey());
-        RateLimiter::clear($this->accountThrottleKey());
-    }
-
-    /**
-     * Get the rate limiting throttle key for the request.
-     */
-    public function throttleKey(): string
-    {
-        return Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
-    }
-
-    // Shared by the web form and the client API, whatever the IP, so rotating addresses does not reset an account's budget.
-    private function accountThrottleKey(): string
-    {
-        return 'login-account|'.Str::transliterate(Str::lower($this->input('email')));
+        return 'login-account';
     }
 
     protected function getRedirectUrl()

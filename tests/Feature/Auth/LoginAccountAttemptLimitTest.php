@@ -120,6 +120,21 @@ class LoginAccountAttemptLimitTest extends TestCase
         $this->assertStringContainsString('600', $this->apiLoginFrom('192.0.2.200', self::PASSWORD)->json('errors.email.0'));
     }
 
+    public function test_five_failures_from_one_address_block_that_address_for_a_minute(): void
+    {
+        $this->freezeTime();
+        for ($i = 1; $i <= 5; $i++) {
+            $this->webLoginFrom('192.0.2.1', 'Wrong-Passw0rd-'.$i);
+        }
+        $this->flushSession();
+
+        $this->webLoginFrom('192.0.2.1', self::PASSWORD);
+        $this->assertGuest('web');
+        $this->assertSame(trans('auth.throttle', ['seconds' => 60, 'minutes' => 1]), app('session.store')->get('errors')?->first('email'));
+
+        $this->apiLoginFrom('192.0.2.2', self::PASSWORD)->assertOk()->assertJsonStructure(['token']);
+    }
+
     private function apiLockoutAnswer(string $email): array
     {
         for ($i = 1; $i <= 11; $i++) {
