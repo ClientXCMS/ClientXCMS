@@ -19,7 +19,11 @@
 
 namespace App\Http\Requests\Concerns;
 
+use App\Services\Auth\DummyPasswordHash;
+use App\Services\Auth\MfaConfig;
 use Illuminate\Auth\Events\Lockout;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -30,10 +34,19 @@ trait LimitsFailedSignIns
 
     private const ACCOUNT_DECAY_SECONDS = 600;
 
+    private string|false|null $knownDevice = null;
+
     /**
      * Keeps the account budgets of different kinds of accounts apart.
      */
-    abstract protected function accountThrottlePrefix(): string;
+    abstract protected static function accountThrottlePrefix(): string;
+
+    abstract protected static function signInGuard(): string;
+
+    public static function forgetAccountFailures(string $email): void
+    {
+        RateLimiter::clear(static::accountKeyFor($email));
+    }
 
     /**
      * Ensure the login request is not rate limited.
@@ -42,7 +55,7 @@ trait LimitsFailedSignIns
      */
     public function ensureIsNotRateLimited(): void
     {
-        foreach ([$this->throttleKey() => 5, $this->accountThrottleKey() => self::ACCOUNT_MAX_ATTEMPTS] as $key => $maxAttempts) {
+        foreach ([$this->throttleKey() => 5, $this->accountBudgetKey() => self::ACCOUNT_MAX_ATTEMPTS] as $key => $maxAttempts) {
             if (! RateLimiter::tooManyAttempts($key, $maxAttempts)) {
                 continue;
             }
@@ -63,13 +76,20 @@ trait LimitsFailedSignIns
     public function recordFailedAttempt(): void
     {
         RateLimiter::hit($this->throttleKey());
-        RateLimiter::hit($this->accountThrottleKey(), self::ACCOUNT_DECAY_SECONDS);
+        RateLimiter::hit($this->accountBudgetKey(), self::ACCOUNT_DECAY_SECONDS);
     }
 
     public function clearFailedAttempts(): void
     {
         RateLimiter::clear($this->throttleKey());
-        RateLimiter::clear($this->accountThrottleKey());
+        RateLimiter::clear($this->accountBudgetKey());
+    }
+
+    public function recordSuccessfulAttempt(): void
+    {
+        $this->clearFailedAttempts();
+        $nonce = Str::random(40);
+        Cookie::queue($this->deviceCookieName(), $nonce.'|'.$this->deviceSignature($nonce), MfaConfig::trustedDeviceLifetimeDays() * 24 * 60);
     }
 
     /**
@@ -81,8 +101,48 @@ trait LimitsFailedSignIns
     }
 
     // Whatever the IP, so rotating addresses does not reset an account's budget.
-    private function accountThrottleKey(): string
+    private static function accountKeyFor(string $email): string
     {
-        return $this->accountThrottlePrefix().'|'.Str::transliterate(Str::lower($this->input('email')));
+        return static::accountThrottlePrefix().'|'.Str::transliterate(Str::lower($email));
+    }
+
+    // A device that signed in before keeps its own budget, so failures by others cannot lock its owner out.
+    private function accountBudgetKey(): string
+    {
+        $device = $this->knownDeviceKey();
+
+        return $device !== null && ! RateLimiter::tooManyAttempts($device, self::ACCOUNT_MAX_ATTEMPTS) ? $device : static::accountKeyFor((string) $this->input('email'));
+    }
+
+    private function knownDeviceKey(): ?string
+    {
+        $this->knownDevice ??= $this->readDeviceCookie() ?? false;
+
+        return $this->knownDevice ?: null;
+    }
+
+    private function readDeviceCookie(): ?string
+    {
+        $cookie = $this->cookie($this->deviceCookieName());
+        if (! is_string($cookie) || substr_count($cookie, '|') !== 1) {
+            return null;
+        }
+        [$nonce, $signature] = explode('|', $cookie);
+
+        return hash_equals($this->deviceSignature($nonce), $signature) ? static::accountKeyFor((string) $this->input('email')).'|'.$nonce : null;
+    }
+
+    // Signed with the current password hash, so a new password forgets every device known before it.
+    private function deviceSignature(string $nonce): string
+    {
+        $email = (string) $this->input('email');
+        $account = Auth::guard(static::signInGuard())->getProvider()->retrieveByCredentials(['email' => $email]);
+
+        return hash_hmac('sha256', static::accountKeyFor($email).'|'.$nonce.'|'.($account?->getAuthPassword() ?? DummyPasswordHash::get()), (string) config('app.key'));
+    }
+
+    private function deviceCookieName(): string
+    {
+        return static::accountThrottlePrefix().'-device';
     }
 }

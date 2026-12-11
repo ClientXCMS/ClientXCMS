@@ -80,12 +80,17 @@ class LoginRequest extends FormRequest
                 'email' => [__('auth.failed')],
             ]);
         }
-        $this->clearFailedAttempts();
+        $this->recordSuccessfulAttempt();
     }
 
-    protected function accountThrottlePrefix(): string
+    protected static function accountThrottlePrefix(): string
     {
         return 'admin-login-account';
+    }
+
+    protected static function signInGuard(): string
+    {
+        return 'admin';
     }
 
     protected function getRedirectUrl()

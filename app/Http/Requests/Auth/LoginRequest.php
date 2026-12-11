@@ -81,12 +81,17 @@ class LoginRequest extends FormRequest
             ]);
         }
 
-        $this->clearFailedAttempts();
+        $this->recordSuccessfulAttempt();
     }
 
-    protected function accountThrottlePrefix(): string
+    protected static function accountThrottlePrefix(): string
     {
         return 'login-account';
+    }
+
+    protected static function signInGuard(): string
+    {
+        return 'web';
     }
 
     protected function getRedirectUrl()
