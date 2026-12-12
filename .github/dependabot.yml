@@ -4,3 +4,14 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+  # Minor/patch bumps share a single composer.lock: grouping them avoids
+  # one PR per package that conflict with each other after the first merge.
+  - package-ecosystem: "composer"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      composer-minor-patch:
+        update-types:
+          - "minor"
+          - "patch"
