@@ -479,13 +479,18 @@ class ProfileController extends Controller
      *         @OA\JsonContent(
      *             required={"password"},
      *
-     *             @OA\Property(property="password", type="string")
+     *             @OA\Property(property="password", type="string"),
+     *             @OA\Property(property="code", type="string", description="Current 2FA code, required when two-factor authentication is enabled", example="123456")
      *         )
      *     ),
      *
      *     @OA\Response(
      *         response=200,
      *         description="Account deleted"
+     *     ),
+     *     @OA\Response(
+     *         response=422,
+     *         description="Wrong password, or missing or wrong 2FA code"
      *     ),
      *     @OA\Response(
      *         response=400,
@@ -495,9 +500,12 @@ class ProfileController extends Controller
      */
     public function deleteAccount(Request $request): JsonResponse
     {
-        $request->validate([
-            'password' => ['required', 'current_password'],
-        ]);
+        $customer = $request->user();
+        $rules = ['password' => ['required', 'current_password']];
+        if ($customer->twoFactorEnabled()) {
+            $rules['code'] = ['required', 'string', 'size:6', Valid2FACodeRule::forAccount($customer)];
+        }
+        $request->validate($rules);
 
         try {
             app(AccountDeletionService::class)->delete($request->user());

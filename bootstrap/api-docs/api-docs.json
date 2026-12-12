@@ -1285,6 +1285,11 @@
                                 "properties": {
                                     "password": {
                                         "type": "string"
+                                    },
+                                    "code": {
+                                        "description": "Current 2FA code, required when two-factor authentication is enabled",
+                                        "type": "string",
+                                        "example": "123456"
                                     }
                                 },
                                 "type": "object"
@@ -1295,6 +1300,9 @@
                 "responses": {
                     "200": {
                         "description": "Account deleted"
+                    },
+                    "422": {
+                        "description": "Wrong password, or missing or wrong 2FA code"
                     },
                     "400": {
                         "description": "Cannot delete account (active services, etc.)"
