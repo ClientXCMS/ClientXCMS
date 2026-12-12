@@ -60,6 +60,22 @@ class SettingsSecurityApiRegistrationTest extends TestCase
         $this->assertSame('false', $this->stored());
     }
 
+    public function test_security_page_no_longer_offers_the_automatic_sign_up_confirmation(): void
+    {
+        $this->performAdminAction('get', route('admin.settings.show', ['card' => 'security', 'uuid' => 'security']))
+            ->assertOk()
+            ->assertSee('name="allow_registration"', false)
+            ->assertDontSee('name="auto_confirm_registration"', false);
+    }
+
+    public function test_security_settings_no_longer_store_the_automatic_sign_up_confirmation(): void
+    {
+        $this->saveSecurity(['auto_confirm_registration' => 'true'])->assertSessionHasNoErrors();
+
+        $this->assertSame('false', $this->stored());
+        $this->assertFalse(DB::table('settings')->where('name', 'auto_confirm_registration')->exists());
+    }
+
     private function saveSecurity(array $extra): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($this->administrator(), 'admin')

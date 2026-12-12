@@ -114,7 +114,6 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('api_application_enabled', false);
             $service->setDefaultValue('api_client_enabled', false);
             $service->setDefaultValue('allow_registration', true);
-            $service->setDefaultValue('auto_confirm_registration', false);
             $service->setDefaultValue('allow_reset_password', true);
             $service->setDefaultValue('allow_plus_in_email', true);
             $service->setDefaultValue('force_password_reset', false);

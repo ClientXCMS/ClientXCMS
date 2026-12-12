@@ -71,7 +71,6 @@ class SettingsSecurityController
             'allow_reset_password' => 'nullable|string|in:true,false',
             'allow_registration' => 'nullable|string|in:true,false',
             'allow_api_registration' => 'nullable|string|in:true,false',
-            'auto_confirm_registration' => 'nullable|string|in:true,false',
             'force_login_client' => 'nullable|string|in:true,false',
             'force_2fa_client' => 'nullable|string|in:true,false',
             'force_2fa_admin' => 'nullable|string|in:true,false',
@@ -99,7 +98,6 @@ class SettingsSecurityController
         $data['allow_reset_password'] = $data['allow_reset_password'] ?? 'false';
         $data['allow_registration'] = $data['allow_registration'] ?? 'false';
         $data['allow_api_registration'] = $data['allow_api_registration'] ?? 'false';
-        $data['auto_confirm_registration'] = $data['auto_confirm_registration'] ?? 'false';
         $data['force_login_client'] = $data['force_login_client'] ?? 'false';
         $data['force_2fa_client'] = $data['force_2fa_client'] ?? 'false';
         $data['force_2fa_admin'] = $data['force_2fa_admin'] ?? 'false';
