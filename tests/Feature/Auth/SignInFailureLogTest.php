@@ -6,7 +6,10 @@ use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Setting;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -107,6 +110,64 @@ class SignInFailureLogTest extends TestCase
 
         $this->assertSame(1, $this->failures($customer));
         $this->assertSame(0, ActionLog::where('action', ActionLog::NEW_LOGIN)->count());
+    }
+
+    public function test_a_site_sign_in_on_a_banned_account_is_logged_as_a_failure(): void
+    {
+        $customer = Customer::factory()->create(['password' => Hash::make(self::PASSWORD)]);
+        $customer->attachMetadata('banned', 'true');
+        $logins = 0;
+        Event::listen(Login::class, function () use (&$logins) {
+            $logins++;
+        });
+
+        $this->post('/login', ['email' => $customer->email, 'password' => self::PASSWORD])->assertSessionHasErrors('email');
+
+        $this->assertSame(1, $this->failures($customer));
+        $this->assertSame(0, ActionLog::where('action', ActionLog::NEW_LOGIN)->count());
+        $this->assertSame(0, $logins);
+        $this->assertGuest('web');
+    }
+
+    public function test_a_wrong_password_on_a_banned_account_gets_the_usual_answer(): void
+    {
+        $customer = Customer::factory()->create(['password' => Hash::make(self::PASSWORD)]);
+        $customer->attachMetadata('banned', 'true');
+        $customer->attachMetadata('banned_reason', 'Unpaid invoices');
+
+        $this->post('/login', ['email' => $customer->email, 'password' => 'Wrong-Passw0rd!'])
+            ->assertSessionHasErrors(['email' => __('auth.failed')]);
+
+        $this->assertSame(1, $this->failures($customer));
+    }
+
+    public function test_a_site_sign_in_on_an_account_in_good_standing_is_logged_as_a_success(): void
+    {
+        $customer = Customer::factory()->create(['password' => Hash::make(self::PASSWORD)]);
+
+        $this->post('/login', ['email' => $customer->email, 'password' => self::PASSWORD])->assertSessionHasNoErrors();
+
+        $this->assertSame(0, $this->failures($customer));
+        $this->assertSame(1, ActionLog::where('action', ActionLog::NEW_LOGIN)->where('model', Customer::class)->where('model_id', $customer->id)->count());
+        $this->assertAuthenticatedAs($customer, 'web');
+    }
+
+    public function test_a_site_sign_in_with_remember_me_keeps_the_customer_signed_in(): void
+    {
+        $customer = Customer::factory()->create(['password' => Hash::make(self::PASSWORD)]);
+
+        $this->post('/login', ['email' => $customer->email, 'password' => self::PASSWORD, 'remember' => 'on'])
+            ->assertSessionHasNoErrors()
+            ->assertCookie(Auth::guard('web')->getRecallerName());
+    }
+
+    public function test_a_site_sign_in_without_remember_me_sets_no_remember_cookie(): void
+    {
+        $customer = Customer::factory()->create(['password' => Hash::make(self::PASSWORD)]);
+
+        $this->post('/login', ['email' => $customer->email, 'password' => self::PASSWORD])
+            ->assertSessionHasNoErrors()
+            ->assertCookieMissing(Auth::guard('web')->getRecallerName());
     }
 
     private function failures(Customer $customer): int

@@ -57,23 +57,22 @@ class LoginRequest extends FormRequest
     public function authenticate(): void
     {
         $this->ensureIsNotRateLimited();
-        if (! Auth::guard('web')->attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        // The callback runs only once the password is right: a banned account fails like a wrong password, without a Login event.
+        $banned = null;
+        if (! Auth::guard('web')->attemptWhen($this->only('email', 'password'), function ($customer) use (&$banned) {
+            $banned = $customer->isBanned() ? $customer : null;
+
+            return $banned === null;
+        }, $this->boolean('remember'))) {
             // The guard has already dispatched the Failed event that writes the log line.
             $this->recordFailedAttempt();
             throw ValidationException::withMessages([
-                'email' => __('auth.failed'),
+                'email' => $banned?->getCustomerBlockedMessage() ?? __('auth.failed'),
             ]);
         }
         $customer = auth('web')->user();
         if (\Hash::needsRehash($customer->password)) {
             $customer->forceFill(['password' => \Hash::make($this->input('password'))])->save();
-        }
-        if ($customer->isBanned()) {
-            Auth::guard('web')->logout();
-            $this->recordFailedAttempt();
-            throw ValidationException::withMessages([
-                'email' => $customer->getCustomerBlockedMessage(),
-            ]);
         }
 
         $this->recordSuccessfulAttempt();
