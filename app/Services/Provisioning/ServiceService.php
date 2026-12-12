@@ -38,7 +38,7 @@ class ServiceService
         if ($status == 'unsuspend') {
             $result = $service->unsuspend();
         } elseif ($status == 'suspend') {
-            $result = $service->suspend(! empty($request->get('reason')) ? $request->get('reason') : 'No reason provided', $request->has('notify'));
+            $result = $service->suspend(filled($request->get('reason')) ? $request->get('reason') : Service::SUSPEND_REASON_UNSPECIFIED, $request->has('notify'));
         } elseif ($status == 'expire') {
             $result = $service->expire(true);
             $status = 'terminate';

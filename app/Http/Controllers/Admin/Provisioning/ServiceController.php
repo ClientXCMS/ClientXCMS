@@ -94,7 +94,7 @@ class ServiceController extends AbstractCrudController
     {
         return [
             new MassActionDTO('suspend', __('provisioning.admin.services.suspend.btn'), function (Service $service, ?string $reason = null) {
-                return $service->suspend(! empty($reason) ? $reason : 'No reason provided');
+                return $service->suspend(filled($reason) ? $reason : Service::SUSPEND_REASON_UNSPECIFIED);
             }, __('provisioning.admin.services.suspend.reason')),
             new MassActionDTO('unsuspend', __('provisioning.admin.services.unsuspend.btn'), function (Service $service) {
                 return $service->unsuspend();

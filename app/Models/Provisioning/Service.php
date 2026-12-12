@@ -159,6 +159,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     const SUSPEND_REASON_CUSTOMER_SUSPENDED = 'Customer suspended';
 
+    /** Stored when staff suspends without giving a reason (a translation key, translated on display): a renewal never lifts it. */
+    const SUSPEND_REASON_UNSPECIFIED = 'client.alerts.reason_not_specified';
+
     const STATUS_CANCELLED = 'cancelled';
 
     const STATUS_PENDING = 'pending';
@@ -815,7 +818,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public static function translateSuspendReason(?string $reason, ?string $locale = null): ?string
     {
-        return $reason === self::SUSPEND_REASON_EXPIRED ? __($reason, [], $locale) : $reason;
+        return in_array($reason, [self::SUSPEND_REASON_EXPIRED, self::SUSPEND_REASON_UNSPECIFIED], true) ? __($reason, [], $locale) : $reason;
     }
 
     public function canRenew()

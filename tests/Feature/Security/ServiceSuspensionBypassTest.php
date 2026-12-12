@@ -8,11 +8,13 @@ use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\CancellationReason;
 use App\Models\Provisioning\Service;
+use App\Services\Provisioning\ServiceService;
 use Database\Seeders\CancellationReasonSeeder;
 use Database\Seeders\GatewaySeeder;
 use Database\Seeders\ServerSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Tests\TestCase;
 
 /**
@@ -173,6 +175,27 @@ class ServiceSuspensionBypassTest extends TestCase
         $this->assertNotNull($service->suspended_at);
         // The paid period is still credited to the service.
         $this->assertTrue($service->expires_at->greaterThan($expiresAt));
+    }
+
+    public function test_paying_an_older_renewal_invoice_does_not_lift_a_staff_suspension_given_without_a_reason(): void
+    {
+        $customer = $this->createCustomerModel();
+        /** @var Service $service */
+        $service = $this->createServiceModel($customer->id);
+        $service->update(['billing' => 'monthly']);
+
+        $this->actingAs($customer)
+            ->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']));
+        $invoice = InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->firstOrFail()->invoice;
+
+        [$result] = ServiceService::changeServiceStatus(Request::create('/', 'POST'), $service->fresh(), 'suspend');
+        $this->assertTrue($result->success);
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+
+        $this->payWithBalance($customer, $invoice);
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
     }
 
     public function test_paying_a_renewal_still_lifts_a_suspension_for_expiry(): void

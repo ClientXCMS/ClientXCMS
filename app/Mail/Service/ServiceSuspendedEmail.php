@@ -32,12 +32,12 @@ class ServiceSuspendedEmail extends Notification implements ShouldQueue
 
     private Service $service;
 
-    private string $reason;
+    private ?string $reason;
 
     /**
      * Create a new message instance.
      */
-    public function __construct(Service $service, string $reason = 'No reason provided')
+    public function __construct(Service $service, ?string $reason = null)
     {
         $this->service = $service;
         $this->reason = $reason;
