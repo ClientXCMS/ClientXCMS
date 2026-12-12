@@ -23,6 +23,7 @@ use App\Mail\Auth\TwoFactorCodeEmail;
 use App\Services\Auth\MfaConfig;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
@@ -489,18 +490,25 @@ trait CanUse2FA
     public function verifyDeviceFactor(string $code): bool
     {
         $code = str_replace(' ', '', $code);
+        $lockKey = '2fa-device|'.static::class.'|'.$this->getKey();
+        // Counted before the check, so the cap also holds for parallel requests on an atomic cache store.
+        if (RateLimiter::hit($lockKey, MfaConfig::deviceFactorLockMinutes() * 60) > MfaConfig::deviceFactorMaxAttempts()) {
+            return false;
+        }
         $secret = $this->twoFactorSecret();
 
         // The accepted time step is kept so a code seen once cannot sign in again within its window.
         $step = $secret ? (new Google2FA)->verifyKeyNewer($secret, $code, (int) $this->getMetadata('2fa_totp_last_step')) : false;
         if ($step !== false) {
             $this->attachMetadata('2fa_totp_last_step', $step);
+            RateLimiter::clear($lockKey);
 
             return true;
         }
 
         if ($this->isValidRecoveryCode($code)) {
             $this->useRecoveryCode($code);
+            RateLimiter::clear($lockKey);
 
             return true;
         }

@@ -39,7 +39,7 @@ Route::post('/2fa/reset', [TwoFactorAuthenticationController::class, 'reset'])
     ->withoutMiddleware('auth')
     ->name('auth.2fa.reset');
 Route::post('/2fa', [TwoFactorAuthenticationController::class, 'verify'])
-    ->middleware('throttle:6,1')
+    ->middleware('throttle:admin-profile-secret')
     ->withoutMiddleware('auth');
 Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store')->middleware('throttle:admin-password-store')->withoutMiddleware('admin');
 Route::get('/confirm-password', [AuthenticatedSessionController::class, 'confirmPassword'])->name('password.confirm')->middleware('admin');

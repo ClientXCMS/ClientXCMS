@@ -48,6 +48,16 @@ final class MfaConfig
         return (int) self::resolve('mfa_email_code_ttl_minutes', 'mfa.email.code_ttl_minutes', 5);
     }
 
+    public static function deviceFactorMaxAttempts(): int
+    {
+        return max(1, (int) self::resolve('mfa_device_max_attempts', 'mfa.device.max_attempts', 5));
+    }
+
+    public static function deviceFactorLockMinutes(): int
+    {
+        return max(1, (int) self::resolve('mfa_device_lock_minutes', 'mfa.device.lock_minutes', 5));
+    }
+
     public static function smsDailyCap(): int
     {
         return (int) self::resolve('mfa_sms_daily_cap', 'mfa.sms.daily_cap', 10);
