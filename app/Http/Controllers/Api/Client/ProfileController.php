@@ -296,7 +296,7 @@ class ProfileController extends Controller
         if ($customer->twoFactorEnabled()) {
             // Disable 2FA
             $request->validate([
-                'code' => ['required', 'string', 'size:6', new Valid2FACodeRule($customer->two_factor_secret)],
+                'code' => ['required', 'string', 'size:6', Valid2FACodeRule::forAccount($customer)],
             ]);
 
             ActionLog::log(ActionLog::TWO_FACTOR_DISABLED, Customer::class, $customer->id, null, $customer->id);
@@ -413,7 +413,7 @@ class ProfileController extends Controller
 
         // Recovery codes stand in for the second factor, so reading them takes a current code, not the token alone.
         $request->validate([
-            'code' => ['required', 'string', 'size:6', new Valid2FACodeRule($customer->twoFactorSecret())],
+            'code' => ['required', 'string', 'size:6', Valid2FACodeRule::forAccount($customer)],
         ]);
 
         ActionLog::log(ActionLog::TWO_FACTOR_RECOVERY_CODES_GENERATED, Customer::class, $customer->id, null, $customer->id);

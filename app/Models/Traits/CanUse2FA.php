@@ -381,21 +381,11 @@ trait CanUse2FA
         if ($this->isValidSmsTwoFactorCode($code)) {
             return true;
         }
-        $secret = $this->twoFactorSecret();
-        if (! $secret) {
+        if (! $this->twoFactorSecret()) {
             return false;
         }
 
-        if ((new Google2FA)->verifyKey($secret, $code)) {
-            return true;
-        }
-        if ($this->isValidRecoveryCode($code)) {
-            $this->useRecoveryCode($code);
-
-            return true;
-        }
-
-        return false;
+        return $this->verifyDeviceFactor($code);
     }
 
     /** @deprecated Use {@see MfaConfig::smsDailyCap()}. Kept for BC. */
@@ -490,30 +480,54 @@ trait CanUse2FA
     public function verifyDeviceFactor(string $code): bool
     {
         $code = str_replace(' ', '', $code);
+
+        return $this->countDeviceFactorAttempt(fn () => $this->acceptTotpCode($code) || $this->acceptRecoveryCode($code));
+    }
+
+    // Authenticator code only, with the same count and single use as the sign-in.
+    public function verifyTotpCode(string $code): bool
+    {
+        $code = str_replace(' ', '', $code);
+
+        return $this->countDeviceFactorAttempt(fn () => $this->acceptTotpCode($code));
+    }
+
+    private function countDeviceFactorAttempt(\Closure $check): bool
+    {
         $lockKey = '2fa-device|'.static::class.'|'.$this->getKey();
         // Counted before the check, so the cap also holds for parallel requests on an atomic cache store.
         if (RateLimiter::hit($lockKey, MfaConfig::deviceFactorLockMinutes() * 60) > MfaConfig::deviceFactorMaxAttempts()) {
             return false;
         }
-        $secret = $this->twoFactorSecret();
+        if (! $check()) {
+            return false;
+        }
+        RateLimiter::clear($lockKey);
 
+        return true;
+    }
+
+    private function acceptTotpCode(string $code): bool
+    {
+        $secret = $this->twoFactorSecret();
         // The accepted time step is kept so a code seen once cannot sign in again within its window.
         $step = $secret ? (new Google2FA)->verifyKeyNewer($secret, $code, (int) $this->getMetadata('2fa_totp_last_step')) : false;
-        if ($step !== false) {
-            $this->attachMetadata('2fa_totp_last_step', $step);
-            RateLimiter::clear($lockKey);
-
-            return true;
+        if ($step === false) {
+            return false;
         }
+        $this->attachMetadata('2fa_totp_last_step', $step);
 
-        if ($this->isValidRecoveryCode($code)) {
-            $this->useRecoveryCode($code);
-            RateLimiter::clear($lockKey);
+        return true;
+    }
 
-            return true;
+    private function acceptRecoveryCode(string $code): bool
+    {
+        if (! $this->isValidRecoveryCode($code)) {
+            return false;
         }
+        $this->useRecoveryCode($code);
 
-        return false;
+        return true;
     }
 
     public function twoFactorVerified(): bool

@@ -49,7 +49,7 @@ class DeleteAccountRequest extends FormRequest
             $rules['2fa_code'] = [
                 'required',
                 'string',
-                new Valid2FACodeRule($this->user('web')->twoFactorSecret()),
+                Valid2FACodeRule::forAccount($this->user('web')),
             ];
         }
 
