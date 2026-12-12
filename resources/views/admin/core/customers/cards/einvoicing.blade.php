@@ -127,19 +127,5 @@ $profileStatus = $profileService->status($customer);
             publicEntity?.addEventListener('change', toggle);
             toggle();
         }
-        // Same mapping as TaxesService::countryFromVatNumber: suggest the company country from the VAT prefix while it is empty.
-        const vatNumber = document.querySelector('#tabs-einvoicing [name="vat_number"]');
-        const companyCountry = document.querySelector('#tabs-einvoicing [name="company_country"]');
-        if (vatNumber && companyCountry) {
-            const vatCountries = @json(array_keys(\App\Services\Store\TaxesService::arrayVatPercents()));
-            vatNumber.addEventListener('input', () => {
-                if (companyCountry.dataset.autofilled !== '1' && companyCountry.value !== '') return;
-                let prefix = vatNumber.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase();
-                prefix = ({EL: 'GR', XI: 'GB'})[prefix] ?? prefix;
-                companyCountry.value = vatCountries.includes(prefix) ? prefix : '';
-                companyCountry.dataset.autofilled = '1';
-            });
-            companyCountry.addEventListener('change', () => { companyCountry.dataset.autofilled = '0'; });
-        }
     });
 </script>

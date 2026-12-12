@@ -45,27 +45,37 @@ class VatNumberValidator
     }
 
     /**
-     * One of VALID, INVALID or UNAVAILABLE. Only definitive answers are cached, so an outage is retried.
+     * VALID (with the country VIES returned), INVALID or UNAVAILABLE. Only definitive answers are cached, so an outage is retried.
      */
-    public function check(string $vatNumber): string
+    public function check(string $vatNumber): VatNumberCheck
     {
         $vatNumber = $this->normalize($vatNumber);
         if (! $this->supports($vatNumber)) {
-            return self::INVALID;
+            return new VatNumberCheck(self::INVALID);
         }
 
         $cacheKey = 'vies_vat_number_'.$vatNumber;
         $cached = Cache::get($cacheKey);
-        if (in_array($cached, [self::VALID, self::INVALID], true)) {
-            return $cached;
+        if (is_array($cached) && in_array($cached['status'] ?? null, [self::VALID, self::INVALID], true)) {
+            return new VatNumberCheck($cached['status'], $cached['country'] ?? null);
         }
 
         $result = $this->query(substr($vatNumber, 0, 2), substr($vatNumber, 2));
-        if ($result !== self::UNAVAILABLE) {
-            Cache::put($cacheKey, $result, self::CACHE_TTL);
+        if ($result->status !== self::UNAVAILABLE) {
+            Cache::put($cacheKey, ['status' => $result->status, 'country' => $result->country], self::CACHE_TTL);
         }
 
         return $result;
+    }
+
+    /**
+     * The ISO country of a VIES country code: Greece is EL and Northern Ireland XI.
+     */
+    public static function isoCountry(string $viesCode): string
+    {
+        $viesCode = strtoupper($viesCode);
+
+        return ['EL' => 'GR', 'XI' => 'GB'][$viesCode] ?? $viesCode;
     }
 
     public function normalize(?string $vatNumber): string
@@ -73,7 +83,7 @@ class VatNumberValidator
         return strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $vatNumber));
     }
 
-    private function query(string $countryCode, string $number): string
+    private function query(string $countryCode, string $number): VatNumberCheck
     {
         try {
             $response = Http::timeout(self::TIMEOUT)
@@ -85,7 +95,7 @@ class VatNumberValidator
                 'error' => $exception->getMessage(),
             ]);
 
-            return self::UNAVAILABLE;
+            return new VatNumberCheck(self::UNAVAILABLE);
         }
 
         // VIES answers 200 with errorWrappers (e.g. MS_UNAVAILABLE) when a member state's register is down.
@@ -96,9 +106,14 @@ class VatNumberValidator
                 'body' => mb_substr($response->body(), 0, 500),
             ]);
 
-            return self::UNAVAILABLE;
+            return new VatNumberCheck(self::UNAVAILABLE);
         }
 
-        return $response->json('valid') ? self::VALID : self::INVALID;
+        if (! $response->json('valid')) {
+            return new VatNumberCheck(self::INVALID);
+        }
+        $viesCode = $response->json('countryCode');
+
+        return new VatNumberCheck(self::VALID, self::isoCountry(is_string($viesCode) && $viesCode !== '' ? $viesCode : $countryCode));
     }
 }

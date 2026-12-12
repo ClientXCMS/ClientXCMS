@@ -121,26 +121,13 @@ class TaxesService
         }
         if (setting('store_vat_rate') === self::VAT_RATE_BY_COMPANY_COUNTRY
             && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)) {
-            // Only a VIES-confirmed number may drive the rate; the check runs when the profile is saved, never here.
-            $companyCountry = $customer->company_country
-                ?: ($customer->vat_number_validated_at !== null ? self::countryFromVatNumber($customer->vat_number) : null);
-            if (filled($companyCountry)) {
-                return $companyCountry;
+            // Set from the VAT number VIES confirmed when the profile is saved, or by staff; never deduced here.
+            if (filled($customer->company_country)) {
+                return $customer->company_country;
             }
         }
 
         return $customer->country ?: 'FR';
-    }
-
-    /**
-     * An EU VAT number starts with its country code; Greece uses EL and Northern Ireland XI.
-     */
-    public static function countryFromVatNumber(?string $vatNumber): ?string
-    {
-        $prefix = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', (string) $vatNumber), 0, 2));
-        $prefix = ['EL' => 'GR', 'XI' => 'GB'][$prefix] ?? $prefix;
-
-        return array_key_exists($prefix, self::arrayVatPercents()) ? $prefix : null;
     }
 
     public static function arrayVatPercents(): array

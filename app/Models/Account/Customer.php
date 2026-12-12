@@ -324,11 +324,15 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
     protected static function booted(): void
     {
         static::saving(function (self $customer) {
-            // A VIES confirmation only holds for the number it was given for.
-            if ($customer->isDirty('vat_number') && ! $customer->isDirty('vat_number_validated_at')) {
+            // A VIES confirmation, and the company country it gave, only hold for the number it was given for.
+            if ($customer->isDirty('vat_number') && $customer->getOriginal('vat_number_validated_at') !== null
+                && ! $customer->isDirty('vat_number_validated_at')) {
                 $vatNumbers = app(\App\Services\Billing\VatNumberValidator::class);
                 if ($vatNumbers->normalize($customer->vat_number) !== $vatNumbers->normalize($customer->getOriginal('vat_number'))) {
                     $customer->vat_number_validated_at = null;
+                    if (! $customer->isDirty('company_country')) {
+                        $customer->company_country = null;
+                    }
                 }
             }
             $legalNameChanged = $customer->isDirty('legal_name');
