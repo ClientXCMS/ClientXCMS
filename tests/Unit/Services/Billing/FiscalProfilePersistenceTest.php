@@ -7,7 +7,9 @@ use App\Models\Billing\Invoice;
 use App\Services\Billing\FiscalProfileService;
 use App\Services\Store\TaxesService;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -40,6 +42,7 @@ class FiscalProfilePersistenceTest extends TestCase
             $table->string('siren', 9)->nullable();
             $table->string('siret', 14)->nullable();
             $table->string('vat_number')->nullable();
+            $table->timestamp('vat_number_validated_at')->nullable();
             $table->string('tax_registration_number')->nullable();
             $table->string('company_country', 2)->nullable();
             $table->string('rna_number', 10)->nullable();
@@ -84,7 +87,7 @@ class FiscalProfilePersistenceTest extends TestCase
             'customer_type' => 'business', 'legal_name' => 'Example GmbH', 'tax_registration_number' => 'DE123456789',
             'company_country' => 'DE', 'address' => '2 rue du Test', 'zipcode' => '69001',
             'city' => 'Lyon', 'region' => 'Auvergne-Rhône-Alpes', 'country' => 'FR', 'siren' => '123456789',
-        ]);
+        ], byStaff: true);
         $this->assertSame('DE', $customer->company_country);
 
         $invoice = new Invoice(['currency' => 'EUR', 'paymethod' => 'stripe']);
@@ -92,22 +95,135 @@ class FiscalProfilePersistenceTest extends TestCase
         $invoice->billing_address = $customer->generateBillingAddress();
         $this->assertSame('DE', (new FiscalProfileService)->snapshot($invoice)['tax']['country']);
 
-        $customer = (new FiscalProfileService)->update($customer, ['customer_type' => 'individual']);
+        $customer = (new FiscalProfileService)->update($customer, ['customer_type' => 'individual'], byStaff: true);
         $this->assertNull($customer->company_country);
     }
 
-    public function test_company_country_is_filled_from_the_vat_number_only_when_left_empty(): void
+    private function businessWithVatNumber(string $vatNumber): array
     {
-        $input = [
-            'customer_type' => 'business', 'legal_name' => 'Example SPRL', 'vat_number' => 'BE0123456789',
+        return [
+            'customer_type' => 'business', 'legal_name' => 'Example SARL', 'vat_number' => $vatNumber,
             'address' => '1 rue du Test', 'zipcode' => '75001', 'city' => 'Paris', 'region' => 'Île-de-France',
             'country' => 'FR', 'siren' => '123456789',
         ];
-        $customer = (new FiscalProfileService)->update(Customer::create(), $input);
+    }
+
+    public function test_a_vat_number_vies_confirms_stores_the_vies_country(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::response(['countryCode' => 'BE', 'valid' => true])]);
+
+        $customer = (new FiscalProfileService)->update(Customer::create(), $this->businessWithVatNumber('BE0123456789'));
+
+        $this->assertNotNull($customer->vat_number_validated_at);
+        $this->assertSame('BE', $customer->company_country);
+    }
+
+    public function test_a_company_country_sent_by_the_customer_is_ignored(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::response(['countryCode' => 'DE', 'valid' => true])]);
+        $service = new FiscalProfileService;
+
+        $customer = $service->update(Customer::create(), ['company_country' => 'LU'] + $this->businessWithVatNumber('DE123456789'));
+        $this->assertSame('DE', $customer->company_country);
+
+        $customer = $service->update(Customer::create(), ['company_country' => 'LU'] + $this->businessWithVatNumber(''));
+        $this->assertNull($customer->company_country);
+    }
+
+    public function test_a_staff_override_is_kept_when_the_customer_saves_again(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::response(['countryCode' => 'DE', 'valid' => true])]);
+        $service = new FiscalProfileService;
+        $customer = $service->update(Customer::create(), ['company_country' => 'AT'] + $this->businessWithVatNumber('DE123456789'), byStaff: true);
+        $this->assertSame('AT', $customer->company_country);
+
+        $customer = $service->update($customer, ['city' => 'Lyon'] + $this->businessWithVatNumber('DE123456789'));
+
+        $this->assertSame('AT', $customer->company_country);
+    }
+
+    public function test_staff_leaving_the_country_empty_gets_the_vies_country(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::response(['countryCode' => 'EL', 'valid' => true])]);
+
+        $customer = (new FiscalProfileService)->update(Customer::create(), ['company_country' => ''] + $this->businessWithVatNumber('EL123456789'), byStaff: true);
+
+        $this->assertSame('GR', $customer->company_country);
+    }
+
+    public function test_a_new_vat_number_replaces_the_country_it_gave(): void
+    {
+        Http::fake(fn ($request) => Http::response(['countryCode' => $request['countryCode'], 'valid' => true]));
+        $service = new FiscalProfileService;
+        $customer = $service->update(Customer::create(), $this->businessWithVatNumber('DE123456789'));
+
+        $customer = $service->update($customer, $this->businessWithVatNumber('BE0123456789'));
         $this->assertSame('BE', $customer->company_country);
 
-        $customer = (new FiscalProfileService)->update($customer, ['company_country' => 'LU'] + $input);
-        $this->assertSame('LU', $customer->company_country);
+        $customer = $service->update($customer, $this->businessWithVatNumber(''));
+        $this->assertNull($customer->company_country);
+        $this->assertNull($customer->vat_number_validated_at);
+    }
+
+    public function test_a_vat_number_vies_rejects_is_refused(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::response(['valid' => false])]);
+        $customer = Customer::create();
+
+        try {
+            (new FiscalProfileService)->update($customer, $this->businessWithVatNumber('LU00000000'));
+            $this->fail('An invalid VAT number must be refused.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('vat_number', $exception->errors());
+        }
+        $this->assertNull($customer->fresh()->vat_number);
+        $this->assertNull($customer->fresh()->company_country);
+    }
+
+    public function test_a_vies_timeout_accepts_the_number_without_deducing_the_country(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::failedConnection()]);
+
+        $customer = (new FiscalProfileService)->update(Customer::create(), $this->businessWithVatNumber('LU12345678'));
+
+        $this->assertSame('LU12345678', $customer->vat_number);
+        $this->assertNull($customer->vat_number_validated_at);
+        $this->assertNull($customer->company_country);
+    }
+
+    public function test_a_disabled_check_never_calls_vies_nor_deduces_the_country(): void
+    {
+        setting()->set('billing_vies_check', false);
+        Http::fake();
+
+        $customer = (new FiscalProfileService)->update(Customer::create(), $this->businessWithVatNumber('LU12345678'));
+
+        Http::assertNothingSent();
+        $this->assertNull($customer->vat_number_validated_at);
+        $this->assertNull($customer->company_country);
+    }
+
+    public function test_an_unchanged_validated_number_is_not_checked_again(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::response(['valid' => true])]);
+        $service = new FiscalProfileService;
+        $customer = $service->update(Customer::create(), $this->businessWithVatNumber('DE123456789'));
+
+        $customer = $service->update($customer, ['city' => 'Lyon'] + $this->businessWithVatNumber('DE 123 456 789'));
+
+        Http::assertSentCount(1);
+        $this->assertNotNull($customer->vat_number_validated_at);
+    }
+
+    public function test_changing_the_vat_number_elsewhere_drops_the_confirmation_and_its_country(): void
+    {
+        Http::fake(['ec.europa.eu/*' => Http::response(['valid' => true])]);
+        $customer = (new FiscalProfileService)->update(Customer::create(), $this->businessWithVatNumber('DE123456789'));
+
+        $customer->update(['vat_number' => 'LU12345678']);
+
+        $this->assertNull($customer->fresh()->vat_number_validated_at);
+        $this->assertNull($customer->fresh()->company_country);
     }
 
     public function test_additional_billing_details_are_frozen_in_the_snapshot(): void

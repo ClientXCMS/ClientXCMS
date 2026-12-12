@@ -56,10 +56,10 @@ $profileStatus = app(\App\Services\Billing\FiscalProfileService::class)->status(
                 <div id="front-fiscal-vat">
                     @include('shared.input', ['name' => 'vat_number', 'label' => __('einvoicing.profile.vat_number'), 'value' => old('vat_number', $customer->vat_number), 'optional' => true])
                 </div>
-                @if(setting('store_vat_rate') === \App\Services\Store\TaxesService::VAT_RATE_BY_COMPANY_COUNTRY)
-                <div id="front-fiscal-company-country">
-                    @include('shared.select', ['name' => 'company_country', 'label' => __('einvoicing.profile.company_country'), 'options' => ['' => '—'] + $countries, 'value' => old('company_country', $customer->company_country), 'help' => __('einvoicing.profile.company_country_help'),'optional'=>true])
-                </div>
+                @if(setting('store_vat_rate') === \App\Services\Store\TaxesService::VAT_RATE_BY_COMPANY_COUNTRY && filled($customer->company_country))
+                <p id="front-fiscal-company-country" class="text-sm text-gray-600 dark:text-gray-400 md:col-span-2">
+                    {{ __('einvoicing.profile.vat_applied', ['country' => $countries[$customer->company_country] ?? $customer->company_country, 'rate' => \App\Services\Store\TaxesService::arrayVatPercents()[$customer->company_country] ?? 20]) }}
+                </p>
                 @endif
             </div>
         </div>
@@ -95,22 +95,3 @@ $profileStatus = app(\App\Services\Billing\FiscalProfileService::class)->status(
 
     <button class="btn btn-primary" type="submit"><i class="bi bi-save2 mr-2"></i>{{ __('global.save') }}</button>
 </form>
-
-<script>
-    document.addEventListener('DOMContentLoaded', () => {
-        // Same mapping as TaxesService::countryFromVatNumber: suggest the company country from the VAT prefix while it is empty.
-        const vatNumber = document.querySelector('#front-fiscal-business-fields [name="vat_number"]');
-        const companyCountry = document.querySelector('#front-fiscal-business-fields [name="company_country"]');
-        if (vatNumber && companyCountry) {
-            const vatCountries = @json(array_keys(\App\Services\Store\TaxesService::arrayVatPercents()));
-            vatNumber.addEventListener('input', () => {
-                if (companyCountry.dataset.autofilled !== '1' && companyCountry.value !== '') return;
-                let prefix = vatNumber.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase();
-                prefix = ({EL: 'GR', XI: 'GB'})[prefix] ?? prefix;
-                companyCountry.value = vatCountries.includes(prefix) ? prefix : '';
-                companyCountry.dataset.autofilled = '1';
-            });
-            companyCountry.addEventListener('change', () => { companyCountry.dataset.autofilled = '0'; });
-        }
-    });
-</script>

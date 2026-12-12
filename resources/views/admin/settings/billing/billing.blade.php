@@ -122,6 +122,8 @@
             </div>
             <div class="col-span-3">
                 @include('admin/shared/checkbox', ['label' => __('billing.admin.settings.fields.store_vat_enabled'), 'name' => 'store_vat_enabled', 'value' => setting('store_vat_enabled')])
+                @include('admin/shared/checkbox', ['label' => __('einvoicing.settings.vies_check'), 'name' => 'billing_vies_check', 'value' => setting('billing_vies_check', true)])
+                <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('einvoicing.settings.vies_check_help') }}</p>
             </div>
 
             <div>

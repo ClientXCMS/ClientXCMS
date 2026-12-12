@@ -52,7 +52,7 @@ $profileStatus = $profileService->status($customer);
                     @include('admin/shared/input', ['name'=>'chorus_commitment_number','label'=>__('einvoicing.profile.chorus_commitment_number'),'value'=>old('chorus_commitment_number', $customer->chorus_commitment_number),'optional'=>true])
                 </div>
                 <div id="admin-fiscal-vat">
-                    @include('admin/shared/input', ['name'=>'vat_number','label'=>__('einvoicing.profile.vat_number'),'value'=>old('vat_number', $customer->vat_number),'optional'=>true])
+                    @include('admin/shared/input', ['name'=>'vat_number','label'=>__('einvoicing.profile.vat_number'),'value'=>old('vat_number', $customer->vat_number),'optional'=>true,'help'=>$customer->vat_number_validated_at ? __('einvoicing.profile.vat_number_validated', ['date' => $customer->vat_number_validated_at->format('d/m/Y')]) : (filled($customer->vat_number) ? __('einvoicing.profile.vat_number_unvalidated') : null)])
                 </div>
                 <div id="admin-fiscal-tax-registration">
                     @include('admin/shared/input', ['name'=>'tax_registration_number','label'=>__('einvoicing.profile.tax_registration_number'),'value'=>old('tax_registration_number', $customer->tax_registration_number),'optional'=>true])
@@ -126,20 +126,6 @@ $profileStatus = $profileService->status($customer);
             country?.addEventListener('change', toggle);
             publicEntity?.addEventListener('change', toggle);
             toggle();
-        }
-        // Same mapping as TaxesService::countryFromVatNumber: suggest the company country from the VAT prefix while it is empty.
-        const vatNumber = document.querySelector('#tabs-einvoicing [name="vat_number"]');
-        const companyCountry = document.querySelector('#tabs-einvoicing [name="company_country"]');
-        if (vatNumber && companyCountry) {
-            const vatCountries = @json(array_keys(\App\Services\Store\TaxesService::arrayVatPercents()));
-            vatNumber.addEventListener('input', () => {
-                if (companyCountry.dataset.autofilled !== '1' && companyCountry.value !== '') return;
-                let prefix = vatNumber.value.replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase();
-                prefix = ({EL: 'GR', XI: 'GB'})[prefix] ?? prefix;
-                companyCountry.value = vatCountries.includes(prefix) ? prefix : '';
-                companyCountry.dataset.autofilled = '1';
-            });
-            companyCountry.addEventListener('change', () => { companyCountry.dataset.autofilled = '0'; });
         }
     });
 </script>
