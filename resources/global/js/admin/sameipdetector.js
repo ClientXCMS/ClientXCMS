@@ -1,4 +1,4 @@
-import {HSOverlay} from "preline";
+import {openOverlayFromTrigger} from "../utils/open-overlay.js";
 
 const hash = window.location.hash;
 
@@ -8,7 +8,7 @@ if (hash.includes('#')) {
 
     document.addEventListener('DOMContentLoaded', function () {
         setTimeout(function () {
-            HSOverlay.open(document.querySelector("#btn-" + id))
+            openOverlayFromTrigger(document.querySelector("#btn-" + id))
         }, 100);
     })
 }

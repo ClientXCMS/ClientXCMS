@@ -1,16 +1,3 @@
-const dedupeOverlayInstances = () => {
-    const seen = new Set();
-
-    window.$hsOverlayCollection = (window.$hsOverlayCollection || []).filter((instance) => {
-        const id = instance?.element?.overlay?.id;
-        if (!id) return true;
-        if (seen.has(id)) return false;
-        seen.add(id);
-
-        return true;
-    });
-};
-
 const bindExpandedState = () => {
     document.querySelectorAll('[data-hs-overlay][aria-controls]').forEach((trigger) => {
         const overlay = document.getElementById(trigger.getAttribute('aria-controls'));
@@ -25,7 +12,4 @@ const bindExpandedState = () => {
 };
 
 bindExpandedState();
-window.addEventListener('load', () => {
-    dedupeOverlayInstances();
-    bindExpandedState();
-});
+window.addEventListener('load', bindExpandedState);

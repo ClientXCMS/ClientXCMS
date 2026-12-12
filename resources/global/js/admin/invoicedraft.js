@@ -1,4 +1,4 @@
-import {HSOverlay} from "preline";
+import {openOverlayFromTrigger} from "../utils/open-overlay.js";
 
 const addItemBtn = document.getElementById('add-item-btn');
 if (addItemBtn) {
@@ -47,16 +47,7 @@ if (addItemBtn) {
             throw new Error('Draft item overlay trigger not found');
         }
 
-        // The Vite module may run before Preline's global auto-initialisation.
-        // Initialising explicitly prevents HSOverlay.open() from reading an
-        // undefined collection after the frontend dependency update.
-        if (!window.$hsOverlayCollection) {
-            HSOverlay.autoInit();
-        } else if (!HSOverlay.getInstance(overlayTrigger, true)) {
-            new HSOverlay(overlayTrigger);
-        }
-
-        HSOverlay.open(overlayTrigger);
+        openOverlayFromTrigger(overlayTrigger);
     }
 
     function tryBillingSection() {
