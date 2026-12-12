@@ -130,6 +130,14 @@ trait CanBlocked
 
     }
 
+    // What the customer reads: the reason only, never the staff member or the date of getBlockedMessage().
+    public function getCustomerBlockedMessage(): string
+    {
+        $reason = $this->getMetadata('banned_reason');
+
+        return filled($reason) ? __('client.alerts.account_blocked', ['reason' => $reason]) : __('client.alerts.account_blocked_without_reason');
+    }
+
     public function getBlockedMessage()
     {
         if ($this->isBanned()) {

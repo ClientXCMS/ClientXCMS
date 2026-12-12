@@ -69,11 +69,10 @@ class LoginRequest extends FormRequest
             $customer->forceFill(['password' => \Hash::make($this->input('password'))])->save();
         }
         if ($customer->isBanned()) {
-            $reason = $customer->getMetadata('banned_reason');
             Auth::guard('web')->logout();
             $this->recordFailedAttempt();
             throw ValidationException::withMessages([
-                'email' => __('client.alerts.account_blocked', ['reason' => $reason]),
+                'email' => $customer->getCustomerBlockedMessage(),
             ]);
         }
 

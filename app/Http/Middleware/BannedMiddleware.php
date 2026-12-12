@@ -65,7 +65,7 @@ class BannedMiddleware
             if ($user->isBanned()) {
                 auth()->logout();
 
-                return redirect()->route('login')->with('error', __('client.alerts.account_blocked', ['reason' => $user->getMetadata('banned_reason')]));
+                return redirect()->route('login')->with('error', $user->getCustomerBlockedMessage());
             }
             if ($user->isSuspended()) {
                 if (! self::allowsSuspendedAccess($request->route()->getName())) {

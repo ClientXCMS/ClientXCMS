@@ -410,6 +410,7 @@ return [
     'spam' => 'Spam détecté',
     'invoice_payment_failed' => 'Le paiement de votre facture a échoué',
     'account_blocked' => 'Votre compte a été bloqué pour la raison :reason. Veuillez nous contacter pour plus d\'informations.',
+    'account_blocked_without_reason' => 'Votre compte a été bloqué. Veuillez nous contacter pour plus d\'informations.',
     'account_suspended' => 'Votre compte a été suspendu pour la raison :reason. Veuillez nous contacter pour plus d\'informations.',
     'service_name_updated' => 'Le nom du service a été mis à jour',
     'service_billing_updated' => 'Les informations de facturation ont été mises à jour',

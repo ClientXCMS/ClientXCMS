@@ -106,9 +106,8 @@ class AuthController extends Controller
         if ($customer->isBanned()) {
             $request->recordFailedAttempt();
             event(new Failed('sanctum', $customer, ['email' => $request->email]));
-            $ban = $customer->getBlockedMessage();
             throw ValidationException::withMessages([
-                'email' => [$ban],
+                'email' => [$customer->getCustomerBlockedMessage()],
             ]);
         }
 
