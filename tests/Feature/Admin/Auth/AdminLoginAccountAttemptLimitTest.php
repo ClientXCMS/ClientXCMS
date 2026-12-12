@@ -142,6 +142,50 @@ class AdminLoginAccountAttemptLimitTest extends TestCase
         $this->assertAuthenticated('admin');
     }
 
+    public function test_customer_failures_from_one_address_do_not_block_the_staff_sign_in_from_it(): void
+    {
+        Customer::factory()->create(['email' => $this->admin->email, 'password' => Hash::make('Customer-Passw0rd!')]);
+        for ($i = 1; $i <= 5; $i++) {
+            $this->customerLoginFrom('192.0.2.1', 'Wrong-Passw0rd-'.$i);
+        }
+        $this->flushSession();
+
+        $this->loginFrom('192.0.2.1', self::PASSWORD);
+
+        $this->assertAuthenticated('admin');
+    }
+
+    public function test_staff_failures_from_one_address_do_not_block_the_customer_sign_in_from_it(): void
+    {
+        Customer::factory()->create(['email' => $this->admin->email, 'password' => Hash::make('Customer-Passw0rd!')]);
+        for ($i = 1; $i <= 5; $i++) {
+            $this->loginFrom('192.0.2.1', 'Wrong-Passw0rd-'.$i);
+        }
+        $this->flushSession();
+
+        $this->customerLoginFrom('192.0.2.1', 'Customer-Passw0rd!');
+
+        $this->assertAuthenticated('web');
+    }
+
+    public function test_a_staff_sign_in_keeps_the_customer_failures_of_the_same_address(): void
+    {
+        $this->freezeTime();
+        Customer::factory()->create(['email' => $this->admin->email, 'password' => Hash::make('Customer-Passw0rd!')]);
+        for ($i = 1; $i <= 4; $i++) {
+            $this->customerLoginFrom('192.0.2.1', 'Wrong-Passw0rd-'.$i);
+        }
+        $this->loginFrom('192.0.2.1', self::PASSWORD);
+        $this->assertAuthenticated('admin');
+        $this->customerLoginFrom('192.0.2.1', 'Wrong-Passw0rd-5');
+        $this->flushSession();
+
+        $this->customerLoginFrom('192.0.2.1', 'Customer-Passw0rd!');
+
+        $this->assertGuest('web');
+        $this->assertSame(trans('auth.throttle', ['seconds' => 60, 'minutes' => 1]), $this->errorMessage());
+    }
+
     public function test_a_wrong_staff_password_dispatches_one_failed_event(): void
     {
         Event::fake([Failed::class]);
@@ -182,5 +226,11 @@ class AdminLoginAccountAttemptLimitTest extends TestCase
     {
         return $this->withServerVariables(['REMOTE_ADDR' => $ip])
             ->post('/'.admin_prefix().'/login', ['email' => $email ?? $this->admin->email, 'password' => $password]);
+    }
+
+    private function customerLoginFrom(string $ip, string $password)
+    {
+        return $this->withServerVariables(['REMOTE_ADDR' => $ip])
+            ->post('/login', ['email' => $this->admin->email, 'password' => $password]);
     }
 }

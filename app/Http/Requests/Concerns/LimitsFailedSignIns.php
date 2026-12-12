@@ -97,7 +97,7 @@ trait LimitsFailedSignIns
      */
     public function throttleKey(): string
     {
-        return Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
+        return static::accountThrottlePrefix().'-ip|'.Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
     }
 
     // Whatever the IP, so rotating addresses does not reset an account's budget.
