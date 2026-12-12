@@ -764,6 +764,7 @@ return [
           'register_toslink_help' => 'Si renseigné, une case à cocher obligatoire avec ce lien s\'affiche sur le formulaire d\'inscription.',
           'allow_registration' => 'Autoriser l\'inscription',
           'allow_api_registration' => 'Autoriser l\'inscription par l\'API client',
+          'allow_api_registration_help' => 'Sans effet tant que l\'API client est désactivée dans les réglages de l\'API.',
           'allow_reset_password' => 'Autoriser la réinitialisation du mot de passe',
           'allow_plus_in_email' => 'Autoriser le signe "+" dans les emails',
           'force_login_client' => 'Forcer la connexion pour accéder à l\'espace client',

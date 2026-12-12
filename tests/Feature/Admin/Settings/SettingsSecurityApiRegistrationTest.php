@@ -44,6 +44,21 @@ class SettingsSecurityApiRegistrationTest extends TestCase
             ->assertSee('name="allow_api_registration"', false);
     }
 
+    public function test_the_api_sign_up_setting_says_it_needs_the_client_api(): void
+    {
+        $page = $this->performAdminAction('get', route('admin.settings.show', ['card' => 'security', 'uuid' => 'security']))
+            ->assertOk()
+            ->assertSee(__('admin.settings.core.security.fields.allow_api_registration_help'))
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/<input[^>]*name="allow_api_registration"[^>]*aria-describedby="([^"]+)"/', $page);
+        preg_match('/<input[^>]*name="allow_api_registration"[^>]*aria-describedby="([^"]+)"/', $page, $match);
+        $this->assertStringContainsString('id="'.$match[1].'"', $page);
+        $this->assertMatchesRegularExpression('/<input[^>]*name="force_login_client"[^>]*>/', $page);
+        preg_match('/<input[^>]*name="force_login_client"[^>]*>/', $page, $withoutHelp);
+        $this->assertStringNotContainsString('aria-describedby', $withoutHelp[0]);
+    }
+
     public function test_security_settings_save_an_opened_api_sign_up(): void
     {
         $this->saveSecurity(['allow_api_registration' => 'true'])->assertSessionHasNoErrors();

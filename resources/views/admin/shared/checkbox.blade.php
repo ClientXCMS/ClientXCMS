@@ -38,9 +38,16 @@
     <div class="flex">
         <input type="checkbox" value="{{ $value ?? 'true' }}"
                class="shrink-0 mt-0.5 border-gray-500 rounded text-blue-600 focus:ring-blue-500 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-gray-400 dark:checked:bg-blue-500 dark:checked:border-blue-500 dark:focus:ring-offset-gray-800"
-               id="{{ $__checkboxId }}" name="{{ $name }}" {{ $checked ?? false ? 'checked' : '' }} @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach >
-        @if ($label)
-        <label for="{{ $__checkboxId }}" class="text-sm text-gray-500 ms-3 dark:text-gray-400">{{ $label }}</label>
+               id="{{ $__checkboxId }}" name="{{ $name }}" @isset($help) aria-describedby="{{ $__checkboxId }}-help" @endisset {{ $checked ?? false ? 'checked' : '' }} @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach >
+        @if ($label || isset($help))
+        <div class="ms-3">
+            @if ($label)
+            <label for="{{ $__checkboxId }}" class="text-sm text-gray-500 dark:text-gray-400">{{ $label }}</label>
+            @endif
+            @isset($help)
+            <p id="{{ $__checkboxId }}-help" class="text-sm text-gray-500 dark:text-gray-400">{{ $help }}</p>
+            @endisset
+        </div>
         @endif
         @if ($errors->has($name))
             <div class="invalid-feedback">{{ $errors->first($name) }}</div>

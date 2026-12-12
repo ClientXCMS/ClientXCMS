@@ -262,6 +262,7 @@
                 'label' => __('admin.settings.core.security.fields.allow_api_registration'),
                 'name' => 'allow_api_registration',
                 'checked' => setting('allow_api_registration'),
+                'help' => __('admin.settings.core.security.fields.allow_api_registration_help'),
             ])
             @include('admin/shared/checkbox', [
                 'label' => __('admin.settings.core.security.fields.force_login_client'),
