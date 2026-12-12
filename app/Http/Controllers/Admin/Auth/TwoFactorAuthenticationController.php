@@ -22,6 +22,7 @@ namespace App\Http\Controllers\Admin\Auth;
 use App\Models\Admin\Admin;
 use App\Rules\Valid2FACodeInput;
 use App\Services\Auth\MfaConfig;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -144,6 +145,8 @@ class TwoFactorAuthenticationController
     private function handleDeviceStep(Request $request, $user, string $code, bool $emailWillFollow): RedirectResponse
     {
         if (! $user->verifyDeviceFactor($code)) {
+            event(new Failed('admin', $user, []));
+
             return redirect()->route('admin.auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 
@@ -159,6 +162,8 @@ class TwoFactorAuthenticationController
     private function handleEmailStep(Request $request, $user, string $code): RedirectResponse
     {
         if (! $user->isValidEmailTwoFactorCode(str_replace(' ', '', $code))) {
+            event(new Failed('admin', $user, []));
+
             return redirect()->route('admin.auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 

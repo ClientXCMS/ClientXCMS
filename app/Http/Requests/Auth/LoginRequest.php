@@ -20,7 +20,6 @@
 namespace App\Http\Requests\Auth;
 
 use App\Http\Requests\Concerns\LimitsFailedSignIns;
-use Illuminate\Auth\Events\Failed;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -59,11 +58,8 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
         if (! Auth::guard('web')->attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+            // The guard has already dispatched the Failed event that writes the log line.
             $this->recordFailedAttempt();
-            $customer = \App\Models\Account\Customer::where('email', $this->input('email'))->first();
-            if ($customer) {
-                event(new Failed('web', $customer, ['email' => $this->input('email')]));
-            }
             throw ValidationException::withMessages([
                 'email' => __('auth.failed'),
             ]);
