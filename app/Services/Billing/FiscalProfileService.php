@@ -5,10 +5,12 @@ namespace App\Services\Billing;
 use App\Helpers\Countries;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
+use App\Services\Store\TaxesService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class FiscalProfileService
 {
@@ -20,8 +22,14 @@ class FiscalProfileService
 
     public const ROUTING_B2G = 'b2g';
 
-    public function update(Customer $customer, array $input): Customer
+    /**
+     * Only staff may choose the company country; for a customer it comes from the VAT number VIES confirmed.
+     */
+    public function update(Customer $customer, array $input, bool $byStaff = false): Customer
     {
+        if (! $byStaff) {
+            unset($input['company_country']);
+        }
         $legalName = array_key_exists('legal_name', $input)
             ? $input['legal_name']
             : ($input['company_name'] ?? $customer->legal_name ?? $customer->company_name);
@@ -41,6 +49,7 @@ class FiscalProfileService
             'siret' => $customer->siret,
             'vat_number' => $customer->vat_number,
             'tax_registration_number' => $customer->tax_registration_number,
+            'company_country' => $customer->company_country,
             'rna_number' => $customer->rna_number,
             'address' => $customer->address,
             'address2' => $customer->address2,
@@ -68,6 +77,7 @@ class FiscalProfileService
             'siret' => ['nullable', 'regex:/^\d{14}$/'],
             'vat_number' => ['nullable', Rule::requiredIf(fn () => ($input['customer_type'] ?? null) === Customer::TYPE_ASSOCIATION && ($input['tax_subject_status'] ?? null) === Customer::TAX_STATUS_VAT_LIABLE), 'string', 'max:32', 'regex:/^[A-Za-z0-9. -]+$/'],
             'tax_registration_number' => ['nullable', Rule::requiredIf(fn () => $this->requiresForeignTaxIdentifier($input, $country)), 'string', 'max:64', 'regex:/^[A-Za-z0-9. _-]+$/'],
+            'company_country' => ['nullable', 'string', Rule::in(array_keys(Countries::names()))],
             'rna_number' => ['nullable', 'regex:/^W\d{9}$/i'],
             'address' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
             'address2' => ['nullable', 'string', 'max:250', 'regex:/^[^<>]*$/'],
@@ -87,6 +97,7 @@ class FiscalProfileService
                 'siret' => null,
                 'vat_number' => null,
                 'tax_registration_number' => null,
+                'company_country' => null,
                 'rna_number' => null,
                 'is_public_entity' => false,
                 'chorus_service_code' => null,
@@ -98,18 +109,62 @@ class FiscalProfileService
         } elseif ($data['tax_subject_status'] === Customer::TAX_STATUS_NON_TAXABLE) {
             $data['vat_number'] = null;
         }
+        $validator = app(VatNumberValidator::class);
+        $vatNumberChanged = $validator->normalize($data['vat_number'] ?? null) !== $validator->normalize($customer->vat_number);
+        [$vatNumberValidatedAt, $viesCountry] = $this->confirmVatNumber($customer, $data['vat_number'] ?? null, $vatNumberChanged);
+        if ($data['customer_type'] !== Customer::TYPE_INDIVIDUAL) {
+            if (! $byStaff) {
+                // A new number replaces the country; an unchanged one keeps it, staff override included.
+                $data['company_country'] = $vatNumberChanged ? $viesCountry : ($customer->company_country ?: $viesCountry);
+            } elseif (blank($data['company_country'] ?? null)) {
+                $data['company_country'] = $viesCountry;
+            }
+        }
         if ($data['customer_type'] !== Customer::TYPE_INDIVIDUAL && $country !== 'FR') {
             $data['siren'] = null;
             $data['siret'] = null;
         }
 
-        DB::transaction(function () use ($customer, $data) {
+        DB::transaction(function () use ($customer, $data, $vatNumberValidatedAt) {
             $customer->fill($data + ['company_name' => $data['legal_name'] ?? null]);
+            $customer->vat_number_validated_at = $vatNumberValidatedAt;
             $customer->fiscal_profile_completed = $this->isComplete($customer);
             $customer->save();
         });
 
         return $customer->refresh();
+    }
+
+    /**
+     * When VIES confirmed the number and the country it is registered in, or [null, null] when unconfirmed.
+     * A new number VIES rejects is refused; an outage or a disabled check accepts it unconfirmed so the customer is never blocked.
+     *
+     * @return array{0: ?\DateTimeInterface, 1: ?string}
+     */
+    private function confirmVatNumber(Customer $customer, ?string $vatNumber, bool $changed): array
+    {
+        if (blank($vatNumber)) {
+            return [null, null];
+        }
+        $validator = app(VatNumberValidator::class);
+        if (! $changed && $customer->vat_number_validated_at !== null) {
+            // VIES returns the number's own prefix as its country, so a confirmed number still gives it.
+            return [$customer->vat_number_validated_at, VatNumberValidator::isoCountry(substr($validator->normalize($vatNumber), 0, 2))];
+        }
+        if (! VatNumberValidator::isEnabled() || ! $validator->supports($vatNumber)) {
+            return [null, null];
+        }
+
+        $result = $validator->check($vatNumber);
+        if ($result->isValid()) {
+            return [now(), $result->country];
+        }
+        // An unchanged number saved before this check is left as is rather than blocking the profile.
+        if ($result->status === VatNumberValidator::INVALID && $changed) {
+            throw ValidationException::withMessages(['vat_number' => __('einvoicing.profile.vat_number_invalid')]);
+        }
+
+        return [null, null];
     }
 
     public function isComplete(Customer $customer): bool
@@ -225,7 +280,7 @@ class FiscalProfileService
             ],
             'delivery' => null,
             'tax' => [
-                'country' => $customer->country,
+                'country' => TaxesService::resolveVatCountry($customer),
                 'operation_category' => setting('billing_operation_category', 'services'),
                 'vat_on_debits' => filter_var(setting('billing_vat_on_debits', false), FILTER_VALIDATE_BOOL),
                 'electronic_routing' => $this->electronicRouting($customer),

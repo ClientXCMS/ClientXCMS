@@ -236,7 +236,7 @@ class CustomerController extends AbstractCrudController
     {
         $this->checkPermission('update', $customer);
         try {
-            $service->update($customer, $request->all());
+            $service->update($customer, $request->all(), byStaff: true);
         } catch (ValidationException $exception) {
             return redirect()->route('admin.customers.show', ['customer' => $customer, 'tab' => 'einvoicing'])
                 ->withErrors($exception->errors())

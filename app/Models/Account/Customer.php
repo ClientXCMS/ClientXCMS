@@ -135,6 +135,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer withoutTrashed()
  *
  * @property string|null $company_name
+ * @property string|null $company_country
+ * @property \Illuminate\Support\Carbon|null $vat_number_validated_at
  * @property string|null $billing_details
  * @property int $gdpr_compliment
  *
@@ -311,6 +313,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         'siret',
         'vat_number',
         'tax_registration_number',
+        'company_country',
         'rna_number',
         'avatar_path',
         'gdpr_compliment',
@@ -321,6 +324,17 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
     protected static function booted(): void
     {
         static::saving(function (self $customer) {
+            // A VIES confirmation, and the company country it gave, only hold for the number it was given for.
+            if ($customer->isDirty('vat_number') && $customer->getOriginal('vat_number_validated_at') !== null
+                && ! $customer->isDirty('vat_number_validated_at')) {
+                $vatNumbers = app(\App\Services\Billing\VatNumberValidator::class);
+                if ($vatNumbers->normalize($customer->vat_number) !== $vatNumbers->normalize($customer->getOriginal('vat_number'))) {
+                    $customer->vat_number_validated_at = null;
+                    if (! $customer->isDirty('company_country')) {
+                        $customer->company_country = null;
+                    }
+                }
+            }
             $legalNameChanged = $customer->isDirty('legal_name');
             $companyNameChanged = $customer->isDirty('company_name');
 
@@ -373,6 +387,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
     protected $casts = [
         'fiscal_profile_completed' => 'boolean',
         'is_public_entity' => 'boolean',
+        'vat_number_validated_at' => 'datetime',
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'last_login' => 'datetime',
@@ -732,6 +747,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
             'siret' => $this->siret,
             'vat_number' => $this->vat_number,
             'tax_registration_number' => $this->tax_registration_number,
+            'company_country' => $this->company_country,
             'rna_number' => $this->rna_number,
             'tax_subject_status' => $this->tax_subject_status,
         ];

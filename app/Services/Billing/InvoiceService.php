@@ -145,9 +145,9 @@ class InvoiceService
             }
             $price = $product->getPriceByCurrency($invoice->currency, $item->billing());
             $item->unit_price_ht = $price->recurringPayment() + $price->onetimePayment();
-            $item->unit_price_ttc = TaxesService::getVatPrice($item->unit_price_ht);
+            $item->unit_price_ttc = TaxesService::getPriceWithVat($item->unit_price_ht, null, $invoice->customer);
             $item->unit_setup_ht = $price->setup();
-            $item->unit_setup_ttc = TaxesService::getVatPrice($item->unit_setup_ht);
+            $item->unit_setup_ttc = TaxesService::getPriceWithVat($item->unit_setup_ht, null, $invoice->customer);
         } else {
             $trial_ends_at = null;
         }
@@ -398,7 +398,7 @@ class InvoiceService
             'name' => $service->getInvoiceName($billing ?? $service->billing),
             'description' => $description.($service->description != null ? ' | '.$service->description : ''),
             'quantity' => 1,
-            'unit_price_ttc' => TaxesService::getPriceWithVat($price),
+            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoice->customer),
             'unit_price_ht' => $price,
             'unit_setup_ttc' => 0,
             'unit_setup_ht' => 0,
@@ -469,9 +469,9 @@ class InvoiceService
                 'description' => $item->product ? $item->product->formattedDescription() : 'Created from basket item',
                 'quantity' => $item->quantity,
                 'unit_price_ht' => $price_ht,
-                'unit_price_ttc' => TaxesService::getPriceWithVat($price_ht),
+                'unit_price_ttc' => TaxesService::getPriceWithVat($price_ht, null, $invoice->customer),
                 'unit_setup_ht' => $setup_ht,
-                'unit_setup_ttc' => TaxesService::getPriceWithVat($setup_ht),
+                'unit_setup_ttc' => TaxesService::getPriceWithVat($setup_ht, null, $invoice->customer),
                 'total' => $item->total(),
                 'tax' => $item->tax(),
                 'type' => $item->product->productType()->type(),
@@ -509,9 +509,9 @@ class InvoiceService
             'description' => $option->getBillingDescription(),
             'quantity' => $option->quantity(),
             'unit_price_ht' => $price,
-            'unit_price_ttc' => TaxesService::getPriceWithVat($price),
+            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoiceItem->invoice->customer),
             'unit_setup_ht' => $setup,
-            'unit_setup_ttc' => TaxesService::getPriceWithVat($setup),
+            'unit_setup_ttc' => TaxesService::getPriceWithVat($setup, null, $invoiceItem->invoice->customer),
             'total' => $option->total($currency, $billing),
             'tax' => $option->tax($currency, $billing),
             'type' => $type,
