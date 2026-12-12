@@ -24,7 +24,7 @@
     $step = $factorStep ?? 'totp';
     $isTwoStep = ($requiresEmailAfter ?? false) || ($requiresTotpBefore ?? false);
     $isTotpStep = $step === 'totp';
-    $trustDays = (int) setting('trust_device_days', 30);
+    $trustDays = \App\Services\Auth\MfaConfig::trustedDeviceLifetimeDays();
 @endphp
 <div class="p-4 sm:p-7">
     <header class="text-center">
