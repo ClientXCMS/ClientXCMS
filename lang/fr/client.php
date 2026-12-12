@@ -412,6 +412,8 @@ return [
     'account_blocked' => 'Votre compte a été bloqué pour la raison :reason. Veuillez nous contacter pour plus d\'informations.',
     'account_blocked_without_reason' => 'Votre compte a été bloqué. Veuillez nous contacter pour plus d\'informations.',
     'account_suspended' => 'Votre compte a été suspendu pour la raison :reason. Veuillez nous contacter pour plus d\'informations.',
+    'account_suspended_without_reason' => 'Votre compte a été suspendu. Veuillez nous contacter pour plus d\'informations.',
+    'reason_not_specified' => 'non précisée',
     'service_name_updated' => 'Le nom du service a été mis à jour',
     'service_billing_updated' => 'Les informations de facturation ont été mises à jour',
     'email_must_be_verified' => 'Votre adresse email doit être vérifiée pour accéder à cette page',

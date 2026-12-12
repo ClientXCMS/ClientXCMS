@@ -69,9 +69,9 @@ class BannedMiddleware
             }
             if ($user->isSuspended()) {
                 if (! self::allowsSuspendedAccess($request->route()->getName())) {
-                    return redirect()->route('front.support.index')->with('warning', __('client.alerts.account_suspended', ['reason' => $user->getMetadata('suspended_reason')]));
+                    return redirect()->route('front.support.index')->with('warning', $user->getCustomerSuspendedMessage());
                 }
-                session()->flash('warning', __('client.alerts.account_suspended', ['reason' => $user->getMetadata('suspended_reason')]));
+                session()->flash('warning', $user->getCustomerSuspendedMessage());
             }
         }
 

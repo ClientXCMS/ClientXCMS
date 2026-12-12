@@ -19,9 +19,11 @@
 
 namespace App\Notifications;
 
+use App\Models\Account\Customer;
 use App\Models\Admin\EmailTemplate;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Str;
 
 class CustomerBlockMail extends Notification implements \Illuminate\Contracts\Queue\ShouldQueue
 {
@@ -46,7 +48,7 @@ class CustomerBlockMail extends Notification implements \Illuminate\Contracts\Qu
     {
         $button = str_contains($this->template, '_un') ? route('front.client.index') : route('front.support.create');
         $context = [
-            'reason' => $this->reason,
+            'reason' => Customer::reasonOrNotSpecified($this->reason, Str::before((string) $notifiable->getLocale(), '_')),
             'customer' => $notifiable,
         ];
 

@@ -138,15 +138,28 @@ trait CanBlocked
         return filled($reason) ? __('client.alerts.account_blocked', ['reason' => $reason]) : __('client.alerts.account_blocked_without_reason');
     }
 
+    public function getCustomerSuspendedMessage(): string
+    {
+        $reason = $this->getMetadata('suspended_reason');
+
+        return filled($reason) ? __('client.alerts.account_suspended', ['reason' => $reason]) : __('client.alerts.account_suspended_without_reason');
+    }
+
     public function getBlockedMessage()
     {
         if ($this->isBanned()) {
-            return __('admin.customers.show.is_banned', ['reason' => $this->getMetadata('banned_reason'), 'username' => $this->getMetadata('banned_by'), 'date' => $this->getMetadata('banned_at')]);
+            return __('admin.customers.show.is_banned', ['reason' => self::reasonOrNotSpecified($this->getMetadata('banned_reason')), 'username' => $this->getMetadata('banned_by'), 'date' => $this->getMetadata('banned_at')]);
         }
         if ($this->isSuspended()) {
-            return __('admin.customers.show.is_suspended', ['reason' => $this->getMetadata('suspended_reason'), 'username' => $this->getMetadata('suspended_by'), 'date' => $this->getMetadata('suspended_at')]);
+            return __('admin.customers.show.is_suspended', ['reason' => self::reasonOrNotSpecified($this->getMetadata('suspended_reason')), 'username' => $this->getMetadata('suspended_by'), 'date' => $this->getMetadata('suspended_at')]);
         }
 
         return null;
+    }
+
+    // A block without a reason stays empty in storage, so each reader words it in its own locale.
+    public static function reasonOrNotSpecified(?string $reason, ?string $locale = null): string
+    {
+        return filled($reason) ? $reason : __('client.alerts.reason_not_specified', [], $locale);
     }
 }

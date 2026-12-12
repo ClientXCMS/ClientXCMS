@@ -374,13 +374,13 @@ class CustomerController extends AbstractCrudController
         $this->checkPermission('update', $customer);
         switch ($action) {
             case 'suspend':
-                $customer->suspend($request->reason ?? 'No reason provided', $request->force ?? false, $request->notify ?? false);
+                $customer->suspend($request->string('reason')->toString(), $request->force ?? false, $request->notify ?? false);
                 break;
             case 'reactivate':
                 $customer->reactivate($request->notify ?? false);
                 break;
             case 'ban':
-                $customer->ban($request->reason ?? 'No reason provided', $request->force ?? false, $request->notify ?? false);
+                $customer->ban($request->string('reason')->toString(), $request->force ?? false, $request->notify ?? false);
                 break;
             case 'disable2FA':
                 $customer->twoFactorDisable();
