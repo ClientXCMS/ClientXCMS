@@ -149,14 +149,15 @@ class RegistrationConfirmationTest extends TestCase
         $this->assertSame(1, Customer::where('email', 'new@example.com')->count());
     }
 
-    public function test_phone_already_used_by_an_account_is_left_out_of_the_new_one(): void
+    public function test_phone_already_used_by_an_account_is_kept_on_the_new_one(): void
     {
         $this->post('/register', ['phone' => '0698765432'] + $this->registration('new@example.com'));
         Customer::factory()->create(['phone' => '+33 6 98 76 54 32']);
 
         $this->confirmRegistration('new@example.com')
-            ->assertSessionHas('warning', __('auth.register.confirm_phone_dropped'));
-        $this->assertNull(Customer::where('email', 'new@example.com')->value('phone'));
+            ->assertSessionHas('success', __('auth.register.confirm_done'))
+            ->assertSessionMissing('warning');
+        $this->assertNotNull(Customer::where('email', 'new@example.com')->value('phone'));
     }
 
     public function test_pending_sign_up_keeps_its_data_encrypted_and_the_password_hashed(): void

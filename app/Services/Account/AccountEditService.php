@@ -51,7 +51,7 @@ class AccountEditService
             'address' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'address2' => ['nullable', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'city' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
-            'phone' => ['nullable', 'max:30', $phoneRule, Rule::unique('customers', 'phone')->ignore($except)],
+            'phone' => ['nullable', 'max:30', $phoneRule],
             'zipcode' => ['required', 'string', 'max:255', new ZipCode($country)],
             'region' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'country' => ['required', 'string', 'max:255', Rule::in(array_keys(Countries::names()))],
@@ -84,7 +84,7 @@ class AccountEditService
         return $rules;
     }
 
-    // Uniqueness is left to the confirmation link (RegistrationService), so the sign-up answer never tells whether an email or phone has an account.
+    // Uniqueness is left to the confirmation link (RegistrationService), so the sign-up answer never tells whether an email has an account.
     public static function registrationValidator(array $data, array $rules): \Illuminate\Validation\Validator
     {
         return Validator::make($data, array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => ! $rule instanceof Unique) : $fieldRules, $rules));

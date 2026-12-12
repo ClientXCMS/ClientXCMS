@@ -63,7 +63,6 @@ return [
     'confirm_done' => 'Votre adresse est confirmée et votre compte est créé. Vous pouvez vous connecter.',
     'confirm_already' => 'Cette inscription est déjà confirmée. Vous pouvez vous connecter.',
     'confirm_email_taken' => 'Un compte existe déjà avec cette adresse. Connectez-vous, ou utilisez « Mot de passe oublié » sur la page de connexion.',
-    'confirm_phone_dropped' => 'Votre compte est créé, mais le numéro de téléphone indiqué n\'a pas pu y être enregistré : ajoutez-en un depuis votre profil.',
   ],
   'forgot' => [
     'btn' => 'Envoyer le lien de réinitialisation',

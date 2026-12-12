@@ -34,7 +34,6 @@ final class RegistrationConfirmation
     public function __construct(
         public readonly string $status,
         public readonly ?Customer $customer = null,
-        public readonly bool $phoneDropped = false,
         public readonly ?string $redirect = null,
     ) {}
 }

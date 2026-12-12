@@ -99,9 +99,7 @@ class RegisteredUserController extends Controller
         $login = redirect()->route('login', array_filter(['redirect' => $confirmation->redirect]));
 
         return match ($confirmation->status) {
-            RegistrationConfirmation::CREATED => $confirmation->phoneDropped
-                ? $login->with('warning', __('auth.register.confirm_phone_dropped'))
-                : $login->with('success', __('auth.register.confirm_done')),
+            RegistrationConfirmation::CREATED => $login->with('success', __('auth.register.confirm_done')),
             RegistrationConfirmation::ALREADY_CONFIRMED => $login->with('success', __('auth.register.confirm_already')),
             RegistrationConfirmation::EMAIL_TAKEN => $login->with('error', __('auth.register.confirm_email_taken')),
             default => redirect()->route('register')->with('error', __('auth.register.confirm_invalid')),

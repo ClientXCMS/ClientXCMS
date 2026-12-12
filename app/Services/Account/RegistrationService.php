@@ -81,14 +81,12 @@ class RegistrationService
         return $result;
     }
 
-    // The unique index on customers.email settles an address taken since the link was sent; the phone has no index and is checked here.
+    // The unique index on customers.email settles an address taken since the link was sent.
     private function createCustomer(array $data): RegistrationConfirmation
     {
-        $phoneDropped = AccountEditService::uniquenessValidator($data, ['phone' => AccountEditService::rules((string) ($data['country'] ?? ''))['phone']])->fails();
-
         try {
             $customer = Customer::create(array_intersect_key($data, array_flip(self::CUSTOMER_FIELDS)) + [
-                'phone' => $phoneDropped ? null : ($data['phone'] ?? null),
+                'phone' => $data['phone'] ?? null,
                 'password' => $data['password'],
             ]);
         } catch (UniqueConstraintViolationException) {
@@ -104,7 +102,7 @@ class RegistrationService
             }
         }
 
-        return new RegistrationConfirmation(RegistrationConfirmation::CREATED, $customer, $phoneDropped, $data['redirect'] ?? null);
+        return new RegistrationConfirmation(RegistrationConfirmation::CREATED, $customer, $data['redirect'] ?? null);
     }
 
     private function emailIsTaken(string $email): bool
