@@ -23,6 +23,7 @@ use App\Helpers\Countries;
 use App\Rules\PhoneRule;
 use App\Rules\ZipCode;
 use App\Services\Core\LocaleService;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -91,13 +92,22 @@ class AccountEditService
     // Uniqueness is left to the confirmation link (RegistrationService), so the sign-up answer never tells whether an email has an account.
     public static function registrationValidator(array $data, array $rules): \Illuminate\Validation\Validator
     {
-        return Validator::make($data, array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => ! $rule instanceof Unique) : $fieldRules, $rules));
+        return Validator::make($data, array_map(fn ($fieldRules) => array_filter(self::ruleList($fieldRules), fn ($rule) => ! self::isUniqueRule($rule)), $rules));
     }
 
-    // "nullable" keeps an empty phone out of the lookup.
     public static function uniquenessValidator(array $data, array $rules): \Illuminate\Validation\Validator
     {
-        return Validator::make($data, array_map(fn ($fieldRules) => is_array($fieldRules) ? array_filter($fieldRules, fn ($rule) => $rule instanceof Unique || $rule === 'nullable') : [], $rules));
+        return Validator::make($data, array_map(fn ($fieldRules) => array_filter(self::ruleList($fieldRules), fn ($rule) => self::isUniqueRule($rule) || $rule === 'nullable'), $rules));
+    }
+
+    private static function ruleList(mixed $fieldRules): array
+    {
+        return is_string($fieldRules) ? explode('|', $fieldRules) : Arr::wrap($fieldRules);
+    }
+
+    private static function isUniqueRule(mixed $rule): bool
+    {
+        return $rule instanceof Unique || (is_string($rule) && Str::startsWith(Str::lower($rule), 'unique:'));
     }
 
     // Compared in lower case, and the domain is read after the last "@": a quoted local part may contain one.
