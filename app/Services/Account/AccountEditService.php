@@ -43,15 +43,13 @@ class AccountEditService
      */
     public static function rules(string $country, bool $email = false, bool $password = false, ?int $except = null): array
     {
-        $phoneRule = (new PhoneRule)->country(...array_keys(Countries::names()));
-
         $rules = [
             'firstname' => ['required', 'string', 'max:50', self::NO_ANGLE_BRACKETS_RULE],
             'lastname' => ['required', 'string', 'max:50', self::NO_ANGLE_BRACKETS_RULE],
             'address' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'address2' => ['nullable', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'city' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
-            'phone' => ['nullable', 'max:30', $phoneRule],
+            'phone' => self::phoneRules(),
             'zipcode' => ['required', 'string', 'max:255', new ZipCode($country)],
             'region' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'country' => ['required', 'string', 'max:255', Rule::in(array_keys(Countries::names()))],
@@ -82,6 +80,12 @@ class AccountEditService
         }
 
         return $rules;
+    }
+
+    // One phone format for the site, the staff and the APIs.
+    public static function phoneRules(): array
+    {
+        return ['nullable', 'max:30', (new PhoneRule)->country(...array_keys(Countries::names()))];
     }
 
     // Uniqueness is left to the confirmation link (RegistrationService), so the sign-up answer never tells whether an email has an account.
