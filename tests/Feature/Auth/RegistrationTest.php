@@ -186,10 +186,8 @@ class RegistrationTest extends TestCase
         $response->assertSessionHas('error');
     }
 
-    public function test_register_with_auto_confirmation()
+    public function test_register_confirms_the_email_through_the_link()
     {
-        Setting::updateSettings(['auto_confirm_registration' => 'true']);
-
         $response = $this->post('/register', [
             'firstname' => 'Test User',
             'lastname' => 'Test User',
