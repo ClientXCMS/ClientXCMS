@@ -71,6 +71,9 @@ class Metadata extends Model
 
     private const SECRET_FRAGMENTS = ['password', 'token', 'secret', 'key', 'code'];
 
+    // Counters and dates named after a code: no secret in them, so the data export keeps them.
+    private const NOT_SECRET_KEYS = ['2fa_email_code_attempts', '2fa_email_code_expires_at', '2fa_sms_code_expires_at'];
+
     protected $fillable = [
         'model_type',
         'model_id',
@@ -82,7 +85,7 @@ class Metadata extends Model
     {
         $key = strtolower($key);
 
-        return in_array($key, self::CREDENTIAL_KEYS, true) || Str::contains($key, self::SECRET_FRAGMENTS);
+        return ! in_array($key, self::NOT_SECRET_KEYS, true) && (in_array($key, self::CREDENTIAL_KEYS, true) || Str::contains($key, self::SECRET_FRAGMENTS));
     }
 
     public static function isHiddenFromSerialization(string $key): bool

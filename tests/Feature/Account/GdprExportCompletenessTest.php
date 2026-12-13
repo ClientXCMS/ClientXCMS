@@ -98,6 +98,31 @@ class GdprExportCompletenessTest extends TestCase
         $this->assertSame([], array_keys(array_filter($personal, fn ($value) => str_contains($serialized, $value))), 'Internal sign-in state stays hidden from staff');
     }
 
+    public function test_sign_in_code_counters_and_dates_are_exported_and_stay_hidden_from_staff(): void
+    {
+        $state = [
+            '2fa_email_code_attempts' => 'attempts-under-test',
+            '2fa_email_code_expires_at' => 'email-expiry-under-test',
+            '2fa_sms_code_expires_at' => 'sms-expiry-under-test',
+        ];
+        $codes = [
+            '2fa_email_code' => 'email-code-under-test',
+            '2fa_sms_code' => 'sms-code-under-test',
+            '2fa_recovery_codes' => 'recovery-codes-under-test',
+            '2fa_email_code_attempts_token' => 'near-name-under-test',
+        ];
+        foreach ($state + $codes as $key => $value) {
+            $this->customer->attachMetadata($key, $value);
+        }
+
+        $metadata = $this->entry('metadata.json');
+        $serialized = json_encode($this->customer->fresh()->metadata) ?: '';
+
+        $this->assertSame([], array_keys(array_filter($state, fn ($value) => ! str_contains($metadata, $value))), 'Counters and dates go in the archive');
+        $this->assertSame([], array_keys(array_filter($codes, fn ($value) => str_contains($metadata, $value))), 'No code goes in the archive');
+        $this->assertSame([], array_keys(array_filter($state + $codes, fn ($value) => str_contains($serialized, $value))), 'Sign-in state stays hidden from staff');
+    }
+
     public function test_the_passkeys_are_exported_without_their_credential(): void
     {
         $this->customer->passkeys()->create([
