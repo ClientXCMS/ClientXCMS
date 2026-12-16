@@ -1,4 +1,4 @@
-import {HSCollapse} from "preline/preline.js";
+import {HSCollapse} from "preline";
 
 const toggle = document.querySelectorAll('#checkout-form .hs-collapse-toggle');
 const gatewayInputs = document.querySelectorAll('.gateway-input');

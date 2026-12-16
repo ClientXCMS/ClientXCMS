@@ -1127,7 +1127,7 @@ export default {
     },
     plugins: [
         require('kutty'),
-        require('preline/plugin'),
+        require('./resources/tailwind/preline-variants.cjs'),
         require('@tailwindcss/forms'),
     ],
 }

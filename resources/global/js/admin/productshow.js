@@ -1,9 +1,9 @@
-import {HSOverlay} from "preline";
+import {openOverlayFromTrigger} from "../utils/open-overlay.js";
 
 document.addEventListener('DOMContentLoaded', function() {
     setTimeout(function () {
         if (window.location.hash === '#config') {
-            HSOverlay.open(document.querySelector('#btn-config'));
+            openOverlayFromTrigger(document.querySelector('#btn-config'));
         }
     }, 100);
 });

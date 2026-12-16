@@ -1,4 +1,4 @@
-import {HSOverlay} from "preline";
+import {openOverlayFromTrigger} from "../utils/open-overlay.js";
 import "../flatpickr.js";
 
 function getUrlParams() {
@@ -207,7 +207,7 @@ if (massActionSelect) {
             MassActionInput.type = 'hidden';
             console.log('hidden');
         }
-        HSOverlay.open(document.querySelector('#mass_action_btn'));
+        openOverlayFromTrigger(document.querySelector('#mass_action_btn'));
         this.value = 'action';
     });
 }

@@ -1,5 +1,5 @@
 import ClipboardJS from "clipboard";
-import {HSTooltip} from "preline";
+import {HSStaticMethods, HSTooltip} from "preline";
 
 (function() {
     window.addEventListener('load', () => {
@@ -29,7 +29,6 @@ import {HSTooltip} from "preline";
                 const $successText = el.querySelector('.js-clipboard-success-text');
                 const successText = el.dataset.clipboardSuccessText || '';
                 const tooltip = el.closest('.hs-tooltip');
-                const $tooltip = HSTooltip.getInstance(tooltip, true);
                 let oldSuccessText;
 
                 if ($successText) {
@@ -40,13 +39,12 @@ import {HSTooltip} from "preline";
                     $default.style.display = 'none'
                     $success.style.display = 'block'
                 }
+                // Floating UI keeps a shown tooltip positioned, so no manual update is needed.
                 if (tooltip && isToggleTooltip) HSTooltip.show(tooltip);
-                if (tooltip && !isToggleTooltip) $tooltip.element.popperInstance.update();
 
                 setTimeout(function () {
                     if ($successText && oldSuccessText) $successText.textContent = oldSuccessText;
                     if (tooltip && isToggleTooltip) HSTooltip.hide(tooltip);
-                    if (tooltip && !isToggleTooltip) $tooltip.element.popperInstance.update();
                     if ($default && $success) {
                         $success.style.display = '';
                         $default.style.display = '';
