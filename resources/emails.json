@@ -173,17 +173,17 @@
         "fr_FR": {
             "subject": "Votre service a été suspendu",
             "button": "Voir le service",
-            "body": "Votre service {{ service.name }} a été suspendu. @if($reason != null) Pour le motif suivant : {{ reason }}@else Veuillez contacter le support pour plus d'informations. @endif"
+            "body": "Votre service {{ service.name }} a été suspendu. {{#reason}} Pour le motif suivant : {{ reason }}{{/reason}}{{^reason}} Veuillez contacter le support pour plus d'informations. {{/reason}}"
         },
         "en_GB": {
             "subject": "Your service has been suspended",
             "button": "View service",
-            "body": "Your service {{ service.name }} has been suspended. @if($reason != null) For the following reason : {{ reason }}@else Please contact support for more information. @endif"
+            "body": "Your service {{ service.name }} has been suspended. {{#reason}} For the following reason : {{ reason }}{{/reason}}{{^reason}} Please contact support for more information. {{/reason}}"
         },
         "es_ES": {
             "subject": "Su servicio ha sido suspendido",
             "button": "Ver servicio",
-            "body": "Su servicio {{ service.name }} ha sido suspendido. @if($reason != null) Por la siguiente razón : {{ reason }}@else Por favor, póngase en contacto con el soporte para obtener más información. @endif"
+            "body": "Su servicio {{ service.name }} ha sido suspendido. {{#reason}} Por la siguiente razón : {{ reason }}{{/reason}}{{^reason}} Por favor, póngase en contacto con el soporte para obtener más información. {{/reason}}"
         }
     },
     "invoice_created": {

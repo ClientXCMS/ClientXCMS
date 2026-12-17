@@ -299,7 +299,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                         ->from('customer_account_accesses')
                         ->whereColumn('customer_account_accesses.owner_customer_id', 'invoices.customer_id')
                         ->where('customer_account_accesses.sub_customer_id', $customer->id)
-                        ->whereJsonContains('customer_account_accesses.permissions', $permission);
+                        ->whereJsonContains('customer_account_accesses.permissions', $permission)
+                        ->tap(fn ($accesses) => \App\Models\Account\CustomerAccountAccess::whereOwnerNotBlocked($accesses));
                 });
         });
     }
@@ -549,8 +550,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             'type' => 'custom_item',
             'related_id' => $id,
             'data' => [],
-            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc']),
-            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc']),
+            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
+            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
         ]);
     }
 
@@ -568,7 +569,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $subtotal += $item->price() - $item->discountTotal();
             $setupfees += $item->unit_setup_ht * $item->quantity;
         }
-        $vat = TaxesService::getTaxAmount($subtotal, tax_percent());
+        $vat = TaxesService::getTaxAmount($subtotal, TaxesService::getVatPercent(null, $this->customer));
         // An instalment is money already paid, so it comes off the tax-inclusive amount: taking it off the subtotal used to drop the tax owed on it.
         $this->total = $subtotal + $vat - $this->balance;
         $this->subtotal = $subtotal;
@@ -645,7 +646,10 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addBalance(float $amount): bool
     {
-        if ($amount <= 0 || ! $this->canPay()) {
+        // Work in whole cents: invoices.balance is stored with 2 decimals, so a sub-cent amount would be
+        // debited from the customer as is but credited to the invoice rounded up.
+        $amount = round($amount, 2);
+        if ($amount < 0.01 || ! $this->canPay()) {
             return false;
         }
         // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
@@ -663,7 +667,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return true;
         }
 
-        $this->balance += $amount;
+        $this->balance = round((float) $this->balance + $amount, 2);
         $this->save();
         $this->recalculate();
 

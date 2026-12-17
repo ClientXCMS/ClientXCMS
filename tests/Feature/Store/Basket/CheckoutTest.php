@@ -221,7 +221,7 @@ class CheckoutTest extends TestCase
         $this->assertEquals(10, $invoice->subtotal);
         $this->assertEquals(2, $invoice->tax);
         $this->assertEquals(0, $invoice->setupfees);
-        $this->assertEquals('eur', $invoice->currency);
+        $this->assertEquals('USD', $invoice->currency);
         $this->assertEquals('pending', $invoice->status);
         $item = $invoice->items->first();
         $this->assertEquals($name, $item->name);
@@ -248,6 +248,8 @@ class CheckoutTest extends TestCase
             'product_id' => $this->createProductModel()->id,
             'quantity' => 1,
             'billing' => 'monthly',
+            // createProductModel() prices the product in USD only; a row in another currency is now dropped.
+            'currency' => 'USD',
         ]);
         if ($customer) {
             $customer->attachMetadata('basket_uuid', $basket->uuid);

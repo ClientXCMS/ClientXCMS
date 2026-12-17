@@ -64,6 +64,7 @@ class Kernel extends HttpKernel
             \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
             \Illuminate\Session\Middleware\StartSession::class,
             TrustProxiesMiddleware::class,
+            \App\Http\Middleware\AuthenticateGuardSessions::class,
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
             \App\Http\Middleware\VerifyCsrfToken::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
@@ -76,8 +77,11 @@ class Kernel extends HttpKernel
             RecaptchaMiddleware::class,
         ],
         'api' => [
+            // Must stay first: a disabled API scope stops here, before any other middleware runs.
+            \App\Http\Middleware\EnsureApiEnabled::class,
             TrustProxiesMiddleware::class,
             \Illuminate\Session\Middleware\StartSession::class,
+            \App\Http\Middleware\AuthenticateGuardSessions::class,
             \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
             ApiJsonMiddleware::class,
             \Illuminate\Routing\Middleware\ThrottleRequests::class.':api',

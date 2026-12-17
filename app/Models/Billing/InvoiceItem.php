@@ -28,10 +28,12 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use Database\Factories\Core\InvoiceItemFactory;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
 
 /**
@@ -172,6 +174,59 @@ class InvoiceItem extends Model
         'related_id' => 'integer',
         'type' => 'string',
     ];
+
+    /**
+     * Item data keys holding a third party credential (domain transfer EPP code): kept
+     * encrypted at rest and never serialised (API, exports).
+     */
+    public const SECRET_DATA_KEYS = ['auth_code', 'auth_code_encrypted'];
+
+    /**
+     * Encrypt the transfer auth code of basket data before it is stored on the item.
+     */
+    public static function protectData(mixed $data): mixed
+    {
+        if (! is_array($data) || ! array_key_exists('auth_code', $data)) {
+            return $data;
+        }
+        if (is_string($data['auth_code']) && $data['auth_code'] !== '') {
+            $data['auth_code_encrypted'] = Crypt::encryptString($data['auth_code']);
+        }
+        unset($data['auth_code']);
+
+        return $data;
+    }
+
+    /**
+     * Item data as the provisioning (service data, registrar transfer) expects it,
+     * with the auth code in clear.
+     */
+    public static function revealData(mixed $data): mixed
+    {
+        if (! is_array($data) || ! array_key_exists('auth_code_encrypted', $data)) {
+            return $data;
+        }
+        try {
+            $data['auth_code'] = Crypt::decryptString($data['auth_code_encrypted']);
+        } catch (DecryptException) {
+            $data['auth_code'] = null;
+        }
+        unset($data['auth_code_encrypted']);
+
+        return $data;
+    }
+
+    public function toArray()
+    {
+        $array = parent::toArray();
+        if (isset($array['data']) && is_array($array['data'])) {
+            foreach (self::SECRET_DATA_KEYS as $key) {
+                unset($array['data'][$key]);
+            }
+        }
+
+        return $array;
+    }
 
     protected static function boot()
     {

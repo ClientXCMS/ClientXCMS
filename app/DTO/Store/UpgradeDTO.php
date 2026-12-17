@@ -22,6 +22,7 @@ namespace App\DTO\Store;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
+use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 
 class UpgradeDTO
@@ -49,11 +50,18 @@ class UpgradeDTO
         if ($service->trial_ends_at != null) {
             return true;
         }
-        $datetime = new \DateTime;
-        $diff = $datetime->diff($service->expires_at);
-        $diffInDays = $diff->d;
 
-        return $diffInDays <= setting('minimum_days_to_force_renewal_with_upgrade', 3);
+        return self::remainingDays($service) <= setting('minimum_days_to_force_renewal_with_upgrade', 3);
+    }
+
+    /**
+     * Whole days left before the service expires (0 once it has expired).
+     * Uses the total length of the interval: the y/m/d components of a
+     * DateInterval would drop the full years and months.
+     */
+    private static function remainingDays(Service $service): int
+    {
+        return max(0, (int) floor(Carbon::now()->diffInDays($service->expires_at, false)));
     }
 
     public function generatePrice(Product $product): ProductPriceDTO
@@ -75,17 +83,18 @@ class UpgradeDTO
         $price = $product->getPriceByCurrency($this->service->currency, $billing);
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
-        $diffInMonths = $diff->m;
-        $diffInDays = $diff->d;
-        if ($diffInMonths == 0) {
-            $prorata = round(($diffInDays / $datetime->format('t')) * ($price->price_ht - $this->service->getBillingPrice()->price_ht), 2);
+        $diffInDays = self::remainingDays($this->service);
+        // The price difference is per billing period: spread it over the months of that period.
+        $periodMonths = max(1, (float) (app(RecurringService::class)->get($billing)['months'] ?? 1));
+        $priceDifference = ($price->price_ht - $this->service->getBillingPrice()->price_ht) / $periodMonths;
+        if ($diff->invert || ($diff->y == 0 && $diff->m == 0)) {
+            $prorata = round(($diffInDays / $datetime->format('t')) * $priceDifference, 2);
         } else {
-            $prorata = round(($diffInMonths * 30 + $diffInDays) / 30 * ($price->price_ht - $this->service->getBillingPrice()->price_ht), 2);
+            $prorata = round($diffInDays / 30 * $priceDifference, 2);
         }
+        // When the renewal is forced, the next period is charged (and credited to the
+        // service) by the renewal line that createInvoiceFromUpgrade adds to the invoice.
         $firstpayment = $prorata;
-        if ($diffInDays <= setting('minimum_days_to_force_renewal_with_upgrade', 3)) {
-            $firstpayment = $prorata + $price->price_ht;
-        }
         $setupHt = setting('add_setupfee_on_upgrade', 'true') == 'true' ? $price->setupHT() : 0.0;
 
         return new ProductPriceDTO(

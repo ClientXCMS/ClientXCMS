@@ -20,10 +20,13 @@
 namespace App\Http\Controllers\Api\Store\Pricings;
 
 use App\Http\Controllers\Api\AbstractApiController;
+use App\Http\Middleware\AuthorizeApplicationApi;
 use App\Http\Requests\Store\PricingRequest;
 use App\Http\Resources\Store\PricingCollection;
+use App\Models\Admin\Admin;
 use App\Models\Store\Pricing;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class PricingController extends AbstractApiController
 {
@@ -170,6 +173,7 @@ class PricingController extends AbstractApiController
     public function store(PricingRequest $request)
     {
         $params = $request->validated();
+        $this->authorizeRelatedType($request, $params['related_type']);
         $item = Pricing::create($params);
 
         return response()->json($item, 201);
@@ -243,6 +247,10 @@ class PricingController extends AbstractApiController
     public function update(PricingRequest $request, Pricing $pricing)
     {
         $params = $request->validated();
+        $this->authorizeRelatedType($request, $pricing->related_type);
+        if ($params['related_type'] !== $pricing->related_type) {
+            throw ValidationException::withMessages(['related_type' => __('validation.in', ['attribute' => 'related_type'])]);
+        }
         $pricing->update($params);
 
         return response()->json($pricing);
@@ -275,10 +283,31 @@ class PricingController extends AbstractApiController
      *     @OA\Response(response=403, description="Forbidden")
      * )
      */
-    public function destroy(Pricing $pricing)
+    public function destroy(Request $request, Pricing $pricing)
     {
+        $this->authorizeRelatedType($request, $pricing->related_type);
         $pricing->delete();
 
         return response()->json($pricing, 200);
+    }
+
+    /**
+     * A pricing row is the price of the thing it relates to: a customer's service price
+     * or a coupon discount belongs to the services or coupons permission, not only to
+     * manage_products (which the pricings routes require). Token ability and role must
+     * both allow changing that resource, as the API middleware checks for its routes.
+     */
+    private function authorizeRelatedType(Request $request, ?string $relatedType): void
+    {
+        $resource = match ($relatedType) {
+            'service', 'configoption_service' => 'services',
+            'coupon' => 'coupons',
+            default => null,
+        };
+        if ($resource === null) {
+            return;
+        }
+        $admin = $request->user();
+        abort_unless($admin instanceof Admin && AuthorizeApplicationApi::allows($admin, $resource, 'update'), 403);
     }
 }

@@ -72,7 +72,6 @@ class Setting extends Model
         'mfa_sms_ovh_application_secret',
         'mfa_sms_ovh_consumer_key',
         'mfa_sms_twilio_token',
-        'helpdesk_inbound_webhook_token',
     ];
 
     protected static array $ignoreKeys = [
@@ -142,7 +141,7 @@ class Setting extends Model
 
     public function isEncrypted(?string $name): bool
     {
-        return $name !== null && in_array($name, $this->encrypt, true);
+        return $name !== null && (in_array($name, $this->encrypt, true) || \App\Core\Environment\RuntimeEnvironment::isSecretSetting($name));
     }
 
     protected static function booted(): void

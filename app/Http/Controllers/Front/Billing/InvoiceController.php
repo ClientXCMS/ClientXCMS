@@ -98,6 +98,10 @@ class InvoiceController extends Controller
             if ($gateway === null) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.gateway_not_found'));
             }
+            // The balance gateway spends the owner's credit: sub-users need invoice.balance as well.
+            if ($gateway->uuid === \App\Core\Gateway\BalanceType::UUID && ! auth()->user()->hasInvoicePermission($invoice, 'invoice.balance')) {
+                return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.gateway_not_found'));
+            }
         }
         try {
             if ($gateway->minimal_amount > $invoice->total) {
@@ -134,7 +138,7 @@ class InvoiceController extends Controller
         abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.balance'), 404);
         abort_if(! setting('allow_add_balance_to_invoices'), 404);
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0',
+            'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;

@@ -36,9 +36,10 @@ return [
              * Middleware allows to prevent unexpected access to API documentation
             */
             'middleware' => [
-                'api' => ['web'],
+                // Security: the API documentation is a full map of the admin API, staff only.
+                'api' => ['web', 'admin'],
                 'asset' => [],
-                'docs' => ['web'],
+                'docs' => ['web', 'admin'],
                 'oauth2_callback' => [],
             ],
 

@@ -26,7 +26,7 @@ class TwoFactorStepFlowTest extends TestCase
 
         $response->assertOk();
         $response->assertSee('name="2fa"', false);
-        $response->assertSessionMissing('2fa_totp_verified');
+        $response->assertSessionMissing('2fa_totp_verified_web');
     }
 
     public function test_dual_factor_post_step1_with_valid_totp_holds_in_session_without_completing(): void
@@ -39,8 +39,8 @@ class TwoFactorStepFlowTest extends TestCase
             ->post(route('auth.2fa'), ['2fa' => $code]);
 
         $response->assertRedirect(route('auth.2fa'));
-        $this->assertTrue(session()->get('2fa_totp_verified'));
-        $this->assertFalse(session()->get('2fa_verified', false), 'Step 1 must NOT complete 2FA on its own when email is also required');
+        $this->assertTrue(session()->get('2fa_totp_verified_web'));
+        $this->assertFalse(session()->get('2fa_verified_web', false), 'Step 1 must NOT complete 2FA on its own when email is also required');
     }
 
     public function test_dual_factor_get_step2_auto_sends_email_when_no_active_code(): void
@@ -49,7 +49,7 @@ class TwoFactorStepFlowTest extends TestCase
         $customer = $this->customerOnUntrustedIp();
 
         $this->actingAs($customer, 'web')
-            ->withSession(['2fa_totp_verified' => true])
+            ->withSession(['2fa_totp_verified_web' => true])
             ->get(route('auth.2fa'))
             ->assertOk();
 
@@ -63,12 +63,12 @@ class TwoFactorStepFlowTest extends TestCase
         $customer->attachMetadata('2fa_email_code_expires_at', now()->addMinutes(5)->toDateTimeString());
 
         $response = $this->actingAs($customer, 'web')
-            ->withSession(['2fa_totp_verified' => true])
+            ->withSession(['2fa_totp_verified_web' => true])
             ->post(route('auth.2fa'), ['2fa' => '123456']);
 
         $response->assertRedirect('/client');
-        $this->assertTrue(session()->get('2fa_verified'));
-        $this->assertNull(session()->get('2fa_totp_verified'), 'Step 1 flag must be cleared once full 2FA is achieved');
+        $this->assertTrue(session()->get('2fa_verified_web'));
+        $this->assertNull(session()->get('2fa_totp_verified_web'), 'Step 1 flag must be cleared once full 2FA is achieved');
     }
 
     public function test_trust_device_checkbox_records_ip_only_when_ticked(): void
@@ -78,7 +78,7 @@ class TwoFactorStepFlowTest extends TestCase
         $customer->attachMetadata('2fa_email_code_expires_at', now()->addMinutes(5)->toDateTimeString());
 
         $this->actingAs($customer, 'web')
-            ->withSession(['2fa_totp_verified' => true])
+            ->withSession(['2fa_totp_verified_web' => true])
             ->post(route('auth.2fa'), ['2fa' => '123456', 'trust_device' => '1']);
 
         $ips = array_column($customer->fresh()->twoFactorTrustedIps(), 'ip');
@@ -92,7 +92,7 @@ class TwoFactorStepFlowTest extends TestCase
         $customer->attachMetadata('2fa_email_code_expires_at', now()->addMinutes(5)->toDateTimeString());
 
         $this->actingAs($customer, 'web')
-            ->withSession(['2fa_totp_verified' => true])
+            ->withSession(['2fa_totp_verified_web' => true])
             ->post(route('auth.2fa'), ['2fa' => '123456']);
 
         $this->assertEmpty(
@@ -111,8 +111,8 @@ class TwoFactorStepFlowTest extends TestCase
             ->post(route('auth.2fa'), ['2fa' => $recovery]);
 
         $response->assertRedirect(route('auth.2fa'));
-        $this->assertTrue(session()->get('2fa_totp_verified'));
-        $this->assertFalse(session()->get('2fa_verified', false), 'Recovery is the device-loss escape hatch but does NOT bypass email gate on untrusted IPs');
+        $this->assertTrue(session()->get('2fa_totp_verified_web'));
+        $this->assertFalse(session()->get('2fa_verified_web', false), 'Recovery is the device-loss escape hatch but does NOT bypass email gate on untrusted IPs');
     }
 
     public function test_reset_endpoint_clears_step1_flag(): void
@@ -120,11 +120,11 @@ class TwoFactorStepFlowTest extends TestCase
         $customer = $this->customerOnUntrustedIp();
 
         $response = $this->actingAs($customer, 'web')
-            ->withSession(['2fa_totp_verified' => true])
+            ->withSession(['2fa_totp_verified_web' => true])
             ->post(route('auth.2fa.reset'));
 
         $response->assertRedirect(route('auth.2fa'));
-        $this->assertNull(session()->get('2fa_totp_verified'));
+        $this->assertNull(session()->get('2fa_totp_verified_web'));
     }
 
     public function test_totp_only_flow_on_trusted_ip_completes_in_one_step(): void
@@ -137,7 +137,7 @@ class TwoFactorStepFlowTest extends TestCase
             ->post(route('auth.2fa'), ['2fa' => $this->currentTotp(self::TOTP_SECRET)]);
 
         $response->assertRedirect('/client');
-        $this->assertTrue(session()->get('2fa_verified'));
+        $this->assertTrue(session()->get('2fa_verified_web'));
     }
 
     public function test_trusted_ip_bypasses_email_factor_even_with_email_on_new_ip_enabled(): void
@@ -151,7 +151,7 @@ class TwoFactorStepFlowTest extends TestCase
             ->post(route('auth.2fa'), ['2fa' => $this->currentTotp(self::TOTP_SECRET)]);
 
         $response->assertRedirect('/client');
-        $this->assertTrue(session()->get('2fa_verified'));
+        $this->assertTrue(session()->get('2fa_verified_web'));
         Notification::assertNothingSent();
     }
 
@@ -169,8 +169,8 @@ class TwoFactorStepFlowTest extends TestCase
 
         // Should land on step 2 (email), not /client - expired trust counts as new IP.
         $response->assertRedirect(route('auth.2fa'));
-        $this->assertTrue(session()->get('2fa_totp_verified'));
-        $this->assertFalse(session()->get('2fa_verified', false));
+        $this->assertTrue(session()->get('2fa_totp_verified_web'));
+        $this->assertFalse(session()->get('2fa_verified_web', false));
     }
 
     public function test_full_happy_path_dual_factor_walk_through(): void
@@ -188,8 +188,8 @@ class TwoFactorStepFlowTest extends TestCase
         // -- 2) Submit TOTP: redirect to /2fa, totp flag set.
         $this->post(route('auth.2fa'), ['2fa' => $this->currentTotp(self::TOTP_SECRET)])
             ->assertRedirect(route('auth.2fa'));
-        $this->assertTrue(session()->get('2fa_totp_verified'));
-        $this->assertFalse(session()->get('2fa_verified', false));
+        $this->assertTrue(session()->get('2fa_totp_verified_web'));
+        $this->assertFalse(session()->get('2fa_verified_web', false));
 
         // -- 3) Land on /2fa again: step 2 rendered, auto-send fires.
         $this->get(route('auth.2fa'))->assertOk()->assertSee(__('client.profile.2fa.step2_subheading'));
@@ -203,8 +203,8 @@ class TwoFactorStepFlowTest extends TestCase
         $this->post(route('auth.2fa'), ['2fa' => '424242', 'trust_device' => '1'])
             ->assertRedirect('/client');
 
-        $this->assertTrue(session()->get('2fa_verified'));
-        $this->assertNull(session()->get('2fa_totp_verified'), 'Step 1 flag must be cleared on full success');
+        $this->assertTrue(session()->get('2fa_verified_web'));
+        $this->assertNull(session()->get('2fa_totp_verified_web'), 'Step 1 flag must be cleared on full success');
         $this->assertContains('127.0.0.1', array_column($customer->fresh()->twoFactorTrustedIps(), 'ip'));
     }
 
@@ -216,7 +216,7 @@ class TwoFactorStepFlowTest extends TestCase
         $customer->attachMetadata('2fa_email_burned_at', now()->toDateTimeString());
 
         $response = $this->actingAs($customer->fresh(), 'web')
-            ->withSession(['2fa_totp_verified' => true])
+            ->withSession(['2fa_totp_verified_web' => true])
             ->get(route('auth.2fa'));
 
         $response->assertOk();
@@ -232,7 +232,7 @@ class TwoFactorStepFlowTest extends TestCase
         $customer->attachMetadata('2fa_email_burned_at', now()->toDateTimeString());
 
         $response = $this->actingAs($customer->fresh(), 'web')
-            ->withSession(['2fa_totp_verified' => true])
+            ->withSession(['2fa_totp_verified_web' => true])
             ->post(route('auth.2fa.email'));
 
         $response->assertRedirect(route('auth.2fa'));
@@ -246,7 +246,7 @@ class TwoFactorStepFlowTest extends TestCase
         $customer->twoFactorEnable(self::TOTP_SECRET);
         $customer->setTwoFactorEmailOnNewIp(true);
         // twoFactorEnable seeds 2fa_verified in session, would skip the flow we're testing.
-        session()->forget('2fa_verified');
+        session()->forget('2fa_verified_web');
 
         return $customer->fresh();
     }

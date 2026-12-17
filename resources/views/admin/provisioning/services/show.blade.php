@@ -854,12 +854,12 @@
 
                     @csrf
                     @if ($item->isActivated())
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason', $item->suspend_reason)])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason', $item->suspendReasonLabel())])
                         <div class="mt-2">
                             @include('/admin/shared/checkbox', ['name' => 'notify', 'label' => __('provisioning.admin.services.suspend.notify')])
                         </div>
                     @elseif ($item->suspended_at != null)
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => $item->suspend_reason, 'disabled' => true])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => $item->suspendReasonLabel(), 'disabled' => true])
                         @include('/admin/shared/input', ['name' => 'suspend_at', 'label' => __('provisioning.admin.services.suspend.suspend_at'), 'disabled' => true,'value' => $item->suspended_at->format('d/m/y H:i')])
                     @endif
                     @if ($item->isActivated())

@@ -31,10 +31,12 @@ class ResetPasswordEmail extends ResetPassword implements \Illuminate\Contracts\
     public function toMail($notifiable)
     {
         $route = $notifiable instanceof Admin ? 'admin.password.reset' : 'password.reset';
-        $resetUrl = url(route($route, [
+        // Built from APP_URL, never from the Host header of the (unauthenticated) request
+        // that asked for the reset: a forged Host would send the token to another site.
+        $resetUrl = rtrim((string) config('app.url'), '/').route($route, [
             'token' => $this->token,
             'email' => $notifiable->getEmailForPasswordReset(),
-        ], false));
+        ], false);
         $mail = EmailTemplate::getMailMessage('reset', $resetUrl, ['count' => config('auth.passwords.'.config('auth.defaults.passwords').'.expire'), 'customer' => $notifiable], $notifiable);
         $mail->metadata('disable_save', true);
 

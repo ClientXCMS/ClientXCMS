@@ -65,6 +65,8 @@ class NewPasswordController extends Controller
                     'remember_token' => Str::random(60),
                 ])->save();
                 $user->revokeAllTwoFactorTrust();
+                // Same as a password change from the profile: tokens issued before are revoked.
+                $user->tokens()->delete();
 
                 event(new PasswordReset($user));
             }

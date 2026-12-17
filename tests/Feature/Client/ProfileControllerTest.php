@@ -74,7 +74,7 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->user->attachMetadata('2fa_verified', true);
         $this->user->attachMetadata('2fa_secret', 'SOMESECRET2FAKEY');
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
         $response = $this->post(route('front.profile.password'), [
             'password' => 'newpassword456',
             'confirm_password' => 'newpassword456',
@@ -90,7 +90,7 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->user->attachMetadata('2fa_verified', true);
         $this->user->attachMetadata('2fa_secret', 'SOMESECRET2FAKEY');
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
 
         $response = $this->post(route('front.profile.password'), [
             'password' => 'newpassword456',
@@ -107,7 +107,7 @@ class ProfileControllerTest extends \Tests\TestCase
         \Session::put('2fa_secret', 'SOMESECRET2FAKEY');
 
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
         $response = $this->post(route('front.profile.2fa'), [
             '2fa' => app(\PragmaRX\Google2FA\Google2FA::class)->getCurrentOtp('SOMESECRET2FAKEY'),
         ]);
@@ -121,7 +121,7 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->user->attachMetadata('2fa_verified', true);
         $this->user->attachMetadata('2fa_secret', 'SOMESECRET2FAKEY');
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
         $response = $this->post(route('front.profile.2fa'), [
             '2fa' => app(\PragmaRX\Google2FA\Google2FA::class)->getCurrentOtp('SOMESECRET2FAKEY'),
         ]);

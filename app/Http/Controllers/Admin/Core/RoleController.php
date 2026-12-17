@@ -90,6 +90,9 @@ class RoleController extends AbstractCrudController
             if (empty($permissions)) {
                 return back()->with('error', __('admin.roles.error_no_permissions'));
             }
+            if (! $this->canGrantPermissions($userRole, $permissions)) {
+                return back()->with('error', __('admin.roles.error_grant'));
+            }
         }
         $role->save();
         $role->permissions()->sync($permissions);
@@ -108,6 +111,10 @@ class RoleController extends AbstractCrudController
             'permissions' => ['array', new RequiredIf($request->get('is_admin') == 'false')],
         ]);
         $this->checkPermission('update');
+        // A non-administrator can neither edit its own role nor an administrator role.
+        if (! $this->canEditRole($userRole, $role) || (! $userRole->is_admin && $role->id == $userRole->id)) {
+            return back()->with('error', __('admin.roles.error_own_role'));
+        }
         if ($role->level > $userRole->level && $role->id != $userRole->id) {
             return back()->with('error', __('admin.roles.error_update'));
         }
@@ -125,6 +132,9 @@ class RoleController extends AbstractCrudController
             $role->is_admin = true;
             $role->permissions()->sync([]);
         } else {
+            if (! $this->canGrantPermissions($userRole, (array) $request->permissions, $role)) {
+                return back()->with('error', __('admin.roles.error_grant'));
+            }
             $role->is_admin = false;
             $role->permissions()->sync($request->permissions);
         }
@@ -136,6 +146,9 @@ class RoleController extends AbstractCrudController
     public function destroy(Role $role)
     {
         $this->checkPermission('delete');
+        if (! $this->canEditRole(auth('admin')->user()->role, $role)) {
+            return back()->with('error', __('admin.roles.error_own_role'));
+        }
         if ($role->is_default || $role->level >= auth('admin')->user()->role->level) {
             return back()->with('error', __('admin.roles.error_delete'));
         }
@@ -147,6 +160,34 @@ class RoleController extends AbstractCrudController
         $role->delete();
 
         return $this->deleteRedirect($role);
+    }
+
+    /**
+     * Only a full admin role may edit or delete a full admin role (editing it
+     * from a non-admin role would strip its full-admin flag).
+     */
+    private function canEditRole(Role $userRole, Role $role): bool
+    {
+        return ! $role->is_admin || $userRole->is_admin;
+    }
+
+    /**
+     * A staff member whose role is not a full admin role may only grant
+     * permissions that their own role already holds (permissions the edited
+     * role already has may be kept).
+     */
+    private function canGrantPermissions(Role $userRole, array $permissions, ?Role $role = null): bool
+    {
+        if ($userRole->is_admin) {
+            return true;
+        }
+        $allowed = $userRole->permissions()->pluck('permissions.id');
+        if ($role !== null && $role->exists) {
+            $allowed = $allowed->merge($role->permissions()->pluck('permissions.id'));
+        }
+        $allowed = $allowed->map(fn ($id) => (string) $id)->all();
+
+        return array_diff(array_map('strval', $permissions), $allowed) === [];
     }
 
     private function permissions()

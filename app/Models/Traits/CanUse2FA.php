@@ -38,16 +38,26 @@ trait CanUse2FA
         return $this->hasMetadata('2fa_secret');
     }
 
+    /**
+     * Security: the "2FA done" flag used to be one session key shared by the customer and the staff guard.
+     * Passing (or simply enabling) 2FA on a customer account in a browser then counted as the staff 2FA in the
+     * same session, so a stolen staff password was enough. The flag is now kept per guard.
+     */
+    public function twoFactorSessionKey(): string
+    {
+        return '2fa_verified_'.($this instanceof \App\Models\Admin\Admin ? 'admin' : 'web');
+    }
+
     public function twoFactorDisable(): void
     {
-        Session::put('2fa_verified', true);
+        Session::put($this->twoFactorSessionKey(), true);
         $this->detachMetadata('2fa_secret');
         $this->detachMetadata('2fa_recovery_codes');
     }
 
     public function twoFactorEnable(string $secret): void
     {
-        Session::put('2fa_verified', true);
+        Session::put($this->twoFactorSessionKey(), true);
         $codes = $this->generateRecoveryCodes();
         $this->storeRecoveryCodes($codes);
         $this->attachMetadata('2fa_secret', \Crypt::encryptString($secret));
@@ -485,6 +495,6 @@ trait CanUse2FA
 
     public function twoFactorVerified(): bool
     {
-        return Session::get('2fa_verified', false);
+        return (bool) Session::get($this->twoFactorSessionKey(), false);
     }
 }

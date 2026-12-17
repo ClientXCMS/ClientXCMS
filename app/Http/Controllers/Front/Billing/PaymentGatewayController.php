@@ -19,6 +19,7 @@
 
 namespace App\Http\Controllers\Front\Billing;
 
+use App\Core\Gateway\BalanceType;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
@@ -44,6 +45,10 @@ class PaymentGatewayController extends Controller
     public function cancel(Invoice $invoice)
     {
         abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+        // Only an invoice that is still payable can be cancelled from here.
+        if (! $invoice->canPay()) {
+            return redirect()->route('front.invoices.show', $invoice);
+        }
 
         $invoice->cancel();
 
@@ -62,6 +67,8 @@ class PaymentGatewayController extends Controller
             abort_if(! $gateway, 404);
             abort_if($gateway->status === 'hidden' && $gateway->uuid != 'none', 403);
             abort_if($invoice->paymethod !== $gateway->uuid, 403);
+            // Paying with the account balance spends the owner's credit: sub-users need invoice.balance too.
+            abort_if($gateway->uuid === BalanceType::UUID && ! auth('web')->user()->hasInvoicePermission($invoice, 'invoice.balance'), 403);
             if ($gateway->minimal_amount > 0 && $invoice->total < $gateway->minimal_amount) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
             }

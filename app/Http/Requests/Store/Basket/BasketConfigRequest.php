@@ -62,15 +62,24 @@ class BasketConfigRequest extends FormRequest
                 ? app(DomainPricingService::class)->billingsFor($this->input('tld'), $currency, $this->input('operation') === 'transfer' ? DomainPricingService::ACTION_TRANSFER : DomainPricingService::ACTION_REGISTER)->toArray()
                 : [];
         } else {
-            $authorizedBilling = collect($this->product->pricingAvailable())->map(function ($price) {
-                return $price->recurring;
-            })->unique()->toArray();
+            // Only the cycles priced in the chosen currency itself: pricingAvailable() without a
+            // currency (or for a currency with no pricing row) returns the cycles of every currency.
+            $currency = $this->input('currency');
+            $authorizedBilling = is_string($currency) && $this->product->hasPricesForCurrency($currency)
+                ? collect($this->product->pricingAvailable($currency))->map(function ($price) {
+                    return $price->recurring;
+                })->unique()->values()->toArray()
+                : [];
         }
         /** @var ProductTypeInterface $productType */
         $productType = $this->product->productType();
         $rules = [
             'billing' => ['required', 'string', Rule::in($authorizedBilling)],
-            'currency' => ['required', 'string', Rule::in(app(CurrencyService::class)->getCurrenciesKeys())],
+            'currency' => ['required', 'string', Rule::in(app(CurrencyService::class)->getCurrenciesKeys()), function ($attribute, $value, $fail) {
+                if (is_string($value) && ! $this->product->hasPricesForCurrency($value)) {
+                    $fail(__('store.basket.no_prices'));
+                }
+            }],
         ];
         if ($this->product->type === ProductTypeInterface::DOMAIN) {
             // A domain must use an active catalog entry and an exact tariff.

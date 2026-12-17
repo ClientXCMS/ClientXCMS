@@ -37,6 +37,7 @@ return [
           'title' => 'Taux de TVA',
           'vat_rate_by_country' => 'Taux de TVA par pays du client',
           'vat_rate_fixed' => 'Taux de TVA fixe',
+          'vat_rate_by_company_country' => 'Taux de TVA du pays de l\'entreprise payante (sinon pays du client)',
         ],
         'display_product_price' => [
           'title' => 'Affichage des prix des produits',

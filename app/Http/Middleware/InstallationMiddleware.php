@@ -57,7 +57,8 @@ class InstallationMiddleware
     public function step(): string
     {
         $step = 'install/settings';
-        if (app('installer')->hasOauthLicence() && app('installer')->isMigrated()) {
+        $settingsDone = app('installer')->hasOauthLicence() || setting('app_install_settings_done');
+        if ($settingsDone && app('installer')->isMigrated()) {
             $step = 'install/register';
         }
 

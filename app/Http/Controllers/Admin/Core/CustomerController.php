@@ -236,7 +236,7 @@ class CustomerController extends AbstractCrudController
     {
         $this->checkPermission('update', $customer);
         try {
-            $service->update($customer, $request->all());
+            $service->update($customer, $request->all(), byStaff: true);
         } catch (ValidationException $exception) {
             return redirect()->route('admin.customers.show', ['customer' => $customer, 'tab' => 'einvoicing'])
                 ->withErrors($exception->errors())
@@ -254,7 +254,7 @@ class CustomerController extends AbstractCrudController
         \Session::put('autologin_customer', $customer->id);
         auth('web')->loginUsingId($customer->id);
         \Session::regenerate();
-        \Session::forget(['2fa_verified', '2fa_secret']);
+        \Session::forget(['2fa_verified', '2fa_verified_web', '2fa_totp_verified_web', '2fa_secret']);
         \Session::flash('success', __('admin.customers.autologin.success', ['name' => e($customer->fullName)]));
 
         return redirect()->to(RouteServiceProvider::HOME);
@@ -268,7 +268,7 @@ class CustomerController extends AbstractCrudController
         \Session::remove('autologin');
         \Session::remove('autologin_customer');
         \Session::regenerate();
-        \Session::forget(['2fa_verified', '2fa_secret']);
+        \Session::forget(['2fa_verified', '2fa_verified_web', '2fa_totp_verified_web', '2fa_secret']);
         \Session::flash('success', __('admin.customers.autologin.logoutsuccess', ['name' => e($customer->fullName)]));
 
         return redirect()->route('admin.customers.show', $customer);

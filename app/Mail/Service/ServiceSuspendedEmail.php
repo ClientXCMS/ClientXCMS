@@ -53,9 +53,17 @@ class ServiceSuspendedEmail extends Notification implements ShouldQueue
         $invoiceUrl = route('front.services.show', $this->service->id);
         $context = [
             'service' => $this->service,
-            'reason' => $this->reason,
+            'reason' => Service::translateSuspendReason($this->reason, $this->localeOf($notifiable)),
         ];
 
         return EmailTemplate::getMailMessage('service_suspended', $invoiceUrl, $context, $notifiable);
+    }
+
+    /** Language of the recipient ("fr_FR" -> "fr"), the current one if unknown. */
+    private function localeOf($notifiable): ?string
+    {
+        $locale = method_exists($notifiable, 'getLocale') ? $notifiable->getLocale() : null;
+
+        return $locale ? explode('_', $locale)[0] : null;
     }
 }

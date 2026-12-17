@@ -52,10 +52,19 @@ class DomainManagementController extends Controller
         return back()->with($result->success ? 'success' : 'error', $result->message);
     }
 
+    /**
+     * Every action of this controller changes the domain at the registrar: viewing the service is not enough.
+     * A sub-user needs the "manage the service options" permission, and the service must be active (a suspended,
+     * expired or cancelled domain must not be re-pointed by its owner).
+     */
     private function authorizeService(Service $service): void
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.show') || $service->type !== 'domain') {
+        $customer = auth('web')->user();
+        if (! $customer->hasServicePermission($service, 'service.show') || $service->type !== 'domain') {
             abort(404);
+        }
+        if (! $customer->hasServicePermission($service, 'service.options') || ! $service->isActivated()) {
+            abort(403);
         }
     }
 }

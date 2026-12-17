@@ -30,7 +30,24 @@ class AuthorizeApplicationApi
         $resource = $parts[2] ?? null;
         $action = $parts[3] ?? null;
 
-        $permissions = match ($resource) {
+        $permissions = self::permissionsFor($resource, $action);
+
+        if ($permissions === [] || ! $admin->role->is_admin && ! $admin->role->hasAnyPermission($permissions)) {
+            $this->deny($request, 'missing_permission');
+        }
+
+        return $next($request);
+    }
+
+    /**
+     * Role permissions (any of them) needed for an action on an application API resource.
+     * An empty array means the resource is unknown and is refused.
+     *
+     * @return list<string>
+     */
+    public static function permissionsFor(?string $resource, ?string $action): array
+    {
+        return match ($resource) {
             'health' => [Permission::ALLOWED],
             'license' => [Permission::MANAGE_LICENSE],
             'customers' => in_array($action, ['index', 'show'], true)
@@ -60,12 +77,22 @@ class AuthorizeApplicationApi
             'cancellation_reasons' => [Permission::MANAGE_SERVICES],
             default => [],
         };
+    }
 
-        if ($permissions === [] || ! $admin->role->is_admin && ! $admin->role->hasAnyPermission($permissions)) {
-            $this->deny($request, 'missing_permission');
+    /**
+     * Whether the token and the role of the admin both allow this action on this
+     * resource, as this middleware and the route "ability:" checks require. Used for
+     * the resources that a request reaches indirectly (eager-loaded includes).
+     */
+    public static function allows(Admin $admin, string $resource, string $action): bool
+    {
+        // tokenCan() also answers true for a "*" token, like the routes' "ability:<res>:<action>,*".
+        if (! $admin->tokenCan($resource.':'.$action)) {
+            return false;
         }
+        $permissions = self::permissionsFor($resource, $action);
 
-        return $next($request);
+        return $permissions !== [] && ($admin->role->is_admin || $admin->role->hasAnyPermission($permissions));
     }
 
     private function deny(Request $request, string $reason): never

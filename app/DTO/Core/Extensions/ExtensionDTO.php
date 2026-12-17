@@ -19,6 +19,7 @@
 
 namespace App\DTO\Core\Extensions;
 
+use App\Core\License\ExtensionEntitlements;
 use App\Core\License\LicenseCache;
 use App\Extensions\ExtensionType;
 use Illuminate\Contracts\Support\Arrayable;
@@ -236,14 +237,11 @@ class ExtensionDTO implements Arrayable
             return true;
         }
         $extensions = LicenseCache::get()?->getExtensionsUuids();
-        if ($extensions == null) {
-            return false;
-        }
         if (is_array($extensions) && in_array($this->uuid, $extensions)) {
             return true;
         }
 
-        return false;
+        return ExtensionEntitlements::has($this->uuid);
     }
 
     public function canBeEnabled(): bool

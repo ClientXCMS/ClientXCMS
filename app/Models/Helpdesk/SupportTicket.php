@@ -446,7 +446,9 @@ class SupportTicket extends Model implements ProvidesMailData
     {
         $lastMessage = $this->messages()->latest()->first();
         $folder = "helpdesk/attachments/{$this->id}/";
-        $extension = $attachment->getExtension();
+        // getExtension() is the extension of PHP's temporary upload file (none). Use the extension guessed from
+        // the content, restricted to safe characters.
+        $extension = preg_replace('/[^a-z0-9]/', '', strtolower((string) ($attachment->guessExtension() ?: 'bin'))) ?: 'bin';
         $attachmentName = Str::random(16).'.'.$extension;
         $attachment->storeAs($folder, $attachmentName);
         $file = new SupportAttachment;
