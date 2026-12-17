@@ -379,7 +379,7 @@ class InvoiceController extends AbstractApiController
     {
         if ($invoice->status != Invoice::STATUS_PENDING) {
             return response()->json([
-                'message' => __('admin.invoices.edit.not_pending'),
+                'message' => __('admin.invoices.edit_not_pending'),
             ], 400);
         }
         $invoice->status = Invoice::STATUS_DRAFT;
@@ -423,13 +423,13 @@ class InvoiceController extends AbstractApiController
     {
         if ($invoice->status != Invoice::STATUS_PENDING) {
             return response()->json([
-                'message' => __('admin.invoices.notify.not_pending'),
+                'message' => __('admin.invoices.notify_not_pending'),
             ], 400);
         }
         $invoice->notifyCustomer();
 
         return response()->json([
-            'message' => __('admin.invoices.notify.sent'),
+            'message' => __('admin.invoices.notify_sent'),
             'invoice' => $invoice,
         ], 200);
     }

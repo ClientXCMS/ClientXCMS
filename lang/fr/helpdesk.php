@@ -53,6 +53,7 @@ return [
         'add_comment' => 'Ajouter un commentaire',
         'deleted' => 'Le commentaire a été supprimé',
       ],
+      'staff' => 'Membre du personnel',
     ],
     'create' => [
       'index' => 'Nouveau ticket',
@@ -63,6 +64,11 @@ return [
       'relatednone' => 'Aucun',
       'messagehelp' => 'Veuillez fournir autant de détails que possible pour nous aider à résoudre votre problème.',
     ],
+    'not_found' => 'Ticket introuvable.',
+    'staff' => 'Personnel',
+    'ticket_closed_reply' => 'Impossible de répondre à un ticket fermé.',
+    'ticket_created' => 'Votre ticket a été créé.',
+    'ticket_message_cannot_edit' => 'Ce message ne peut pas être modifié.',
   ],
   'admin' => [
     'title' => 'Centre d\'aide',
@@ -119,6 +125,15 @@ return [
         'title' => 'Créer un ticket',
         'subheading' => 'Créer un nouveau ticket pour un client',
       ],
+      'sla' => [
+        'breached' => 'SLA dépassé',
+        'breached_by' => 'de :mins min',
+        'due_in' => 'Échéance dans :mins min',
+        'first_response' => 'Première réponse',
+        'met' => 'SLA respecté',
+        'resolution' => 'Résolution',
+        'title' => 'SLA',
+      ],
     ],
     'departments' => [
       'title' => 'Départements de support',
@@ -158,5 +173,8 @@ return [
     'staff_reply' => 'Réponse du support',
     'you' => 'Vous',
     'closed_notice' => 'Ce ticket a été clôturé. Ouvrez-en un nouveau si vous avez une question supplémentaire.',
+  ],
+  'tickets' => [
+    'customer_not_found' => 'Client introuvable.',
   ],
 ];
