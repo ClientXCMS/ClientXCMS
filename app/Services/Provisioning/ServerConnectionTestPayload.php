@@ -59,6 +59,24 @@ class ServerConnectionTestPayload
         return ['port' => self::PORT_RULES, 'address' => [$host], 'hostname' => [$host]];
     }
 
+    /**
+     * Target rules for a server being saved: a field is checked when it is new or changed, or when the type changes, so a server saved before these rules can still be edited.
+     */
+    public static function savedTargetRules(array $input, ?Server $stored = null): array
+    {
+        $type = $input['type'] ?? $stored?->type;
+        $productType = app('extension')->getProductTypes()->first(fn ($productType) => $productType->server() !== null && $productType->uuid() === $type);
+        if ($productType === null) {
+            return [];
+        }
+        $rules = array_intersect_key(self::targetRules($productType->server()), array_flip(['address', 'hostname']));
+        if ($stored !== null && $stored->type === $type) {
+            $rules = array_filter($rules, fn (string $field) => ($input[$field] ?? null) !== $stored->getAttribute($field), ARRAY_FILTER_USE_KEY);
+        }
+
+        return array_map(fn (array $fieldRules) => ['bail', ...$fieldRules], $rules);
+    }
+
     // Some modules expect a full web URL here; any other scheme is refused, since drivers that add their own scheme would connect to it as a host.
     private static function targetHost(string $value): string
     {

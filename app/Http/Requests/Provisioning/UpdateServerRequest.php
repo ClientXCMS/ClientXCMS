@@ -69,7 +69,7 @@ class UpdateServerRequest extends FormRequest
             return $k->uuid();
         })->merge(['none']);
 
-        return [
+        return array_merge_recursive([
             'name' => ['string', 'max:255', Rule::unique('servers', 'name')->ignore($this->route('server')->id)],
             'ip' => ['string', 'max:255', Rule::unique('servers', 'ip')->ignore($this->route('server')->id)],
             'port' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'numeric', 'min:1', 'max:65535'],
@@ -81,7 +81,7 @@ class UpdateServerRequest extends FormRequest
             'address' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'string'],
             'maxaccounts' => ['numeric', 'min:0', 'nullable'],
             'test_mode' => ['nullable'],
-        ];
+        ], ServerConnectionTestPayload::savedTargetRules($this->all(), $this->route('server')));
     }
 
     public function after(ServerConnectionTestPayload $payload): array

@@ -6,6 +6,7 @@ use App\Models\Provisioning\Server;
 use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\RecordingProductType;
 use Tests\Fixtures\RecordingServerType;
 use Tests\Support\FakesHostResolution;
@@ -607,6 +608,105 @@ class ServerControllerTest extends TestCase
             'type' => self::RECORDING_TYPE,
             'port' => 443,
         ])->id;
+    }
+
+    public static function savedTargetsNeverAllowed(): array
+    {
+        return [
+            'link-local address' => ['address', '169.254.169.254'],
+            'loopback host name' => ['hostname', 'localhost'],
+            'host name with a loopback IPv6 address' => ['hostname', 'dual-stack.invalid'],
+            'link-local address given as a URL' => ['address', 'http://169.254.169.254/latest'],
+        ];
+    }
+
+    #[DataProvider('savedTargetsNeverAllowed')]
+    public function test_admin_server_store_refuses_a_target_on_the_machine_itself_or_a_link_local_service(string $field, string $target): void
+    {
+        $this->registerRecordingServerType();
+
+        $response = $this->performAdminAction('POST', self::API_URL, $this->recordedServerForm([$field => $target]));
+
+        $response->assertStatus(422)->assertJsonValidationErrors([$field => __('provisioning.admin.servers.target_not_allowed')]);
+        $this->assertSame(0, Server::count());
+    }
+
+    public function test_admin_server_store_accepts_a_private_network_a_url_and_an_empty_optional_address(): void
+    {
+        $this->registerRecordingServerType();
+        $forms = [
+            $this->recordedServerForm(['name' => 'Private', 'address' => '10.0.0.20', 'hostname' => '10.0.0.20']),
+            $this->recordedServerForm(['name' => 'Url', 'address' => 'https://panel.example.com', 'hostname' => 'https://panel.example.com/']),
+        ];
+        foreach ($forms as $form) {
+            $this->performAdminAction('POST', self::API_URL, $form)->assertStatus(302)->assertSessionHas('success');
+        }
+        $this->performAdminAction('POST', self::API_URL, [
+            'name' => 'Registrar', 'address' => '', 'hostname' => 'registrar-account-id', 'status' => 'active',
+            'username' => 'REGISTRAR_KEY', 'password' => 'REGISTRAR_SECRET', 'type' => 'domain',
+        ])->assertStatus(302)->assertSessionHas('success');
+        $this->performAdminAction('POST', self::API_URL, $this->recordedServerForm([
+            'name' => 'Manual', 'address' => 'billing only', 'hostname' => 'billing only', 'type' => 'none',
+        ]))->assertStatus(302)->assertSessionHas('success');
+
+        $this->assertSame(['Private', 'Url', 'Registrar', 'Manual'], Server::orderBy('id')->pluck('name')->all());
+    }
+
+    public function test_admin_server_update_refuses_a_new_target_on_a_link_local_service(): void
+    {
+        $this->registerRecordingServerType();
+        $id = $this->createRecordedServer();
+
+        $response = $this->performAdminAction('PUT', self::API_URL."/{$id}", $this->recordedServerForm(['address' => '169.254.169.254']));
+
+        $response->assertStatus(422)->assertJsonValidationErrors(['address' => __('provisioning.admin.servers.target_not_allowed')]);
+        $this->assertSame('panel.example.com', Server::find($id)->address);
+    }
+
+    public function test_admin_server_update_checks_the_target_again_when_the_type_changes(): void
+    {
+        $this->registerRecordingServerType();
+        $id = Server::create($this->recordedServerForm(['address' => '169.254.169.254', 'type' => 'none']))->id;
+
+        $response = $this->performAdminAction('PUT', self::API_URL."/{$id}", $this->recordedServerForm(['address' => '169.254.169.254']));
+
+        $response->assertStatus(422)->assertJsonValidationErrors(['address' => __('provisioning.admin.servers.target_not_allowed')]);
+        $this->assertSame('none', Server::find($id)->type);
+    }
+
+    public function test_admin_server_update_keeps_a_server_saved_before_the_target_rules(): void
+    {
+        $this->registerRecordingServerType();
+        $id = Server::create($this->recordedServerForm(['hostname' => 'legacy-name.invalid']))->id;
+
+        $response = $this->performAdminAction('PUT', self::API_URL."/{$id}", $this->recordedServerForm(['name' => 'Renamed', 'hostname' => 'legacy-name.invalid']));
+
+        $response->assertStatus(302)->assertSessionHas('success');
+        $this->assertSame('Renamed', Server::find($id)->name);
+    }
+
+    public function test_admin_server_store_with_an_address_as_an_array_is_a_validation_error(): void
+    {
+        $this->registerRecordingServerType();
+
+        $response = $this->performAdminAction('POST', self::API_URL, $this->recordedServerForm(['address' => ['169.254.169.254']]));
+
+        $response->assertStatus(422)->assertJsonValidationErrors(['address']);
+        $this->assertSame(0, Server::count());
+    }
+
+    private function recordedServerForm(array $overrides = []): array
+    {
+        return array_merge([
+            'name' => 'Test Server',
+            'address' => 'panel.example.com',
+            'hostname' => 'panel.example.com',
+            'status' => 'active',
+            'username' => 'stored-user',
+            'password' => 'stored-secret',
+            'type' => self::RECORDING_TYPE,
+            'port' => 443,
+        ], $overrides);
     }
 
     private function registerRecordingServerType(): RecordingServerType

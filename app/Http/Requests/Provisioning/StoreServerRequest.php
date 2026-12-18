@@ -19,6 +19,7 @@
 
 namespace App\Http\Requests\Provisioning;
 
+use App\Services\Provisioning\ServerConnectionTestPayload;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -64,7 +65,7 @@ class StoreServerRequest extends FormRequest
             return $k->uuid();
         })->merge(['none']);
 
-        return [
+        return array_merge_recursive([
             'name' => ['string', 'max:255', Rule::unique('servers', 'name')->ignore($this->id)],
             'ip' => ['string', 'max:255', Rule::unique('servers', 'ip')->ignore($this->id)],
             'port' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'numeric', 'min:1', 'max:65535'],
@@ -76,6 +77,6 @@ class StoreServerRequest extends FormRequest
             'address' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'string'],
             'maxaccounts' => ['numeric', 'min:0', 'nullable'],
             'test_mode' => ['nullable'],
-        ];
+        ], ServerConnectionTestPayload::savedTargetRules($this->all()));
     }
 }
