@@ -22,7 +22,7 @@
 <div class="grid gap-y-4">
     <div>
         <label for="email" class="block block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ trans("global.email") }}</label>
-        @include("admin/shared/input", ["name" => "email", "type" => "email"])
+        @include("admin/shared/input", ["name" => "email", "id" => "email", "type" => "email", "attributes" => ["autocomplete" => "email"]])
     </div>
     <div>
         <div class="flex justify-between items-center">
@@ -30,7 +30,7 @@
             <a class="text-sm text-indigo-600 decoration-2 hover:underline font-medium dark:focus:outline-none dark:focus:ring-1 dark:focus:ring-gray-600" href="{{ route($forgotPasswordRoute ?? 'password.email') }}">{{ __('auth.forgot.forgot_password') }}</a>
         </div>
         <div class="relative">
-            @include("admin/shared/input", ["name" => "password", "type" => "password"])
+            @include("admin/shared/input", ["name" => "password", "id" => "password", "type" => "password", "attributes" => ["autocomplete" => "current-password"]])
         </div>
     </div>
     <div class="flex items-center">
