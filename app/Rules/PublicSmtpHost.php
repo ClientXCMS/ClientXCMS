@@ -27,19 +27,9 @@ class PublicSmtpHost implements Rule
         if ($host === 'localhost') {
             return false;
         }
-        $host = trim($host, '[]');
-
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return PublicHttpUrl::isPublicIp($host);
-        }
-
-        $ips = gethostbynamel($host);
-        if ($ips === false || empty($ips)) {
-            $resolved = gethostbyname($host);
-            if ($resolved === $host) {
-                return false;
-            }
-            $ips = [$resolved];
+        $ips = PublicHttpUrl::resolveHost($host);
+        if ($ips === []) {
+            return false;
         }
         foreach ($ips as $ip) {
             if (! PublicHttpUrl::isPublicIp($ip)) {
