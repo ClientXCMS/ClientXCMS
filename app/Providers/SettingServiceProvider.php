@@ -31,6 +31,7 @@ use App\Http\Controllers\Admin\Security\UpdateController;
 use App\Http\Controllers\Admin\Settings\SettingsCoreController;
 use App\Http\Controllers\Admin\Settings\SettingsExtensionController;
 use App\Http\Controllers\Admin\Settings\SettingsSecurityController;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Services\Billing\InvoiceService;
@@ -157,7 +158,7 @@ class SettingServiceProvider extends ServiceProvider
         // Carbon::setLocale(config('app.locale'));
         // setlocale(LC_ALL, $service->get('app_default_locale', 'fr_FR'));
         // date_default_timezone_set($service->get('app.timezone', 'Europe/Paris'));
-        config(['auth.password_timeout' => $service->get('password_timeout', 10800)]);
+        config(['auth.password_timeout' => min((int) $service->get('password_timeout', 10800), RequireAdminPassword::MAX_TIMEOUT_SECONDS)]);
     }
 
     protected function loadCards(SettingsService $service)
