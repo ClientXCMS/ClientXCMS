@@ -633,3 +633,21 @@ if (! function_exists('secure_redirect')) {
         return redirect(is_local_url($url) ? $url : url('/'));
     }
 }
+
+if (! function_exists('form_field_id')) {
+    function form_field_id(string $name, ?string $id = null): string
+    {
+        $used = request()->attributes->get('form_field_ids', []);
+        if ($id === null || $id === '') {
+            $base = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '-', $name), '-') ?: 'field';
+            $id = $base;
+            for ($suffix = 2; isset($used[$id]); $suffix++) {
+                $id = $base.'-'.$suffix;
+            }
+        }
+        $used[$id] = true;
+        request()->attributes->set('form_field_ids', $used);
+
+        return $id;
+    }
+}

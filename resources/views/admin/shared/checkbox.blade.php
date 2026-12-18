@@ -24,7 +24,6 @@
     @endphp
 @endif
 @php
-    $rand = rand(1, 999);
     if (session()->hasOldInput()) {
         $__oldName = str_ends_with($name, '[]') ? substr($name, 0, -2) : $name;
         $__old = session()->getOldInput($__oldName);
@@ -32,7 +31,7 @@
             ? in_array((string) ($value ?? 'true'), array_map('strval', $__old), true)
             : $__old !== null && in_array((string) $__old, ['true', '1', 'on'], true);
     }
-    $__checkboxId = preg_replace('/[^a-zA-Z0-9_-]/', '-', $name).$rand;
+    $__checkboxId = form_field_id($name);
 @endphp
 
     <div class="flex">

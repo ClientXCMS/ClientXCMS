@@ -18,12 +18,7 @@
 ?>
 
 @php
-    $fieldId = $id ?? preg_replace('/[^A-Za-z0-9_-]/', '', $name);
-    $usedFieldIds = request()->attributes->get('admin_password_field_ids', []);
-    for ($suffix = 2, $baseId = $fieldId; in_array($fieldId, $usedFieldIds, true); $suffix++) {
-        $fieldId = $baseId.'-'.$suffix;
-    }
-    request()->attributes->set('admin_password_field_ids', [...$usedFieldIds, $fieldId]);
+    $fieldId = form_field_id($name, $id ?? null);
     $hasError = isset($errors) && $errors->has($name);
     $describedBy = trim(($hasError ? $fieldId.'-error ' : '').(isset($help) ? $fieldId.'-help' : ''));
 @endphp
