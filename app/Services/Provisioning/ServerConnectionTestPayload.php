@@ -95,11 +95,13 @@ class ServerConnectionTestPayload
         if (! self::connectsToTarget($server)) {
             return $test();
         }
-        Http::globalOptions(['allow_redirects' => false]);
+        // The factory exposes no getter for its global options: they are read so they can be put back as they were.
+        $previous = (fn () => $this->globalOptions)->call(Http::getFacadeRoot());
+        Http::globalOptions(fn () => [...value($previous), 'allow_redirects' => false]);
         try {
             return $test();
         } finally {
-            Http::globalOptions([]);
+            Http::globalOptions($previous);
         }
     }
 
