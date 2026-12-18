@@ -112,7 +112,7 @@ class SeoService
 
     public function favicon(): string
     {
-        return '<link rel="icon" type="image/png" href="'.setting('app_favicon').'">';
+        return '<link rel="icon" type="image/png" href="'.e(setting('app_favicon')).'">';
     }
 
     private function generateHead(?string $append = null): string
