@@ -126,7 +126,7 @@ class InvoiceController extends Controller
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($invoice->currency);
 
         return response()->json([
             'data' => $this->formatInvoice($invoice, true),

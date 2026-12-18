@@ -33,6 +33,7 @@ use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use App\Services\Billing\InvoiceService;
 use App\Services\Domain\DomainPricingService;
+use App\Services\Store\GatewayService;
 use App\Services\Store\ProductConfigurationPricingService;
 use Illuminate\Http\Request;
 
@@ -239,7 +240,7 @@ class BasketController extends \App\Http\Controllers\Controller
         return view('front.store.basket.checkout', [
             'basket' => $basket,
             'countries' => Countries::names(),
-            'gateways' => \App\Models\Billing\Gateway::getAvailable()->get(),
+            'gateways' => GatewayService::getAvailableFor($basket->currency()),
             'providers' => $providers,
         ]);
     }

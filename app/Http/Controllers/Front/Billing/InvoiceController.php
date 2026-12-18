@@ -80,7 +80,7 @@ class InvoiceController extends Controller
         $customer = $invoice->customer;
         $address = $invoice->billing_address;
         $fiscalParties = $invoice->fiscalPartiesForPdf();
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($invoice->currency);
         if ($invoice->isDraft()) {
             return abort(404);
         }
