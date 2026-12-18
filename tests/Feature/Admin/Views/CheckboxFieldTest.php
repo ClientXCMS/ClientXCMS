@@ -136,6 +136,20 @@ class CheckboxFieldTest extends TestCase
         }
     }
 
+    public function test_security_page_grids_stack_on_narrow_screens(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+
+        $page = $this->performAdminAction('get', route('admin.settings.show', ['card' => 'security', 'uuid' => 'security']))
+            ->assertOk()
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">\s*<div class="flex">\s*<input[^>]*name="allow_registration"/', $page);
+        $this->assertStringContainsString('<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">', $page);
+        $this->assertStringContainsString('<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">', $page);
+    }
+
     private function inputIds(string $html): array
     {
         preg_match_all('/<input[^>]*type="checkbox"[^>]*\sid="([^"]+)"/', $html, $matches);

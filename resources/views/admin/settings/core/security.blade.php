@@ -121,7 +121,7 @@
             ])
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mt-2">{{ __('admin.settings.core.security.captcha.title') }}</h3>
 
-            <div class="grid grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                 @include('admin/shared/select', [
                     'label' => __('admin.settings.core.security.captcha.fields.driver'),
@@ -154,7 +154,7 @@
             
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mt-2">{{ __('admin.settings.core.security.sms.title') }}</h3>
 
-            <div class="grid grid-cols-4 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
                 @include('admin/shared/select', [
                     'label' => __('admin.settings.core.security.sms.fields.driver'),
@@ -251,7 +251,7 @@
                     'value' => setting('banned_emails'),
                     'help' => __('admin.settings.core.security.fields.banned_emails_help')
             ])
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 
             @include('admin/shared/checkbox', [
                 'label' => __('admin.settings.core.security.fields.allow_registration'),
