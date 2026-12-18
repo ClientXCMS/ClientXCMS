@@ -185,6 +185,22 @@ class InvoiceDeliveryCommandTest extends TestCase
         $this->assertSame(1, (int) $service->fresh()->renewals, 'a paid renewal line renews the service once');
     }
 
+    public function test_a_line_another_run_reserves_meanwhile_is_left_to_it_without_failure(): void
+    {
+        $customer = Customer::factory()->create(['balance' => 0]);
+        $item = $this->paidFundItem($customer);
+        // Another run reserves the line after this run has listed it.
+        InvoiceItem::retrieved(fn (InvoiceItem $loaded) => DB::table('invoice_items')->where('id', $loaded->id)->update(['delivering_at' => now()]));
+
+        $this->artisan('invoices:delivery')
+            ->expectsOutputToContain("Invoice item {$item->id} is already being delivered")
+            ->doesntExpectOutputToContain("Service delivery failed for invoice item {$item->id}")
+            ->assertExitCode(Command::SUCCESS);
+
+        $this->assertNull($item->fresh()->delivered_at);
+        $this->assertEqualsWithDelta(0.0, (float) $customer->fresh()->balance, 0.001);
+    }
+
     private function paidFundItem(Customer $customer): InvoiceItem
     {
         $invoice = Invoice::factory()->create([

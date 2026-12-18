@@ -94,7 +94,10 @@ class InvoiceDeliveryCommand extends Command
 
                     return;
                 }
-                if ($item->tryDeliver()) {
+                $delivered = $item->tryDeliver(whenBusy: null);
+                if ($delivered === null) {
+                    $this->info("Invoice item {$item->id} is already being delivered, skipping.");
+                } elseif ($delivered) {
                     $this->info("Service delivered for invoice item {$item->id}");
                 } else {
                     $successful = false;

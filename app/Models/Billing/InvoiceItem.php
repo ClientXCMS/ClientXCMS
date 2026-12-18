@@ -437,7 +437,10 @@ class InvoiceItem extends Model
         return $discount->id ?? null;
     }
 
-    public function tryDeliver()
+    /**
+     * @param  mixed  $whenBusy  returned instead of delivering when another delivery holds this line
+     */
+    public function tryDeliver(mixed $whenBusy = false)
     {
         $types = collect(app('extension')->getInvoiceItems());
         $type = $this->type;
@@ -450,7 +453,7 @@ class InvoiceItem extends Model
         });
 
         if ($itemType) {
-            return $this->whileReservedForDelivery(fn () => $itemType->tryDeliver($this));
+            return $this->whileReservedForDelivery(fn () => $itemType->tryDeliver($this), $whenBusy);
         }
 
         return false;
