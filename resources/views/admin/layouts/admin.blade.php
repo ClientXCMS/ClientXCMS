@@ -36,6 +36,9 @@
 @php($useVerticalLayout = auth('admin')->user()?->usesVerticalLayout() ?? false)
 @php($showLayoutPrompt = session('show_admin_layout_prompt') && auth('admin')->user()?->admin_layout_prompted_at === null)
 <body class="bg-gray-50 dark:bg-slate-900 min-h-screen">
+@unless ($showLayoutPrompt)
+    <a href="#admin-content" class="a11y-skip-link">{{ __('a11y.skip_to_content') }}</a>
+@endunless
 <header @if ($showLayoutPrompt) inert @endif class="flex flex-wrap sm:justify-start sm:flex-nowrap z-50 w-full bg-white border-b text-sm py-2.5 sm:py-4 dark:bg-slate-900 dark:border-gray-700">
     <nav class="{{ $useVerticalLayout ? '' : 'max-w-7xl' }} flex basis-full items-center w-full mx-auto px-4 sm:px-6 lg:px-8" aria-label="Global">
 
@@ -198,7 +201,7 @@
     </nav>
 
     <div class="w-full pt-10 dark:bg-gray-900 dark:border-gray-700 dark:shadow-slate-700/[.7]">
-        <div class="max-w-[85rem] px-4 sm:px-6 lg:px-8 mx-auto">
+        <div id="admin-content" class="max-w-[85rem] px-4 sm:px-6 lg:px-8 mx-auto">
             @yield('content')
         </div>
     </div>
@@ -245,7 +248,7 @@
                         <span>{{ __('admin.navigation.menu') }}</span>
                     </button>
                 </div>
-                <div class="w-full px-4 pb-10 pt-8 sm:px-6 lg:px-8 [&_.container]:max-w-none">
+                <div id="admin-content" class="w-full px-4 pb-10 pt-8 sm:px-6 lg:px-8 [&_.container]:max-w-none">
                     @yield('content')
                 </div>
             </div>
