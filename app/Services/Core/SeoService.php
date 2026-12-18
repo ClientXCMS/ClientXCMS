@@ -124,8 +124,9 @@ class SeoService
         if (setting('seo_keywords')) {
             $head .= '<meta name="keywords" content="'.e(setting('seo_keywords')).'">';
         }
-        if (setting('seo_theme_color')) {
-            $head .= '<meta name="theme-color" content="'.e(setting('seo_theme_color')).'">';
+        $themeColor = setting('seo_themecolor');
+        if ($themeColor && validator(['color' => $themeColor], ['color' => 'hex_color'])->passes()) {
+            $head .= '<meta name="theme-color" content="'.e($themeColor).'">';
         }
         if (setting('seo_headscripts')) {
             $head .= setting('seo_headscripts');

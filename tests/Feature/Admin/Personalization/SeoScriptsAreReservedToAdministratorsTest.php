@@ -96,7 +96,7 @@ class SeoScriptsAreReservedToAdministratorsTest extends TestCase
         Setting::updateSettings([
             'seo_description' => 'Shop "><b id="desc-marker">',
             'seo_keywords' => 'hosting "><b id="keywords-marker">',
-            'seo_theme_color' => '#fff"><b id="color-marker">',
+            'seo_themecolor' => '#fff"><b id="color-marker">',
         ]);
 
         $this->get('/')

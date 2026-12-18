@@ -53,7 +53,7 @@
                     @include('admin/shared/input', ['name' => 'seo_site_title', 'label' => __('personalization.seo.fields.site_title'), 'value' => setting('seo_site_title'), 'help' => __('personalization.seo.fields.site_title_help'), 'translatable' => setting_is_saved('seo_site_title')])
                 </div>
                 <div>
-                    @include('admin/shared/input', ['label' => __('personalization.seo.fields.themecolor'), 'type' => 'color', 'name' => 'seo_themecolor', 'value' => setting('seo_themecolor')])
+                    @include('admin/shared/color', ['label' => __('personalization.seo.fields.themecolor'), 'name' => 'seo_themecolor', 'value' => setting('seo_themecolor', '')])
                 </div>
                 <div>
                     @include('admin/shared/checkbox', ['label' => __('personalization.seo.fields.disablereferencement'), 'name' => 'seo_disablereferencement', 'value' => setting('seo_disablereferencement', 'false')])

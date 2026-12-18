@@ -36,6 +36,7 @@
 <div class="mt-2 flex items-center gap-2">
     <input type="color"
            id="{{ $name }}_picker{{ $rand }}"
+           @isset($label) aria-label="{{ $label }}" @endisset
            value="{{ $__color }}"
            class="w-12 h-10 rounded border border-gray-200 dark:border-gray-700 cursor-pointer p-1"
            oninput="document.getElementById('{{ $name }}{{ $rand }}').value = this.value">

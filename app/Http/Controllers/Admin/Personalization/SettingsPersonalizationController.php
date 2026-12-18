@@ -145,7 +145,7 @@ class SettingsPersonalizationController extends Controller
             'seo_description' => 'nullable|string|max:1000',
             'seo_keywords' => 'nullable|string|max:1000',
             'seo_footscripts' => ['nullable', 'string', 'max:65535', Rule::prohibitedIf(! $canSetScripts)],
-            'seo_themecolor' => 'nullable|string|max:1000',
+            'seo_themecolor' => 'nullable|hex_color',
             'seo_disablereferencement' => 'in:true,false',
             'seo_site_title' => 'required|string|max:1000',
             'seo_og_title' => 'nullable|string|max:200',
