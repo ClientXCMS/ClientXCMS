@@ -24,7 +24,7 @@
     --tab-accessibility-limited: false;
 }
 .input-text {
-    @apply py-3 px-4 block w-full border border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary disabled:opacity-50 disabled:pointer-events-none;
+    @apply py-3 px-4 block w-full border border-gray-500 rounded-lg text-sm focus:border-primary focus:ring-primary disabled:opacity-50 disabled:pointer-events-none;
 }
 .img-auth {
     border-radius: 63% 37% 54% 46% / 55% 48% 52% 45%;
@@ -76,7 +76,7 @@
     @apply bg-gray-900 text-white
 }
 .dark .input-text {
-    @apply bg-gray-700  border-gray-700 text-gray-400
+    @apply bg-gray-700 border-gray-400 text-white placeholder:text-gray-300
 }
 .dark .text-danger {
     @apply text-red-400
