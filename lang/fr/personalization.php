@@ -148,6 +148,7 @@ return [
         ],
         'social_section' => 'Réseaux sociaux / Open Graph',
         'scripts_reserved' => 'Les scripts ajoutés aux pages du site sont réservés aux rôles administrateurs.',
+        'scripts_refused' => 'La page n\'a pas été enregistrée : elle contenait des scripts, réservés aux rôles administrateurs. Enregistrez-la de nouveau.',
         'success' => 'Les paramètres SEO ont été enregistrés avec succès.',
     ],
     'primary' => [

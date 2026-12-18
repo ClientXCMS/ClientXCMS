@@ -47,6 +47,9 @@
                 </div>
                 @else
                 <p class="sm:col-span-2 text-sm text-gray-600 dark:text-gray-400">{{ __('personalization.seo.scripts_reserved') }}</p>
+                @if ($errors->hasAny(['seo_headscripts', 'seo_footscripts']))
+                <p class="sm:col-span-2 text-sm font-semibold text-red-700 dark:text-red-400" role="alert">{{ __('personalization.seo.scripts_refused') }}</p>
+                @endif
                 @endif
 
                 <div>

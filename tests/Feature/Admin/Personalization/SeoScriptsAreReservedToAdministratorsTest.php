@@ -81,13 +81,56 @@ class SeoScriptsAreReservedToAdministratorsTest extends TestCase
         $this->actingAs($this->staff(true), 'admin')->get($url)
             ->assertOk()
             ->assertSee('name="seo_headscripts"', false)
-            ->assertDontSee(__('personalization.seo.scripts_reserved'));
+            ->assertSee('name="seo_footscripts"', false)
+            ->assertDontSee(__('personalization.seo.scripts_reserved'))
+            ->assertDontSee(__('personalization.seo.scripts_refused'));
 
         $this->actingAs($this->staff(false), 'admin')->get($url)
             ->assertOk()
             ->assertDontSee('name="seo_headscripts"', false)
             ->assertDontSee('name="seo_footscripts"', false)
-            ->assertSee(__('personalization.seo.scripts_reserved'));
+            ->assertSee(__('personalization.seo.scripts_reserved'))
+            ->assertDontSee(__('personalization.seo.scripts_refused'));
+    }
+
+    public function test_a_role_without_administrator_rights_is_told_why_a_page_with_scripts_is_refused(): void
+    {
+        $url = route('admin.settings.show', ['card' => 'personalization', 'uuid' => 'seo']);
+        $staff = $this->staff(false);
+
+        foreach (['seo_headscripts' => self::HEAD, 'seo_footscripts' => self::FOOT] as $field => $script) {
+            $this->actingAs($staff, 'admin')->from($url)
+                ->put(route('admin.settings.personalization.seo'), ['seo_site_title' => 'Shop', 'seo_description' => 'Kept description', $field => $script])
+                ->assertRedirect($url);
+
+            $this->get($url)
+                ->assertOk()
+                ->assertSee('role="alert">'.e(__('personalization.seo.scripts_refused')), false)
+                ->assertSee('value="Kept description"', false);
+        }
+        $this->assertNull($this->stored('seo_description'));
+    }
+
+    public function test_another_refused_field_does_not_mention_the_scripts(): void
+    {
+        $url = route('admin.settings.show', ['card' => 'personalization', 'uuid' => 'seo']);
+
+        $this->actingAs($this->staff(false), 'admin')->from($url)
+            ->put(route('admin.settings.personalization.seo'), ['seo_site_title' => ''])
+            ->assertSessionHasErrors('seo_site_title');
+
+        $this->get($url)->assertOk()->assertDontSee(__('personalization.seo.scripts_refused'));
+    }
+
+    public function test_an_administrator_role_with_a_refused_script_is_not_told_scripts_are_reserved(): void
+    {
+        $url = route('admin.settings.show', ['card' => 'personalization', 'uuid' => 'seo']);
+
+        $this->actingAs($this->staff(true), 'admin')->from($url)
+            ->put(route('admin.settings.personalization.seo'), ['seo_site_title' => 'Shop', 'seo_headscripts' => str_repeat('a', 65536)])
+            ->assertSessionHasErrors('seo_headscripts');
+
+        $this->get($url)->assertOk()->assertDontSee(__('personalization.seo.scripts_refused'));
     }
 
     public function test_meta_values_stay_inside_their_attribute(): void
