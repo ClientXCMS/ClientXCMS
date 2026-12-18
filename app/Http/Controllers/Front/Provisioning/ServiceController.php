@@ -98,7 +98,7 @@ class ServiceController extends Controller
         abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         $products = $service->product->getUpgradeProducts();
 
         return view('front.provisioning.services.upgrade', compact('service', 'customer', 'gateways', 'products'));
@@ -111,7 +111,7 @@ class ServiceController extends Controller
         }
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
 
         return view('front.provisioning.services.options', compact('service', 'customer', 'gateways'));
     }
@@ -145,7 +145,7 @@ class ServiceController extends Controller
         }
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         $panel_html = ProvisioningTabDTO::renderPanel($service);
         if ($service->hasMetadata('renewal_error')) {
             \Session::flash('error', __('client.services.subscription.failed', ['date' => $service->getMetadata('renewal_last_try'), 'tries' => $service->getMetadata('renewal_tries')]));
@@ -261,7 +261,7 @@ class ServiceController extends Controller
             abort(404);
         }
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         $renewals = $service->serviceRenewals()->whereNotNull('renewed_at')->orderBy('created_at', 'desc')->paginate(10);
 
         return view('front.provisioning.services.renewal', compact('gateways', 'service', 'customer', 'renewals'));

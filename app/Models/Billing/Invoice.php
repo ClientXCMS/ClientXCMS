@@ -22,6 +22,7 @@ namespace App\Models\Billing;
 use App\Abstracts\SupportRelateItemTrait;
 use App\Contracts\Helpdesk\SupportRelateItemInterface;
 use App\Contracts\Notifications\ProvidesMailData;
+use App\Core\Gateway\BalanceType;
 use App\Core\Gateway\NoneGatewayType;
 use App\DTO\Admin\Invoice\AddProductToInvoiceDTO;
 use App\Exceptions\WrongPaymentException;
@@ -644,12 +645,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return 'uuid';
     }
 
-    /**
-     * The account balance carries no currency of its own: it is held in the store currency.
-     */
     public function canPayWithBalance(): bool
     {
-        return strtoupper((string) $this->currency) === strtoupper((string) setting('store_currency', 'EUR'));
+        return BalanceType::acceptsCurrency($this->currency);
     }
 
     public function addBalance(float $amount): bool
