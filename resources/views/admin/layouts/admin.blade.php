@@ -34,8 +34,9 @@
 </head>
 
 @php($useVerticalLayout = auth('admin')->user()?->usesVerticalLayout() ?? false)
+@php($showLayoutPrompt = session('show_admin_layout_prompt') && auth('admin')->user()?->admin_layout_prompted_at === null)
 <body class="bg-gray-50 dark:bg-slate-900 min-h-screen">
-<header class="flex flex-wrap sm:justify-start sm:flex-nowrap z-50 w-full bg-white border-b text-sm py-2.5 sm:py-4 dark:bg-slate-900 dark:border-gray-700">
+<header @if ($showLayoutPrompt) inert @endif class="flex flex-wrap sm:justify-start sm:flex-nowrap z-50 w-full bg-white border-b text-sm py-2.5 sm:py-4 dark:bg-slate-900 dark:border-gray-700">
     <nav class="{{ $useVerticalLayout ? '' : 'max-w-7xl' }} flex basis-full items-center w-full mx-auto px-4 sm:px-6 lg:px-8" aria-label="Global">
 
   <a
@@ -183,7 +184,7 @@
 <!-- ========== END HEADER ========== -->
 
 <!-- ========== MAIN CONTENT ========== -->
-<main id="content" role="main" class="min-h-screen">
+<main id="content" role="main" class="min-h-screen" @if ($showLayoutPrompt) inert @endif>
     @if (!$useVerticalLayout)
     <nav class="-top-px bg-white text-sm font-medium text-black ring-1 ring-gray-900 ring-opacity-5 border-t shadow-sm shadow-gray-100 pt-6 md:pb-6 -mt-px dark:bg-slate-900 dark:border-gray-800 dark:shadow-slate-700/[.7]" aria-label="Jump links">
         <div class="max-w-7xl snap-x w-full flex items-center overflow-x-auto px-4 sm:px-6 lg:px-8 pb-4 md:pb-0 mx-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-gray-100 [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-track]:bg-slate-700 dark:[&::-webkit-scrollbar-thumb]:bg-slate-500 dark:bg-slate-900">
@@ -251,8 +252,6 @@
         </div>
     @endif
 
-@include('admin.layouts.layout-prompt')
-
 <form method="POST" action="{{ route('admin.logout') }}" id="logout-form">
     @csrf
 </form>
@@ -267,5 +266,6 @@
     </script>
 <script src="{{ Vite::asset('resources/themes/default/js/admin.js') }}" type="module"></script>
 </main>
+@include('admin.layouts.layout-prompt')
 </body>
 </html>
