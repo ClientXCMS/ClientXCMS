@@ -170,7 +170,9 @@ class InvoiceController extends AbstractCrudController
             return back()->with('error', __('admin.invoices.not_deliverable'));
         }
         try {
-            $invoiceItem->tryDeliver();
+            if (! $invoiceItem->tryDeliver()) {
+                return back()->with('error', __('admin.invoices.not_delivered'));
+            }
 
             return back()->with('success', __('admin.invoices.deliveredsuccess'));
         } catch (\Exception $e) {

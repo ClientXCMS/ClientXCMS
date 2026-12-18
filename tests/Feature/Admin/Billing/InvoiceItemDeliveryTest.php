@@ -68,6 +68,29 @@ class InvoiceItemDeliveryTest extends TestCase
         $this->assertEquals($deliveredAt, $line->fresh()->delivered_at);
     }
 
+    public static function linesThatDeliverNothing(): array
+    {
+        return [
+            'type no extension supports' => [['type' => 'unsupported-type']],
+            'line another delivery is handling' => [['delivering_at' => '2026-01-01 00:00:00']],
+        ];
+    }
+
+    #[DataProvider('linesThatDeliverNothing')]
+    public function test_delivery_that_delivers_nothing_is_reported_as_an_error(array $item): void
+    {
+        $this->travelTo('2026-01-01 00:05:00');
+        [$customer, $invoice, $line] = $this->fundItem(Invoice::STATUS_PAID, $item);
+
+        $this->performAdminAction('POST', route('admin.invoices.deliver', [$invoice, $line]), [], self::PERMISSIONS)
+            ->assertRedirect()
+            ->assertSessionHas('error', __('admin.invoices.not_delivered'))
+            ->assertSessionMissing('success');
+
+        $this->assertSame(0.0, (float) $customer->fresh()->balance);
+        $this->assertNull($line->fresh()->delivered_at);
+    }
+
     public function test_invoice_page_offers_delivery_only_for_deliverable_items(): void
     {
         $this->seed(GatewaySeeder::class);
