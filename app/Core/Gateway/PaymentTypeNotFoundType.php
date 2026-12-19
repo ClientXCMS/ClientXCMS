@@ -24,6 +24,7 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
+use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use Illuminate\Http\Request;
@@ -51,6 +52,12 @@ class PaymentTypeNotFoundType extends AbstractGatewayType
     }
 
     public function payInvoice(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): GatewayPayInvoiceResultDTO
+    {
+        throw new WrongPaymentException('Payment type not found');
+    }
+
+    // Its provider data cannot be reached while the gateway type is not loaded: the account deletion logs it.
+    public function forgetCustomer(Customer $customer): void
     {
         throw new WrongPaymentException('Payment type not found');
     }

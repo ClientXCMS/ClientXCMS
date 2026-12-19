@@ -395,4 +395,18 @@ class AccountDeletionPaymentProvidersTest extends TestCase
         $this->assertSame('stancer', $warnings[0]->context['gateway'] ?? null);
         $this->assertStringNotContainsString('owner@example.com', $warnings[0]->message.json_encode($warnings[0]->context));
     }
+
+    public function test_a_gateway_whose_type_is_no_longer_loaded_leaves_a_warning(): void
+    {
+        $this->createGateway('removed-extension', 'hidden');
+        $customer = Customer::factory()->create(['email' => 'owner@example.com']);
+        $warnings = $this->recordWarnings();
+
+        $this->deleteQuietly($customer);
+
+        $this->assertNull(Customer::find($customer->id));
+        $this->assertCount(1, $warnings);
+        $this->assertSame('removed-extension', $warnings[0]->context['gateway'] ?? null);
+        $this->assertSame($customer->id, $warnings[0]->context['customer_id'] ?? null);
+    }
 }
