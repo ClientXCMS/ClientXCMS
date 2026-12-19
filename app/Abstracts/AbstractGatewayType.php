@@ -26,6 +26,7 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Services\Store\GatewayService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 abstract class AbstractGatewayType implements GatewayTypeInterface
@@ -131,5 +132,12 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
     public function getPaymentDetailsUrl(Invoice $invoice): ?string
     {
         return null;
+    }
+
+    protected function rejectUnsettledPayment(Invoice $invoice, string $logMessage): RedirectResponse
+    {
+        logger()->warning($logMessage, ['invoice_id' => $invoice->id]);
+
+        return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
     }
 }

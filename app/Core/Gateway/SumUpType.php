@@ -90,9 +90,7 @@ class SumUpType extends AbstractGatewayType
                         // The checkout may predate a change of the invoice total: only settle it for the exact amount.
                         $amountMinor = (int) round((float) ($checkout['amount'] ?? 0) * 100);
                         if (! $invoice->matchesPayment($amountMinor, (string) ($checkout['currency'] ?? ''))) {
-                            logger()->warning('SumUp checkout does not settle the invoice', ['invoice_id' => $invoice->id]);
-
-                            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+                            return $this->rejectUnsettledPayment($invoice, 'SumUp checkout does not settle the invoice');
                         }
                         $transactionId = $checkout['transaction_id'] ?? null;
                         if ($transactionId) {
