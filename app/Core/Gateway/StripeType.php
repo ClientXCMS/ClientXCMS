@@ -28,6 +28,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\InvalidRequestException;
@@ -244,17 +245,19 @@ class StripeType extends AbstractGatewayType
 
             return null;
         }
+        $country = TaxesService::resolveVatCountry($customer);
+        $percentage = TaxesService::getVatPercent(null, $customer);
         foreach ($rates as $rate) {
-            if ($rate->country == $customer->country && $rate->active && $rate->inclusive == is_tax_included()) {
+            if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive == is_tax_included()) {
                 return $rate->id;
             }
         }
 
         return $this->stripe->taxRates->create([
             'display_name' => 'TVA',
-            'description' => 'VAT '.$customer->country.' '.(is_tax_excluded() ? 'Excluded' : 'Included'),
-            'country' => $customer->country,
-            'percentage' => tax_percent(),
+            'description' => 'VAT '.$country.' '.(is_tax_excluded() ? 'Excluded' : 'Included'),
+            'country' => $country,
+            'percentage' => $percentage,
             'inclusive' => ! is_tax_excluded(),
         ])->id;
     }

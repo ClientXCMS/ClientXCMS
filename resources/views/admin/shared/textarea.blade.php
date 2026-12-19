@@ -33,7 +33,7 @@
     @endif</label>
 @endif
 <div class="mt-2{{ isset($translatable) && $translatable ? ' flex' : '' }}">
-    <textarea @if (isset($disabled)) disabled="" @endif @foreach($attributes ?? [] as $key => $value) {{ $key ."=". '"'. $value .'"' }} @endforeach @if (isset($rows)) rows="{{ $rows }}" @endif name="{{ $name }}" id="{{ $name }}{{ $rand }}" rows="{{ $rows ?? 3 }}" class="input-text @error($name) border-red-500 @enderror">@if (isset($Inverifiedvalue)){{ $Inverifiedvalue }}@else{{ old($name, $value ?? '') }}@endif</textarea>
+    <textarea @if (isset($disabled)) disabled="" @endif @foreach($attributes ?? [] as $k => $v) {{ $k }}="{{ $v }}" @endforeach name="{{ $name }}" id="{{ $name }}{{ $rand }}" rows="{{ $rows ?? 3 }}" class="input-text @error($name) border-red-500 @enderror">@if (isset($Inverifiedvalue)){{ $Inverifiedvalue }}@else{{ old($name, $value ?? '') }}@endif</textarea>
     @if (isset($translatable) && $translatable)
         <button type="button" class="btn-addon" data-hs-overlay="#translations-overlay-{{ $name }}">
             <i class="bi bi-translate"></i>

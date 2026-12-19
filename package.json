@@ -32,10 +32,10 @@
         "bootstrap-icons": "^1.11.3",
         "chart.js": "^4.6.1",
         "clipboard": "^2.0.11",
-        "easymde": "^2.20.0",
+        "easymde": "^2.21.0",
         "fastbootstrap": "^2.2.0",
         "flatpickr": "^4.6.13",
-        "glob": "^14.0.3",
+        "glob": "^14.0.6",
         "intl-tel-input": "^25.3.1",
         "kutty": "^0.6.0",
         "monaco-editor": "^0.52.2",
@@ -43,6 +43,6 @@
         "quill": "^2.0.3",
         "sortablejs": "^1.15.2",
         "sweetalert2": "^11.22.2",
-        "tom-select": "^2.4.3"
+        "tom-select": "^2.7.0"
     }
 }

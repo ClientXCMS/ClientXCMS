@@ -200,6 +200,7 @@ return [
         'renewals_avg' => 'Renouvellements moyens',
       ],
     ],
+    'no_staff_stats' => 'Aucune statistique disponible',
   ],
   'roles' => [
     'is_default_help' => 'Ce rôle est le rôle par défaut et ne peut pas être supprimé.',
@@ -226,6 +227,8 @@ return [
       'title' => 'Fiche rôle :name',
       'subheading' => 'Voici les informations liées à ce rôle créé le :date',
     ],
+    'error_delete' => 'Impossible de supprimer ce rôle.',
+    'error_no_permissions' => 'Impossible de supprimer un rôle ayant encore des permissions.',
   ],
   'history' => [
     'title' => 'Historique',
@@ -277,6 +280,8 @@ return [
       'subheading' => 'Envoyer un email à un client ou un groupe de clients',
       'preview' => 'Prévisualisation',
     ],
+    'invalid_emails' => 'Les adresses e-mail suivantes sont invalides : :emails',
+    'no_valid_emails' => 'Aucune adresse e-mail valide fournie',
   ],
   'products' => [
     'tariff' => 'Tarif',
@@ -309,6 +314,7 @@ return [
       'btn' => 'Configurer l\'offre',
       'title' => 'Configuration de l\'offre',
       'success' => 'La configuration de l\'offre a été enregistrée avec succès.',
+      'notfound' => 'Configuration du produit introuvable.',
     ],
     'link' => [
       'btn' => 'Lien de commande',
@@ -436,6 +442,7 @@ return [
     'delete' => [
       'error' => 'Impossible de supprimer le client car des factures y sont encore liées.',
     ],
+    'no_customer' => 'Aucun client',
   ],
   'profile' => [
     'show' => [
@@ -474,6 +481,8 @@ return [
       'by_currency' => 'Détail par devise',
     ],
     'delete_balance_warning' => 'La suppression d’un avoir ne modifie pas le solde du client.',
+    'amount' => 'Montant',
+    'deleted_success' => 'L\'avoir :number a été supprimé avec succès.',
   ],
   'invoices' => [
     'mass' => [
@@ -527,6 +536,7 @@ return [
       'empty' => 'Aucun article n\'a été ajouté à cette facture',
       'set_in_draft' => 'La facture est désormais éditable.',
       'invoiceserviceinfo' => 'Une facture déjà existante est disponible pour ce service. En ajoutant ce produit, la facture #:id sera annulée.',
+      'not_in_pending' => 'La facture n\'est pas en attente.',
     ],
     'show' => [
       'notes' => 'Notes sur la facture',
@@ -591,6 +601,10 @@ return [
     'payinvoicebtn' => 'Débiter',
     'payinvoicetitle' => 'Payer la facture',
     'payinvoicedescription' => 'Débitez à partir d\'une source du client pour payer la facture.',
+    'regenerated_pdf_success' => 'Le PDF de la facture a été régénéré avec succès.',
+    'edit_not_pending' => 'Seules les factures en attente peuvent être modifiées.',
+    'notify_not_pending' => 'Seules les factures en attente peuvent être notifiées.',
+    'notify_sent' => 'La notification a été envoyée.',
   ],
   'admins' => [
     'title' => 'Personnels',
@@ -753,6 +767,7 @@ return [
           'passkeys_enabled' => 'Autoriser les clés d’accès pour les clients',
           'banned_emails_help' => 'Séparés par des virgules (exemple : mailinator.com, yopmail.com, exemple@example.com)',
           'hash_driver_help' => '/!\\ Les anciens mots de passe ne seront pas compatibles avec le nouveau driver. Vous devez réinitialiser les mots de passe des utilisateurs.',
+          'gdpr_purge_inactive_days_help' => 'Nombre de jours d\'inactivité avant la purge des données clients (RGPD).',
         ],
         'success' => 'Les paramètres de sécurité ont été enregistrés avec succès.',
       ],
@@ -848,6 +863,8 @@ return [
     'link' => 'Lier mon compte',
     'unlink' => 'Délier le compte',
     'unlinked' => 'Le compte CLIENTXCMS a été délié. Les extensions déjà installées continuent de fonctionner.',
+    'invalid' => 'La licence est invalide.',
+    'support_active' => 'Support actif jusqu\'au :date',
   ],
   'metadata' => [
     'title' => 'Métadonnées',
@@ -891,6 +908,11 @@ return [
     'sources' => [
       'allocated' => 'Capacité allouée',
       'used' => 'Consommation réelle',
+    ],
+  ],
+  'staffs' => [
+    'badge' => [
+      'expires_at' => 'Expire le :date',
     ],
   ],
 ];
