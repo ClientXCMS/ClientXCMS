@@ -28,33 +28,7 @@
     <script src="{{ Vite::asset('resources/global/js/flatpickr.js') }}" type="module"></script>
     <script src="{{ Vite::asset('resources/global/js/admin/pricing.js') }}" type="module"></script>
     <script src="{{ Vite::asset('resources/global/js/admin/tomselect.js') }}" type="module"></script>
-    @if ($step == 2)
-        @include('shared/js/options')
-        <script>
-        window.optionsPrices = @json($options_prices);
-        window.taxPercent = '{{ tax_percent($item->currency) }}';
-        window.recurrings = @json(['setupfee' => __('store.setup_price'), 'recurring' => __('store.config.recurring_payment'), 'onetime' => __('store.config.onetime_payment')]);
-        window.per = '{{ __('store.per') }}';
-
-        document.addEventListener('DOMContentLoaded', function () {
-
-            if (window.optionsPrices === undefined) {
-                return;
-            }
-            /** @var Object */
-            const OptionsPrices = Object.entries(window.optionsPrices);
-            const billingElement = document.querySelector('#billing');
-            const pricings = JSON.parse(window.pricings);
-            billingElement.addEventListener('change', function () {
-                const pricing = pricings[this.value];
-                updateLabels(pricing, OptionsPrices);
-            });
-            const pricing = pricings[billingElement.value];
-            updateLabels(pricing, OptionsPrices);
-        });
-
-    </script>
-    @else
+    @if ($step == 1)
     <script>
         /** @type {Object<string>} */
         window.productTypes = JSON.parse('@json($productTypes)');
@@ -79,8 +53,8 @@
             onChanges(typeElement, window.productTypes, this.value);
         });
         onChanges(typeElement, window.productTypes, document.querySelector('#product_id').value);
-        @endif
     </script>
+    @endif
 @endsection
 @section('content')
     <div class="container mx-auto">
