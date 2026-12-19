@@ -88,6 +88,12 @@
     @apply border-red-100
 }
 
+.hs-tooltip-content::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+}
+
 .ProseMirror:focus {
     outline: none;
 }
