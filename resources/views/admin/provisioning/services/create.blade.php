@@ -99,7 +99,7 @@
                                 {{ __($translatePrefix . '.create.title') }}
                             </h2>
                             <p class="text-sm text-gray-600 dark:text-gray-400">
-                                {{ __($translatePrefix. '.create.subheading') }}
+                                {{ __($translatePrefix . (empty($importHTML) ? '.create.new' : '.create.subheading')) }}
                             </p>
                         </div>
 
