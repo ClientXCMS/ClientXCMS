@@ -4,6 +4,7 @@ namespace Tests\Feature\Core\Gateway;
 
 use App\Core\Environment\RuntimeEnvironment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\ViewErrorBag;
 use Tests\TestCase;
 
 class PayPalSandboxDefaultTest extends TestCase
@@ -18,6 +19,8 @@ class PayPalSandboxDefaultTest extends TestCase
         $this->saved = [getenv('PAYPAL_SANDBOX'), $_ENV['PAYPAL_SANDBOX'] ?? null, $_SERVER['PAYPAL_SANDBOX'] ?? null];
         putenv('PAYPAL_SANDBOX');
         unset($_ENV['PAYPAL_SANDBOX'], $_SERVER['PAYPAL_SANDBOX']);
+        // The runtime env migration imported .env.testing's value into the settings.
+        app('settings')->set('env_paypal_sandbox', null);
     }
 
     protected function tearDown(): void
@@ -40,7 +43,7 @@ class PayPalSandboxDefaultTest extends TestCase
         $this->assertFalse(RuntimeEnvironment::flag('PAYPAL_SANDBOX'));
 
         foreach (['paypal', 'paypalexpresscheckout'] as $view) {
-            $html = view('admin.settings.store.gateways.'.$view)->render();
+            $html = view('admin.settings.store.gateways.'.$view, ['errors' => new ViewErrorBag])->render();
 
             $this->assertStringContainsString('<option value="live" selected', $html, $view);
             $this->assertStringNotContainsString('<option value="sandbox" selected', $html, $view);
