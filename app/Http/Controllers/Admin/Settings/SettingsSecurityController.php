@@ -24,6 +24,7 @@ use App\Core\Auth\PasswordPolicy;
 use App\Core\Environment\RuntimeEnvironment;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
+use App\Rules\SafeUrl;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\RequiredIf;
@@ -82,6 +83,7 @@ class SettingsSecurityController
             'captcha_site_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'captcha_secret_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'gdrp_cookies_privacy_link' => ['nullable', 'string', 'url'],
+            'register_toslink' => ['nullable', 'string', 'url', new SafeUrl],
             'gdpr_purge_inactive_days' => ['nullable', 'integer', 'min:0'],
             'mfa_sms_driver' => 'required|string',
         ];
