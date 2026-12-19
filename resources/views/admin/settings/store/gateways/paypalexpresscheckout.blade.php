@@ -25,6 +25,6 @@
         @include('admin/shared/password', ['name' => 'client_secret', 'label' => __('admin.settings.store.gateways.fields.client_secret'), 'value' => runtime_env('PAYPAL_CLIENT_SECRET')])
     </div>
     <div>
-        @include('admin/shared/select', ['name' => 'sandbox', 'label' => __('admin.settings.store.gateways.fields.sandbox'), 'value' => \App\Core\Environment\RuntimeEnvironment::flag('PAYPAL_SANDBOX', true) ? 'sandbox' : 'live', 'options' => ['sandbox' => __('global.enabled'), 'live' => __('global.disabled')]])
+        @include('admin/shared/select', ['name' => 'sandbox', 'label' => __('admin.settings.store.gateways.fields.sandbox'), 'value' => \App\Core\Environment\RuntimeEnvironment::flag('PAYPAL_SANDBOX') ? 'sandbox' : 'live', 'options' => ['sandbox' => __('global.enabled'), 'live' => __('global.disabled')]])
     </div>
 </div>
