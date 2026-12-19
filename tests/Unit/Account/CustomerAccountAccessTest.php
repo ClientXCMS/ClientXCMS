@@ -51,13 +51,7 @@ class CustomerAccountAccessTest extends TestCase
         $service = $this->createServiceModel($owner->id);
         $invoice = Invoice::factory()->create(['customer_id' => $owner->id]);
 
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $subUser->id,
-            'created_by_customer_id' => $owner->id,
-            'permissions' => ['service.show', 'invoice.show'],
-            'all_services' => true,
-        ]);
+        $this->createSubUser($owner, ['service.show', 'invoice.show'], sub: $subUser);
 
         $this->assertTrue(\App\Models\Provisioning\Service::accessibleBy($subUser)->whereKey($service->id)->exists());
         $this->assertTrue(Invoice::accessibleBy($subUser)->whereKey($invoice->id)->exists());

@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Models\Account\Customer;
+use App\Models\Account\CustomerAccountAccess;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
@@ -60,25 +61,32 @@ abstract class TestCase extends BaseTestCase
 
     protected function performAdminAction(string $method, string $url, array $data = [], array $permissions = ['*']): TestResponse
     {
-        $this->seed(AdminSeeder::class);
         if ($permissions[0] != '*') {
-            $role = Admin::first()->role;
-            $this->seed(PermissionSeeder::class);
-            $permissions = Permission::whereIn('name', $permissions)->pluck('id');
-            $role->permissions()->sync($permissions);
-            $role->is_admin = false;
-            $role->save();
+            $admin = $this->createAdminWithPermissions($permissions);
         } else {
+            $this->seed(AdminSeeder::class);
             $role = Admin::first()->role;
             if ($role->permissions()->count() > 0) {
                 $role->permissions()->detach();
             }
             $role->is_admin = true;
             $role->save();
+            $admin = Admin::first();
         }
-        $admin = Admin::first();
 
         return $this->be($admin, 'admin')->json($method, $url, $data);
+    }
+
+    protected function createAdminWithPermissions(array $permissions): Admin
+    {
+        $this->seed(AdminSeeder::class);
+        $this->seed(PermissionSeeder::class);
+        $admin = Admin::first();
+        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
+        $admin->role->is_admin = false;
+        $admin->role->save();
+
+        return $admin->fresh();
     }
 
     protected function createGroupModel(string $status = 'active', ?int $groupId = null)
@@ -179,6 +187,21 @@ abstract class TestCase extends BaseTestCase
     protected function createCustomerModel()
     {
         return Customer::factory()->create();
+    }
+
+    protected function createSubUser(Customer|int $owner, array $permissions = CustomerAccountAccess::PERMISSIONS, bool $allServices = true, ?Customer $sub = null): Customer
+    {
+        $ownerId = $owner instanceof Customer ? $owner->id : $owner;
+        $sub ??= $this->createCustomerModel();
+        CustomerAccountAccess::create([
+            'owner_customer_id' => $ownerId,
+            'sub_customer_id' => $sub->id,
+            'created_by_customer_id' => $ownerId,
+            'permissions' => $permissions,
+            'all_services' => $allServices,
+        ]);
+
+        return $sub;
     }
 
     protected function createAdminModel(): Admin

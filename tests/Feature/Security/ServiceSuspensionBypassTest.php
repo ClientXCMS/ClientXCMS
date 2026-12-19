@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Security;
 
-use App\Models\Account\CustomerAccountAccess;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Upgrade;
@@ -84,12 +83,7 @@ class ServiceSuspensionBypassTest extends TestCase
         $owner = $this->createCustomerModel();
         $sub = $this->createCustomerModel();
         $service = $this->suspendedByStaff($owner);
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $sub->id,
-            'permissions' => ['service.show', 'service.cancel'],
-            'all_services' => true,
-        ]);
+        $this->createSubUser($owner, ['service.show', 'service.cancel'], sub: $sub);
 
         $this->actingAs($sub)->post(route('front.services.cancel', ['service' => $service->uuid]), [
             'reason' => (string) CancellationReason::first()->id,
@@ -240,7 +234,7 @@ class ServiceSuspensionBypassTest extends TestCase
         $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
         $this->assertTrue($service->isSuspendedForExpiry());
         $this->assertTrue($service->canRenew());
-        $this->assertSame('Le service a expiré', $service->suspendReasonLabel('fr'));
+        $this->assertSame(__(Service::SUSPEND_REASON_EXPIRED, [], 'fr'), $service->suspendReasonLabel('fr'));
 
         $this->actingAs($customer)
             ->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']));
