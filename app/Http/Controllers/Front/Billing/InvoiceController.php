@@ -98,8 +98,7 @@ class InvoiceController extends Controller
             if ($gateway === null) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.gateway_not_found'));
             }
-            // The balance gateway spends the owner's credit: sub-users need invoice.balance as well.
-            if ($gateway->uuid === \App\Core\Gateway\BalanceType::UUID && ! auth()->user()->hasInvoicePermission($invoice, 'invoice.balance')) {
+            if (! auth()->user()->canPayInvoiceWithGateway($invoice, $gateway->uuid)) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.gateway_not_found'));
             }
         }

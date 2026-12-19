@@ -23,6 +23,7 @@ use App\Casts\CustomRawPhoneNumberCast;
 use App\Contracts\Notifications\HasNotifiableVariablesInterface;
 use App\Contracts\Notifications\NotifiablePlaceholderInterface;
 use App\Contracts\Notifications\ProvidesMailData;
+use App\Core\Gateway\BalanceType;
 use App\Mail\Auth\ResetPasswordEmail;
 use App\Mail\Auth\VerifyEmail;
 use App\Models\ActionLog;
@@ -542,6 +543,12 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
             ->where('owner_customer_id', $invoice->customer_id)
             ->whereJsonContains('permissions', $permission)
             ->exists();
+    }
+
+    public function canPayInvoiceWithGateway(Invoice $invoice, string $gatewayUuid): bool
+    {
+        // The balance gateway spends the owner's credit: sub-users need invoice.balance as well.
+        return $gatewayUuid !== BalanceType::UUID || $this->hasInvoicePermission($invoice, 'invoice.balance');
     }
 
     public function getConfirmationUrl()
