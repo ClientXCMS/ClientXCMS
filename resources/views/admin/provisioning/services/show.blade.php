@@ -165,7 +165,7 @@
                     </form>
                 @endif
 
-                <nav class="relative z-0 flex mb-3 border rounded-xl overflow-hidden dark:border-slate-700 flex-col md:flex-row" aria-label="Tabs" role="tablist">
+                <nav class="relative z-0 flex mb-3 border rounded-xl overflow-hidden dark:border-slate-700 flex-col md:flex-row" aria-label="{{ __('provisioning.admin.services.show.tabs_label') }}" role="tablist">
                     @if (!empty($panel_html))
                         <button type="button" class="active hs-tab-active:border-b-blue-600 hs-tab-active:text-gray-900 dark:hs-tab-active:text-white relative dark:hs-tab-active:border-b-blue-600 min-w-0 flex-1 bg-white first:border-s-0 border-s border-b-2 py-4 px-4 text-gray-500 hover:text-gray-700 text-sm font-medium text-center overflow-hidden hover:bg-gray-50 focus:z-10 focus:outline-none focus:text-blue-600 disabled:opacity-50 disabled:pointer-events-none dark:bg-slate-800 dark:border-l-slate-700 dark:border-b-slate-700 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-400" id="service-title-panel" data-hs-tab="#service-tab-panel" aria-controls="service-tab-panel" role="tab">
                             <i class="bi bi-box"></i>
