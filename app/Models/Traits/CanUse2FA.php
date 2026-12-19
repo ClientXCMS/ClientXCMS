@@ -38,14 +38,15 @@ trait CanUse2FA
         return $this->hasMetadata('2fa_secret');
     }
 
-    /**
-     * Security: the "2FA done" flag used to be one session key shared by the customer and the staff guard.
-     * Passing (or simply enabling) 2FA on a customer account in a browser then counted as the staff 2FA in the
-     * same session, so a stolen staff password was enough. The flag is now kept per guard.
-     */
+    // Security: keyed per guard, a customer 2FA must never count as the staff 2FA in a shared session.
+    public static function twoFactorSessionKeyFor(string $guard, string $step = 'verified'): string
+    {
+        return '2fa_'.$step.'_'.$guard;
+    }
+
     public function twoFactorSessionKey(): string
     {
-        return '2fa_verified_'.($this instanceof \App\Models\Admin\Admin ? 'admin' : 'web');
+        return self::twoFactorSessionKeyFor($this instanceof \App\Models\Admin\Admin ? 'admin' : 'web');
     }
 
     public function twoFactorDisable(): void
@@ -182,6 +183,13 @@ trait CanUse2FA
     public function revokeAllTwoFactorTrust(): void
     {
         $this->detachMetadata('2fa_trusted_ips');
+    }
+
+    // A password change or reset is what a compromised user does: trusted devices and API tokens could be the attacker's.
+    public function revokeTrustAfterPasswordChange(): void
+    {
+        $this->revokeAllTwoFactorTrust();
+        $this->tokens()->delete();
     }
 
     public function trustTwoFactorIp(?string $ip, ?string $userAgent = null): void

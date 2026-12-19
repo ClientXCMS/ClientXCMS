@@ -29,6 +29,7 @@ use App\Models\Admin\Admin;
 use App\Models\Admin\Role;
 use App\Models\Admin\SecurityQuestion;
 use App\Services\Account\AvatarService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -74,9 +75,7 @@ class AdminController extends AbstractCrudController
     public function update(UpdateStaffRequest $request, Admin $staff)
     {
         $this->checkPermission('update', $staff);
-        if (! $this->canManageStaff($staff)) {
-            return back()->with('error', __('admin.roles.error_higher_account'));
-        }
+        $this->ensureCanManageStaff($staff);
         $validated = $request->validated();
         if ($request->password != null) {
             $validated['password'] = \Hash::make($request->password);
@@ -85,10 +84,6 @@ class AdminController extends AbstractCrudController
         }
         if ($role = Role::find($request->role_id)) {
             if (! $this->canAssignRole($role)) {
-                return back()->with('error', __('admin.roles.error_update'));
-            }
-            // Only an administrator can assign an administrator role.
-            if ($role->is_admin && ! auth('admin')->user()->role->is_admin) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
         }
@@ -114,10 +109,6 @@ class AdminController extends AbstractCrudController
             if (! $this->canAssignRole($role)) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
-            // Only an administrator can assign an administrator role.
-            if ($role->is_admin && ! auth('admin')->user()->role->is_admin) {
-                return back()->with('error', __('admin.roles.error_update'));
-            }
         }
         $staff = Admin::create($validated);
         if ($request->password == null) {
@@ -130,9 +121,7 @@ class AdminController extends AbstractCrudController
     public function destroy(Admin $staff)
     {
         $this->checkPermission('delete', $staff);
-        if (! $this->canManageStaff($staff)) {
-            return back()->with('error', __('admin.roles.error_higher_account'));
-        }
+        $this->ensureCanManageStaff($staff);
         $staff->delete();
 
         return $this->deleteRedirect($staff);
@@ -144,13 +133,13 @@ class AdminController extends AbstractCrudController
      * admin role unless they hold one themselves, and no permission they lack.
      * Full admins can manage every staff member, whatever their level.
      */
-    private function canManageStaff(Admin $staff): bool
+    private function ensureCanManageStaff(Admin $staff): void
     {
-        if (auth('admin')->user()->role?->is_admin) {
-            return true;
+        if (auth('admin')->user()->role?->is_admin || $staff->role === null || $this->canAssignRole($staff->role)) {
+            return;
         }
 
-        return $staff->role === null || $this->canAssignRole($staff->role);
+        throw new HttpResponseException(back()->with('error', __('admin.roles.error_higher_account')));
     }
 
     private function canAssignRole(Role $role): bool
@@ -331,12 +320,11 @@ class AdminController extends AbstractCrudController
             'password' => \Hash::make($request->password),
             'remember_token' => \Str::random(60),
         ]);
-        $admin->revokeAllTwoFactorTrust();
+        $admin->revokeTrustAfterPasswordChange();
         try {
             \Auth::guard('admin')->logoutOtherDevices($request->password);
         } catch (\Illuminate\Auth\AuthenticationException $e) {
         }
-        $admin->tokens()->delete();
 
         return back()->with('success', __('client.profile.password_updated'));
     }
@@ -383,9 +371,7 @@ class AdminController extends AbstractCrudController
     public function uploadStaffAvatar(AvatarUploadRequest $request, Admin $staff, AvatarService $avatars): RedirectResponse
     {
         $this->checkPermission('update', $staff);
-        if (! $this->canManageStaff($staff)) {
-            return back()->with('error', __('admin.roles.error_higher_account'));
-        }
+        $this->ensureCanManageStaff($staff);
         $avatars->upload($staff, $request->file('avatar'));
 
         return back()->with('success', __('client.profile.avatar.updated'));
@@ -394,9 +380,7 @@ class AdminController extends AbstractCrudController
     public function deleteStaffAvatar(Request $request, Admin $staff, AvatarService $avatars): RedirectResponse
     {
         $this->checkPermission('update', $staff);
-        if (! $this->canManageStaff($staff)) {
-            return back()->with('error', __('admin.roles.error_higher_account'));
-        }
+        $this->ensureCanManageStaff($staff);
         $avatars->delete($staff);
 
         return back()->with('success', __('client.profile.avatar.removed'));
