@@ -823,7 +823,6 @@ return [
     ],
   ],
   'license' => [
-    'click_to_activate' => 'Cliquez ici pour activer ou réactiver votre licence',
     'title' => 'Licence',
     'subheading' => 'Veuillez valider votre licence pour activer votre produit',
     'subheading2' => 'Actualisez les informations de votre licence CLIENTXCMS ainsi que les extensions complémentaires disponibles.',
