@@ -742,6 +742,8 @@ return [
           'password_security_level' => 'Niveau de sécurité des mots de passe',
           'password_security_level_help' => 'Cette politique s’applique aux comptes CLIENTXCMS et aux mots de passe des machines virtuelles.',
           'gdpr_purge_inactive_days' => 'Nombre de jours avant suppression des clients inactifs',
+          'register_toslink' => 'Lien des conditions générales d\'utilisation à l\'inscription',
+          'register_toslink_help' => 'Si renseigné, une case à cocher obligatoire avec ce lien s\'affiche sur le formulaire d\'inscription.',
           'allow_registration' => 'Autoriser l\'inscription',
           'auto_confirm_registration' => 'Confirmation automatique de l\'inscription',
           'allow_reset_password' => 'Autoriser la réinitialisation du mot de passe',
