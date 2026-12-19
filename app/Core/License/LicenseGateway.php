@@ -86,7 +86,7 @@ class LicenseGateway
 
     public function hasOAuthClient(): bool
     {
-        return ! empty(env('OAUTH_CLIENT_ID')) && ! empty(env('OAUTH_CLIENT_SECRET'));
+        return ! empty(runtime_env('OAUTH_CLIENT_ID')) && ! empty(runtime_env('OAUTH_CLIENT_SECRET'));
     }
 
     public function unlink(): void
@@ -95,13 +95,10 @@ class LicenseGateway
         LicenseCache::expireLicense();
     }
 
-    /**
-     * @param  string|null  $clientId  credentials saved in this request are not visible to env() yet
-     */
-    public function getAuthorizationUrl(?string $clientId = null)
+    public function getAuthorizationUrl()
     {
         $params = [
-            'client_id' => $clientId ?? env('OAUTH_CLIENT_ID'),
+            'client_id' => runtime_env('OAUTH_CLIENT_ID'),
             'redirect_uri' => route('licensing.return'),
             'response_type' => 'code',
             'scope' => '',
@@ -115,8 +112,8 @@ class LicenseGateway
         try {
 
             $params = [
-                'client_id' => env('OAUTH_CLIENT_ID'),
-                'client_secret' => env('OAUTH_CLIENT_SECRET'),
+                'client_id' => runtime_env('OAUTH_CLIENT_ID'),
+                'client_secret' => runtime_env('OAUTH_CLIENT_SECRET'),
                 'redirect_uri' => route('licensing.return'),
                 'code' => $code,
                 'grant_type' => 'authorization_code',
@@ -194,8 +191,8 @@ class LicenseGateway
         try {
             $params = [
 
-                'client_id' => env('OAUTH_CLIENT_ID'),
-                'client_secret' => env('OAUTH_CLIENT_SECRET'),
+                'client_id' => runtime_env('OAUTH_CLIENT_ID'),
+                'client_secret' => runtime_env('OAUTH_CLIENT_SECRET'),
                 'refresh_token' => $refreshToken,
                 'grant_type' => 'refresh_token',
             ];

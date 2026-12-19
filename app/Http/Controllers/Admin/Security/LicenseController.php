@@ -83,7 +83,7 @@ class LicenseController
             'license' => $license,
             'linked' => app('license')->isLinked(),
             'hasClient' => app('license')->hasOAuthClient(),
-            'client_id' => env('OAUTH_CLIENT_ID'),
+            'client_id' => runtime_env('OAUTH_CLIENT_ID'),
             'oauth' => app('license')->getAuthorizationUrl(),
         ]);
     }
@@ -105,7 +105,7 @@ class LicenseController
             }
         }
 
-        return redirect()->to(app('license')->getAuthorizationUrl(isset($data['client_id']) ? (string) $data['client_id'] : null));
+        return redirect()->to(app('license')->getAuthorizationUrl());
     }
 
     public function unlink()

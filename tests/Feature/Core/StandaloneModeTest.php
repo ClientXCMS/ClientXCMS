@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Core;
 
+use App\Core\Environment\RuntimeEnvironment;
 use App\Core\License\ExtensionEntitlements;
 use App\Core\License\LicenseGateway;
 use App\DTO\Core\Extensions\ExtensionDTO;
@@ -13,8 +14,6 @@ use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
-use Database\Seeders\AdminSeeder;
-use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -41,6 +40,17 @@ class StandaloneModeTest extends TestCase
         Setting::updateSettings(['app_license_refresh_token' => 'token'], null, false);
 
         $this->assertTrue(app('license')->isLinked());
+    }
+
+    public function test_oauth_client_saved_in_settings_is_used_without_env(): void
+    {
+        $this->assertFalse(app('license')->hasOAuthClient());
+
+        RuntimeEnvironment::put(['OAUTH_CLIENT_ID' => '42', 'OAUTH_CLIENT_SECRET' => 'secret']);
+
+        $this->assertTrue(app('license')->hasOAuthClient());
+        $this->assertStringContainsString('client_id=42', app('license')->getAuthorizationUrl());
+        $this->assertNotSame('secret', Setting::where('name', 'env_oauth_client_secret')->value('value'));
     }
 
     public function test_license_middleware_never_blocks_when_unlinked(): void
@@ -140,13 +150,7 @@ class StandaloneModeTest extends TestCase
     private function staff(array $permissions): Admin
     {
         Setting::updateSettings(['password_timeout' => '999999']);
-        $this->seed(AdminSeeder::class);
-        $this->seed(PermissionSeeder::class);
-        $admin = Admin::first();
-        $admin->role->is_admin = false;
-        $admin->role->save();
-        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
 
-        return $admin->fresh();
+        return $this->createAdminWithPermissions($permissions);
     }
 }
