@@ -227,9 +227,7 @@ class MollieType extends AbstractGatewayType
         $this->initMollie();
 
         try {
-            /** @var Customer $customer */
-            $customer = Auth::guard('web')->user();
-            $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+            $mollieCustomerId = Customer::find($sourceDTO->customerId)?->getMetadata('mollie_customer_id');
 
             if ($mollieCustomerId) {
                 Mollie::api()->mandates->revokeForId($mollieCustomerId, $sourceDTO->id);
