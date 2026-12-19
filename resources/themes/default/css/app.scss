@@ -94,6 +94,16 @@
     inset: -6px;
 }
 
+.hs-tooltip-toggle {
+    position: relative;
+}
+
+.hs-tooltip.show .hs-tooltip-toggle::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+}
+
 .ProseMirror:focus {
     outline: none;
 }
