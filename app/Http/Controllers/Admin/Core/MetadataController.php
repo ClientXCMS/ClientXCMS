@@ -51,7 +51,7 @@ class MetadataController
 
         $model = $class::find($request->model_id);
         if (! $model) {
-            return back()->with('error', 'Model not found');
+            return back()->with('error', __('admin.metadata.model_not_found'));
         }
 
         $fullAdmin = (bool) auth('admin')->user()?->role?->is_admin;

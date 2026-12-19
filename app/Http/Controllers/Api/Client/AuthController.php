@@ -311,10 +311,7 @@ class AuthController extends Controller
             throw new ValidationException($validator);
         }
 
-        // Security: compare in lower case, "X@BANNED.COM" used to get through the domain ban.
-        $bannedEmails = collect(explode(',', (string) setting('banned_emails', '')))->map(fn ($email) => strtolower(trim($email)))->filter();
-        $candidate = strtolower(trim((string) $request->email));
-        if ($bannedEmails->contains($candidate) || $bannedEmails->contains(explode('@', $candidate)[1] ?? '')) {
+        if (AccountEditService::isBannedEmail($request->email)) {
             return response()->json([
                 'error' => __('auth.register.error_banned_email'),
             ], 403);

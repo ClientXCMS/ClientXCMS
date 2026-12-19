@@ -5,6 +5,7 @@ namespace App\Services\Billing;
 use App\Helpers\Countries;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
+use App\Services\Account\AccountEditService;
 use App\Services\Store\TaxesService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -70,22 +71,22 @@ class FiscalProfileService
                 Customer::TAX_STATUS_VAT_LIABLE,
             ])],
             'is_public_entity' => ['nullable', 'boolean'],
-            'chorus_service_code' => ['nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
-            'chorus_commitment_number' => ['nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
-            'legal_name' => ['nullable', Rule::requiredIf(fn () => in_array($input['customer_type'] ?? null, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)), 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'chorus_service_code' => ['nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'chorus_commitment_number' => ['nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'legal_name' => ['nullable', Rule::requiredIf(fn () => in_array($input['customer_type'] ?? null, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)), 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'siren' => ['nullable', Rule::requiredIf(fn () => $this->requiresFrenchSiren($input, $country)), 'regex:/^\d{9}$/'],
             'siret' => ['nullable', 'regex:/^\d{14}$/'],
             'vat_number' => ['nullable', Rule::requiredIf(fn () => ($input['customer_type'] ?? null) === Customer::TYPE_ASSOCIATION && ($input['tax_subject_status'] ?? null) === Customer::TAX_STATUS_VAT_LIABLE), 'string', 'max:32', 'regex:/^[A-Za-z0-9. -]+$/'],
             'tax_registration_number' => ['nullable', Rule::requiredIf(fn () => $this->requiresForeignTaxIdentifier($input, $country)), 'string', 'max:64', 'regex:/^[A-Za-z0-9. _-]+$/'],
             'company_country' => ['nullable', 'string', Rule::in(array_keys(Countries::names()))],
             'rna_number' => ['nullable', 'regex:/^W\d{9}$/i'],
-            'address' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
-            'address2' => ['nullable', 'string', 'max:250', 'regex:/^[^<>]*$/'],
+            'address' => ['required', 'string', 'max:250', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'address2' => ['nullable', 'string', 'max:250', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'zipcode' => ['required', 'string', 'max:255'],
-            'city' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
-            'region' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
+            'city' => ['required', 'string', 'max:250', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'region' => ['required', 'string', 'max:250', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'country' => ['required', 'string', Rule::in(array_keys(Countries::names()))],
-            'billing_details' => ['nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'billing_details' => ['nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
         ])->validate();
         $data['is_public_entity'] = filter_var($data['is_public_entity'] ?? false, FILTER_VALIDATE_BOOL);
 

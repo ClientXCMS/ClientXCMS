@@ -27,6 +27,7 @@ use App\DTO\Store\ProductDataDTO;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HidesSecretData;
 use Database\Factories\Core\InvoiceItemFactory;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -127,6 +128,7 @@ class InvoiceItem extends Model
 {
     use HasFactory;
     use HasMetadata;
+    use HidesSecretData;
     use SoftDeletes;
 
     protected $fillable = [
@@ -214,18 +216,6 @@ class InvoiceItem extends Model
         unset($data['auth_code_encrypted']);
 
         return $data;
-    }
-
-    public function toArray()
-    {
-        $array = parent::toArray();
-        if (isset($array['data']) && is_array($array['data'])) {
-            foreach (self::SECRET_DATA_KEYS as $key) {
-                unset($array['data'][$key]);
-            }
-        }
-
-        return $array;
     }
 
     protected static function boot()

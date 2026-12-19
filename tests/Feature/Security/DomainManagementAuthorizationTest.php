@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Security;
 
-use App\Models\Account\CustomerAccountAccess;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -41,20 +40,6 @@ class DomainManagementAuthorizationTest extends TestCase
         return $service;
     }
 
-    private function subUser(int $ownerId, array $permissions)
-    {
-        $sub = $this->createCustomerModel();
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $ownerId,
-            'sub_customer_id' => $sub->id,
-            'created_by_customer_id' => $ownerId,
-            'permissions' => $permissions,
-            'all_services' => true,
-        ]);
-
-        return $sub;
-    }
-
     public function test_owner_of_a_suspended_domain_cannot_change_nameservers_or_dns(): void
     {
         $customer = $this->createCustomerModel();
@@ -76,7 +61,7 @@ class DomainManagementAuthorizationTest extends TestCase
     {
         $owner = $this->createCustomerModel();
         $service = $this->domainService($owner->id, 'active');
-        $readOnly = $this->subUser($owner->id, ['service.show']);
+        $readOnly = $this->createSubUser($owner, ['service.show']);
 
         $this->actingAs($readOnly, 'web')
             ->post(route('front.services.domains.nameservers', ['service' => $service->uuid]), ['nameservers' => self::ATTACKER_NS])
@@ -106,7 +91,7 @@ class DomainManagementAuthorizationTest extends TestCase
     {
         $owner = $this->createCustomerModel();
         $service = $this->domainService($owner->id, 'active');
-        $manager = $this->subUser($owner->id, ['service.show', 'service.options']);
+        $manager = $this->createSubUser($owner, ['service.show', 'service.options']);
 
         $this->actingAs($manager, 'web')
             ->post(route('front.services.domains.nameservers', ['service' => $service->uuid]), ['nameservers' => self::ATTACKER_NS])

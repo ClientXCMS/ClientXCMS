@@ -7,6 +7,7 @@ use App\Contracts\Domain\DomainTransferStatusInterface;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
+use Tests\Fixtures\UnsavedService;
 use Tests\TestCase;
 
 /**
@@ -152,13 +153,7 @@ abstract class DomainRegistrarContractTestCase extends TestCase
             'firstname' => 'Jane', 'lastname' => 'Doe', 'email' => 'jane@example.com', 'phone' => '+33610101010',
             'address' => '1 rue de Paris', 'zipcode' => '75001', 'city' => 'Paris', 'region' => 'Paris', 'country' => 'FR',
         ]);
-        $service = new class extends Service
-        {
-            public function save(array $options = []): bool
-            {
-                return true;
-            }
-        };
+        $service = new UnsavedService;
         $service->name = 'example.com';
         $service->billing = 'annually';
         $service->data = array_merge([

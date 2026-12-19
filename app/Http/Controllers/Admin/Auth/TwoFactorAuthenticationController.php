@@ -19,6 +19,7 @@
 
 namespace App\Http\Controllers\Admin\Auth;
 
+use App\Models\Admin\Admin;
 use App\Rules\Valid2FACodeInput;
 use App\Services\Auth\MfaConfig;
 use Illuminate\Http\RedirectResponse;
@@ -41,7 +42,7 @@ class TwoFactorAuthenticationController
         }
 
         $needs = $user->twoFactorFactors('admin', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified_admin', false);
+        $totpDone = $request->session()->get(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), false);
 
         if ($needs['totp'] && ! $totpDone) {
             return view('admin.auth.2fa', [
@@ -88,7 +89,7 @@ class TwoFactorAuthenticationController
 
     public function reset(Request $request): RedirectResponse
     {
-        $request->session()->forget('2fa_totp_verified_admin');
+        $request->session()->forget(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'));
 
         return redirect()->route('admin.auth.2fa');
     }
@@ -107,7 +108,7 @@ class TwoFactorAuthenticationController
 
         $code = $request->input('2fa');
         $needs = $user->twoFactorFactors('admin', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified_admin', false);
+        $totpDone = $request->session()->get(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), false);
 
         if ($needs['totp'] && ! $totpDone) {
             return $this->handleDeviceStep($request, $user, $code, $needs['email']);
@@ -146,7 +147,7 @@ class TwoFactorAuthenticationController
             return redirect()->route('admin.auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 
-        $request->session()->put('2fa_totp_verified_admin', true);
+        $request->session()->put(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), true);
 
         if (! $emailWillFollow) {
             return $this->completeFlow($request, $user);
@@ -167,8 +168,8 @@ class TwoFactorAuthenticationController
     private function completeFlow(Request $request, $user): RedirectResponse
     {
         session()->regenerate();
-        \Session::put('2fa_verified_admin', true);
-        $request->session()->forget('2fa_totp_verified_admin');
+        \Session::put(Admin::twoFactorSessionKeyFor('admin'), true);
+        $request->session()->forget(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'));
 
         if ($request->boolean('trust_device')) {
             $user->trustTwoFactorIp($request->ip(), $request->userAgent());

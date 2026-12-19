@@ -45,12 +45,7 @@ class SubUserAccessTest extends TestCase
         $subUser = Customer::factory()->create();
         $service = $this->createServiceModel($owner->id);
 
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $subUser->id,
-            'permissions' => ['invoice.show'],
-            'all_services' => true,
-        ]);
+        $this->createSubUser($owner, ['invoice.show'], sub: $subUser);
 
         $this->actingAs($subUser)
             ->get(route('front.services.show', $service))
@@ -64,12 +59,7 @@ class SubUserAccessTest extends TestCase
         $subUser = Customer::factory()->create();
         $invoice = Invoice::factory()->create(['customer_id' => $owner->id, 'status' => Invoice::STATUS_PENDING]);
 
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $subUser->id,
-            'permissions' => ['invoice.show'],
-            'all_services' => false,
-        ]);
+        $this->createSubUser($owner, ['invoice.show'], false, $subUser);
 
         $this->actingAs($subUser)
             ->get(route('front.invoices.index'))

@@ -3,7 +3,6 @@
 namespace Tests\Feature\Account;
 
 use App\Models\Account\Customer;
-use App\Models\Account\CustomerAccountAccess;
 use App\Models\Account\CustomerAccountInvitation;
 use App\Models\ActionLog;
 use App\Models\Admin\Setting;
@@ -20,7 +19,7 @@ class AccountDeletionLeftoversTest extends TestCase
     {
         $owner = Customer::factory()->create();
         $sub = Customer::factory()->create();
-        $this->grantAccess($owner, $sub);
+        $this->createSubUser($owner, ['service.show'], sub: $sub);
 
         $this->deletionService()->delete($owner, true);
 
@@ -32,7 +31,7 @@ class AccountDeletionLeftoversTest extends TestCase
     {
         $owner = Customer::factory()->create();
         $sub = Customer::factory()->create();
-        $this->grantAccess($owner, $sub);
+        $this->createSubUser($owner, ['service.show'], sub: $sub);
 
         $this->deletionService()->delete($sub, true);
 
@@ -110,17 +109,6 @@ class AccountDeletionLeftoversTest extends TestCase
         $this->assertStringNotContainsString('inactive@example.com', json_encode($logs->first()->payload));
         $this->assertSame('gdpr_inactive', $logs->first()->payload['reason'] ?? null);
         $this->assertEquals($customer->id, $logs->first()->model_id);
-    }
-
-    private function grantAccess(Customer $owner, Customer $sub): void
-    {
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $sub->id,
-            'created_by_customer_id' => $owner->id,
-            'permissions' => ['service.show'],
-            'all_services' => true,
-        ]);
     }
 
     private function deletionService(): AccountDeletionService

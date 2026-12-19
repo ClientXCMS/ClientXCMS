@@ -31,16 +31,16 @@ use Illuminate\Validation\ValidationException;
 class LocaleService
 {
     /**
-     * Raw file hosting, not the REST API: the latter caps unauthenticated
-     * callers at 60 requests per hour and per IP, which a shared host burns
-     * through on its own, and it wraps every file in base64.
-     */
-    /**
      * Settings whose translation is rendered without escaping by the themes
      * (the same ones SettingsPersonalizationController::storeBottomMenu cleans).
      */
     const RAW_HTML_SETTINGS = ['theme_footer_description', 'theme_footer_topheberg'];
 
+    /**
+     * Raw file hosting, not the REST API: the latter caps unauthenticated
+     * callers at 60 requests per hour and per IP, which a shared host burns
+     * through on its own, and it wraps every file in base64.
+     */
     const DOWNLOAD_HOST = 'https://raw.githubusercontent.com/ClientXCMS/ctx-translations/';
 
     const DOWNLOAD_DEFAULT_BRANCH = 'main';

@@ -23,7 +23,7 @@ class AdminPasswordChangeTokenRevokeTest extends TestCase
             'updatePassword must Auth::logoutOtherDevices so concurrent admin web sessions are invalidated'
         );
         $this->assertStringContainsString(
-            '->tokens()->delete()',
+            '->revokeTrustAfterPasswordChange()',
             $body,
             'updatePassword must wipe Sanctum API tokens for the admin'
         );

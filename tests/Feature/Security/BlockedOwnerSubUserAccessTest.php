@@ -35,12 +35,7 @@ class BlockedOwnerSubUserAccessTest extends TestCase
         $item = InvoiceItem::factory()->create();
         $invoice = $item->invoice;
         $invoice->update(['customer_id' => $owner->id, 'status' => Invoice::STATUS_PENDING]);
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $sub->id,
-            'permissions' => CustomerAccountAccess::PERMISSIONS,
-            'all_services' => true,
-        ]);
+        $this->createSubUser($owner, CustomerAccountAccess::PERMISSIONS, sub: $sub);
 
         return [$owner, $sub, $service->fresh(), $invoice->fresh()];
     }

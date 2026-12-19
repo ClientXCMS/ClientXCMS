@@ -5,11 +5,8 @@ namespace Tests\Feature\Api;
 use App\DTO\Core\Extensions\ExtensionDTO;
 use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Admin;
-use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Services\Core\ApiAccessService;
-use Database\Seeders\AdminSeeder;
-use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -152,13 +149,7 @@ class ApiAccessTest extends TestCase
     private function staff(array $permissions): Admin
     {
         Setting::updateSettings(['password_timeout' => '999999']);
-        $this->seed(AdminSeeder::class);
-        $this->seed(PermissionSeeder::class);
-        $admin = Admin::first();
-        $admin->role->is_admin = false;
-        $admin->role->save();
-        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
 
-        return $admin->fresh();
+        return $this->createAdminWithPermissions($permissions);
     }
 }

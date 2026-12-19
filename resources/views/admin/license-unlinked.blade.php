@@ -28,10 +28,7 @@
             </p>
         </div>
         @if ($linked)
-            <form method="POST" action="{{ route('admin.license.unlink') }}">
-                @csrf
-                <button type="submit" class="btn btn-secondary">{{ __('admin.license.unlink') }}</button>
-            </form>
+            @include('admin.license._unlink-form')
         @endif
     </div>
     <form method="POST" action="{{ route('admin.license.link') }}" class="grid gap-4 md:grid-cols-2">

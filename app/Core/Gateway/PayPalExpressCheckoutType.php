@@ -142,9 +142,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 // The order may predate a change of the invoice total: only settle it for the captured exact amount.
                 $captured = $result->purchase_units[0]->payments->captures[0]->amount ?? null;
                 if ($captured === null || ! $invoice->matchesPayment((int) round((float) $captured->value * 100), (string) $captured->currency_code)) {
-                    logger()->warning('PayPal capture does not settle the invoice', ['invoice_id' => $invoice->id]);
-
-                    return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+                    return $this->rejectUnsettledPayment($invoice, 'PayPal capture does not settle the invoice');
                 }
                 $invoice->update(['external_id' => $result->purchase_units[0]->payments->captures[0]->id, 'fees' => $result->purchase_units[0]->payments->captures[0]->seller_receivable_breakdown->paypal_fee->value]);
                 $invoice->complete();

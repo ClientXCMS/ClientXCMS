@@ -28,6 +28,8 @@ use Illuminate\Validation\Rules\Password;
 
 class AccountEditService
 {
+    public const NO_ANGLE_BRACKETS_RULE = 'regex:/^[^<>]*$/';
+
     /**
      * Get validation rules for customer data.
      *
@@ -41,17 +43,17 @@ class AccountEditService
         $phoneRule = (new PhoneRule)->country(...array_keys(Countries::names()));
 
         $rules = [
-            'firstname' => ['required', 'string', 'max:50', 'regex:/^[^<>]*$/'],
-            'lastname' => ['required', 'string', 'max:50', 'regex:/^[^<>]*$/'],
-            'address' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
-            'address2' => ['nullable', 'string', 'max:250', 'regex:/^[^<>]*$/'],
-            'city' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
+            'firstname' => ['required', 'string', 'max:50', self::NO_ANGLE_BRACKETS_RULE],
+            'lastname' => ['required', 'string', 'max:50', self::NO_ANGLE_BRACKETS_RULE],
+            'address' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
+            'address2' => ['nullable', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
+            'city' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'phone' => ['nullable', 'max:30', $phoneRule, Rule::unique('customers', 'phone')->ignore($except)],
             'zipcode' => ['required', 'string', 'max:255', new ZipCode($country)],
-            'region' => ['required', 'string', 'max:250', 'regex:/^[^<>]*$/'],
+            'region' => ['required', 'string', 'max:250', self::NO_ANGLE_BRACKETS_RULE],
             'country' => ['required', 'string', 'max:255', Rule::in(array_keys(Countries::names()))],
-            'company_name' => ['nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
-            'billing_details' => ['nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'company_name' => ['nullable', 'string', 'max:255', self::NO_ANGLE_BRACKETS_RULE],
+            'billing_details' => ['nullable', 'string', 'max:255', self::NO_ANGLE_BRACKETS_RULE],
             'locale' => ['nullable', 'string', 'max:255', Rule::in(array_keys(LocaleService::getLocalesNames()))],
         ];
         if ($email) {
@@ -74,6 +76,15 @@ class AccountEditService
         }
 
         return $rules;
+    }
+
+    // Security: compare in lower case, "X@BANNED.COM" used to get through the domain ban.
+    public static function isBannedEmail(?string $email): bool
+    {
+        $bannedEmails = collect(explode(',', (string) setting('banned_emails', '')))->map(fn ($banned) => strtolower(trim($banned)))->filter();
+        $candidate = strtolower(trim((string) $email));
+
+        return $bannedEmails->contains($candidate) || $bannedEmails->contains(explode('@', $candidate)[1] ?? '');
     }
 
     public static function saveCurrentCustomer(array $all): bool

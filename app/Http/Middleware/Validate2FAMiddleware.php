@@ -27,15 +27,15 @@ use Symfony\Component\HttpFoundation\Response;
 class Validate2FAMiddleware
 {
     /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
-     */
-    /**
      * Customer routes a session that still has to pass 2FA may reach: the 2FA screens themselves, and logout.
      */
     private const WEB_PENDING_ALLOWED = ['2fa', '2fa/verify', '2fa/email', '2fa/reset', 'logout'];
 
+    /**
+     * Handle an incoming request.
+     *
+     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
+     */
     public function handle(Request $request, Closure $next): Response
     {
         if (! is_installed()) {
@@ -45,10 +45,7 @@ class Validate2FAMiddleware
 
         if (auth('web')->user() && ! Session::has('autologin')) {
             $user = auth('web')->user();
-            // Security: 2FA used to be enforced on client/* only. A session opened with the password alone
-            // could still use /api/client/*, /oauth/authorize (SSO into the game panel), the module actions
-            // (/proxmox, /pterodactyl, /pterobox), the store... It is now enforced on every route but the 2FA
-            // screens themselves.
+            // Security: enforced on every route (API, OAuth SSO, module actions), not only client/*.
             if ($this->requiresTwoFactorValidation($user, 'web', $request->ip()) && ! in_array($uri, self::WEB_PENDING_ALLOWED, true)) {
                 return $this->pendingResponse($request, 'auth.2fa');
             }
@@ -61,9 +58,7 @@ class Validate2FAMiddleware
                         return redirect()->route('admin.auth.2fa');
                     }
                 } elseif ($request->is('api/*') || ! $request->isMethodSafe()) {
-                    // Security: outside the admin area the staff guard is still trusted by the module
-                    // actions (power, reinstall, backups...) and by the API. A staff session that has not passed
-                    // 2FA must not use it there: every state-changing request and every API call is refused.
+                    // Security: module actions and the API trust the staff guard, so refuse writes and API calls.
                     return $this->pendingResponse($request, 'admin.auth.2fa');
                 }
             }
