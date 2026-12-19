@@ -5,10 +5,16 @@ namespace Tests\Feature\Account;
 use App\Models\Account\Customer;
 use App\Services\Account\AccountDeletionService;
 use App\Services\Core\PaymentTypeService;
+use GuzzleHttp\Client as GuzzleClient;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
+use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Mollie\Api\MollieApiClient;
+use Stancer\Config as StancerConfig;
 use Stripe\ApiRequestor;
 use Tests\Fixtures\Gateway\FakeMollieHttpAdapter;
 use Tests\Fixtures\Gateway\FakeStripeHttpClient;
@@ -288,5 +294,105 @@ class AccountDeletionPaymentProvidersTest extends TestCase
         $this->deleteQuietly($customer);
 
         $this->assertNull(Customer::find($customer->id));
+    }
+
+    private array $stancerCalls = [];
+
+    private function fakeStancer(array $responses, string $secretKey = 'stest_deletiondeletiondeletion'): void
+    {
+        $this->createGateway('stancer', 'hidden');
+        $this->setEnvValue('STANCER_SECRET_KEY', $secretKey);
+        $this->setEnvValue('STANCER_PUBLIC_KEY', $secretKey === '' ? '' : 'ptest_deletiondeletiondeletion');
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($this->stancerCalls));
+        $http = new GuzzleClient(['handler' => $stack]);
+        $this->app->bind(StancerConfig::class, fn ($app, array $params) => (new StancerConfig($params['keys']))->setHttpClient($http));
+    }
+
+    private function stancerCustomer(int $accountId): Response
+    {
+        return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+            'id' => 'cust_owner', 'email' => 'owner@example.com', 'external_id' => (string) $accountId, 'created' => 1700000000, 'livemode' => false,
+        ]));
+    }
+
+    private function stancerRequests(): array
+    {
+        return array_map(fn (array $call) => $call['request']->getMethod().' '.$call['request']->getUri()->getPath(), $this->stancerCalls);
+    }
+
+    public function test_the_stancer_customer_of_the_account_is_deleted(): void
+    {
+        $customer = Customer::factory()->create(['email' => 'owner@example.com']);
+        $this->fakeStancer([$this->stancerCustomer($customer->id), new Response(204)]);
+        $customer->attachMetadata('test_stancer_id', 'cust_owner');
+        $warnings = $this->recordWarnings();
+
+        $this->deleteQuietly($customer);
+
+        $this->assertSame(['GET /v1/customers/cust_owner', 'DELETE /v1/customers/cust_owner'], $this->stancerRequests());
+        $this->assertCount(0, $warnings);
+        $this->assertNull(Customer::find($customer->id));
+    }
+
+    public function test_a_stancer_customer_created_for_another_account_is_kept(): void
+    {
+        $customer = Customer::factory()->create(['email' => 'owner@example.com']);
+        $this->fakeStancer([$this->stancerCustomer($customer->id + 1000), new Response(204)]);
+        $customer->attachMetadata('test_stancer_id', 'cust_owner');
+
+        $this->deleteQuietly($customer);
+
+        $this->assertSame(['GET /v1/customers/cust_owner'], $this->stancerRequests());
+        $this->assertNull(Customer::find($customer->id));
+    }
+
+    public function test_stancer_is_left_alone_when_unused_or_not_configured(): void
+    {
+        $unused = Customer::factory()->create();
+        $this->fakeStancer([$this->stancerCustomer($unused->id), new Response(204)]);
+        $unconfigured = Customer::factory()->create();
+        $unconfigured->attachMetadata('test_stancer_id', 'cust_owner');
+        $unconfigured->attachMetadata('live_stancer_id', 'cust_owner');
+        $warnings = $this->recordWarnings();
+
+        $this->deleteQuietly($unused);
+        $this->setEnvValue('STANCER_SECRET_KEY', '');
+        $this->deleteQuietly($unconfigured);
+
+        $this->assertSame([], $this->stancerRequests());
+        $this->assertCount(0, $warnings);
+        $this->assertNull(Customer::find($unused->id));
+        $this->assertNull(Customer::find($unconfigured->id));
+    }
+
+    public function test_a_stancer_customer_already_gone_is_not_an_error(): void
+    {
+        $customer = Customer::factory()->create();
+        $this->fakeStancer([new Response(404, ['Content-Type' => 'application/json'], json_encode(['error' => ['message' => 'Not found']]))]);
+        $customer->attachMetadata('test_stancer_id', 'cust_owner');
+        $warnings = $this->recordWarnings();
+
+        $this->deleteQuietly($customer);
+
+        $this->assertSame(['GET /v1/customers/cust_owner'], $this->stancerRequests());
+        $this->assertCount(0, $warnings);
+        $this->assertNull(Customer::find($customer->id));
+    }
+
+    public function test_the_account_is_deleted_when_stancer_is_unavailable(): void
+    {
+        $customer = Customer::factory()->create(['email' => 'owner@example.com']);
+        $this->fakeStancer([$this->stancerCustomer($customer->id), new Response(500, ['Content-Type' => 'application/json'], json_encode(['error' => ['message' => 'Cannot delete owner@example.com']]))]);
+        $customer->attachMetadata('test_stancer_id', 'cust_owner');
+        $warnings = $this->recordWarnings();
+
+        $this->deleteQuietly($customer);
+
+        $this->assertSame(['GET /v1/customers/cust_owner', 'DELETE /v1/customers/cust_owner'], $this->stancerRequests());
+        $this->assertNull(Customer::find($customer->id));
+        $this->assertCount(1, $warnings);
+        $this->assertSame('stancer', $warnings[0]->context['gateway'] ?? null);
+        $this->assertStringNotContainsString('owner@example.com', $warnings[0]->message.json_encode($warnings[0]->context));
     }
 }

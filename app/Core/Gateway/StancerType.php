@@ -29,6 +29,7 @@ use App\Models\Billing\Invoice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Stancer\Config;
+use Stancer\Exceptions\NotFoundException;
 use Stancer\Payment;
 
 class StancerType extends AbstractGatewayType
@@ -45,13 +46,7 @@ class StancerType extends AbstractGatewayType
 
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
-        if (runtime_env('STANCER_SECRET_KEY') === null || runtime_env('STANCER_PUBLIC_KEY') === null) {
-            throw new WrongPaymentException('Stancer gateway is not configured.');
-        }
-        Config::init([
-            'secret_key' => runtime_env('STANCER_SECRET_KEY'),
-            'public_key' => runtime_env('STANCER_PUBLIC_KEY'),
-        ]);
+        $this->initStancer();
         $customer = $this->getCustomerStancer($invoice->customer);
         try {
             $payment = new Payment;
@@ -97,15 +92,31 @@ class StancerType extends AbstractGatewayType
         return null;
     }
 
+    public function forgetCustomer(Customer $customer): void
+    {
+        if (! $this->isConfigured()) {
+            return;
+        }
+        $stancerId = $customer->getMetadata($this->getEnvironmentFromKey().'_stancer_id');
+        if ($stancerId === null) {
+            return;
+        }
+        $this->initStancer();
+        $stancerCustomer = new \Stancer\Customer($stancerId);
+        try {
+            // The stored id is editable metadata: only the Stancer customer created for this account is deleted.
+            if ($stancerCustomer->getExternalId() !== (string) $customer->id) {
+                return;
+            }
+        } catch (NotFoundException) {
+            return;
+        }
+        $stancerCustomer->delete();
+    }
+
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
-        if (runtime_env('STANCER_SECRET_KEY') === null || runtime_env('STANCER_PUBLIC_KEY') === null) {
-            throw new WrongPaymentException('Stancer gateway is not configured.');
-        }
-        Config::init([
-            'secret_key' => runtime_env('STANCER_SECRET_KEY'),
-            'public_key' => runtime_env('STANCER_PUBLIC_KEY'),
-        ]);
+        $this->initStancer();
         $paymentId = $invoice->external_id;
 
         try {
@@ -147,9 +158,25 @@ class StancerType extends AbstractGatewayType
         ]);
     }
 
+    private function isConfigured(): bool
+    {
+        return filled(runtime_env('STANCER_SECRET_KEY')) && filled(runtime_env('STANCER_PUBLIC_KEY'));
+    }
+
+    private function initStancer(): void
+    {
+        if (! $this->isConfigured()) {
+            throw new WrongPaymentException('Stancer gateway is not configured.');
+        }
+        Config::setGlobal(app(Config::class, ['keys' => [
+            'secret_key' => runtime_env('STANCER_SECRET_KEY'),
+            'public_key' => runtime_env('STANCER_PUBLIC_KEY'),
+        ]]));
+    }
+
     private function getEnvironmentFromKey(): string
     {
-        if (runtime_env('STANCER_SECRET_KEY') === null || runtime_env('STANCER_PUBLIC_KEY') === null) {
+        if (! $this->isConfigured()) {
             throw new WrongPaymentException('Stancer gateway is not configured.');
         }
 
