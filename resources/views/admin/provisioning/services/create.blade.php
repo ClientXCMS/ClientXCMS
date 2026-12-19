@@ -134,7 +134,7 @@
                                         </select>
                                         <div class="absolute inset-y-0 end-0 flex items-center text-gray-500 pe-px">
                                             <label for="currency" class="sr-only">{{ __('global.currency') }}</label>
-                                            <select id="currency" name="currency" class="store w-full border-transparent rounded-lg focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:bg-gray-700 dark:border-gray-700 dark:text-gray-400">
+                                            <select id="currency" name="currency" class="store w-full border-transparent rounded-lg focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:border-gray-700 dark:text-white">
                                                 @foreach(currencies() as $currency)
                                                     <option value="{{ $currency['code'] }}" @if($currency['code'] == $item->currency) selected @endif>{{ $currency['code'] }}</option>
                                                 @endforeach

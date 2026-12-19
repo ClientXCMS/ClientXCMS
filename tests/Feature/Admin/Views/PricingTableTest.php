@@ -44,6 +44,17 @@ class PricingTableTest extends TestCase
         $this->assertContains('max-w-full', explode(' ', $wrapper->parentNode->getAttribute('class')));
     }
 
+    public function test_column_headers_stay_readable_in_the_dark_theme(): void
+    {
+        $xpath = $this->render("@include('admin.shared.pricing.table')");
+
+        $headers = $xpath->query('//th[@scope="col"]');
+        $this->assertGreaterThan(1, $headers->length);
+        foreach ($headers as $header) {
+            $this->assertContains('dark:text-gray-400', explode(' ', $header->getAttribute('class')));
+        }
+    }
+
     public function test_the_calculator_button_has_a_name(): void
     {
         $xpath = $this->render("@include('admin.shared.pricing.table')");

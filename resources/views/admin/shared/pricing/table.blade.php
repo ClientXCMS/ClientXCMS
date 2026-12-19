@@ -24,14 +24,14 @@
         <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700" id="pricingtable">
             <thead>
             <tr>
-                <th scope="col" class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase">
+                <th scope="col" class="px-6 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
                     <button class="btn btn-primary btn-sm" type="button" data-hs-overlay="#calculator" aria-label="{{ __('admin.products.calculator.title') }}"><i
                                 class="bi bi-calculator" aria-hidden="true"></i></button>
                     {{ __('admin.products.tariff') }}
                 </th>
                 @foreach ($recurrings as $k => $recurring)
                     <th scope="col" id="{{ $__pricingId }}-col-{{ $k }}"
-                        class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase {{ $recurring['additional'] ?? false ? 'hidden' : '' }}">
+                        class="px-6 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400 uppercase {{ $recurring['additional'] ?? false ? 'hidden' : '' }}">
                         {{ $recurring['translate'] }}
                     </th>
                 @endforeach
