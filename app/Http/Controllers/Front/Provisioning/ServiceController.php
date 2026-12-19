@@ -28,6 +28,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Group;
 use App\Models\Store\Product;
 use App\Rules\isValidBillingDayRule;
+use App\Services\Account\AccountEditService;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
@@ -320,7 +321,7 @@ class ServiceController extends Controller
             abort(404);
         }
         $this->validate($request, [
-            'name' => 'required|string|max:50|regex:/^[^<>]*$/',
+            'name' => 'required|string|max:50|'.AccountEditService::NO_ANGLE_BRACKETS_RULE,
         ]);
         $service->name = $request->get('name');
         event(new \App\Events\Core\Service\ServiceChangeNameEvent($service, $request->get('name')));
