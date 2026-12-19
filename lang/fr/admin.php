@@ -891,6 +891,8 @@ return [
     'updated' => 'Les informations ont été mises à jour avec succès.',
     'updated_elements' => 'Les :counts éléments ont été mis à jour avec succès.',
     'no_items_selected' => 'Aucun élément sélectionné',
+    'mass_action_failed' => 'Élément n° :id non modifié : :message',
+    'mass_action_unknown_reason' => 'motif non communiqué',
   ],
   'create' => 'Créer',
   'blanktochange' => 'Laissez vide pour ne pas changer',

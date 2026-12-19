@@ -302,14 +302,21 @@ abstract class AbstractCrudController extends Controller
         }
         $ids = $request->get('ids', '');
         $ids = explode(',', $ids);
-        if (empty($ids)) {
-            return back()->with('errors', [__('admin.flash.no_items_selected')]);
-        }
         $massAction->ids = $ids;
         $massAction->setResponse($ids, $request->get('input') ?? null);
         [$success, $errors] = $massAction->execute($this->model);
+        $redirect = back();
+        if (! empty($success)) {
+            $redirect->with('success', __('admin.flash.updated_elements', ['counts' => count($success)]));
+        }
+        if (! empty($errors)) {
+            $redirect->with('error', collect($errors)->map(fn ($message, $id) => __('admin.flash.mass_action_failed', ['id' => $id, 'message' => $message]))->implode('<br>'));
+        }
+        if (empty($success) && empty($errors)) {
+            $redirect->with('error', __('admin.flash.no_items_selected'));
+        }
 
-        return back()->with('success', __('admin.flash.updated_elements', ['counts' => count($success)]))->with('errors', implode(',', $errors));
+        return $redirect;
     }
 
     protected function getCreateParams()

@@ -114,7 +114,7 @@ class ServiceController extends AbstractCrudController
             }, __('provisioning.admin.services.sub_days_question')),
             new MassActionDTO('deliver', __('provisioning.admin.services.delivery.btn'), function (Service $service) {
                 if (! $service->isPending()) {
-                    throw new \Exception(__('provisioning.admin.services.delivery.not_pending'));
+                    return new ServiceStateChangeDTO($service, false, __('provisioning.admin.services.delivery.not_pending'));
                 }
 
                 return $service->deliver();
