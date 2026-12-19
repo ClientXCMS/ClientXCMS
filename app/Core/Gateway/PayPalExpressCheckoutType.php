@@ -262,18 +262,10 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $req = new HttpRequest('/v3/vault/payment-tokens/'.$sourceDTO->id, 'DELETE');
         try {
-            $resp = $this->executeClient($req);
-            if ($resp->statusCode === 204) {
-                /** @var Customer $customer */
-                $customer = auth()->user();
-                if (! $customer) {
-                    logger()->error('Cannot find customer for PayPal source removal');
-
-                    return redirect()->route('front.payment-methods.index')->with('error', __('store.checkout.wrong_payment'));
-                }
-            }
+            $this->executeClient($req);
         } catch (\Exception $e) {
-            logger()->error('PayPal source removal error: '.$e->getMessage());
+            // The provider message can echo the payer details: only the exception class is kept.
+            logger()->error('PayPal source removal error.', ['customer_id' => $sourceDTO->customerId, 'error' => $e::class]);
         }
     }
 

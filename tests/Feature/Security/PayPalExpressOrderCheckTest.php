@@ -49,7 +49,10 @@ namespace Tests\Feature\Security {
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Services\Account\AccountDeletionService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
+    use Illuminate\Log\Events\MessageLogged;
+    use Illuminate\Support\Facades\Event;
     use Tests\TestCase;
 
     final class PayPalApiStub
@@ -181,6 +184,44 @@ namespace Tests\Feature\Security {
             $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
 
             $this->assertStillPending($invoice);
+        }
+
+        private function deleteAccountWithSavedPayPal(int $removalStatus): \ArrayObject
+        {
+            $customer = $this->createCustomerModel();
+            $customer->attachMetadata('paypal_customer_id', 'PAYER-1');
+            PayPalApiStub::$routes['GET /v3/vault/payment-tokens'] = [200, ['payment_tokens' => [
+                ['id' => 'TOKEN-1', 'payment_source' => ['paypal' => ['email_address' => 'payer@example.com']]],
+            ]]];
+            PayPalApiStub::$routes['DELETE /v3/vault/payment-tokens/TOKEN-1'] = $removalStatus === 204
+                ? [204, []]
+                : [$removalStatus, ['name' => 'INTERNAL_SERVER_ERROR', 'message' => 'Token of payer@example.com could not be removed']];
+            $errors = new \ArrayObject;
+            Event::listen(MessageLogged::class, function (MessageLogged $log) use ($errors) {
+                if ($log->level === 'error') {
+                    $errors[] = $log;
+                }
+            });
+
+            (new AccountDeletionService)->delete($customer, true);
+
+            $this->assertSame(['GET /v3/vault/payment-tokens', 'DELETE /v3/vault/payment-tokens/TOKEN-1'], PayPalApiStub::$calls);
+
+            return $errors;
+        }
+
+        public function test_a_saved_paypal_account_is_removed_on_account_deletion_without_an_error(): void
+        {
+            $this->assertCount(0, $this->deleteAccountWithSavedPayPal(204));
+        }
+
+        public function test_a_failed_paypal_account_removal_is_logged_without_the_provider_message(): void
+        {
+            $errors = $this->deleteAccountWithSavedPayPal(500);
+
+            $this->assertCount(1, $errors);
+            $this->assertStringNotContainsString('payer@example.com', $errors[0]->message.json_encode($errors[0]->context));
+            $this->assertIsInt($errors[0]->context['customer_id'] ?? null);
         }
 
         private function pendingInvoice(): array
