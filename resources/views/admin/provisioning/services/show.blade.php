@@ -680,10 +680,10 @@
                                     {{ __('provisioning.admin.services.upgrade.makeupgrade') }}
                                 </h3>
                                 <div class="flex flex-col">
-                                    @include('/admin/shared/select', ['name' => 'product_id', 'label' => __('provisioning.admin.upgrade_services.new_product'), 'options' => $upgrade_products, 'value' => old('product_id')])
+                                    @include('/admin/shared/select', ['name' => 'product_id', 'id' => 'upgrade_product_id', 'label' => __('provisioning.admin.upgrade_services.new_product'), 'options' => $upgrade_products, 'value' => old('product_id')])
                                 </div>
                                 <div>
-                                    @include('/admin/shared/select', ['name' => 'type', 'label' => __('provisioning.admin.services.upgrade.upgrade_type'), 'options' => __('provisioning.admin.services.upgrade.upgrade_types'), 'value' => old('type')])
+                                    @include('/admin/shared/select', ['name' => 'type', 'id' => 'upgrade_type', 'label' => __('provisioning.admin.services.upgrade.upgrade_type'), 'options' => __('provisioning.admin.services.upgrade.upgrade_types'), 'value' => old('type')])
                                 </div>
                                 <div class="mt-2">
                                     <button class="btn btn-primary"> <i class="bi bi-arrow-up-right mr-2"></i>  {{ __('provisioning.admin.services.upgrade.makeupgrade') }}</button>
