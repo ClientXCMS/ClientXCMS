@@ -67,6 +67,8 @@ class RuntimeEnvironment
         'STANCER_PUBLIC_KEY' => null,
         'STORE_FIXED_VAT_RATE' => null,
         'STORE_VAT_COUNTRY' => null,
+        'OAUTH_CLIENT_ID' => null,
+        'OAUTH_CLIENT_SECRET' => null,
         'HASH_DRIVER' => 'hashing.driver',
         'TELEMETRY_ENABLED' => 'telemetry.enabled',
         'MAIL_MAILER' => 'mail.default',
@@ -91,6 +93,7 @@ class RuntimeEnvironment
         'SQUARE_ACCESS_TOKEN',
         'SQUARE_WEBHOOK_SIGNATURE_KEY',
         'STANCER_SECRET_KEY',
+        'OAUTH_CLIENT_SECRET',
         'MAIL_USERNAME',
         'MAIL_PASSWORD',
     ];

@@ -3,7 +3,6 @@
 namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
-use App\Models\Account\CustomerAccountAccess;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use Database\Seeders\GatewaySeeder;
@@ -51,13 +50,7 @@ class PaymentCancelRouteTest extends TestCase
     public function test_sub_user_with_pay_permission_cannot_cancel_a_paid_invoice(): void
     {
         $invoice = $this->invoice(Invoice::STATUS_PAID);
-        $sub = Customer::factory()->create();
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $invoice->customer_id,
-            'sub_customer_id' => $sub->id,
-            'permissions' => ['invoice.show', 'invoice.pay'],
-            'all_services' => false,
-        ]);
+        $sub = $this->createSubUser($invoice->customer_id, ['invoice.show', 'invoice.pay'], false);
 
         $this->actingAs($sub)->get('/gateways/'.$invoice->id.'/stripe/cancel')->assertRedirect();
 

@@ -74,12 +74,7 @@ class ServiceLiveStatusTest extends TestCase
         $subuser = Customer::factory()->create();
         $service = $this->createServiceModel($owner->id);
 
-        \App\Models\Account\CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $subuser->id,
-            'permissions' => ['service.show'],
-            'all_services' => true,
-        ]);
+        $this->createSubUser($owner, ['service.show'], sub: $subuser);
 
         $response = $this->actingAs($subuser, 'web')
             ->getJson(route('front.services.status', $service));
@@ -94,12 +89,7 @@ class ServiceLiveStatusTest extends TestCase
         $subuser = Customer::factory()->create();
         $service = $this->createServiceModel($owner->id);
 
-        \App\Models\Account\CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $subuser->id,
-            'permissions' => ['invoice.show'], // unrelated permission
-            'all_services' => true,
-        ]);
+        $this->createSubUser($owner, ['invoice.show'], sub: $subuser); // unrelated permission
 
         $response = $this->actingAs($subuser, 'web')
             ->getJson(route('front.services.status', $service));

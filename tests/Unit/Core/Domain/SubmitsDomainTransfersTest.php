@@ -5,6 +5,7 @@ namespace Tests\Unit\Core\Domain;
 use App\Core\Domain\Concerns\SubmitsDomainTransfers;
 use App\Models\Provisioning\Service;
 use RuntimeException;
+use Tests\Fixtures\UnsavedService;
 use Tests\TestCase;
 
 class SubmitsDomainTransfersTest extends TestCase
@@ -44,13 +45,7 @@ class SubmitsDomainTransfersTest extends TestCase
 
     private function service(array $data): Service
     {
-        $service = new class extends Service
-        {
-            public function save(array $options = []): bool
-            {
-                return true;
-            }
-        };
+        $service = new UnsavedService;
         $service->data = $data;
 
         return $service;

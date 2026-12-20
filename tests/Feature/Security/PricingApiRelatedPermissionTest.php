@@ -5,8 +5,6 @@ namespace Tests\Feature\Security;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Store\Pricing;
-use Database\Seeders\AdminSeeder;
-use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -18,18 +16,6 @@ class PricingApiRelatedPermissionTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function adminWith(array $permissions): Admin
-    {
-        $this->seed(AdminSeeder::class);
-        $this->seed(PermissionSeeder::class);
-        $admin = Admin::first();
-        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
-        $admin->role->is_admin = false;
-        $admin->role->save();
-
-        return $admin->fresh();
-    }
-
     private function apiAs(Admin $admin, array $abilities, string $method, string $url, array $data = [])
     {
         app('auth')->forgetGuards();
@@ -39,7 +25,7 @@ class PricingApiRelatedPermissionTest extends TestCase
 
     public function test_products_only_staff_cannot_touch_service_or_coupon_pricings(): void
     {
-        $admin = $this->adminWith([Permission::MANAGE_PRODUCTS]);
+        $admin = $this->createAdminWithPermissions([Permission::MANAGE_PRODUCTS]);
         $service = $this->createServiceModel($this->createCustomerModel()->id, 'active', ['monthly' => 10]);
         $servicePricing = Pricing::where('related_id', $service->id)->where('related_type', 'service')->firstOrFail();
         $coupon = $this->createCouponModel('percent', ['monthly' => 10]);
@@ -71,7 +57,7 @@ class PricingApiRelatedPermissionTest extends TestCase
 
     public function test_service_pricing_needs_services_role_and_token_ability(): void
     {
-        $admin = $this->adminWith([Permission::MANAGE_PRODUCTS, Permission::MANAGE_SERVICES, Permission::MANAGE_COUPONS]);
+        $admin = $this->createAdminWithPermissions([Permission::MANAGE_PRODUCTS, Permission::MANAGE_SERVICES, Permission::MANAGE_COUPONS]);
         $service = $this->createServiceModel($this->createCustomerModel()->id, 'active', ['monthly' => 10]);
         $servicePricing = Pricing::where('related_id', $service->id)->where('related_type', 'service')->firstOrFail();
         $body = ['related_id' => $service->id, 'related_type' => 'service', 'currency' => 'USD', 'monthly' => 12];

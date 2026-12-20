@@ -20,6 +20,7 @@
 namespace App\Http\Requests\Helpdesk;
 
 use App\Rules\CustomerIsRelatedWith;
+use App\Services\Account\AccountEditService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SubmitTicketRequest extends FormRequest
@@ -46,7 +47,7 @@ class SubmitTicketRequest extends FormRequest
         return [
             'department_id' => 'required|exists:support_departments,id',
             'priority' => 'required|in:low,medium,high',
-            'subject' => 'required|string|max:255|regex:/^[^<>]*$/',
+            'subject' => 'required|string|max:255|'.AccountEditService::NO_ANGLE_BRACKETS_RULE,
             'related_id' => ['nullable', 'string', new CustomerIsRelatedWith($this->related_type, $this->related_id)],
             'related_type' => 'nullable|string|in:service,invoice',
             'content' => 'required|min:5|string|max:10000',

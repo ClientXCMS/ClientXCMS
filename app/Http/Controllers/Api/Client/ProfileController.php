@@ -26,6 +26,7 @@ use App\Models\ActionLog;
 use App\Rules\Valid2FACodeRule;
 use App\Services\Account\AccountDeletionException;
 use App\Services\Account\AccountDeletionService;
+use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -163,18 +164,18 @@ class ProfileController extends Controller
         $customer = $request->user();
 
         $validated = $request->validate([
-            'firstname' => ['sometimes', 'required', 'string', 'max:100', 'regex:/^[^<>]*$/'],
-            'lastname' => ['sometimes', 'required', 'string', 'max:100', 'regex:/^[^<>]*$/'],
-            'address' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
-            'address2' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
-            'city' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
+            'firstname' => ['sometimes', 'required', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'lastname' => ['sometimes', 'required', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'address' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'address2' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'city' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'zipcode' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'region' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[^<>]*$/'],
+            'region' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'country' => ['sometimes', 'nullable', 'string', 'size:2'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
-            'company_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
-            'billing_details' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'company_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'billing_details' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
         ]);
 
         if (array_key_exists('legal_name', $validated)) {

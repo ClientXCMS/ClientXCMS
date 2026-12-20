@@ -3,7 +3,6 @@
 namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
-use App\Models\Account\CustomerAccountAccess;
 use App\Models\Billing\Invoice;
 use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\GatewaySeeder;
@@ -28,12 +27,7 @@ class SubUserBalancePaymentTest extends TestCase
 
         $owner = Customer::factory()->create(['balance' => 100]);
         $sub = Customer::factory()->create(['balance' => 0]);
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $sub->id,
-            'permissions' => $permissions,
-            'all_services' => true,
-        ]);
+        $this->createSubUser($owner, $permissions, sub: $sub);
         $invoice = Invoice::factory()->create([
             'customer_id' => $owner->id,
             'status' => 'pending',

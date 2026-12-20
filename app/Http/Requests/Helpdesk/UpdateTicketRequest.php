@@ -20,6 +20,7 @@
 namespace App\Http\Requests\Helpdesk;
 
 use App\Models\Helpdesk\SupportTicket;
+use App\Services\Account\AccountEditService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateTicketRequest extends FormRequest
@@ -34,7 +35,7 @@ class UpdateTicketRequest extends FormRequest
         return [
             'department_id' => 'required|exists:support_departments,id',
             'priority' => 'required|in:'.implode(',', array_keys(SupportTicket::PRIORITIES)),
-            'subject' => 'required|string|max:255|regex:/^[^<>]*$/',
+            'subject' => 'required|string|max:255|'.AccountEditService::NO_ANGLE_BRACKETS_RULE,
             'close_reason' => 'nullable|string',
             'assigned_to' => 'nullable|exists:admins,id',
         ];

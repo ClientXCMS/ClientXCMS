@@ -838,7 +838,6 @@ return [
     ],
   ],
   'license' => [
-    'click_to_activate' => 'Cliquez ici pour activer ou réactiver votre licence',
     'title' => 'Licence',
     'subheading' => 'Veuillez valider votre licence pour activer votre produit',
     'subheading2' => 'Actualisez les informations de votre licence CLIENTXCMS ainsi que les extensions complémentaires disponibles.',
@@ -873,6 +872,7 @@ return [
     'add' => 'Ajouter une métadonnée',
     'editwarning' => 'Attention, modifier ou supprimer une métadonnée peut avoir des conséquences sur le système. Veuillez être sûr de ce que vous faites.',
     'updated' => 'Les métadonnées ont été mises à jour avec succès.',
+    'model_not_found' => 'L\'élément est introuvable.',
   ],
   'flash' => [
     'created' => 'Élément créé avec succès.',

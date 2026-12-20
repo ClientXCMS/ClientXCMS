@@ -105,13 +105,11 @@ class ProfileController extends \App\Http\Controllers\Controller
         $request->user('web')->update(['password' => $request->password]);
         // Remember-me cookies of other devices stop working.
         $request->user('web')->forceFill(['remember_token' => \Illuminate\Support\Str::random(60)])->save();
-        $request->user('web')->revokeAllTwoFactorTrust();
+        $request->user('web')->revokeTrustAfterPasswordChange();
         try {
             \Auth::guard('web')->logoutOtherDevices($request->password);
         } catch (AuthenticationException $e) {
         }
-        // API tokens issued before the change could be in the wrong hands, as the API password change does.
-        $request->user('web')->tokens()->delete();
 
         return redirect()->route('front.profile.index')->with('success', __('client.profile.changepassword'));
     }

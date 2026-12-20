@@ -55,17 +55,17 @@ class InstallController extends Controller
         ]);
         // Linking a CLIENTXCMS account is optional: without credentials the install continues standalone.
         $linkAccount = $request->filled('client_id');
-        app('installer')->updateEnv(array_merge(
-            ['APP_NAME' => $request->input('app_name')],
-            $linkAccount ? ['OAUTH_CLIENT_ID' => $request->input('client_id'), 'OAUTH_CLIENT_SECRET' => $request->input('client_secret')] : [],
-        ));
+        app('installer')->updateEnv(['APP_NAME' => $request->input('app_name')]);
+        if ($linkAccount) {
+            RuntimeEnvironment::put(['OAUTH_CLIENT_ID' => $request->input('client_id'), 'OAUTH_CLIENT_SECRET' => $request->input('client_secret')]);
+        }
 
         foreach ($request->input('locales') as $locale) {
             LocaleService::downloadFiles($locale);
         }
         Setting::updateSettings(['app_default_locale' => $request->input('locales')[0] ?? 'en_GB', 'app_install_settings_done' => 'true']);
 
-        return $linkAccount ? redirect()->to(app('license')->getAuthorizationUrl((string) $request->input('client_id'))) : redirect()->route('install.register');
+        return $linkAccount ? redirect()->to(app('license')->getAuthorizationUrl()) : redirect()->route('install.register');
     }
 
     public function showRegister()

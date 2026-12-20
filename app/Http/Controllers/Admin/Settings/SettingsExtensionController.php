@@ -215,15 +215,9 @@ class SettingsExtensionController
                 }
             } catch (\Throwable $e) {
                 report($e);
-                $isUpdateAction = in_array($action, ['install', 'update'], true);
-                $error = [
-                    'uuid' => $uuid,
-                    'message' => $isUpdateAction && ! $e instanceof AccountLinkRequiredException ? __('extensions.flash.update_failed') : $e->getMessage(),
-                ];
-                if ($isUpdateAction && config('app.debug')) {
-                    $error['debug_details'] = $e->getMessage();
-                }
-                $results['errors'][] = $error;
+                $results['errors'][] = ['uuid' => $uuid] + (in_array($action, ['install', 'update'], true)
+                    ? $this->extensionUpdateErrorPayload($e, 'message')
+                    : ['message' => $e->getMessage()]);
             }
         }
 
@@ -262,13 +256,18 @@ class SettingsExtensionController
 
     private function extensionUpdateErrorResponse(\Throwable $exception): JsonResponse
     {
+        return response()->json($this->extensionUpdateErrorPayload($exception), 400);
+    }
+
+    private function extensionUpdateErrorPayload(\Throwable $exception, string $messageKey = 'error'): array
+    {
         // A missing account link is actionable by the admin, unlike an internal failure.
-        $payload = ['error' => $exception instanceof AccountLinkRequiredException ? $exception->getMessage() : __('extensions.flash.update_failed')];
+        $payload = [$messageKey => $exception instanceof AccountLinkRequiredException ? $exception->getMessage() : __('extensions.flash.update_failed')];
         if (config('app.debug')) {
             $payload['debug_details'] = $exception->getMessage();
         }
 
-        return response()->json($payload, 400);
+        return $payload;
     }
 
     private function respondWithError(string $message)

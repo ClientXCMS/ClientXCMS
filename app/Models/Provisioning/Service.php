@@ -38,6 +38,7 @@ use App\Models\Store\DomainTld;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HidesSecretData;
 use App\Models\Traits\Loggable;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\PricingService;
@@ -138,7 +139,7 @@ use Illuminate\Support\Str;
  */
 class Service extends Model implements HasNotifiableVariablesInterface, ProvidesMailData
 {
-    use HasFactory, HasMetadata, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
+    use HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
     use PricingInteractTrait {
         pricingAvailable as private traitPricingAvailable;
         getPriceByCurrency as private traitGetPriceByCurrency;
@@ -362,22 +363,6 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     ];
 
     public ?Carbon $last_expires_at = null;
-
-    /**
-     * The domain transfer auth code waits in the data of a pending service for the
-     * registrar call: never serialise it (API, exports).
-     */
-    public function toArray()
-    {
-        $array = parent::toArray();
-        if (isset($array['data']) && is_array($array['data'])) {
-            foreach (InvoiceItem::SECRET_DATA_KEYS as $key) {
-                unset($array['data'][$key]);
-            }
-        }
-
-        return $array;
-    }
 
     public static function boot()
     {

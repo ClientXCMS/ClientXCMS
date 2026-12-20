@@ -119,7 +119,7 @@ class InstallationService
             return false;
         }
         if ($this->isEnvExists() && $this->isEnvWritable()) {
-            return env('OAUTH_CLIENT_ID') && env('OAUTH_CLIENT_SECRET');
+            return runtime_env('OAUTH_CLIENT_ID') && runtime_env('OAUTH_CLIENT_SECRET');
         }
 
         return false;

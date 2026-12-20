@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Account\Customer;
 use Closure;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Contracts\Auth\Factory as AuthFactory;
@@ -38,7 +39,7 @@ class AuthenticateGuardSessions
                 $this->store($request, $name, $guard);
             } elseif (! $this->matches($guard, $user->getAuthPassword(), $stored)) {
                 $guard->logoutCurrentDevice();
-                $request->session()->forget(['password_hash_'.$name, 'password_hash_user_'.$name, '2fa_verified_'.$name, '2fa_totp_verified_'.$name]);
+                $request->session()->forget(['password_hash_'.$name, 'password_hash_user_'.$name, Customer::twoFactorSessionKeyFor($name), Customer::twoFactorSessionKeyFor($name, 'totp_verified')]);
             }
         }
 
