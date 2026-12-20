@@ -82,6 +82,7 @@ class SettingsSecurityController
             'captcha_site_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'captcha_secret_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'gdrp_cookies_privacy_link' => ['nullable', 'string', 'url'],
+            'register_toslink' => ['nullable', 'string', 'url:http,https'],
             'gdpr_purge_inactive_days' => ['nullable', 'integer', 'min:0'],
             'mfa_sms_driver' => 'required|string',
         ];
