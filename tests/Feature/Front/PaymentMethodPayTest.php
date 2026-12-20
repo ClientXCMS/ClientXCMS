@@ -3,7 +3,6 @@
 namespace Tests\Feature\Front;
 
 use App\Models\Account\Customer;
-use App\Models\Account\CustomerAccountAccess;
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\Billing\FakesSavedCardGateway;
@@ -19,13 +18,7 @@ class PaymentMethodPayTest extends TestCase
         $this->fakeSavedCardGateway();
         $owner = Customer::factory()->create();
         $owner->setDefaultPaymentMethod('card_'.$owner->id);
-        $sub = Customer::factory()->create();
-        CustomerAccountAccess::create([
-            'owner_customer_id' => $owner->id,
-            'sub_customer_id' => $sub->id,
-            'permissions' => ['invoice.show', 'invoice.pay'],
-            'all_services' => true,
-        ]);
+        $sub = $this->createSubUser($owner, ['invoice.show', 'invoice.pay']);
         $invoice = Invoice::factory()->create([
             'customer_id' => $owner->id,
             'status' => Invoice::STATUS_PENDING,

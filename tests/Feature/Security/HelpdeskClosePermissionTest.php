@@ -4,10 +4,8 @@ namespace Tests\Feature\Security;
 
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
-use App\Models\Admin\Role;
 use App\Models\Helpdesk\SupportDepartment;
 use App\Models\Helpdesk\SupportTicket;
-use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -75,11 +73,7 @@ class HelpdeskClosePermissionTest extends TestCase
 
     private function apiToken(array $permissions): string
     {
-        $this->seed(PermissionSeeder::class);
-        $role = Role::factory()->create(['is_admin' => false]);
-        $role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
-
-        return Admin::factory()->create(['role_id' => $role->id])
+        return $this->createAdminWithPermissions($permissions)
             ->createToken('api', ['tickets:close', 'tickets:delete'])->plainTextToken;
     }
 

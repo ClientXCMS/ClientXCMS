@@ -2,12 +2,9 @@
 
 namespace Tests\Feature\Api\Application\Provisioning;
 
-use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Provisioning\Server;
 use App\Services\Core\LocaleService;
-use Database\Seeders\AdminSeeder;
-use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\Fixtures\RecordingProductType;
@@ -223,13 +220,6 @@ class ServerConnectionTestTest extends TestCase
 
     private function staffToken(array $permissions): string
     {
-        $this->seed(AdminSeeder::class);
-        $this->seed(PermissionSeeder::class);
-        $role = Admin::first()->role;
-        $role->is_admin = false;
-        $role->save();
-        $role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
-
-        return Admin::first()->createToken('staff', ['servers:test'])->plainTextToken;
+        return $this->createAdminWithPermissions($permissions)->createToken('staff', ['servers:test'])->plainTextToken;
     }
 }

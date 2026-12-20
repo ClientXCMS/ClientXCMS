@@ -7,8 +7,6 @@ use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Services\Core\LocaleService;
-use Database\Seeders\AdminSeeder;
-use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -100,15 +98,7 @@ class SettingsSecurityApiRegistrationTest extends TestCase
 
     private function administrator(): Admin
     {
-        $this->seed(AdminSeeder::class);
-        $this->seed(PermissionSeeder::class);
-        $admin = Admin::first();
-        $role = $admin->role;
-        $role->permissions()->sync(Permission::whereIn('name', [Permission::MANAGE_SETTINGS])->pluck('id'));
-        $role->is_admin = false;
-        $role->save();
-
-        return $admin;
+        return $this->createAdminWithPermissions([Permission::MANAGE_SETTINGS]);
     }
 
     private function securityPayload(): array

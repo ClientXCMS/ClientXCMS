@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Security;
 
-use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -11,7 +10,6 @@ use App\Models\Store\DomainTld;
 use App\Models\Store\DomainTldPrice;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
-use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Crypt;
@@ -222,13 +220,9 @@ class DomainTransferAuthCodeTest extends TestCase
 
     private function apiToken(array $permissions, array $abilities): string
     {
-        $this->seed(PermissionSeeder::class);
-        $admin = Admin::factory()->create();
-        $admin->role->is_admin = false;
-        $admin->role->save();
-        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
+        $admin = $this->createAdminWithPermissions($permissions);
         app('auth')->forgetGuards();
 
-        return $admin->fresh()->createToken('t', $abilities)->plainTextToken;
+        return $admin->createToken('t', $abilities)->plainTextToken;
     }
 }
