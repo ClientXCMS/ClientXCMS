@@ -142,9 +142,9 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
         return null;
     }
 
-    protected function rejectUnsettledPayment(Invoice $invoice, string $logMessage): RedirectResponse
+    protected function rejectUnsettledPayment(Invoice $invoice, string $logMessage, array $context = []): RedirectResponse
     {
-        logger()->warning($logMessage, ['invoice_id' => $invoice->id]);
+        logger()->warning($logMessage, ['invoice_id' => $invoice->id] + $context);
 
         return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
     }

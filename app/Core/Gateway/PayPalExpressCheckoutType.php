@@ -149,10 +149,9 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
                 return redirect()->route('front.invoices.show', $invoice);
             }
-            // Order not completed, or capture still pending (review, eCheck...): the invoice stays unpaid.
-            logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'order' => $token, 'status' => $result->status ?? null]);
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            // Order not completed, or capture still pending (review, eCheck...): the invoice stays unpaid.
+            return $this->rejectUnsettledPayment($invoice, 'PayPal payment is not completed', ['order' => $token, 'status' => $result->status ?? null]);
         } catch (\Exception $e) {
             throw new WrongPaymentException($e->getMessage());
         }
