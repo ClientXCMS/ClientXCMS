@@ -74,13 +74,13 @@
                     </div>
                     @if (setting('register_toslink'))
                         <div class="sm:col-span-6 flex items-start gap-x-3 mb-2">
-                            <input id="accept_tos" name="accept_tos" type="checkbox" value="1" @checked(old('accept_tos')) class="mt-1 h-4 w-4 rounded border-gray-300 @error('accept_tos') border-red-300 @enderror text-primary focus:ring-primary">
+                            <input id="accept_tos" name="accept_tos" type="checkbox" value="1" @checked(old('accept_tos')) @error('accept_tos') aria-invalid="true" aria-describedby="accept_tos-error" @enderror class="mt-1 h-4 w-4 rounded @error('accept_tos') border-red-500 @else border-gray-500 dark:border-gray-400 @enderror dark:bg-gray-800 text-primary focus:ring-primary">
                             <label for="accept_tos" class="text-sm @error('accept_tos') text-red-500 @else text-gray-700 dark:text-gray-300 @enderror">
                                 {{ __('auth.register.accept') }} <a href="{{ setting('register_toslink') }}" class="text-primary hover:underline" target="_blank" rel="noopener noreferrer">{{ __('auth.register.terms') }}</a>
                             </label>
                         </div>
                         @error('accept_tos')
-                            <p class="sm:col-span-6 text-sm text-red-500 -mt-2">{{ $message }}</p>
+                            <p id="accept_tos-error" class="sm:col-span-6 text-sm text-red-500 -mt-2">{{ $message }}</p>
                         @enderror
                     @endif
 
