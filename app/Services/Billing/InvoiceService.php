@@ -322,6 +322,7 @@ class InvoiceService
         if ($price === null) {
             throw new \UnexpectedValueException('No exact domain price is available for this invoice.');
         }
+        $price = $price->forCustomer($customer);
         $invoice = Invoice::create([
             'customer_id' => $customer->id,
             'due_date' => now()->addDays(7),
