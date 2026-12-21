@@ -112,6 +112,67 @@ class TaxRateResolverTest extends TestCase
         $this->assertEqualsWithDelta(117, $price->priceTTC(), 0.001);
     }
 
+    public function test_a_computation_priced_for_a_customer_ignores_the_session(): void
+    {
+        $this->actingAs($this->customer('LU'));
+
+        $inside = $this->pricedFor($this->customer('DE'), fn () => [tax_percent(), (new ProductPriceDTO(100, 0, 'EUR', 'monthly'))->priceTTC()]);
+
+        $this->assertEqualsWithDelta(19, $inside[0], 0.001);
+        $this->assertEqualsWithDelta(119, $inside[1], 0.001);
+        $this->assertSame(17.0, tax_percent());
+    }
+
+    public function test_a_computation_priced_for_nobody_is_priced_for_a_visitor(): void
+    {
+        $this->actingAs($this->customer('LU'));
+
+        $this->assertSame(20.0, $this->pricedFor(null, fn () => tax_percent()));
+        $this->assertSame(17.0, tax_percent());
+    }
+
+    public function test_a_customer_given_by_the_caller_wins_over_the_one_the_computation_is_priced_for(): void
+    {
+        $given = $this->customer('LU');
+
+        $this->assertSame(17.0, $this->pricedFor($this->customer('DE'), fn () => tax_percent(null, $given)));
+    }
+
+    public function test_a_failed_computation_does_not_leave_its_customer_behind(): void
+    {
+        $this->actingAs($this->customer('LU'));
+
+        try {
+            $this->pricedFor($this->customer('DE'), fn () => throw new \RuntimeException('failed'));
+            $this->fail('The failure must reach the caller.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('failed', $e->getMessage());
+        }
+
+        $this->assertSame(17.0, tax_percent());
+    }
+
+    public function test_a_computation_inside_another_gives_its_customer_back(): void
+    {
+        $this->assertGuest();
+
+        $rates = $this->pricedFor($this->customer('DE'), function () {
+            $inner = $this->pricedFor($this->customer('BE'), fn () => tax_percent());
+
+            return [$inner, tax_percent()];
+        });
+
+        $this->assertSame([21.0, 19.0], $rates);
+        $this->assertSame(20.0, tax_percent());
+    }
+
+    private function pricedFor(?Customer $customer, callable $callback): mixed
+    {
+        $this->assertTrue(method_exists(TaxesService::class, 'withCustomer'));
+
+        return TaxesService::withCustomer($customer, $callback);
+    }
+
     private function customer(string $country): Customer
     {
         return Customer::factory()->create(['country' => $country, 'customer_type' => Customer::TYPE_INDIVIDUAL]);
