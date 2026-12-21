@@ -4,6 +4,8 @@ namespace Tests\Feature\Billing;
 
 use App\Core\Environment\RuntimeEnvironment;
 use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
+use App\Models\Provisioning\ConfigOptionService;
 use App\Services\Billing\InvoiceService;
 use App\Services\SettingsService;
 use App\Services\Store\TaxesService;
@@ -62,6 +64,104 @@ class InvoiceLineTaxRateTest extends TestCase
         $this->assertEqualsWithDelta(100, (float) $item->unit_price_ht, 0.001);
         $this->assertEqualsWithDelta(10, (float) $item->unit_setup_ht, 0.001);
         $this->assertLineTaxedAt(19, 119, 11.9, $invoice);
+    }
+
+    public function test_a_renewal_in_a_tax_included_store_is_split_at_the_rate_of_its_customer_without_a_session(): void
+    {
+        $this->enterPricesWithTax();
+        $service = $this->createServiceModel(Customer::factory()->create(['country' => 'DE'])->id, 'active', ['monthly' => 119]);
+        $this->assertGuest();
+
+        $invoice = InvoiceService::createInvoiceFromService($service);
+
+        $this->assertRenewalSplit(100, 119, $invoice);
+        $this->assertEqualsWithDelta(119, (float) $invoice->fresh()->total, 0.001);
+    }
+
+    public function test_a_renewal_in_a_tax_included_store_ignores_the_customer_logged_in_the_same_browser(): void
+    {
+        $this->enterPricesWithTax();
+        $service = $this->createServiceModel(Customer::factory()->create(['country' => 'DE'])->id, 'active', ['monthly' => 119]);
+        $this->actingAs(Customer::factory()->create(['country' => 'LU']));
+
+        $invoice = InvoiceService::createInvoiceFromService($service);
+
+        $this->assertRenewalSplit(100, 119, $invoice);
+        $this->assertEqualsWithDelta(119, (float) $invoice->fresh()->total, 0.001);
+    }
+
+    public function test_a_renewed_option_in_a_tax_included_store_is_split_at_the_rate_of_the_customer(): void
+    {
+        $this->enterPricesWithTax();
+        $service = $this->createServiceModel(Customer::factory()->create(['country' => 'DE'])->id, 'active', ['monthly' => 119]);
+        $option = ConfigOptionService::create([
+            'service_id' => $service->id,
+            'config_option_id' => $this->createOptionModel('text', 'test', ['monthly' => 11.9])->id,
+            'key' => 'test',
+            'value' => 'test',
+            'expires_at' => $service->expires_at,
+        ]);
+        $this->createPriceModel($option->id, 'USD', ['monthly' => 11.9], 'config_options_service');
+        $this->actingAs(Customer::factory()->create(['country' => 'LU']));
+
+        $invoice = InvoiceService::createInvoiceFromService($service);
+
+        $line = $invoice->items()->where('type', 'config_option_service')->firstOrFail();
+        $this->assertEqualsWithDelta(10, (float) $line->unit_price_ht, 0.001);
+        $this->assertEqualsWithDelta(11.9, (float) $line->unit_price_ttc, 0.001);
+        $this->assertEqualsWithDelta(130.9, (float) $invoice->fresh()->total, 0.001);
+    }
+
+    public function test_a_renewal_at_a_given_price_is_split_at_the_rate_of_the_invoice_customer(): void
+    {
+        $this->enterPricesWithTax();
+        $customer = Customer::factory()->create(['country' => 'DE']);
+        $service = $this->createServiceModel($customer->id, 'active', ['monthly' => 119]);
+        $invoice = InvoiceService::createFreshInvoice($customer->id, 'USD', 'Renewal at a given price');
+        $this->actingAs(Customer::factory()->create(['country' => 'LU']));
+        $price = $this->createProductModel('active', 1, ['monthly' => 238])->getPriceByCurrency('USD', 'monthly');
+
+        InvoiceService::appendServiceOnExistingInvoice($service, $invoice, 'monthly', $price);
+
+        $this->assertRenewalSplit(200, 238, $invoice);
+    }
+
+    public function test_a_discounted_renewal_in_a_tax_included_store_is_split_at_the_rate_of_its_customer(): void
+    {
+        $this->enterPricesWithTax();
+        $service = $this->createServiceModel(Customer::factory()->create(['country' => 'DE'])->id, 'active', ['monthly' => 119]);
+        $service->attachMetadata('coupon_id', $this->createCouponModel('percent', ['monthly' => 10])->id);
+        $this->actingAs(Customer::factory()->create(['country' => 'LU']));
+
+        $invoice = InvoiceService::createInvoiceFromService($service);
+
+        $this->assertRenewalSplit(90, 107.1, $invoice);
+    }
+
+    public function test_a_renewal_in_a_tax_excluded_store_keeps_its_amounts(): void
+    {
+        $service = $this->createServiceModel(Customer::factory()->create(['country' => 'DE'])->id, 'active', ['monthly' => 100]);
+        $this->actingAs(Customer::factory()->create(['country' => 'LU']));
+
+        $invoice = InvoiceService::createInvoiceFromService($service);
+
+        $this->assertRenewalSplit(100, 119, $invoice);
+        $this->assertEqualsWithDelta(19, (float) $invoice->fresh()->tax, 0.001);
+    }
+
+    private function enterPricesWithTax(): void
+    {
+        $settings = app(SettingsService::class);
+        $settings->set('store_mode_tax', TaxesService::MODE_TAX_INCLUDED);
+        $settings->save();
+    }
+
+    private function assertRenewalSplit(float $priceHt, float $priceTtc, Invoice $invoice): void
+    {
+        $line = $invoice->items()->where('type', 'renewal')->firstOrFail();
+        $this->assertEqualsWithDelta($priceHt, (float) $line->unit_price_ht, 0.001);
+        $this->assertEqualsWithDelta($priceTtc, (float) $line->unit_price_ttc, 0.001);
+        $this->assertEqualsWithDelta(19, (float) $line->vat_rate, 0.001);
     }
 
     private function assertLineTaxedAt(float $rate, float $priceTtc, float $setupTtc, $invoice): void
