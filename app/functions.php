@@ -176,9 +176,9 @@ if (! function_exists('currency')) {
         return app(CurrencyService::class)->getCurrencies();
     }
 
-    function tax_percent(?string $iso = null): float
+    function tax_percent(?string $iso = null, ?\App\Models\Account\Customer $customer = null): float
     {
-        return \App\Services\Store\TaxesService::getVatPercent($iso);
+        return \App\Services\Store\TaxesService::getVatPercent($iso, $customer);
     }
 
     function formatted_price(float $price, ?string $currency = null): string
