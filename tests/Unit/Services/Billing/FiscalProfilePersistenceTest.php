@@ -7,10 +7,10 @@ use App\Models\Billing\Invoice;
 use App\Services\Billing\FiscalProfileService;
 use App\Services\Store\TaxesService;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Validation\ValidationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class FiscalProfilePersistenceTest extends TestCase
