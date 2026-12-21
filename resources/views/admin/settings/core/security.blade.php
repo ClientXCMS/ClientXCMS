@@ -105,6 +105,13 @@
             ])
 
             @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.security.fields.register_toslink'),
+                    'name' => 'register_toslink',
+                    'value' => setting('register_toslink'),
+                    'help' => __('admin.settings.core.security.fields.register_toslink_help'),
+            ])
+
+            @include('admin/shared/input', [
                     'label' => __('admin.settings.core.security.fields.gdpr_purge_inactive_days'),
                     'name' => 'gdpr_purge_inactive_days',
                     'value' => setting('gdpr_purge_inactive_days', 0),
