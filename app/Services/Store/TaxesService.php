@@ -82,52 +82,22 @@ class TaxesService
         return $ttc / (1 + (self::getVatPercent($iso, $customer) / 100));
     }
 
-    /**
-     * Without a country, the rate follows the given customer, or the logged-in one when none is given:
-     * a renewal built by the scheduler or an invoice edited by staff has no logged-in customer.
-     */
     public static function getVatPercent(?string $iso = null, ?Customer $customer = null)
     {
-        $enabled = setting('store_vat_enabled', true);
-        if (! $enabled) {
-            return 0;
-        }
-        if ($iso == null) {
-            if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
-                return runtime_env('STORE_FIXED_VAT_RATE');
-            }
-            $customer ??= auth()->user() instanceof Customer ? auth()->user() : null;
-            if ($customer != null) {
-                if ($customer->getMetadata(self::VAT_PERCENT_METADATA_KEY)) {
-                    return floatval($customer->getMetadata(self::VAT_PERCENT_METADATA_KEY));
-                }
-                if ($customer->getMetadata(self::VAT_DISABLED_METADATA_KEY)) {
-                    return 0;
-                }
-            }
-            $iso = self::resolveVatCountry($customer);
-        }
-
-        return self::arrayVatPercents()[strtoupper($iso)] ?? 20;
+        return app(TaxRateResolver::class)->percentFor($customer ?? self::sessionCustomer(), $iso);
     }
 
-    /**
-     * The country whose rate applies: a paying company may be taxed in its own country rather than the account's one.
-     */
     public static function resolveVatCountry(?Customer $customer): string
     {
-        if ($customer == null) {
-            return runtime_env('STORE_VAT_COUNTRY') ?: 'FR';
-        }
-        if (setting('store_vat_rate') === self::VAT_RATE_BY_COMPANY_COUNTRY
-            && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)) {
-            // Set from the VAT number VIES confirmed when the profile is saved, or by staff; never deduced here.
-            if (filled($customer->company_country)) {
-                return $customer->company_country;
-            }
-        }
+        return app(TaxRateResolver::class)->countryFor($customer);
+    }
 
-        return $customer->country ?: 'FR';
+    // Store views and extensions name no customer: they mean the one browsing, the only place the session is read.
+    public static function sessionCustomer(): ?Customer
+    {
+        $user = auth()->user();
+
+        return $user instanceof Customer ? $user : null;
     }
 
     public static function arrayVatPercents(): array
