@@ -23,6 +23,7 @@ use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Services\Store\RecurringService;
+use App\Services\Store\TaxesService;
 use Carbon\Carbon;
 
 class UpgradeDTO
@@ -65,6 +66,14 @@ class UpgradeDTO
     }
 
     public function generatePrice(Product $product): ProductPriceDTO
+    {
+        // A soft-deleted customer still owns the invoice: the upgrade line follows the rate of its header.
+        $customer = $this->service->customer ?? $this->service->customer()->withTrashed()->first();
+
+        return TaxesService::withCustomer($customer, fn () => $this->upgradePrice($product))->forCustomer($customer);
+    }
+
+    private function upgradePrice(Product $product): ProductPriceDTO
     {
         // Le prix de l'upgrade est nulle car le service va être renouvelé avec le mustForceRenewal
         if ($this->service->trial_ends_at != null) {
