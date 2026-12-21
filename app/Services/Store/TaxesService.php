@@ -41,6 +41,8 @@ class TaxesService
 
     const PRICE_TTC = 'tax_included';
 
+    private static ?array $named = null;
+
     public static function getTaxAmount(float $price, float $taxPercent, ?string $mode = null): float
     {
         if ($mode == null) {
@@ -92,9 +94,25 @@ class TaxesService
         return app(TaxRateResolver::class)->countryFor($customer);
     }
 
-    // Store views and extensions name no customer: they mean the one browsing, the only place the session is read.
+    // An invoice writer names its customer for everything priced inside, however deep; given back even when it fails.
+    public static function withCustomer(?Customer $customer, callable $callback): mixed
+    {
+        $previous = self::$named;
+        self::$named = [$customer];
+
+        try {
+            return $callback();
+        } finally {
+            self::$named = $previous;
+        }
+    }
+
+    // Store views and extensions name no customer: they mean the one an invoice writer named, else the one browsing; the session is read nowhere else.
     public static function sessionCustomer(): ?Customer
     {
+        if (self::$named !== null) {
+            return self::$named[0];
+        }
         $user = auth()->user();
 
         return $user instanceof Customer ? $user : null;
