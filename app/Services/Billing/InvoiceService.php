@@ -376,7 +376,11 @@ class InvoiceService
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
+        TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer)));
+    }
 
+    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price): void
+    {
         if ($price) {
             $price = $price->price_ht;
         } elseif ($service->discountAmount() != 0) {
