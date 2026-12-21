@@ -66,7 +66,7 @@ class InvoiceService
             }
             $basket->refresh();
 
-            return self::saveInvoiceFromBasket($basket, $gateway);
+            return TaxesService::withCustomer(Customer::find($basket->user_id), fn () => self::saveInvoiceFromBasket($basket, $gateway));
         });
         if ($created) {
             event(new InvoiceCreated($invoice));
