@@ -81,13 +81,10 @@ class UpgradeDTO
         }
         $billing = $this->service->billing;
         if ($billing == 'onetime' || $this->service->expires_at == null) {
-            return $product->getPriceByCurrency($this->service->currency, 'onetime');
+            return $this->withUpgradeSetup($product->getPriceByCurrency($this->service->currency, 'onetime'));
         }
         if ($billing == 'weekly' && $product->hasBilling('weekly')) {
-            return $product->getPriceByCurrency($this->service->currency, 'weekly');
-        }
-        if ($this->service->isOneTime()) {
-            return $product->getPriceByCurrency($this->service->currency, $billing);
+            return $this->withUpgradeSetup($product->getPriceByCurrency($this->service->currency, 'weekly'));
         }
         $price = $product->getPriceByCurrency($this->service->currency, $billing);
         $datetime = new \DateTime;
@@ -101,17 +98,20 @@ class UpgradeDTO
         } else {
             $prorata = round($diffInDays / 30 * $priceDifference, 2);
         }
+
         // When the renewal is forced, the next period is charged (and credited to the
         // service) by the renewal line that createInvoiceFromUpgrade adds to the invoice.
-        $firstpayment = $prorata;
-        $setupHt = setting('add_setupfee_on_upgrade', 'true') == 'true' ? $price->setupHT() : 0.0;
+        return $this->withUpgradeSetup($price, $prorata);
+    }
 
+    private function withUpgradeSetup(ProductPriceDTO $price, ?float $prorataHt = null): ProductPriceDTO
+    {
         return new ProductPriceDTO(
             recurringprice: $price->priceHT(),
-            setup: $setupHt,
+            setup: setting('add_setupfee_on_upgrade', 'true') == 'true' ? $price->setupHT() : 0.0,
             currency: $price->currency,
             recurring: $price->recurring,
-            firstpayment: $firstpayment,
+            firstpayment: $prorataHt,
             mode: $price->mode,
             amountsAreHt: true,
         );
@@ -146,13 +146,15 @@ class UpgradeDTO
     public function toInvoiceItem(Product $newProduct, Upgrade $upgrade)
     {
         $price = $this->generatePrice($newProduct);
+        // Without a prorata, the first payment includes the setup fees, which the line carries apart.
+        $prorated = $price->firstpayment_ht !== null;
 
         return [
             'name' => $this->getUpgradeName($newProduct),
             'description' => $this->getUpgradeDescription($newProduct),
             'quantity' => 1,
-            'unit_price_ttc' => $price->firstPaymentTTC(),
-            'unit_price_ht' => $price->firstPaymentHT(),
+            'unit_price_ttc' => $prorated ? $price->firstPaymentTTC() : $price->priceTTC(),
+            'unit_price_ht' => $prorated ? $price->firstPaymentHT() : $price->priceHT(),
             'unit_setup_ttc' => $price->setupTTC(),
             'unit_setup_ht' => $price->setupHT(),
             'type' => 'upgrade',
