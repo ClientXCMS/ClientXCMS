@@ -143,11 +143,6 @@ class InvoiceService
             if ($product == null) {
                 throw new \Exception('Product not found for free trial');
             }
-            $price = $product->getPriceByCurrency($invoice->currency, $item->billing());
-            $item->unit_price_ht = $price->recurringPayment() + $price->onetimePayment();
-            $item->unit_price_ttc = TaxesService::getPriceWithVat($item->unit_price_ht, null, $invoice->customer);
-            $item->unit_setup_ht = $price->setup();
-            $item->unit_setup_ttc = TaxesService::getPriceWithVat($item->unit_setup_ht, null, $invoice->customer);
         } else {
             $trial_ends_at = null;
         }
