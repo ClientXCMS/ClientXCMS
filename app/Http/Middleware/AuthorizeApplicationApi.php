@@ -6,7 +6,6 @@ use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\TransientToken;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -16,13 +15,18 @@ class AuthorizeApplicationApi
     {
         $admin = $request->user();
 
-        if (! $admin instanceof Admin || ! $admin->isActive() || ! $admin->role) {
-            $this->deny($request, 'not_an_active_admin');
+        // The core routes are for the team, whatever ability they name.
+        if (! $admin instanceof Admin) {
+            EnsureApplicationApiPrincipal::deny($request, 'not_a_team_member', $admin);
+        }
+
+        if (! $admin->isActive() || ! $admin->role) {
+            EnsureApplicationApiPrincipal::deny($request, 'not_an_active_admin', $admin);
         }
 
         // A session principal carries a TransientToken that answers true to every ability, and it exists before the second factor is validated: this API is token only.
         if ($admin->currentAccessToken() instanceof TransientToken) {
-            $this->deny($request, 'session_principal');
+            EnsureApplicationApiPrincipal::deny($request, 'session_principal', $admin);
         }
 
         $name = $request->route()?->getName();
@@ -33,7 +37,7 @@ class AuthorizeApplicationApi
         $permissions = self::permissionsFor($resource, $action);
 
         if ($permissions === [] || ! $admin->role->is_admin && ! $admin->role->hasAnyPermission($permissions)) {
-            $this->deny($request, 'missing_permission');
+            EnsureApplicationApiPrincipal::deny($request, 'missing_permission', $admin);
         }
 
         return $next($request);
@@ -94,21 +98,5 @@ class AuthorizeApplicationApi
         $permissions = self::permissionsFor($resource, $action);
 
         return $permissions !== [] && ($admin->role->is_admin || $admin->role->hasAnyPermission($permissions));
-    }
-
-    private function deny(Request $request, string $reason): never
-    {
-        $principal = $request->user();
-
-        Log::warning('Application API request refused', [
-            'reason' => $reason,
-            'route' => $request->route()?->getName(),
-            'method' => $request->method(),
-            'ip' => $request->ip(),
-            'principal' => $principal ? $principal::class : null,
-            'principal_id' => $principal?->getAuthIdentifier(),
-        ]);
-
-        abort(403);
     }
 }

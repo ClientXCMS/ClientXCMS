@@ -20,7 +20,9 @@
 namespace App\Http;
 
 use App\Http\Middleware\ApiJsonMiddleware;
+use App\Http\Middleware\AuthorizeApplicationApi;
 use App\Http\Middleware\BannedMiddleware;
+use App\Http\Middleware\EnsureApplicationApiPrincipal;
 use App\Http\Middleware\ForceLoginMiddleware;
 use App\Http\Middleware\InstallationMiddleware;
 use App\Http\Middleware\isAdminMiddleware;
@@ -31,10 +33,22 @@ use App\Http\Middleware\RecaptchaMiddleware;
 use App\Http\Middleware\ThrottleRequests;
 use App\Http\Middleware\TrustProxiesMiddleware;
 use App\Http\Middleware\Validate2FAMiddleware;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Foundation\Http\Kernel as HttpKernel;
+use Illuminate\Routing\Middleware\SubstituteBindings;
+use Illuminate\Routing\Router;
 
 class Kernel extends HttpKernel
 {
+    public function __construct(Application $app, Router $router)
+    {
+        parent::__construct($app, $router);
+
+        // Account checks run after the rate limit and before model binding.
+        $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, EnsureApplicationApiPrincipal::class);
+        $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, AuthorizeApplicationApi::class);
+    }
+
     /**
      * The application's global HTTP middleware stack.
      *
