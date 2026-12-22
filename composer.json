@@ -48,7 +48,7 @@
         "spatie/laravel-query-builder": "^6.3",
         "square/square": "^43.2",
         "stancer/stancer": "^2.0",
-        "stripe/stripe-php": "^13.7",
+        "stripe/stripe-php": "^23.1",
         "sumup/sumup-ecom-php-sdk": "^1.4",
         "symfony/filesystem": "^7.3",
         "symfony/html-sanitizer": "^7.4"
