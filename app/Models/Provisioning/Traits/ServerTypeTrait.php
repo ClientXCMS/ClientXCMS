@@ -257,6 +257,16 @@ trait ServerTypeTrait
         return $this->isSuspendedForExpiry();
     }
 
+    /** Used by services:expire: a cancelled service still suspended by staff keeps its reason, without a second notice. */
+    public function suspendForExpiry(): ServiceStateChangeDTO
+    {
+        if ($this->status === self::STATUS_CANCELLED && $this->suspended_at !== null && ! $this->isSuspendedForExpiry()) {
+            return $this->suspend($this->suspend_reason, false);
+        }
+
+        return $this->suspend(self::SUSPEND_REASON_EXPIRED);
+    }
+
     public function unsuspend(): ServiceStateChangeDTO
     {
         if ($this->isPending()) {

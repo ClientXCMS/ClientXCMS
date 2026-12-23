@@ -44,6 +44,27 @@ class CustomerReactivationTest extends TestCase
         $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
     }
 
+    #[DataProvider('blocks')]
+    public function test_reactivation_keeps_a_service_whose_cancellation_took_effect_suspended(string $block): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id);
+        $service->update(['expires_at' => now()->addDays(3)]);
+        $customer->{$block}('Unpaid', true, false);
+        $this->assertTrue($service->fresh()->cancel('No longer needed', now()->toDateTime(), true)->success);
+        $this->artisan('services:expire');
+        $this->travelTo(now()->addDays(4));
+        $this->artisan('services:expire');
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+
+        $this->reactivate($customer->id);
+
+        $this->assertFalse($customer->fresh()->isBlocked());
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+        $this->assertNotNull($service->fresh()->cancelled_at);
+    }
+
     #[DataProvider('otherSuspensionReasons')]
     public function test_reactivation_keeps_the_suspensions_decided_for_another_reason(string $reason): void
     {

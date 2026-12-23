@@ -116,6 +116,7 @@ trait CanBlocked
         try {
             $servicesSuspended = $this->services()->where('status', 'suspended')
                 ->whereIn('suspend_reason', [Service::SUSPEND_REASON_CUSTOMER_BANNED, Service::SUSPEND_REASON_CUSTOMER_SUSPENDED])
+                ->where(fn ($query) => $query->whereNull('cancelled_at')->orWhere('cancelled_at', '>', now()))
                 ->get();
             foreach ($servicesSuspended as $service) {
                 $service->unsuspend();
