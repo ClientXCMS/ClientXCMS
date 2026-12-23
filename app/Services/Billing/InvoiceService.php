@@ -217,7 +217,7 @@ class InvoiceService
                     'expires_at' => $_item->data['expires_at'] != null ? ($trial_ends_at ?? Carbon::createFromFormat('d-m-y H:i', $_item->data['expires_at'])) : null,
                 ]);
                 $description .= $_item->description.' | ';
-                $pricing = $_item->relatedType()->getPricing();
+                $pricing = $_item->relatedType()->pricedBy($_item->data['value'])->getPricing();
                 if ($pricing != null) {
                     $pricing->replicate()->fill([
                         'related_id' => $configOption->id,

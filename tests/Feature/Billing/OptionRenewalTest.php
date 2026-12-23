@@ -15,6 +15,7 @@ use App\Services\Store\PricingService;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class OptionRenewalTest extends TestCase
@@ -153,5 +154,25 @@ class OptionRenewalTest extends TestCase
         $invoice->complete();
 
         $this->assertDatabaseHas('pricings', ['related_type' => 'config_options_service', 'related_id' => ConfigOptionService::sole()->id, 'monthly' => 10]);
+    }
+
+    public static function listOptions(): array
+    {
+        return [
+            'dropdown priced on its values only' => ['dropdown', null],
+            'radio priced on its values only' => ['radio', null],
+            'dropdown with a price of its own' => ['dropdown', ['monthly' => 10]],
+        ];
+    }
+
+    #[DataProvider('listOptions')]
+    public function test_a_list_option_renews_at_the_price_of_its_chosen_value(string $type, ?array $ownPrices): void
+    {
+        $this->order($this->listOption($type, $ownPrices, ['small' => ['monthly' => 7], 'large' => ['monthly' => 9]]), 'large')->complete();
+
+        $renewal = $this->renewalOf(Service::sole());
+
+        $this->assertEquals(9, $this->optionLines($renewal)->sole()->unit_price_ht);
+        $this->assertEquals(109, $renewal->subtotal);
     }
 }

@@ -196,6 +196,16 @@ class ConfigOption extends Model
         return $this->hasMany(ConfigOptionsOption::class)->orderBy('sort_order');
     }
 
+    /** A list option is priced on its chosen value, any other on itself. */
+    public function pricedBy(?string $value): self|ConfigOptionsOption
+    {
+        if (! in_array($this->type, [self::TYPE_RADIO, self::TYPE_DROPDOWN], true)) {
+            return $this;
+        }
+
+        return $this->options->firstWhere('value', $value) ?? $this;
+    }
+
     public function pricing()
     {
         return $this->hasMany(Pricing::class, 'related_id')->where('related_type', 'config_option');
