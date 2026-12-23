@@ -74,6 +74,9 @@ class InvoiceDeliveryCommand extends Command
             } catch (\Exception $e) {
                 $successful = false;
                 $this->error("Service {$service->id} delivery failed : ".$e->getMessage());
+            } catch (\Error $e) {
+                $successful = false;
+                $this->reportError("Service {$service->id} delivery failed : ", $e);
             }
         });
 
@@ -101,9 +104,19 @@ class InvoiceDeliveryCommand extends Command
             } catch (\Exception $e) {
                 //$successful = false;
                 $this->error("Service delivery failed for invoice item {$item->id} : ".$e->getMessage());
+            } catch (\Error $e) {
+                $successful = false;
+                $this->reportError("Service delivery failed for invoice item {$item->id} : ", $e);
             }
         });
 
         return $successful;
+    }
+
+    // The run goes on to the next deliveries, so the error is logged here instead of ending it.
+    private function reportError(string $subject, \Error $e): void
+    {
+        report($e);
+        $this->error($subject.$e->getMessage());
     }
 }
