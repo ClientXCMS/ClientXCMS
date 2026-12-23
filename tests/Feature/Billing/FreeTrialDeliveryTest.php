@@ -9,6 +9,7 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Store\RecurringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Fixtures\FakeFreetrialConfig;
@@ -62,6 +63,46 @@ class FreeTrialDeliveryTest extends TestCase
 
         $this->assertLineAmounts(0, 0, 0, 0, $line);
         $this->assertEqualsWithDelta(0, (float) $line->invoice->fresh()->total, 0.001);
+    }
+
+    public function test_a_free_trial_with_a_recurring_option_is_delivered_once_at_the_first_run(): void
+    {
+        $this->travelTo(now()->setTime(14, 5, 42));
+        $line = $this->paidFreeTrialLine(['option' => ['monthly' => 10]]);
+
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        $this->artisan('invoices:delivery')->assertSuccessful();
+
+        $this->assertNotNull($line->fresh()->delivered_at);
+        $service = Service::sole();
+        $this->assertSame('active', $service->status);
+        $this->assertSame(1, ServiceRenewals::where('service_id', $service->id)->count());
+        $option = $service->configoptions()->sole();
+        $this->assertSame(['key', 'x'], [$option->key, $option->value]);
+        // The option ends with the trial, so that both are renewed and invoiced together.
+        $this->assertSame(now()->addDays(7)->toDateTimeString(), $service->expires_at?->toDateTimeString());
+        $this->assertSame($service->expires_at->toDateTimeString(), $option->expires_at?->toDateTimeString());
+        $line->invoice->items->each(fn (InvoiceItem $stored) => $this->assertLineAmounts(0, 0, 0, 0, $stored));
+    }
+
+    public function test_a_free_trial_left_undelivered_for_days_gets_an_option_ending_with_its_trial(): void
+    {
+        $this->travelTo(now()->setTime(14, 5, 42));
+        // What an option line of a trial carried so far: the end of the trial counted from the order, as serialized.
+        $line = $this->paidFreeTrialLine(['quantity' => 2, 'billing' => 'annually', 'option' => ['annually' => 100], 'storedEnd' => now()->addDays(7)->toJSON()]);
+        $this->assertStringEndsWith('Z', $line->childrens()->sole()->data['expires_at']);
+        $this->travel(21)->days();
+
+        $this->artisan('invoices:delivery')->assertSuccessful();
+
+        $this->assertNotNull($line->fresh()->delivered_at);
+        $services = Service::all();
+        $this->assertCount(2, $services);
+        foreach ($services as $service) {
+            $this->assertSame(['active', 'annually'], [$service->status, $service->billing]);
+            $this->assertSame(now()->addDays(7)->toDateTimeString(), $service->expires_at?->toDateTimeString());
+            $this->assertSame($service->expires_at->toDateTimeString(), $service->configoptions()->sole()->expires_at?->toDateTimeString());
+        }
     }
 
     public function test_a_free_trial_with_a_one_time_option_is_delivered_with_an_option_that_does_not_expire(): void
