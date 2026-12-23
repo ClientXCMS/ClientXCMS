@@ -175,4 +175,39 @@ class OptionRenewalTest extends TestCase
         $this->assertEquals(9, $this->optionLines($renewal)->sole()->unit_price_ht);
         $this->assertEquals(109, $renewal->subtotal);
     }
+
+    public function test_an_option_that_is_not_a_slider_renews_at_its_price_whatever_its_step(): void
+    {
+        $option = $this->createOptionModel('number', 'key', ['monthly' => 10]);
+        $option->update(['step' => 5]);
+        $this->order($option->fresh(), '15')->complete();
+
+        $renewal = $this->renewalOf(Service::sole());
+
+        $this->assertEquals(10, $this->optionLines($renewal)->sole()->unit_price_ht);
+        $this->assertEquals(110, $renewal->subtotal);
+    }
+
+    public static function sliders(): array
+    {
+        return [
+            'step of one' => [1, '4', 2.0],
+            'step of five' => [5, '20', 0.4],
+        ];
+    }
+
+    #[DataProvider('sliders')]
+    public function test_a_slider_option_renews_at_its_price_per_step(int $step, string $value, float $unitPrice): void
+    {
+        $option = $this->createOptionModel('slider', 'key', ['monthly' => 2]);
+        $option->update(['step' => $step, 'min_value' => $step, 'max_value' => 100]);
+        $this->order($option->fresh(), $value)->complete();
+
+        $renewal = $this->renewalOf(Service::sole());
+
+        $line = $this->optionLines($renewal)->sole();
+        $this->assertEquals($value, $line->quantity);
+        $this->assertEquals($unitPrice, $line->unit_price_ht);
+        $this->assertEquals(108, $renewal->subtotal);
+    }
 }

@@ -28,6 +28,7 @@ use App\DTO\Store\ProductPriceDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
 use App\Models\Account\Customer;
+use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -501,6 +502,10 @@ class InvoiceService
             $type = 'config_option_service';
             $typeId = $option->id;
             $price = $option->getPriceByCurrency($currency, $billing)->price;
+            if ($option->option->type === ConfigOption::TYPE_SLIDER) {
+                // A slider is priced per step, as when it was ordered.
+                $price = store_round($price, 2) / $option->option->step;
+            }
             $setup = 0;
 
             $option = new ConfigOptionDTO($option->option, $option->value, $option->expires_at, false);
