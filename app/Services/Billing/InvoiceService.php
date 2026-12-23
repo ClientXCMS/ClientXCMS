@@ -129,6 +129,12 @@ class InvoiceService
 
     public static function createServicesFromInvoiceItem(Invoice $invoice, InvoiceItem $item): array
     {
+        // All the services of a line or none: a delivery that fails is tried again without leaving a service behind.
+        return DB::transaction(fn () => self::servicesFromInvoiceItem($invoice, $item));
+    }
+
+    private static function servicesFromInvoiceItem(Invoice $invoice, InvoiceItem $item): array
+    {
         if (! in_array($item->type, ['service', 'free_trial', ProductTypeInterface::DOMAIN])) {
             return [];
         }
@@ -217,7 +223,7 @@ class InvoiceService
                         'related_id' => $configOption->id,
                         'related_type' => 'config_options_service',
                     ])->save();
-                    PricingService::forgot();
+                    DB::afterCommit(fn () => PricingService::forgot());
                 }
             }
             if (! empty($description)) {

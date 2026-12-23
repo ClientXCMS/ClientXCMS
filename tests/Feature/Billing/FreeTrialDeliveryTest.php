@@ -8,10 +8,13 @@ use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
+use App\Models\Store\Pricing;
 use App\Services\Store\RecurringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\Fixtures\FakeFreetrialConfig;
 use Tests\Fixtures\FakeFreetrialDTO;
 use Tests\TestCase;
@@ -103,6 +106,34 @@ class FreeTrialDeliveryTest extends TestCase
             $this->assertSame(now()->addDays(7)->toDateTimeString(), $service->expires_at?->toDateTimeString());
             $this->assertSame($service->expires_at->toDateTimeString(), $service->configoptions()->sole()->expires_at?->toDateTimeString());
         }
+    }
+
+    public function test_a_delivery_that_fails_leaves_no_service_behind_and_succeeds_when_tried_again(): void
+    {
+        $line = $this->paidFreeTrialLine(['quantity' => 2, 'option' => ['monthly' => 10]]);
+        Cache::put('pricing', 'cached');
+        // The first service of the line is whole when the option of the second one is refused, once.
+        $options = 0;
+        ConfigOptionService::creating(function () use (&$options) {
+            if (++$options === 2) {
+                throw new \RuntimeException('The option of the second service is refused.');
+            }
+        });
+
+        $this->artisan('invoices:delivery');
+
+        $this->assertNull($line->fresh()->delivered_at);
+        $this->assertSame([0, 0, 0], [Service::count(), ServiceRenewals::count(), Pricing::where('related_type', 'config_options_service')->count()]);
+        $this->assertNull($line->fresh()->getMetadata('services'));
+        // Nothing was stored: the prices kept in cache are still the right ones.
+        $this->assertTrue(Cache::has('pricing'));
+
+        $this->artisan('invoices:delivery');
+
+        $this->assertNotNull($line->fresh()->delivered_at);
+        $this->assertSame(['active', 'active'], Service::pluck('status')->all());
+        $this->assertSame(2, ConfigOptionService::count());
+        $this->assertFalse(Cache::has('pricing'));
     }
 
     public function test_a_free_trial_with_a_one_time_option_is_delivered_with_an_option_that_does_not_expire(): void
