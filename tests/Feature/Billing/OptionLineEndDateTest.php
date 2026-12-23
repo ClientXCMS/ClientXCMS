@@ -62,7 +62,7 @@ class OptionLineEndDateTest extends TestCase
         $this->assertSame(['value' => 'x', 'key' => 'key', 'months' => 0, 'expires_at' => null], $data);
     }
 
-    public function test_a_product_ordered_with_an_option_gets_an_option_ending_with_its_first_period(): void
+    public function test_a_product_ordered_with_an_option_gets_an_option_ending_with_its_service(): void
     {
         $this->seed(EmailTemplateSeeder::class);
         $customer = $this->createCustomerModel();
@@ -85,6 +85,7 @@ class OptionLineEndDateTest extends TestCase
         $service = Service::sole();
         $delivered = ConfigOptionService::where('service_id', $service->id)->sole();
         $this->assertSame($option->id, $delivered->config_option_id);
-        $this->assertSame(now()->addMonth()->startOfMinute()->toDateTimeString(), $delivered->expires_at?->toDateTimeString());
+        $this->assertSame(now()->addMonth()->toDateTimeString(), $service->expires_at->toDateTimeString());
+        $this->assertSame(now()->addMonth()->toDateTimeString(), $delivered->expires_at?->toDateTimeString());
     }
 }

@@ -214,8 +214,8 @@ class InvoiceService
                     'key' => $_item->data['key'],
                     'value' => $_item->data['value'],
                     'quantity' => $_item->quantity,
-                    // The recurring option of a trial ends with the trial as delivered, to be renewed and invoiced with it.
-                    'expires_at' => $_item->data['expires_at'] != null ? ($trial_ends_at ?? Carbon::createFromFormat('d-m-y H:i', $_item->data['expires_at'])) : null,
+                    // A recurring option ends with its service as delivered, to be renewed and invoiced with it.
+                    'expires_at' => $_item->data['expires_at'] != null ? ($trial_ends_at ?? $expiresAt ?? Carbon::createFromFormat('d-m-y H:i', $_item->data['expires_at'])) : null,
                 ]);
                 $description .= $_item->description.' | ';
                 $pricing = $_item->relatedType()->pricedBy($_item->data['value'])->getPricing();

@@ -210,4 +210,95 @@ class OptionRenewalTest extends TestCase
         $this->assertEquals($unitPrice, $line->unit_price_ht);
         $this->assertEquals(108, $renewal->subtotal);
     }
+
+    public static function orders(): array
+    {
+        return [
+            'monthly, paid two days later' => ['monthly', ['monthly' => 10], 2, 10, ['2027-04-12 14:05:42', '2027-05-12 14:05:42', '2027-06-12 14:05:42']],
+            'monthly, paid forty days later' => ['monthly', ['monthly' => 10], 40, 10, ['2027-05-19 14:05:42', '2027-06-19 14:05:42', '2027-07-19 14:05:42']],
+            'annually, paid at once' => ['annually', ['annually' => 12], 0, 12, ['2028-03-10 14:05:42', '2029-03-10 14:05:42', '2030-03-10 14:05:42']],
+            'quarterly, paid two days later' => ['quarterly', ['monthly' => 10, 'quarterly' => 27], 2, 27, ['2027-06-12 14:05:42', '2027-09-12 14:05:42', '2027-12-12 14:05:42']],
+            'weekly, paid at once' => ['weekly', ['weekly' => 3], 0, 3, ['2027-03-17 14:05:42', '2027-03-24 14:05:42', '2027-03-31 14:05:42']],
+        ];
+    }
+
+    #[DataProvider('orders')]
+    public function test_a_recurring_option_ends_with_its_service_and_is_invoiced_at_each_renewal(string $billing, array $prices, int $paidAfterDays, int $price, array $ends): void
+    {
+        $invoice = $this->order($this->createOptionModel('text', 'key', $prices), 'value', $billing);
+        $this->travel($paidAfterDays)->days();
+        $invoice->complete();
+        $service = Service::sole();
+        $option = ConfigOptionService::sole();
+
+        $this->assertSame($ends[0], $service->expires_at->toDateTimeString());
+        $this->assertSame($ends[0], $option->expires_at->toDateTimeString());
+        foreach ([$ends[1], $ends[2]] as $nextEnd) {
+            $renewal = $this->renewalOf($service);
+
+            $this->assertEquals($price, $this->optionLines($renewal)->sole()->unit_price_ht);
+            $this->assertEquals(100 + $price, $renewal->subtotal);
+
+            $renewal->complete();
+
+            $this->assertSame($nextEnd, $service->refresh()->expires_at->toDateTimeString());
+            $this->assertSame($nextEnd, $option->refresh()->expires_at->toDateTimeString());
+        }
+    }
+
+    public function test_an_option_ordered_before_midnight_and_paid_after_ends_with_its_service(): void
+    {
+        $this->travelTo(now()->setTime(23, 58, 30));
+        $invoice = $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value');
+        $this->travel(3)->minutes();
+        $invoice->complete();
+
+        $this->assertSame('2027-04-11 00:01:30', ConfigOptionService::sole()->expires_at->toDateTimeString());
+        $this->assertEquals(110, $this->renewalOf(Service::sole())->subtotal);
+    }
+
+    public function test_each_service_of_a_line_gets_an_option_ending_with_it(): void
+    {
+        $invoice = $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value', 'monthly', 2);
+        $this->travel(2)->days();
+        $invoice->complete();
+
+        $this->assertSame(2, Service::count());
+        foreach (Service::all() as $service) {
+            $this->assertSame('2027-04-12 14:05:42', $service->configoptions()->sole()->expires_at->toDateTimeString());
+            $this->travelTo('2027-03-12 14:05:42');
+            $this->assertEquals(110, $this->renewalOf($service)->subtotal);
+        }
+    }
+
+    public function test_an_option_follows_a_service_renewed_after_its_end(): void
+    {
+        $invoice = $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value');
+        $this->travel(2)->days();
+        $invoice->complete();
+        $service = Service::sole();
+        $service->update(['status' => Service::STATUS_ACTIVE]);
+        $renewal = $this->renewalOf($service);
+        $this->travelTo('2027-04-14 14:05:42');
+        $this->artisan('services:expire');
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->refresh()->status);
+
+        $renewal->refresh()->complete();
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->refresh()->status);
+        $this->assertSame('2027-05-12 14:05:42', $service->expires_at->toDateTimeString());
+        $this->assertSame('2027-05-12 14:05:42', ConfigOptionService::sole()->expires_at->toDateTimeString());
+        $this->assertEquals(110, $this->renewalOf($service)->subtotal);
+    }
+
+    public function test_a_list_option_ordered_for_a_year_renews_with_its_service_at_the_price_of_its_value(): void
+    {
+        $this->order($this->listOption('dropdown', null, ['small' => ['annually' => 70], 'large' => ['annually' => 90]]), 'large', 'annually')->complete();
+        $service = Service::sole();
+
+        $this->assertSame('2028-03-10 14:05:42', ConfigOptionService::sole()->expires_at->toDateTimeString());
+        $renewal = $this->renewalOf($service);
+        $this->assertEquals(90, $this->optionLines($renewal)->sole()->unit_price_ht);
+        $this->assertEquals(190, $renewal->subtotal);
+    }
 }
