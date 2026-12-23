@@ -4,10 +4,12 @@ namespace Tests\Feature\Billing;
 
 use App\Addons\Freetrial\DTO\FreetrialDTO;
 use App\Addons\Freetrial\Models\FreetrialConfig;
+use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
+use App\Services\Store\RecurringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Fixtures\FakeFreetrialConfig;
 use Tests\Fixtures\FakeFreetrialDTO;
@@ -62,9 +64,25 @@ class FreeTrialDeliveryTest extends TestCase
         $this->assertEqualsWithDelta(0, (float) $line->invoice->fresh()->total, 0.001);
     }
 
-    private function paidFreeTrialLine(): InvoiceItem
+    public function test_a_free_trial_with_a_one_time_option_is_delivered_with_an_option_that_does_not_expire(): void
     {
-        new FakeFreetrialConfig(self::CONFIG_ID, $this->createProductModel('active', 1, ['monthly' => 100, 'setup_monthly' => 10]));
+        $line = $this->paidFreeTrialLine(['option' => ['onetime' => 25]]);
+
+        $this->artisan('invoices:delivery')->assertSuccessful();
+
+        $this->assertNotNull($line->fresh()->delivered_at);
+        $option = Service::sole()->configoptions()->sole();
+        $this->assertSame('x', $option->value);
+        $this->assertNull($option->expires_at);
+    }
+
+    /**
+     * @param  array{quantity?: int, billing?: string, option?: array<string, float>, storedEnd?: string}  $order
+     */
+    private function paidFreeTrialLine(array $order = []): InvoiceItem
+    {
+        $billing = $order['billing'] ?? 'monthly';
+        $config = new FakeFreetrialConfig(self::CONFIG_ID, $this->createProductModel('active', 5, ['monthly' => 100, 'setup_monthly' => 10, 'annually' => 1000]));
         $invoice = Invoice::create([
             'customer_id' => Customer::factory()->create(['country' => 'DE'])->id,
             'due_date' => now()->addDays(7),
@@ -78,18 +96,29 @@ class FreeTrialDeliveryTest extends TestCase
             'paymethod' => 'none',
             'invoice_number' => Invoice::generateInvoiceNumber(),
         ]);
-        $line = $invoice->items()->create([
-            'quantity' => 1,
+        $free = ['unit_price_ht' => 0, 'unit_price_ttc' => 0, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0];
+        $line = $invoice->items()->create($free + [
+            'quantity' => $order['quantity'] ?? 1,
             'name' => 'Free trial',
             'description' => 'Free trial',
-            'unit_price_ht' => 0,
-            'unit_price_ttc' => 0,
-            'unit_setup_ht' => 0,
-            'unit_setup_ttc' => 0,
             'related_id' => self::CONFIG_ID,
             'type' => 'free_trial',
-            'data' => ['billing' => 'monthly'],
+            'data' => ['billing' => $billing],
         ]);
+        if (isset($order['option'])) {
+            $option = $this->createOptionModel('text', 'key', $order['option']);
+            // As the addon writes it: the option of a trial ends with the trial.
+            $data = (new ConfigOptionDTO($option, 'x', app(RecurringService::class)->addFromNow($billing)))->data('USD', $billing, $config->endDate());
+            $invoice->items()->create($free + [
+                'quantity' => 1,
+                'name' => 'Option',
+                'description' => 'Option',
+                'related_id' => $option->id,
+                'type' => 'config_option',
+                'parent_id' => $line->id,
+                'data' => isset($order['storedEnd']) ? ['expires_at' => $order['storedEnd']] + $data : $data,
+            ]);
+        }
         $invoice->complete();
 
         return InvoiceItem::findOrFail($line->id);
