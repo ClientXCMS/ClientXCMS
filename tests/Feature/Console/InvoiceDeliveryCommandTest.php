@@ -273,6 +273,38 @@ class InvoiceDeliveryCommandTest extends TestCase
         Exceptions::assertReportedCount(1);
     }
 
+    public function test_a_renewal_followed_by_an_error_is_applied_once_by_successive_runs(): void
+    {
+        Exceptions::fake();
+        Event::listen(ServiceRenewed::class, fn () => throw new \TypeError('renewal type error'));
+        $customer = Customer::factory()->create();
+        $service = $this->createServiceModel($customer->id);
+        $line = $this->paidRenewalLine($service);
+
+        $this->runDelivery();
+        $this->runDelivery();
+
+        $this->assertSame(1, (int) $service->fresh()->renewals, 'a paid renewal is applied once, whatever fails after it');
+        $this->assertNotNull($line->fresh()->delivered_at);
+        $this->assertSame('renewal type error', $service->fresh()->delivery_errors);
+        Exceptions::assertReportedCount(1);
+    }
+
+    public function test_a_renewal_stopped_by_an_error_before_it_is_applied_is_left_to_the_next_run(): void
+    {
+        $customer = Customer::factory()->create();
+        $service = $this->createServiceModel($customer->id);
+        DB::table('services')->where('id', $service->id)->update(['expires_at' => null]);
+        $line = $this->paidRenewalLine($service);
+
+        $exit = $this->runDelivery();
+
+        $this->assertStringContainsString("Service delivery failed for invoice item {$line->id} : ", Artisan::output());
+        $this->assertSame(0, (int) $service->fresh()->renewals);
+        $this->assertNull($line->fresh()->delivered_at, 'a renewal that was not applied stays to be delivered');
+        $this->assertSame(Command::FAILURE, $exit);
+    }
+
     // An error that ends the run is returned as its class name, so the test fails on an assertion.
     private function runDelivery(): int|string
     {
@@ -289,6 +321,17 @@ class InvoiceDeliveryCommandTest extends TestCase
         ]);
 
         return InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'type' => ThrowingInvoiceItem::TYPE]);
+    }
+
+    private function paidRenewalLine(Service $service): InvoiceItem
+    {
+        $invoice = Invoice::factory()->create([
+            'customer_id' => $service->customer_id,
+            'status' => Invoice::STATUS_PAID,
+            'paid_at' => now()->subHour(),
+        ]);
+
+        return InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'type' => 'renewal', 'related_id' => $service->id, 'data' => ['billing' => 'monthly']]);
     }
 
     private function serviceToCreateManually(Customer $customer, string $type): Service

@@ -138,6 +138,14 @@ trait ServerTypeTrait
         } catch (ExternalApiException|\Exception $e) {
             $this->delivery_errors = $e->getMessage();
             $this->save();
+        } catch (\Error $e) {
+            // Raised again only while the renewal is not stored: the caller then retries it without renewing twice.
+            if (static::whereKey($this->id)->value('renewals') < $this->renewals) {
+                throw $e;
+            }
+            report($e);
+            $this->delivery_errors = $e->getMessage();
+            $this->saveQuietly();
         } finally {
             $this->renewingBilling = null;
         }
