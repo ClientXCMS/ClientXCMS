@@ -301,4 +301,26 @@ class OptionRenewalTest extends TestCase
         $this->assertEquals(90, $this->optionLines($renewal)->sole()->unit_price_ht);
         $this->assertEquals(190, $renewal->subtotal);
     }
+
+    public function test_an_option_without_a_price_renews_at_no_charge(): void
+    {
+        $this->order($this->createOptionModel('text', 'key', []), 'value')->complete();
+
+        $renewal = $this->renewalOf(Service::sole());
+
+        $this->assertEquals(0, $this->optionLines($renewal)->sole()->unit_price_ht);
+        $this->assertEquals(100, $renewal->subtotal);
+    }
+
+    public function test_a_list_option_whose_chosen_value_is_gone_renews_at_no_charge_when_the_option_has_no_price(): void
+    {
+        $invoice = $this->order($this->listOption('dropdown', null, ['small' => ['monthly' => 7]]), 'small');
+        ConfigOptionsOption::where('value', 'small')->delete();
+        $invoice->complete();
+
+        $renewal = $this->renewalOf(Service::sole());
+
+        $this->assertEquals(0, $this->optionLines($renewal)->sole()->unit_price_ht);
+        $this->assertEquals(100, $renewal->subtotal);
+    }
 }
