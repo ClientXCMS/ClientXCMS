@@ -29,10 +29,14 @@ class OptionRenewalTest extends TestCase
         $this->travelTo(now()->setDate(2027, 3, 10)->setTime(14, 5, 42));
     }
 
-    private function order(ConfigOption $option, string $value, string $billing = 'monthly', int $quantity = 1): Invoice
+    private function order(ConfigOption $option, string $value, string $billing = 'monthly', int $quantity = 1, string $currency = 'USD'): Invoice
     {
         $customer = $this->createCustomerModel();
         $product = $this->createProductModel('active', 5, [$billing => 100]);
+        if ($currency !== 'USD') {
+            $this->createPriceModel($product->id, $currency, [$billing => 100]);
+            session()->put('currency', $currency);
+        }
         $option->products()->save($product);
         $basket = $this->createBasketForCustomer($customer);
         $row = BasketRow::create([
@@ -40,7 +44,7 @@ class OptionRenewalTest extends TestCase
             'product_id' => $product->id,
             'quantity' => $quantity,
             'billing' => $billing,
-            'currency' => 'USD',
+            'currency' => $currency,
             'options' => '{}',
             'data' => ['billing' => $billing],
         ]);
@@ -322,5 +326,34 @@ class OptionRenewalTest extends TestCase
 
         $this->assertEquals(0, $this->optionLines($renewal)->sole()->unit_price_ht);
         $this->assertEquals(100, $renewal->subtotal);
+    }
+
+    public function test_an_option_priced_in_two_currencies_renews_at_the_price_of_the_currency_of_its_service(): void
+    {
+        $option = $this->createOptionModel('text', 'key', ['monthly' => 10]);
+        $this->createPriceModel($option->id, 'EUR', ['monthly' => 20], 'config_option');
+        PricingService::forgot();
+        $order = $this->order($option->fresh(), 'value', 'monthly', 1, 'EUR');
+        session()->put('currency', 'USD');
+        $order->complete();
+
+        $renewal = $this->renewalOf(Service::sole());
+
+        $this->assertSame('EUR', $renewal->currency);
+        $this->assertEquals(20, $this->optionLines($renewal)->sole()->unit_price_ht);
+        $this->assertEquals(120, $renewal->subtotal);
+    }
+
+    public function test_an_option_priced_in_another_currency_only_renews_at_the_price_it_was_ordered_at(): void
+    {
+        $order = $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value', 'monthly', 1, 'EUR');
+        $this->assertEquals(110, $order->subtotal);
+        $order->complete();
+
+        $renewal = $this->renewalOf(Service::sole());
+
+        $this->assertSame('EUR', $renewal->currency);
+        $this->assertEquals(10, $this->optionLines($renewal)->sole()->unit_price_ht);
+        $this->assertEquals(110, $renewal->subtotal);
     }
 }
