@@ -33,6 +33,16 @@ class OptionLineEndDateTest extends TestCase
         $this->assertSame(['value' => 'x', 'key' => 'key', 'months' => 3, 'expires_at' => $end->format('d-m-y H:i')], $data);
     }
 
+    public function test_an_option_line_carries_the_end_date_it_is_given_in_the_same_form(): void
+    {
+        $option = $this->createOptionModel('text', 'key', ['monthly' => 10]);
+        $given = now()->addDays(7);
+
+        $data = (new ConfigOptionDTO($option, 'x', app(RecurringService::class)->addFromNow('monthly')))->data('USD', 'monthly', $given);
+
+        $this->assertSame($given->format('d-m-y H:i'), $data['expires_at']);
+    }
+
     public function test_an_option_line_without_any_end_date_ends_now(): void
     {
         $option = $this->createOptionModel('text', 'key', ['monthly' => 10]);
