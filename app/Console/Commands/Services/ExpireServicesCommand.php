@@ -58,7 +58,7 @@ class ExpireServicesCommand extends Command
         }
         $services = Service::getShouldSuspend();
         foreach ($services as $service) {
-            $result = $service->suspend(Service::SUSPEND_REASON_EXPIRED);
+            $result = $service->suspendForExpiry();
             if ($result->success) {
                 $this->info($service->id.' : '.$result->message);
             } else {

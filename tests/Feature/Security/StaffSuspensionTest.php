@@ -12,13 +12,16 @@ use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\CancellationReason;
 use App\Models\Provisioning\Service;
+use App\Services\Provisioning\ServiceService;
 use Database\Seeders\CancellationReasonSeeder;
 use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\GatewaySeeder;
 use Database\Seeders\ServerSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -341,5 +344,164 @@ class StaffSuspensionTest extends TestCase
         $this->assertFalse($service->isSuspendedForExpiry());
         $this->assertFalse($service->canRenew());
         $this->assertSame(self::STAFF_REASON, $service->suspendReasonLabel());
+    }
+
+    public static function reasonsDecidedByStaff(): array
+    {
+        return [
+            'reason given by staff' => [self::STAFF_REASON],
+            'no reason given by staff' => ['No reason provided'],
+            'customer blocked by staff' => [Service::SUSPEND_REASON_CUSTOMER_BANNED],
+            'no reason stored by an older version' => [null],
+        ];
+    }
+
+    public static function reasonsStoredForExpiry(): array
+    {
+        return [
+            'translation key' => [null],
+            'reason translated by an older version' => ['fr'],
+        ];
+    }
+
+    private function cancelFromTheServicesPage($customer, Service $service, string $expiration): void
+    {
+        $this->actingAs($customer)->post(route('front.services.cancel', ['service' => $service->uuid]), [
+            'reason' => (string) CancellationReason::first()->id,
+            'expiration' => $expiration,
+        ])->assertRedirect()->assertSessionHas('success');
+    }
+
+    #[DataProvider('reasonsDecidedByStaff')]
+    public function test_a_staff_suspension_keeps_its_reason_once_an_end_of_period_cancellation_takes_effect(?string $reason): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $service = $this->suspendedByStaff($customer, ['expires_at' => now()->addDays(3), 'suspend_reason' => $reason]);
+        // The services page of a customer only cancels at once: an end of period cancellation is set by staff.
+        [$result] = ServiceService::changeServiceStatus(Request::create('/', 'POST', [
+            'reason' => CancellationReason::first()->id,
+            'expiration' => 'end_of_period',
+        ]), $service, 'cancel');
+        $this->assertTrue($result->success);
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+
+        $this->travelTo(now()->addDays(4));
+        $this->artisan('services:expire');
+        $this->assertSame(Service::STATUS_CANCELLED, $service->fresh()->status);
+        $this->artisan('services:expire');
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
+        $this->assertSame($reason, $service->suspend_reason);
+        $this->assertFalse($service->canRenew());
+        Notification::assertNotSentTo($customer, ServiceSuspendedEmail::class);
+    }
+
+    public function test_a_staff_suspension_cannot_be_renewed_after_an_immediate_cancellation(): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $service = $this->suspendedByStaff($customer, ['expires_at' => now()->addDays(3)]);
+        $this->cancelFromTheServicesPage($customer, $service, 'now');
+
+        $this->artisan('services:expire');
+        $this->assertSame(Service::STATUS_CANCELLED, $service->fresh()->status);
+        $this->travelTo(now()->addDays(4));
+        $this->artisan('services:expire');
+
+        $service->refresh();
+        $this->assertFalse($service->canRenew());
+        $this->actingAs($customer)
+            ->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']))
+            ->assertRedirect(route('front.services.show', ['service' => $service->uuid]))
+            ->assertSessionHas('error', __('client.alerts.cannot_renew'));
+        $this->assertSame(0, InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->count());
+        $this->assertSame(self::STAFF_REASON, $service->fresh()->suspend_reason);
+    }
+
+    public function test_a_paid_renewal_does_not_lift_a_staff_suspension_after_a_cancellation(): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $service = $this->suspendedByStaff($customer, ['expires_at' => now()->addDays(3)]);
+        $this->cancelFromTheServicesPage($customer, $service, 'now');
+
+        $this->artisan('services:expire');
+        $this->travelTo(now()->addDays(4));
+        $this->artisan('services:expire');
+
+        // Same call as the delivery of a paid renewal line.
+        $service->refresh();
+        $service->renew();
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
+        $this->assertNotNull($service->suspended_at);
+        $this->assertSame(self::STAFF_REASON, $service->suspend_reason);
+        $this->assertTrue($service->expires_at->isFuture());
+    }
+
+    #[DataProvider('reasonsStoredForExpiry')]
+    public function test_a_service_suspended_for_expiry_then_cancelled_stays_suspended_for_expiry(?string $storedIn): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $reason = $storedIn === null ? Service::SUSPEND_REASON_EXPIRED : trans(Service::SUSPEND_REASON_EXPIRED, [], $storedIn);
+        $service = $this->suspendedByStaff($customer, ['expires_at' => now()->subDay(), 'suspend_reason' => $reason]);
+        $this->assertTrue($service->isSuspendedForExpiry());
+        $this->cancelFromTheServicesPage($customer, $service, 'now');
+
+        $this->artisan('services:expire');
+        $this->artisan('services:expire');
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
+        $this->assertSame(Service::SUSPEND_REASON_EXPIRED, $service->suspend_reason);
+        Notification::assertSentTo($customer, ServiceSuspendedEmail::class);
+    }
+
+    public function test_a_service_restored_by_staff_then_cancelled_is_suspended_for_expiry(): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $service = $this->suspendedByStaff($customer, ['expires_at' => now()->addDays(3)]);
+        $this->assertTrue($service->unsuspend()->success);
+        $this->assertSame(self::STAFF_REASON, $service->fresh()->suspend_reason);
+        $this->cancelFromTheServicesPage($customer, $service->fresh(), 'now');
+
+        $this->artisan('services:expire');
+        $this->travelTo(now()->addDays(4));
+        $this->artisan('services:expire');
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
+        $this->assertSame(Service::SUSPEND_REASON_EXPIRED, $service->suspend_reason);
+        Notification::assertSentTo($customer, ServiceSuspendedEmail::class);
+    }
+
+    public function test_an_active_service_with_a_stale_suspension_is_suspended_for_expiry_and_renewed_by_its_customer(): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        // Set back to active from the edit form: the suspension date and its reason were left behind.
+        $service = $this->suspendedByStaff($customer, ['status' => Service::STATUS_ACTIVE, 'expires_at' => now()->subDay()]);
+
+        $this->artisan('services:expire');
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
+        $this->assertSame(Service::SUSPEND_REASON_EXPIRED, $service->suspend_reason);
+        $this->assertTrue($service->canRenew());
+        Notification::assertSentTo($customer, ServiceSuspendedEmail::class);
+
+        $this->actingAs($customer)
+            ->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']));
+        $invoice = InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->firstOrFail()->invoice;
+        $this->payWithBalance($customer, $invoice);
+
+        $service->refresh();
+        $this->assertSame(Service::STATUS_ACTIVE, $service->status);
+        $this->assertNull($service->suspended_at);
     }
 }
