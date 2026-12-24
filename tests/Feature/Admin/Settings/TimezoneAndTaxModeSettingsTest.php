@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin\Settings;
 
 use App\Http\Controllers\Admin\Settings\SettingsBillingController;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Setting;
 use App\Providers\SettingServiceProvider;
 use App\Services\SettingsService;
@@ -177,6 +178,7 @@ class TimezoneAndTaxModeSettingsTest extends TestCase
 
     public function test_the_helpdesk_page_saves_only_its_own_settings(): void
     {
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
         $this->performAdminAction('PUT', url(admin_prefix('settings/helpdesk/settings')), ['helpdesk_ticket_auto_close_days' => 1, 'helpdesk_attachments_max_size' => 1, 'helpdesk_attachments_allowed_types' => 'png', 'helpdesk_reopen_days' => 1])
             ->assertSessionHasNoErrors()->assertSessionHas('success');
 
