@@ -22,9 +22,11 @@ namespace App\Providers;
 use App\Models\Account\CustomerAccountAccess;
 use App\Models\Account\CustomerAccountInvitation;
 use App\Models\Admin\Admin;
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use App\Policies\CustomerAccountAccessPolicy;
 use App\Policies\CustomerAccountInvitationPolicy;
+use App\Policies\InvoicePolicy;
 use App\Policies\ServicePolicy;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
@@ -41,6 +43,7 @@ class AuthServiceProvider extends ServiceProvider
     protected $policies = [
         CustomerAccountAccess::class => CustomerAccountAccessPolicy::class,
         CustomerAccountInvitation::class => CustomerAccountInvitationPolicy::class,
+        Invoice::class => InvoicePolicy::class,
         Service::class => ServicePolicy::class,
     ];
 

@@ -75,7 +75,7 @@ class InvoiceController extends Controller
 
     public function show(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.show'), 404);
+        $this->authorize('access', [$invoice, 'invoice.show']);
 
         $customer = $invoice->customer;
         $address = $invoice->billing_address;
@@ -87,7 +87,7 @@ class InvoiceController extends Controller
 
     public function pay(Invoice $invoice, string $gateway)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
+        $this->authorize('access', [$invoice, 'invoice.pay']);
         if ($invoice->amountDue() == 0) {
             $gateway = \App\Models\Billing\Gateway::where('uuid', 'none')->first();
         } else {
@@ -117,21 +117,21 @@ class InvoiceController extends Controller
 
     public function download(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        $this->authorize('access', [$invoice, 'invoice.download']);
 
         return $invoice->download();
     }
 
     public function pdf(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        $this->authorize('access', [$invoice, 'invoice.download']);
 
         return $invoice->pdf();
     }
 
     public function balance(Request $request, Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.balance'), 404);
+        $this->authorize('access', [$invoice, 'invoice.balance']);
         abort_if(! setting('allow_add_balance_to_invoices'), 404);
         $validated = $request->validate([
             'amount' => 'required|numeric|decimal:0,2|min:0.01',

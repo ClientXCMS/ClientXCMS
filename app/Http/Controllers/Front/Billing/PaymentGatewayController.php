@@ -43,7 +43,7 @@ class PaymentGatewayController extends Controller
 
     public function cancel(Invoice $invoice)
     {
-        abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+        $this->authorize('access', [$invoice, 'invoice.pay']);
         // Only an invoice that is still payable can be cancelled from here.
         if (! $invoice->canPay()) {
             return redirect()->route('front.invoices.show', $invoice);
@@ -57,7 +57,7 @@ class PaymentGatewayController extends Controller
     public function return(Request $request, Invoice $invoice, string $gateway)
     {
         try {
-            abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+            $this->authorize('access', [$invoice, 'invoice.pay']);
             if ($invoice->status !== Invoice::STATUS_PENDING) {
                 return redirect()->route('front.invoices.show', $invoice);
             }

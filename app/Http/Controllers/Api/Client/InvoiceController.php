@@ -22,7 +22,6 @@ namespace App\Http\Controllers\Api\Client;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Controllers\Controller;
-use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Services\Store\GatewayService;
@@ -133,9 +132,7 @@ class InvoiceController extends Controller
      */
     public function show(Request $request, Invoice $invoice): JsonResponse
     {
-        if (! $this->isAvailableTo($request->user(), $invoice)) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         $gateways = GatewayService::getAvailableFor($invoice->currency);
 
@@ -172,9 +169,7 @@ class InvoiceController extends Controller
      */
     public function pdf(Request $request, Invoice $invoice)
     {
-        if (! $this->isAvailableTo($request->user(), $invoice)) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         return $invoice->pdf();
     }
@@ -202,9 +197,7 @@ class InvoiceController extends Controller
      */
     public function download(Request $request, Invoice $invoice)
     {
-        if (! $this->isAvailableTo($request->user(), $invoice)) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         return $invoice->download();
     }
@@ -248,9 +241,7 @@ class InvoiceController extends Controller
      */
     public function pay(Request $request, Invoice $invoice, string $gateway): JsonResponse
     {
-        if (! $this->isAvailableTo($request->user(), $invoice)) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         if ($invoice->amountDue() == 0) {
             $gatewayModel = Gateway::where('uuid', 'none')->first();
@@ -333,9 +324,7 @@ class InvoiceController extends Controller
      */
     public function balance(Request $request, Invoice $invoice): JsonResponse
     {
-        if (! $this->isAvailableTo($request->user(), $invoice)) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         if (! setting('allow_add_balance_to_invoices')) {
             return response()->json(['error' => __('client.invoices.balance.disabled')], 403);
@@ -372,11 +361,6 @@ class InvoiceController extends Controller
             'message' => __('client.invoices.balance.success'),
             'data' => $this->formatInvoice($invoice->fresh(), true),
         ]);
-    }
-
-    private function isAvailableTo(Customer $customer, Invoice $invoice): bool
-    {
-        return $invoice->customer_id === $customer->id && ! $invoice->isDraft();
     }
 
     private function formatInvoice(Invoice $invoice, bool $withItems = false): array

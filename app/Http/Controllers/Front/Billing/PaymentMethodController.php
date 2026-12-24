@@ -139,7 +139,7 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
     public function pay(Request $request, Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
+        $this->authorize('access', [$invoice, 'invoice.pay']);
         if (! $invoice->canPay()) {
             return back()->with('error', __('client.invoices.invoice_not_payable'));
         }

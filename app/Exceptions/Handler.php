@@ -34,6 +34,7 @@ class Handler extends ExceptionHandler
     private const RENDERED_STATUSES = [401, 403, 404, 419, 422, 429, 500, 503];
 
     private const CLIENT_API_NOT_FOUND = [
+        'invoice' => 'client.invoices.not_found',
         'service' => 'provisioning.services.not_found',
     ];
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Architecture;
 
 use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
@@ -26,12 +27,13 @@ class CustomerResourceAccessTest extends TestCase
     private const CONTROLLERS = ['App\Http\Controllers\Front\\', 'App\Http\Controllers\Api\Client\\'];
 
     /** Controllers whose resource has no policy yet. */
-    private const REMAINING = ['Helpdesk/SupportController.php', 'InvoiceController.php', 'TicketController.php'];
+    private const REMAINING = ['Helpdesk/SupportController.php', 'TicketController.php'];
 
     /** @return array<string, array{string, int}> the route parameter, and the least number of routes that use it */
     public static function resources(): array
     {
         return [
+            'invoice' => ['invoice', 13],
             'service' => ['service', 16],
         ];
     }
@@ -123,6 +125,7 @@ class CustomerResourceAccessTest extends TestCase
     private function resourceOf(int $customerId, string $parameter): Model
     {
         return match ($parameter) {
+            'invoice' => Invoice::factory()->create(['customer_id' => $customerId, 'status' => Invoice::STATUS_PENDING]),
             'service' => Service::find($this->createServiceModel($customerId)->id),
         };
     }

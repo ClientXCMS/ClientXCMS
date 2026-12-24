@@ -14,11 +14,13 @@ public function show(Service $service)
 |---|---|---|
 | `Service` | `access`, with a permission of `CustomerAccountAccess::SERVICE_PERMISSIONS` | the owner, and a sub-user who was given this permission on the service |
 | `Service` | `own` | the owner alone |
+| `Invoice` | `access`, with a permission of `CustomerAccountAccess::INVOICE_PERMISSIONS` | the owner, and a sub-user who was given this permission |
+| `Invoice` | `own` | the owner alone |
 
-A hidden service is available to nobody.
+A hidden service and a draft invoice are available to nobody.
 
 A refusal answers 404, exactly like a resource that does not exist: the caller cannot tell one from the other. In a view or a condition, `auth('web')->user()->can('access', [$service, 'service.renew'])` gives the answer without stopping the page.
 
 These policies expect a customer: use them on routes behind the `auth` middleware or on the client API (`auth:sanctum`), not on administration pages.
 
-They exist from version 2.18 of the core. An extension that supports earlier versions keeps `$customer->hasServicePermission($service, $permission)`, which gives the same answer there.
+They exist from version 2.18 of the core. An extension that supports earlier versions keeps `$customer->hasServicePermission($service, $permission)` and `$customer->hasInvoicePermission($invoice, $permission)`, which give the same answer there.
