@@ -4,6 +4,35 @@ import '../css/simplemde.min.css'
 
 const PLACEHOLDER = 'Rédigez votre réponse en Markdown…'
 
+// Bootstrap Icons, already loaded by the layouts, instead of a Font Awesome stylesheet from a CDN.
+const ICONS = {
+    bold: 'bi bi-type-bold',
+    italic: 'bi bi-type-italic',
+    strikethrough: 'bi bi-type-strikethrough',
+    'heading-1': 'bi bi-type',
+    'heading-2': 'bi bi-type',
+    'heading-3': 'bi bi-type',
+    quote: 'bi bi-quote',
+    'unordered-list': 'bi bi-list-ul',
+    'ordered-list': 'bi bi-list-ol',
+    link: 'bi bi-link-45deg',
+    image: 'bi bi-image',
+    table: 'bi bi-table',
+    code: 'bi bi-code',
+    'horizontal-rule': 'bi bi-dash-lg',
+    preview: 'bi bi-eye',
+    'side-by-side': 'bi bi-layout-split',
+    fullscreen: 'bi bi-arrows-fullscreen',
+    guide: 'bi bi-question-circle',
+}
+
+// The "iconClassMap" option of EasyMDE does not reach its built-in buttons.
+function drawIcons(simpleMDE) {
+    Object.entries(ICONS).forEach(([name, icon]) => {
+        simpleMDE.toolbarElements[name]?.querySelector('i')?.setAttribute('class', icon)
+    })
+}
+
 // The editor hides the field and types into its own: it takes over the name of the field.
 function accessibleName(editor) {
     const label = editor.labels?.[0] ?? editor.form?.querySelector('label[for="editor"]')
@@ -20,6 +49,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const uniqueId = `helpdesk-editor-${editor.name || index}`
         const simpleMDE = new EasyMDE({
             element: editor,
+            autoDownloadFontAwesome: false,
             spellChecker: false,
             status: ['autosave', 'lines', 'words', 'cursor'],
             minHeight: '220px',
@@ -48,6 +78,7 @@ document.addEventListener('DOMContentLoaded', function () {
             autofocus: false,
             placeholder: PLACEHOLDER,
         })
+        drawIcons(simpleMDE)
         simpleMDE.codemirror.setOption('screenReaderLabel', accessibleName(editor))
 
         if (editor.hasAttribute('data-autofocus')) {
