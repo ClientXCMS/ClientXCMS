@@ -28,6 +28,11 @@ class RecordingServerType extends NoneServerType
     /** @var list<int> */
     public array $expired = [];
 
+    /** @var list<array{billing: ?string, expires_at: ?string, renewals: int}> */
+    public array $renewed = [];
+
+    public string|\Throwable|null $renewRefusal = null;
+
     // Like the HTTP drivers, query the target so the test sees what an answer from it leads to.
     public bool $fetchesTarget = false;
 
@@ -56,6 +61,16 @@ class RecordingServerType extends NoneServerType
         $this->expired[] = $service->id;
 
         return parent::expireAccount($service);
+    }
+
+    public function onRenew(Service $service): ServiceStateChangeDTO
+    {
+        $this->renewed[] = ['billing' => $service->renewingBilling, 'expires_at' => $service->expires_at?->toDateString(), 'renewals' => (int) $service->renewals];
+        if ($this->renewRefusal instanceof \Throwable) {
+            throw $this->renewRefusal;
+        }
+
+        return new ServiceStateChangeDTO($service, $this->renewRefusal === null, $this->renewRefusal ?? 'Renewed');
     }
 
     public function importService(): ?ImportServiceInterface

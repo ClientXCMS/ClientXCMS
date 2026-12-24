@@ -32,6 +32,7 @@ use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
 use App\Http\Requests\Provisioning\UpgradeServiceRequest;
 use App\Models\Account\Customer;
+use App\Models\ActionLog;
 use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Invoice;
@@ -440,6 +441,20 @@ class ServiceController extends AbstractCrudController
         }
 
         return redirect()->route('admin.invoices.show', ['invoice' => $invoice->id]);
+    }
+
+    public function retryServerRenewal(Service $service): \Illuminate\Http\RedirectResponse
+    {
+        staff_aborts_permission('admin.deliver_services');
+        if (! $service->canRetryServerRenewal()) {
+            return back()->with('error', __('provisioning.admin.services.renewals.refused.none'));
+        }
+        $result = $service->retryServerRenewal();
+        ActionLog::log(ActionLog::OTHER, Service::class, $service->id, auth('admin')->id(), null, ['message' => 'service:retry-renewal']);
+
+        return $result->success
+            ? back()->with('success', __('provisioning.admin.services.renewals.refused.retried'))
+            : back()->with('error', __('provisioning.admin.services.renewals.refused.failed', ['error' => $result->message]));
     }
 
     public function changeStatus(Request $request, Service $service, string $status)

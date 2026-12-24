@@ -110,7 +110,8 @@ abstract class AbstractServerType implements \App\Contracts\Provisioning\ServerT
      */
     public function onRenew(Service $service): \App\DTO\Provisioning\ServiceStateChangeDTO
     {
-        return new ServiceStateChangeDTO($service, false, 'Method onRenew must be implemented');
+        // A failure means that the server refused a paid renewal: a type with nothing to renew accepts it.
+        return new ServiceStateChangeDTO($service, true, 'Nothing to renew on the server');
     }
 
     /**
