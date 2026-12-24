@@ -92,6 +92,7 @@ return [
     'disabled' => 'L\'extension a été désactivée avec succès.',
     'updated' => 'L\'extension a été mise à jour avec succès.',
     'update_failed' => 'L\'installation ou la mise à jour de l\'extension a échoué.',
+    'updated_database_failed' => 'L\'extension a été mise à jour, mais ses migrations ou ses données de base n\'ont pas pu être appliquées. Consultez les journaux, puis relancez la mise à jour.',
     'uninstalled' => 'L\'extension a été désinstallée avec succès.',
     'uninstall_must_disable_first' => 'L\'extension doit être désactivée avant d\'être désinstallée.',
     'uninstall_failed' => 'La désinstallation a échoué.',

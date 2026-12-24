@@ -85,15 +85,12 @@ class SettingsExtensionController
         } catch (\Exception $e) {
             return $this->respondWithFailure($e, __('extensions.flash.cannot_enable'));
         }
-        \Artisan::call('cache:clear');
-        \Artisan::call('view:clear');
-        \Artisan::call('config:clear');
-        \Artisan::call('db:seed', ['--force' => true]);
+        $this->clearCachesAndSeed();
         if ($type == 'themes') {
             \App\Theme\ThemeManager::clearCache();
             ActionLog::log(ActionLog::THEME_CHANGED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
         } else {
-            \Artisan::call('migrate', ['--force' => true, '--path' => $type.'/'.$extension.'/database/migrations']);
+            $this->migrateExtension($type, $extension);
             ActionLog::log(ActionLog::EXTENSION_ENABLED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
         }
 
@@ -128,6 +125,14 @@ class SettingsExtensionController
             return $this->extensionUpdateErrorResponse($e);
         }
         ActionLog::log(ActionLog::EXTENSION_UPDATED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
+        if ($this->hasDatabaseToUpdate($type, $extension)) {
+            $migrationFailure = $this->attemptDatabaseUpdate($type, $extension, 'migrations', 'error');
+            $seederFailure = $this->attemptDatabaseUpdate($type, $extension, 'seeder', 'error');
+            $failure = $migrationFailure ?? $seederFailure;
+            if ($failure !== null) {
+                return response()->json(['success' => false] + $failure, 400);
+            }
+        }
 
         return response()->json(['success' => __('extensions.flash.updated')]);
     }
@@ -170,6 +175,7 @@ class SettingsExtensionController
             'success' => [],
             'errors' => [],
         ];
+        $migrationsFailed = false;
 
         foreach ($validated['extensions'] as $ext) {
             $type = $ext['type'];
@@ -191,9 +197,7 @@ class SettingsExtensionController
                             continue 2;
                         }
                         app('extension')->enable($type, $uuid);
-                        if ($type != 'themes') {
-                            \Artisan::call('migrate', ['--force' => true, '--path' => $type.'/'.$uuid.'/database/migrations']);
-                        }
+                        $this->migrateExtension($type, $uuid);
                         ActionLog::log(ActionLog::EXTENSION_ENABLED, ExtensionDTO::class, $uuid, auth('admin')->id(), null, ['type' => $type]);
                         $results['success'][] = ['uuid' => $uuid, 'action' => 'enabled'];
                         break;
@@ -208,6 +212,13 @@ class SettingsExtensionController
                     case 'update':
                         app('extension')->update($type, $uuid);
                         ActionLog::log(ActionLog::EXTENSION_UPDATED, ExtensionDTO::class, $uuid, auth('admin')->id(), null, ['type' => $type]);
+                        $failure = $this->hasDatabaseToUpdate($type, $uuid) ? $this->attemptDatabaseUpdate($type, $uuid, 'migrations', 'message') : null;
+                        if ($failure !== null) {
+                            $migrationsFailed = true;
+                            $results['errors'][] = ['uuid' => $uuid] + $failure;
+
+                            continue 2;
+                        }
                         $results['success'][] = ['uuid' => $uuid, 'action' => $action === 'install' ? 'installed' : 'updated'];
                         break;
                 }
@@ -220,11 +231,15 @@ class SettingsExtensionController
             }
         }
 
-        // Clear caches after bulk operations
-        \Artisan::call('cache:clear');
-        \Artisan::call('view:clear');
-        \Artisan::call('config:clear');
-        \Artisan::call('db:seed', ['--force' => true]);
+        try {
+            $this->clearCachesAndSeed();
+        } catch (\Throwable $e) {
+            // The seeder of an extension whose migrations failed may expect the missing schema.
+            if (! $migrationsFailed) {
+                throw $e;
+            }
+            report($e);
+        }
 
         $successCount = count($results['success']);
         $errorCount = count($results['errors']);
@@ -242,6 +257,39 @@ class SettingsExtensionController
             'message' => __('extensions.bulk.partial_success', ['success' => $successCount, 'failed' => $errorCount]),
             'results' => $results,
         ], $successCount > 0 ? 200 : 400);
+    }
+
+    private function hasDatabaseToUpdate(string $type, string $extension): bool
+    {
+        return $type !== 'themes' && app('extension')->extensionIsEnabledForType($type, $extension);
+    }
+
+    private function attemptDatabaseUpdate(string $type, string $extension, string $step, string $messageKey): ?array
+    {
+        try {
+            $step === 'migrations' ? $this->migrateExtension($type, $extension) : $this->clearCachesAndSeed();
+        } catch (\Throwable $e) {
+            \Log::error('Extension database update failed', ['extension' => $extension, 'type' => $type, 'step' => $step]);
+
+            return $this->failurePayload($e, __('extensions.flash.updated_database_failed'), $messageKey);
+        }
+
+        return null;
+    }
+
+    private function migrateExtension(string $type, string $extension): void
+    {
+        if ($type !== 'themes') {
+            \Artisan::call('migrate', ['--force' => true, '--path' => $type.'/'.$extension.'/database/migrations']);
+        }
+    }
+
+    private function clearCachesAndSeed(): void
+    {
+        \Artisan::call('cache:clear');
+        \Artisan::call('view:clear');
+        \Artisan::call('config:clear');
+        \Artisan::call('db:seed', ['--force' => true]);
     }
 
     private function respondWithSuccess(string $message)
