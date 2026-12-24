@@ -62,7 +62,7 @@ class CustomerObserver
         $customer->receivedAccountAccesses()->delete();
         $customer->accountInvitations()->delete();
         Basket::where('user_id', (string) $customer->id)->update(['user_id' => null, 'ip_address' => null]);
-        $customer->update([
+        $customer->forceFill(Customer::ERASED_FISCAL_PROFILE)->update([
             'email' => 'deleted-'.$customer->id.'@clientxcms.com',
             'phone' => null,
             'address' => 'Deleted',
@@ -82,7 +82,6 @@ class CustomerObserver
             'last_ip' => null,
             'balance' => 0,
             'billing_details' => null,
-            'company_name' => null,
             'gdpr_compliment' => false,
             'security_question_id' => null,
             'security_question_answer' => null,

@@ -6,9 +6,12 @@ use App\Models\Account\Customer;
 use App\Models\Account\CustomerAccountInvitation;
 use App\Models\ActionLog;
 use App\Models\Admin\Setting;
+use App\Models\Billing\Invoice;
 use App\Models\Store\Basket\Basket;
 use App\Services\Account\AccountDeletionService;
+use App\Services\Billing\FiscalProfileService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class AccountDeletionLeftoversTest extends TestCase
@@ -69,6 +72,74 @@ class AccountDeletionLeftoversTest extends TestCase
         $basket->refresh();
         $this->assertNull($basket->user_id, 'A basket kept under the customer id is never purged: the purge command only takes anonymous ones');
         $this->assertNull($basket->ip_address);
+    }
+
+    private function companyProfile(): array
+    {
+        return [
+            'company_name' => 'Example SARL', 'legal_name' => 'Example SARL', 'customer_type' => Customer::TYPE_BUSINESS,
+            'tax_subject_status' => Customer::TAX_STATUS_VAT_LIABLE, 'is_public_entity' => true,
+            'chorus_service_code' => 'SERVICE', 'chorus_commitment_number' => 'COMMITMENT',
+            'siren' => '123456789', 'siret' => '12345678900011', 'vat_number' => 'FR32123456789', 'vat_number_validated_at' => now(),
+            'tax_registration_number' => 'TAX-1', 'company_country' => 'FR', 'rna_number' => 'W123456789', 'fiscal_profile_completed' => true,
+        ];
+    }
+
+    private function assertFiscalProfileIsErased(Customer $customer): void
+    {
+        $row = (array) DB::table('customers')->find($customer->id);
+        foreach (['company_name', 'legal_name', 'chorus_service_code', 'chorus_commitment_number', 'siren', 'siret', 'vat_number', 'vat_number_validated_at', 'tax_registration_number', 'company_country', 'rna_number'] as $column) {
+            $this->assertNull($row[$column], $column);
+        }
+        $this->assertSame([Customer::TYPE_INDIVIDUAL, Customer::TAX_STATUS_UNKNOWN, 0, 0], [$row['customer_type'], $row['tax_subject_status'], (int) $row['is_public_entity'], (int) $row['fiscal_profile_completed']]);
+    }
+
+    private function issuedInvoiceOf(Customer $customer): Invoice
+    {
+        $invoice = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PAID]);
+        $invoice->forceFill(['billing_snapshot' => app(FiscalProfileService::class)->snapshot($invoice), 'issued_at' => now()])->saveQuietly();
+
+        return $invoice;
+    }
+
+    public function test_the_fiscal_profile_is_erased_and_the_issued_invoices_keep_theirs(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->forceFill($this->companyProfile())->saveQuietly();
+        $invoice = $this->issuedInvoiceOf($customer->fresh());
+        $before = DB::table('invoices')->find($invoice->id);
+
+        $this->deletionService()->delete($customer->fresh(), true);
+
+        $this->assertSoftDeleted($customer);
+        $this->assertFiscalProfileIsErased($customer);
+        $after = DB::table('invoices')->find($invoice->id);
+        $this->assertSame($before->billing_snapshot, $after->billing_snapshot);
+        $this->assertSame('FR32123456789', json_decode($after->billing_snapshot, true)['buyer']['vat_number']);
+        $this->assertNull($after->deleted_at);
+    }
+
+    public function test_the_accounts_already_deleted_are_only_cleaned_by_the_command(): void
+    {
+        $deleted = Customer::factory()->count(3)->create();
+        $deleted->each->delete();
+        DB::table('customers')->whereIn('id', $deleted->take(2)->modelKeys())->update($this->companyProfile());
+        $active = Customer::factory()->create();
+        $active->forceFill($this->companyProfile())->saveQuietly();
+        $invoice = $this->issuedInvoiceOf($active);
+        DB::table('invoices')->where('id', $invoice->id)->update(['customer_id' => $deleted[0]->id]);
+        $before = [DB::table('invoices')->find($invoice->id), DB::table('customers')->find($active->id)];
+        $rows = DB::table('customers')->orderBy('id')->get();
+
+        $this->artisan('accounts:erase-fiscal-profiles', ['--dry-run' => true])->expectsOutputToContain('2 deleted account(s) would be cleaned')->assertSuccessful();
+        $this->assertEquals($rows, DB::table('customers')->orderBy('id')->get());
+
+        $this->artisan('accounts:erase-fiscal-profiles', ['--chunk' => 1])->expectsOutputToContain('2 deleted account(s) cleaned')->assertSuccessful();
+        $deleted->each(fn (Customer $customer) => $this->assertFiscalProfileIsErased($customer));
+        $this->assertEquals($before, [DB::table('invoices')->find($invoice->id), DB::table('customers')->find($active->id)]);
+
+        $this->artisan('accounts:erase-fiscal-profiles')->expectsOutputToContain('0 deleted account(s) cleaned')->assertSuccessful();
+        $this->artisan('accounts:erase-fiscal-profiles', ['--chunk' => 0])->assertExitCode(2);
     }
 
     public function test_the_deletion_leaves_a_trace(): void

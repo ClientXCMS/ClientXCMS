@@ -165,6 +165,25 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public const TAX_STATUS_VAT_LIABLE = 'vat_liable';
 
+    // What a deleted account keeps of its fiscal profile; its issued invoices hold their own copy.
+    public const ERASED_FISCAL_PROFILE = [
+        'company_name' => null,
+        'legal_name' => null,
+        'customer_type' => self::TYPE_INDIVIDUAL,
+        'tax_subject_status' => self::TAX_STATUS_UNKNOWN,
+        'is_public_entity' => false,
+        'chorus_service_code' => null,
+        'chorus_commitment_number' => null,
+        'siren' => null,
+        'siret' => null,
+        'vat_number' => null,
+        'vat_number_validated_at' => null,
+        'tax_registration_number' => null,
+        'company_country' => null,
+        'rna_number' => null,
+        'fiscal_profile_completed' => false,
+    ];
+
     use CanBlocked, CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, HasPaymentMethods, HasSecurityQuestion, Loggable, MustVerifyEmail, Notifiable, PasskeyAuthenticatable, softDeletes;
 
     /**
