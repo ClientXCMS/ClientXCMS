@@ -25,6 +25,11 @@
         "label": "permissions.manage_subdomains_hosts",
         "group": "permissions.technical"
     },
+    {
+        "name": "admin.manage_domain_tlds",
+        "label": "permissions.manage_domain_tlds",
+        "group": "permissions.technical"
+    },
 
     {
         "name": "admin.manage_gateways",

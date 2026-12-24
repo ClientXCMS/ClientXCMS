@@ -31,6 +31,7 @@ use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
 use App\Http\Requests\Provisioning\UpgradeServiceRequest;
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -414,7 +415,7 @@ class ServiceController extends AbstractCrudController
 
     public function renew(Request $request, Service $service)
     {
-        $this->checkPermission('create_invoices', $service);
+        $this->checkPermission(Permission::CREATE_INVOICES, $service);
         if ($service->invoice_id != null) {
             ServiceRenewals::where('invoice_id', $service->invoice_id)->delete();
             $service->invoice->cancel();

@@ -443,7 +443,7 @@ class InvoiceController extends AbstractCrudController
 
     public function export(ExportInvoiceRequest $request): \Symfony\Component\HttpFoundation\BinaryFileResponse|\Illuminate\Http\RedirectResponse
     {
-        $this->checkPermission('export');
+        $this->checkPermission(Permission::EXPORT_INVOICES);
 
         return $request->export();
     }

@@ -379,7 +379,7 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
                 'admin.manage_'.$tablename,
             ],
             'reply' => [
-                'admin.reply_'.$tablename,
+                'admin.manage_'.$tablename,
             ],
         ];
     }

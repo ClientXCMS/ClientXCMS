@@ -53,6 +53,7 @@ return [
   'staff_permissions' => 'Permissions du personnel',
   'manage_api_keys' => 'Gérer les clés API',
   'manage_subdomains_hosts' => 'Gérer les sous-domaines hôtes',
+  'manage_domain_tlds' => 'Gérer les extensions de domaines',
   'manage_update' => 'Mettre à jour CLIENTXCMS',
   'manage_backups' => 'Gérer les sauvegardes',
   'subusers' => [

@@ -56,11 +56,11 @@ class ApiKeysController extends AbstractCrudController
                 'groups:delete' => __('global.delete'),
             ],
             __('admin.products.tariff').'s' => [
-                'pricing:index' => __('global.listing'),
-                'pricing:store' => __('global.store'),
-                'pricing:show' => __('global.show'),
-                'pricing:update' => __('global.update'),
-                'pricing:delete' => __('global.delete'),
+                'pricings:index' => __('global.listing'),
+                'pricings:store' => __('global.store'),
+                'pricings:show' => __('global.show'),
+                'pricings:update' => __('global.update'),
+                'pricings:delete' => __('global.delete'),
             ],
             __('global.invoices') => [
                 'invoices:index' => __('global.listing'),
@@ -116,11 +116,19 @@ class ApiKeysController extends AbstractCrudController
                 'services:delete' => __('global.delete'),
                 'services:suspend' => __('global.suspend'),
                 'services:unsuspend' => __('global.unsuspend'),
-                'services:terminate' => __('global.terminate'),
+                'services:expire' => __('global.terminate'),
+            ],
+            __('provisioning.admin.cancellation_reasons.title') => [
+                'cancellation_reasons:index' => __('global.listing'),
+                'cancellation_reasons:store' => __('global.store'),
+                'cancellation_reasons:show' => __('global.show'),
+                'cancellation_reasons:update' => __('global.update'),
+                'cancellation_reasons:delete' => __('global.delete'),
+                'cancellation_reasons:analytics' => __('provisioning.admin.cancellation_reasons.analytics.title'),
             ],
             __('actionslog.settings.title') => [
-                'actionlogs:index' => __('global.listing'),
-                'actionlogs:show' => __('global.show'),
+                'logs:index' => __('global.listing'),
+                'logs:show' => __('global.show'),
             ],
         ];
     }

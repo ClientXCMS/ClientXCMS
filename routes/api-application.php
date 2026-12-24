@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
+// A second ability on a route is the name that keys created before v2.18 carry.
 Route::middleware(['ability:health,*'])->get('/health', [ApiController::class, 'health'])->name('health');
 Route::middleware(['ability:license,*'])->get('/license', [ApiController::class, 'license'])->name('license');
 
@@ -70,16 +71,16 @@ Route::middleware(['ability:groups:show,*'])->get('/groups/{group}', [GroupContr
 Route::middleware(['ability:groups:update,*'])->post('/groups/{group}', [GroupController::class, 'update'])->name('groups.update');
 Route::middleware(['ability:groups:delete,*'])->delete('/groups/{group}', [GroupController::class, 'destroy'])->name('groups.delete');
 
-Route::middleware(['ability:pricings:index,*'])->get('/pricings', [PricingController::class, 'index'])->name('pricings.index');
-Route::middleware(['ability:pricings:store,*'])->post('/pricings', [PricingController::class, 'store'])->name('pricings.store');
-Route::middleware(['ability:pricings:show,*'])->get('/pricings/{pricing}', [PricingController::class, 'show'])->name('pricings.show');
-Route::middleware(['ability:pricings:update,*'])->post('/pricings/{pricing}', [PricingController::class, 'update'])->name('pricings.update');
-Route::middleware(['ability:pricings:delete,*'])->delete('/pricings/{pricing}', [PricingController::class, 'destroy'])->name('pricings.delete');
+Route::middleware(['ability:pricings:index,pricing:index,*'])->get('/pricings', [PricingController::class, 'index'])->name('pricings.index');
+Route::middleware(['ability:pricings:store,pricing:store,*'])->post('/pricings', [PricingController::class, 'store'])->name('pricings.store');
+Route::middleware(['ability:pricings:show,pricing:show,*'])->get('/pricings/{pricing}', [PricingController::class, 'show'])->name('pricings.show');
+Route::middleware(['ability:pricings:update,pricing:update,*'])->post('/pricings/{pricing}', [PricingController::class, 'update'])->name('pricings.update');
+Route::middleware(['ability:pricings:delete,pricing:delete,*'])->delete('/pricings/{pricing}', [PricingController::class, 'destroy'])->name('pricings.delete');
 
 Route::middleware(['ability:services:index,*'])->get('/services', [ServiceController::class, 'index'])->name('services.index');
 Route::middleware(['ability:services:show,*'])->get('/services/{service}', [ServiceController::class, 'show'])->name('services.show');
 Route::middleware(['ability:services:delete,*'])->delete('/services/{service}', [ServiceController::class, 'destroy'])->name('services.delete');
-Route::middleware(['ability:services:expire,*'])->post('/services/{service}/expire', [ServiceController::class, 'expire'])->name('services.expire');
+Route::middleware(['ability:services:expire,services:terminate,*'])->post('/services/{service}/expire', [ServiceController::class, 'expire'])->name('services.expire');
 Route::middleware(['ability:services:unsuspend,*'])->post('/services/{service}/unsuspend', [ServiceController::class, 'unsuspend'])->name('services.unsuspend');
 Route::middleware(['ability:services:suspend,*'])->post('/services/{service}/suspend', [ServiceController::class, 'suspend'])->name('services.suspend');
 
@@ -128,8 +129,8 @@ Route::middleware(['ability:servers:update,*'])->post('/servers/{server}', [Serv
 Route::middleware(['ability:servers:delete,*'])->delete('/servers/{server}', [ServerController::class, 'destroy'])->name('servers.delete');
 
 // Action Logs (read-only)
-Route::middleware(['ability:logs:index,*'])->get('/logs', [ActionLogController::class, 'index'])->name('logs.index');
-Route::middleware(['ability:logs:show,*'])->get('/logs/{log}', [ActionLogController::class, 'show'])->name('logs.show');
+Route::middleware(['ability:logs:index,actionlogs:index,*'])->get('/logs', [ActionLogController::class, 'index'])->name('logs.index');
+Route::middleware(['ability:logs:show,actionlogs:show,*'])->get('/logs/{log}', [ActionLogController::class, 'show'])->name('logs.show');
 
 // Subdomain Hosts
 Route::middleware(['ability:subdomains:index,*'])->get('/subdomains', [SubdomainHostController::class, 'index'])->name('subdomains.index');
