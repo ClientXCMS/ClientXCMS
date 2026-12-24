@@ -30,6 +30,16 @@ class ExtensionCaptchaRouteTest extends TestCase
         app('extension')->addProtectedRoute(url('/extension-form'));
 
         $this->post('/extension-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->withServerVariables(['SCRIPT_NAME' => '/index.php', 'SCRIPT_FILENAME' => public_path('index.php')])
+            ->call('POST', 'http://localhost/index.php/extension-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->flushSession();
+        // Declared while the request itself goes through index.php, or for a site in a sub folder.
+        app('extension')->addProtectedRoute('http://localhost/index.php/open-form');
+        $this->call('POST', 'http://localhost/index.php/open-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->flushSession();
+        config(['app.url' => 'https://example.com/billing']);
+        app('extension')->addProtectedRoute('https://example.com/billing/extension-page');
+        $this->post('/extension-page')->assertSessionHas('error', 'Invalid captcha');
     }
 
     public function test_route_name_declared_by_an_extension_asks_for_the_captcha(): void

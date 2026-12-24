@@ -27,6 +27,18 @@ use Symfony\Component\HttpFoundation\Response;
 
 class RecaptchaMiddleware
 {
+    // Route names whose page and form ask for the captcha; an extension may also declare a plain URL.
+    private const PROTECTED_ROUTES = [
+        'login',
+        'register',
+        'password.request',
+        'auth.2fa',
+        'admin.login',
+        'admin.password.request',
+        'admin.auth.2fa',
+        'front.store.basket.checkout',
+    ];
+
     /**
      * Handle an incoming request.
      *
@@ -76,20 +88,6 @@ class RecaptchaMiddleware
         return $response->successful() && $response->json('success');
     }
 
-    private function getProtectedUrls()
-    {
-        return array_merge([
-            route('login'),
-            route('register'),
-            route('password.request'),
-            route('auth.2fa'),
-            route('admin.login'),
-            route('admin.password.request'),
-            route('admin.auth.2fa'),
-            route('front.store.basket.checkout'),
-        ], app('extension')->getProtectedRoutes()->all());
-    }
-
     private function isCaptchaIsUsable(Request $request): bool
     {
         if (setting('captcha_driver', 'none') == 'none') {
@@ -98,18 +96,22 @@ class RecaptchaMiddleware
         if ($request->method() == 'GET') {
             return false;
         }
-        // A declared route name protects its URI, so the form posting back to a declared page is covered too.
-        $declaredUris = app('extension')->getProtectedRoutes()->map(fn ($name) => Route::getRoutes()->getByName($name)?->uri())->filter();
-        if ($declaredUris->containsStrict($request->route()?->uri())) {
+        $declared = app('extension')->getProtectedRoutes();
+        // The router decides, not the spelling of the URL (/index.php/login). A route name protects its URI, so the form posting back to a named page is covered too.
+        $protectedUris = collect(self::PROTECTED_ROUTES)->merge($declared)->map(fn ($name) => Route::getRoutes()->getByName($name)?->uri())->filter();
+        if ($protectedUris->containsStrict($request->route()?->uri())) {
             return true;
         }
-        // Paths only: generated URLs follow APP_URL, whatever Host or scheme the request carries.
-        $protectedPaths = array_map(fn ($url) => parse_url($url, PHP_URL_PATH), $this->getProtectedUrls());
-        if (! in_array(rawurldecode(parse_url($request->url(), PHP_URL_PATH)), $protectedPaths, true)) {
-            return false;
-        }
+        // Paths only: generated URLs follow APP_URL, whatever Host or scheme the request carries. The part before the route (sub folder, index.php) is not compared.
+        $roots = collect([$request->getBaseUrl(), $request->getBasePath(), (string) parse_url(url('/'), PHP_URL_PATH)])
+            ->map(fn ($root) => rtrim($root, '/').'/')->sortByDesc(fn ($root) => strlen($root));
 
-        return true;
+        return $declared->filter(fn ($url) => str_contains($url, '/'))->contains(function ($url) use ($request, $roots) {
+            $path = (string) parse_url($url, PHP_URL_PATH);
+            $root = $roots->first(fn ($root) => str_starts_with($path, $root), '/');
+
+            return trim(substr($path, strlen($root)), '/') === trim($request->decodedPath(), '/');
+        });
     }
 
     private function verifyIsValidate(Request $request, string $driver)
