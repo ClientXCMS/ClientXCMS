@@ -37,7 +37,7 @@ Route::get('/update', [UpdateController::class, 'index'])->name('update.index');
 Route::post('/update', [UpdateController::class, 'update'])->name('update');
 Route::post('/update/translations', [UpdateController::class, 'downloadTranslations'])->name('update.translations');
 
-Route::resource('/logs', ActionsLogController::class)->names('logs')->except('edit', 'update', 'delete', 'create', 'store');
+Route::resource('/logs', ActionsLogController::class)->names('logs')->except('edit', 'update', 'destroy', 'create', 'store');
 Route::get('/queues', [QueueMonitorController::class, 'index'])->name('queues.index');
 Route::post('/queues/actions', [QueueMonitorController::class, 'action'])->name('queues.action')->middleware('password.confirm.admin');
 Route::get('/license', [LicenseController::class, 'index'])->name('license.index')->middleware('password.confirm.admin');

@@ -36,9 +36,8 @@ Route::name('personalization.')->prefix('/personalization')->group(function () {
     Route::post('/socials/sort', [SocialCrudController::class, 'sort'])->name('socials.sort');
     Route::put('/primary', [SettingsPersonalizationController::class, 'storePrimaryColors'])->name('primary');
     Route::post('/bottom-menu', [SettingsPersonalizationController::class, 'storeBottomMenu'])->name('bottom_menu');
-    Route::post('/switch-theme/{theme}', [ThemeController::class, 'switchTheme'])->name('switch_theme');
     Route::post('/config-theme/{theme}', [ThemeController::class, 'configTheme'])->name('config_theme');
-    Route::resource('sections', SectionController::class)->names('sections')->except('edit');
+    Route::resource('sections', SectionController::class)->names('sections')->except(['create', 'store', 'edit']);
     Route::post('/sections/sort', [SectionController::class, 'sort'])->name('sections.sort');
     Route::post('/sections/{section}/clone', [SectionController::class, 'clone'])->name('sections.clone');
     Route::post('/sections/{section}/switch', [SectionController::class, 'switch'])->name('sections.switch');
@@ -47,7 +46,7 @@ Route::name('personalization.')->prefix('/personalization')->group(function () {
     Route::put('/sections/{section}/config', [SectionController::class, 'updateConfig'])->name('sections.config.update');
     Route::get('/sections/{section}/preview', [SectionController::class, 'preview'])->name('sections.preview');
 });
-Route::resource('email-templates', EmailTemplateController::class)->names('personalization.email_templates');
+Route::resource('email-templates', EmailTemplateController::class)->names('personalization.email_templates')->except('edit');
 Route::post('email-templates/config', [EmailTemplateController::class, 'config'])->name('personalization.email_templates.config');
 Route::put('menulink/{menulink}', [MenuLinkController::class, 'update'])->name('personalization.menulinks.update');
 Route::post('menulink/{type}', [MenuLinkController::class, 'store'])->whereIn('type', $types);
