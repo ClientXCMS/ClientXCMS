@@ -66,15 +66,15 @@ class WithoutCredentials
     private function credentialsOf(object $node): array
     {
         $values = get_object_vars($node);
-        $names = array_filter(array_keys($values), fn ($name) => ! is_bool($values[$name]) && $this->isCredential($name));
+        $names = array_filter(array_keys($values), fn ($name) => ! is_bool($values[$name]) && self::namesCredential($name));
 
         // A log entry or a key and value pair names the credential beside its value.
-        return $this->isCredential($values['attribute'] ?? $values['key'] ?? null)
+        return self::namesCredential($values['attribute'] ?? $values['key'] ?? null)
             ? [...$names, ...array_intersect(['value', 'old_value', 'new_value'], array_keys($values))]
             : $names;
     }
 
-    private function isCredential(mixed $name): bool
+    public static function namesCredential(mixed $name): bool
     {
         return is_string($name) && preg_match(self::CREDENTIAL_NAME, $name) === 1;
     }

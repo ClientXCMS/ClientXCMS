@@ -21,7 +21,9 @@ namespace App\Http\Controllers\Api\Client;
 
 use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Controllers\Controller;
+use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
+use App\Services\Provisioning\ClientServiceFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -117,11 +119,11 @@ class ServiceController extends Controller
         }
 
         return response()->json([
-            'data' => $this->formatService($service, true),
+            'data' => $this->formatService($service, $request->user()),
         ]);
     }
 
-    private function formatService(Service $service, bool $detailed = false): array
+    private function formatService(Service $service, ?Customer $viewer = null): array
     {
         $price = $service->displayedPrice();
         $data = [
@@ -156,13 +158,9 @@ class ServiceController extends Controller
             ];
         }
 
-        if ($detailed) {
+        if ($viewer !== null) {
             // Add service-specific data
-            $data['data'] = $service->data ?? [];
-            if (isset($data['data']['dns_initialization']['error'])) {
-                // The stored text is the registrar's reply, meant for the staff.
-                $data['data']['dns_initialization']['error'] = __('client.alerts.power_error');
-            }
+            $data['data'] = app(ClientServiceFields::class)->for($service, $viewer);
 
             // Add renewal info
             if ($service->canRenew()) {
