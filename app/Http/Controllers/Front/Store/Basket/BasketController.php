@@ -206,15 +206,21 @@ class BasketController extends \App\Http\Controllers\Controller
 
     public function removeRow(Product $product)
     {
-        $row = BasketRow::findByProductOnSession($product);
-        $row->delete();
+        $row = BasketRow::findByProductOnSession($product, false);
+        if ($row->exists) {
+            $row->delete();
+        }
 
         return redirect()->route('front.store.basket.show')->with('success', __('store.basket.removed'));
     }
 
     public function changeQuantity(Product $product)
     {
-        $row = BasketRow::findByProductOnSession($product);
+        $row = BasketRow::findByProductOnSession($product, false);
+        if (! $row->exists) {
+            // A product enters the basket through its configuration page, which checks that it can be ordered.
+            return redirect()->route('front.store.basket.show')->with('error', __('store.basket.not_valid'));
+        }
         $row->quantity = request()->has('plus') ? $row->quantity + 1 : $row->quantity - 1;
         if ($row->quantity < 1 || $row->quantity > $product->stock || $product->isNotValid(true) || $row->quantity > 100) {
             $row->delete();
@@ -222,6 +228,9 @@ class BasketController extends \App\Http\Controllers\Controller
             return redirect()->route('front.store.basket.show')->with('success', __('store.basket.removed'));
         }
         if (! $row->canChangeQuantity()) {
+            return redirect()->route('front.store.basket.show')->with('error', __('store.basket.already_ordered', ['product' => $product->name]));
+        }
+        if (request()->has('plus') && ! $product->canAddToBasket($row->quantity)) {
             return redirect()->route('front.store.basket.show')->with('error', __('store.basket.already_ordered', ['product' => $product->name]));
         }
         if (request()->has('plus') && $row->hasPricedOption()) {

@@ -236,13 +236,20 @@ class Basket extends Model
 
             return false;
         }
-        $filter = $this->rows->filter(function ($row) {
+        $units = [];
+        $filter = $this->rows->filter(function ($row) use (&$units) {
             if ($row->product == null) {
                 return true;
             }
             if (! $row->hasValidPricing()) {
                 return true;
             }
+            // Two lines may hold the same product: the limit per customer counts them together.
+            $wanted = ($units[$row->product_id] ?? 0) + $row->quantity;
+            if (! $row->product->canAddToBasket($wanted)) {
+                return true;
+            }
+            $units[$row->product_id] = $wanted;
             if ($row->product->stock == -1) {
                 return false;
             }
