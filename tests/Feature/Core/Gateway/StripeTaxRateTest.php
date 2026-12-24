@@ -91,11 +91,20 @@ class StripeTaxRateTest extends TestCase
     public function test_lines_that_do_not_explain_the_tax_of_the_invoice_send_no_rate(): void
     {
         $invoice = $this->issued(['100' => 19], 'DE');
-        $invoice->items()->toBase()->update(['vat_rate' => null]);
-        $invoice->customer->update(['country' => 'BE']);
+        $invoice->items()->toBase()->update(['vat_rate' => 7]);
 
         $this->assertSame([['amount' => 11900, 'rates' => []]], $this->pay($invoice));
         $this->assertSame([], $this->requestsTo('/v1/tax_rates'));
+    }
+
+    public function test_a_line_written_before_the_rates_were_stored_sends_the_rate_of_its_amounts(): void
+    {
+        $invoice = $this->issued(['100' => 19], 'DE');
+        $invoice->items()->toBase()->update(['vat_rate' => null]);
+        $invoice->customer->update(['country' => 'BE']);
+
+        $this->assertSame([['amount' => 11900, 'rates' => ['txr_created']]], $this->pay($invoice));
+        $this->assertSame([['country' => 'DE', 'percentage' => 19.0, 'inclusive' => true]], $this->createdRates());
     }
 
     #[TestWith([TaxesService::MODE_TAX_EXCLUDED])]

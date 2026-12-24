@@ -139,6 +139,9 @@
                     @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.store_fixed_vat_rate'), 'name' => 'store_fixed_vat_rate', 'type' => 'number', 'step' => '0.01', 'min' => '0.01', 'value' => runtime_env('STORE_FIXED_VAT_RATE') ?: ''])
                 </div>
             </div>
+            <div class="col-span-3">
+                @include('admin/settings/billing/vat_rates')
+            </div>
             <div class="col-span-2">
                 <div class="flex justify-between">
 

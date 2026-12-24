@@ -278,7 +278,7 @@ class StripeType extends AbstractGatewayType
         $taxes = $invoice->lineTaxes();
         $shares = [];
         foreach ($invoice->items as $item) {
-            $rate = (string) (float) ($item->vat_rate ?? TaxesService::getVatPercent(null, $invoice->customer));
+            $rate = (string) $item->appliedVatRate();
             $shares[$rate] = ($shares[$rate] ?? 0) + $item->netAmount() + $taxes[$item->id];
         }
         $shares = array_filter($shares, fn (float $share) => round($share, 2) != 0);

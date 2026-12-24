@@ -29,6 +29,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Core\TranslatableSettings;
 use App\Services\Store\CurrencyService;
 use App\Services\Store\TaxesService;
+use App\Services\Store\VatRateTable;
 use App\Support\SecretInput;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -53,19 +54,24 @@ class SettingsBillingController extends Controller
             'invoice_terms' => 'textarea',
         ];
         $billingCountries = Countries::names();
+        $vatTable = app(VatRateTable::class);
         $rates = [
             TaxesService::VAT_RATE_BY_COUNTRY => __('billing.admin.settings.fields.rates.vat_rate_by_country'),
             TaxesService::VAT_RATE_FIXED => __('billing.admin.settings.fields.rates.vat_rate_fixed'),
             TaxesService::VAT_RATE_BY_COMPANY_COUNTRY => __('billing.admin.settings.fields.rates.vat_rate_by_company_country'),
         ];
 
-        return view('admin/settings/billing/billing', compact('billingCountries', 'billing_modes', 'options', 'currencies', 'keys', 'rates', 'taxModes'));
+        return view('admin/settings/billing/billing', compact('billingCountries', 'billing_modes', 'options', 'currencies', 'keys', 'rates', 'taxModes', 'vatTable'));
     }
 
     public function saveBilling(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
-        $validated = Validator::make(SecretInput::fillSettings($request, ['store_checkout_webhook_url']), [
+        $input = SecretInput::fillSettings($request, ['store_checkout_webhook_url']);
+        if (array_key_exists('store_vat_rate_corrections', $input)) {
+            $input['store_vat_rate_corrections'] = VatRateTable::typed($input['store_vat_rate_corrections'] ?? []);
+        }
+        $validated = Validator::make($input, [
             'store_mode_tax' => 'in:tax_included,tax_excluded',
             'checkout_customermustbeconfirmed' => 'in:true,false',
             'checkout_toslink' => 'nullable|'.TranslatableSettings::rules('checkout_toslink'),
@@ -83,6 +89,13 @@ class SettingsBillingController extends Controller
             'add_setupfee_on_upgrade' => 'in:true,false',
             'minimum_days_to_force_renewal_with_upgrade' => 'required|integer|min:0',
             'store_fixed_vat_rate' => ['exclude_unless:store_vat_rate,'.TaxesService::VAT_RATE_FIXED, 'required', 'numeric', 'decimal:0,2', 'gt:0', 'max:100'],
+            'store_vat_rate_unlisted' => ['sometimes', 'required', 'numeric', 'decimal:0,2', 'min:0', 'max:100'],
+            'store_vat_rate_corrections' => ['sometimes', 'array', 'max:50'],
+            'store_vat_rate_corrections.*' => ['array:country,rate,from,source'],
+            'store_vat_rate_corrections.*.country' => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(Countries::allNames()))],
+            'store_vat_rate_corrections.*.rate' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:100'],
+            'store_vat_rate_corrections.*.from' => ['required', 'date_format:Y-m-d'],
+            'store_vat_rate_corrections.*.source' => ['required', 'string', 'max:255'],
             'allow_add_balance_to_invoices' => 'in:true,false',
             'billing_vies_check' => 'in:true,false',
             'store_enabled' => 'in:true,false',
@@ -104,7 +117,10 @@ class SettingsBillingController extends Controller
             'einvoicing_vat_regime' => ['required', 'in:real_normal_monthly,real_normal_quarterly,simplified,franchise_base'],
             'einvoicing_timezone' => ['required', 'timezone'],
             'einvoicing_activation_date' => ['nullable', 'date'],
-        ])->validate();
+        ], [], collect(['country', 'rate', 'from', 'source'])->mapWithKeys(fn (string $field) => ['store_vat_rate_corrections.*.'.$field => __('billing.admin.settings.vat_rates.'.$field)])->all())->validate();
+        if (array_key_exists('store_vat_rate_corrections', $input)) {
+            $validated['store_vat_rate_corrections'] = VatRateTable::encode($validated['store_vat_rate_corrections'] ?? []);
+        }
         $validated['store_enabled'] = $validated['store_enabled'] ?? 'false';
         $validated['store_vat_enabled'] = $validated['store_vat_enabled'] ?? 'false';
         $validated['allow_add_balance_to_invoices'] = $validated['allow_add_balance_to_invoices'] ?? 'false';

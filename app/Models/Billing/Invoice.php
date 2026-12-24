@@ -639,7 +639,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $bases = [];
         $taxes = [];
         foreach ($this->items as $item) {
-            $rate = (float) ($item->vat_rate ?? TaxesService::getVatPercent(null, $this->customer));
+            $rate = $item->appliedVatRate();
             $before = $bases["$rate"] ?? 0;
             $bases["$rate"] = $before + $item->netAmount();
             $taxes[$item->id] = round(round($bases["$rate"] * $rate / 100, 2) - round($before * $rate / 100, 2), 2);

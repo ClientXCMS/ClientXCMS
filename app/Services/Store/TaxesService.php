@@ -112,35 +112,6 @@ class TaxesService
 
     public static function arrayVatPercents(): array
     {
-        return [
-            'AT' => 20,
-            'BE' => 21,
-            'BG' => 20,
-            'HR' => 25,
-            'CY' => 19,
-            'CZ' => 21,
-            'DK' => 25,
-            'EE' => 20,
-            'DE' => 19,
-            'GR' => 24,
-            'FI' => 24,
-            'FR' => 20,
-            'HU' => 27,
-            'IE' => 23,
-            'IT' => 22,
-            'LV' => 21,
-            'LT' => 21,
-            'LU' => 17,
-            'MT' => 18,
-            'NL' => 21,
-            'PL' => 23,
-            'PT' => 23,
-            'RO' => 19,
-            'SK' => 20,
-            'SI' => 22,
-            'ES' => 21,
-            'SE' => 25,
-            'GB' => 20,
-        ];
+        return array_map(fn (array $line) => $line['rate'], app(VatRateTable::class)->inForce());
     }
 }

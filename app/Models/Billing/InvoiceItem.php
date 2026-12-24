@@ -28,6 +28,8 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HidesSecretData;
+use App\Services\Store\TaxesService;
+use App\Services\Store\TaxRateResolver;
 use Database\Factories\Core\InvoiceItemFactory;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
@@ -485,5 +487,26 @@ class InvoiceItem extends Model
     public function configoptions()
     {
         return $this->childrens()->where('type', 'config_option')->get();
+    }
+
+    // A line older than the stored rates says its own; one without any price with tax follows the customer.
+    public function appliedVatRate(): float
+    {
+        return (float) ($this->vat_rate ?? ((float) $this->unit_price_ttc > 0 ? $this->vatRateOfAmounts() : TaxesService::getVatPercent(null, $this->invoice?->customer)));
+    }
+
+    // An extension writes amounts without a rate: a line written without tax, or at the rate of an older quote, keeps the rate its amounts say.
+    public function vatRateOfAmounts(): float
+    {
+        $ht = (float) $this->unit_price_ht + (float) $this->unit_setup_ht;
+        $ttc = (float) $this->unit_price_ttc + (float) $this->unit_setup_ttc;
+        foreach ([$this->vat_rate, app(TaxRateResolver::class)->percentFor($this->invoice?->customer)] as $rate) {
+            // Two amounts of a line, each rounded to the cent.
+            if ($rate !== null && abs($ttc - $ht * (1 + (float) $rate / 100)) < 0.011) {
+                return (float) $rate;
+            }
+        }
+
+        return $ht > 0 ? round(($ttc - $ht) / $ht * 100, 4) : 0;
     }
 }
