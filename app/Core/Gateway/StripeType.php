@@ -150,7 +150,9 @@ class StripeType extends AbstractGatewayType
                 return response()->json(['success' => 'Invoice paid', 'fees' => $intent->application_fee_amount / 100]);
             }
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
-            return response()->json(['error' => $e->getMessage()], 400);
+            logger()->warning('Stripe webhook refused', ['reason' => $e->getMessage()]);
+
+            return response()->json(['error' => 'Invalid webhook'], 400);
         }
     }
 
