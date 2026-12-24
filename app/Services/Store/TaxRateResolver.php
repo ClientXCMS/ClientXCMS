@@ -13,16 +13,16 @@ class TaxRateResolver
             return 0;
         }
         if ($iso == null) {
-            if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
-                return runtime_env('STORE_FIXED_VAT_RATE');
-            }
             if ($customer != null) {
-                if ($customer->getMetadata(TaxesService::VAT_PERCENT_METADATA_KEY)) {
+                if (filled($customer->getMetadata(TaxesService::VAT_PERCENT_METADATA_KEY))) {
                     return floatval($customer->getMetadata(TaxesService::VAT_PERCENT_METADATA_KEY));
                 }
                 if ($customer->getMetadata(TaxesService::VAT_DISABLED_METADATA_KEY)) {
                     return 0;
                 }
+            }
+            if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
+                return runtime_env('STORE_FIXED_VAT_RATE');
             }
             $iso = $this->countryFor($customer);
         }

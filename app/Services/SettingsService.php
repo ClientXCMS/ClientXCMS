@@ -69,7 +69,7 @@ class SettingsService
             } elseif ($val == 'false') {
                 $val = false;
             } elseif (is_numeric($val)) {
-                $val = (int) $val;
+                $val = $val == (int) $val ? (int) $val : (float) $val;
             }
             $this->settings->put($name, $val);
         }

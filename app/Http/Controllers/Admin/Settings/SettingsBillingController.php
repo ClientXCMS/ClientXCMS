@@ -31,6 +31,7 @@ use App\Services\Store\CurrencyService;
 use App\Services\Store\TaxesService;
 use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 
 class SettingsBillingController extends Controller
@@ -51,20 +52,14 @@ class SettingsBillingController extends Controller
             'app_address' => 'textarea',
             'invoice_terms' => 'textarea',
         ];
-        $tmpcountries = Countries::names();
-        $billingCountries = $tmpcountries;
-        $countries = collect(TaxesService::arrayVatPercents())->filter(function ($item, $key) use ($tmpcountries) {
-            return isset($tmpcountries[$key]);
-        })->mapWithKeys(function ($item, $key) use ($tmpcountries) {
-            return [$key => $tmpcountries[$key].' ('.$item.'%)'];
-        });
+        $billingCountries = Countries::names();
         $rates = [
             TaxesService::VAT_RATE_BY_COUNTRY => __('billing.admin.settings.fields.rates.vat_rate_by_country'),
             TaxesService::VAT_RATE_FIXED => __('billing.admin.settings.fields.rates.vat_rate_fixed'),
             TaxesService::VAT_RATE_BY_COMPANY_COUNTRY => __('billing.admin.settings.fields.rates.vat_rate_by_company_country'),
         ];
 
-        return view('admin/settings/billing/billing', compact('countries', 'billingCountries', 'billing_modes', 'options', 'currencies', 'keys', 'rates', 'options2'));
+        return view('admin/settings/billing/billing', compact('billingCountries', 'billing_modes', 'options', 'currencies', 'keys', 'rates', 'options2'));
     }
 
     public function saveBilling(Request $request)
@@ -87,8 +82,7 @@ class SettingsBillingController extends Controller
             'display_product_price' => 'required|in:tax_included,tax_excluded',
             'add_setupfee_on_upgrade' => 'in:true,false',
             'minimum_days_to_force_renewal_with_upgrade' => 'required|integer|min:0',
-            // Only the fixed rate reads this country, so only it requires one.
-            'vat_default_country' => ['required_if:store_vat_rate,'.TaxesService::VAT_RATE_FIXED, 'nullable', \Illuminate\Validation\Rule::in(array_keys(TaxesService::arrayVatPercents()))],
+            'store_fixed_vat_rate' => ['exclude_unless:store_vat_rate,'.TaxesService::VAT_RATE_FIXED, 'required', 'numeric', 'decimal:0,2', 'gt:0', 'max:100'],
             'allow_add_balance_to_invoices' => 'in:true,false',
             'billing_vies_check' => 'in:true,false',
             'store_enabled' => 'in:true,false',
@@ -122,17 +116,10 @@ class SettingsBillingController extends Controller
         if (\setting('billing_invoice_prefix') !== $validated['billing_invoice_prefix']) {
             Invoice::updateInvoicePrefix($validated['billing_invoice_prefix']);
         }
-        if (isset($validated['store_vat_rate']) && $validated['store_vat_rate'] == TaxesService::VAT_RATE_FIXED) {
-            RuntimeEnvironment::put([
-                'STORE_FIXED_VAT_RATE' => TaxesService::arrayVatPercents()[$validated['vat_default_country']],
-                'STORE_VAT_COUNTRY' => $validated['vat_default_country'],
-            ]);
-        } else {
-            RuntimeEnvironment::put([
-                'STORE_FIXED_VAT_RATE' => null,
-                'STORE_VAT_COUNTRY' => null,
-            ]);
-        }
+        RuntimeEnvironment::put([
+            'STORE_FIXED_VAT_RATE' => Arr::pull($validated, 'store_fixed_vat_rate'),
+            'STORE_VAT_COUNTRY' => null,
+        ]);
         Setting::updateSettings($validated);
 
         return redirect()->back()->with('success', __('billing.admin.settings.success'));

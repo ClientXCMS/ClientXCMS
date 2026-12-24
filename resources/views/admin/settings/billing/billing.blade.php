@@ -22,7 +22,7 @@
 @section('script')
 <script>
     const toggleVatField = function(value) {
-        const fixedRateField = document.querySelector("select[name='vat_default_country']");
+        const fixedRateField = document.querySelector("input[name='store_fixed_vat_rate']");
         if (value === 'vat_rate_fixed') {
             fixedRateField.closest('.parent').classList.remove('hidden');
         } else {
@@ -131,11 +131,12 @@
                 @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.store_mode_tax.title'), 'name' => 'store_mode_tax', 'options' => $options, 'value' => setting('store_mode_tax')])
             </div>
             <div>
-                @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.rates.title'), 'name' => 'store_vat_rate', 'value' => setting('store_vat_rate'), 'options' => $rates])
+                @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.rates.title'), 'name' => 'store_vat_rate', 'value' => setting('store_vat_rate'), 'options' => $rates, 'attributes' => ['aria-describedby' => 'store_vat_rate_help']])
+                <p id="store_vat_rate_help" class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('billing.admin.settings.fields.rates.help') }}</p>
             </div>
             <div>
                 <div class="parent">
-                    @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.vat_default_country'), 'name' => 'vat_default_country', 'value' => runtime_env('STORE_VAT_COUNTRY') ?: setting('vat_default_country', 'FR'), 'options' => $countries])
+                    @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.store_fixed_vat_rate'), 'name' => 'store_fixed_vat_rate', 'type' => 'number', 'step' => '0.01', 'min' => '0.01', 'value' => runtime_env('STORE_FIXED_VAT_RATE') ?: ''])
                 </div>
             </div>
             <div class="col-span-2">

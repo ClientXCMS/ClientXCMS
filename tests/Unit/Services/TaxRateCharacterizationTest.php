@@ -42,14 +42,14 @@ class TaxRateCharacterizationTest extends TestCase
         $this->assertEquals(20, TaxesService::getVatPercent(null, $this->customer('CH')));
     }
 
-    public function test_the_fixed_rate_applies_to_every_customer(): void
+    public function test_the_fixed_rate_applies_after_the_rules_of_the_customer(): void
     {
         $this->configureVat(fixedRate: 21);
 
         $this->assertEquals(21, TaxesService::getVatPercent());
         $this->assertEquals(21, TaxesService::getVatPercent(null, $this->customer('DE')));
-        $this->assertEquals(21, TaxesService::getVatPercent(null, $this->customer('DE', [TaxesService::VAT_DISABLED_METADATA_KEY => 'true'])));
-        $this->assertEquals(21, TaxesService::getVatPercent(null, $this->customer('DE', [TaxesService::VAT_PERCENT_METADATA_KEY => '5.5'])));
+        $this->assertEquals(0, TaxesService::getVatPercent(null, $this->customer('DE', [TaxesService::VAT_DISABLED_METADATA_KEY => 'true'])));
+        $this->assertEquals(5.5, TaxesService::getVatPercent(null, $this->customer('DE', [TaxesService::VAT_PERCENT_METADATA_KEY => '5.5'])));
     }
 
     public function test_a_customer_is_taxed_at_the_rate_of_their_country(): void
