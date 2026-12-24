@@ -104,6 +104,7 @@ class ProfileController extends \App\Http\Controllers\Controller
     public function password(ProfilePasswordRequest $request)
     {
         $request->user('web')->changePassword($request->password);
+        ActionLog::log(ActionLog::PASSWORD_CHANGED, Customer::class, $request->user('web')->id, null, $request->user('web')->id);
         try {
             \Auth::guard('web')->logoutOtherDevices($request->password);
         } catch (AuthenticationException $e) {
@@ -208,6 +209,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             (int) $request->security_question_id,
             $request->security_answer
         );
+        ActionLog::log(ActionLog::SECURITY_QUESTION_UPDATED, Customer::class, $request->user('web')->id, null, $request->user('web')->id);
 
         return redirect()->route('front.profile.index')
             ->with('success', __('client.profile.security_question_saved'));

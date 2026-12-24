@@ -252,6 +252,7 @@ class ProfileController extends Controller
         ]);
 
         $request->user()->changePassword($request->password, $request->user()->currentAccessToken()?->id);
+        ActionLog::log(ActionLog::PASSWORD_CHANGED, Customer::class, $request->user()->id, null, $request->user()->id);
 
         return response()->json([
             'message' => __('client.profile.changepassword'),
@@ -460,6 +461,7 @@ class ProfileController extends Controller
             (int) $request->security_question_id,
             $request->security_answer
         );
+        ActionLog::log(ActionLog::SECURITY_QUESTION_UPDATED, Customer::class, $request->user()->id, null, $request->user()->id);
 
         return response()->json([
             'message' => __('client.profile.security_question_saved'),

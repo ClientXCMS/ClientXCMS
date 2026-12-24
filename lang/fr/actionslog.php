@@ -41,6 +41,8 @@ return [
     'balance_changed' => 'Solde du client modifié de :old à :new :reason',
     'account_verified' => 'Compte vérifié',
     'password_reset' => 'Mot de passe réinitialisé',
+    'password_changed' => 'Mot de passe modifié',
+    'security_question_updated' => 'Question de sécurité modifiée',
     'two_factor_enabled' => 'Double authentification activée',
     'two_factor_disabled' => 'Double authentification désactivée',
     'two_factor_recovery_codes_generated' => 'Codes de récupération de double authentification générés',
