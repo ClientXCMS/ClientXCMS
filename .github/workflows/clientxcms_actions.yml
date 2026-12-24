@@ -245,6 +245,34 @@ jobs:
       - name: Run PHPUnit
         run: ./vendor/bin/phpunit --configuration phpunit_github.xml -d date.timezone=Europe/Paris
 
+  code-style:
+    name: Code style
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.3'
+          extensions: json, zip, sodium, pcntl, bcmath, pdo_mysql
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --no-scripts --no-plugins
+
+      # HEAD is the merge commit of the pull request, its first parent is the target branch.
+      - name: Check the style of the changed PHP files
+        run: ./vendor/bin/pint --test -v --diff='HEAD^1'
+
   docker-build-push:
     name: Upload to docker
     runs-on: ubuntu-latest
