@@ -170,21 +170,22 @@ class Coupon extends Model
         return $this->hasMany(Pricing::class, 'related_id')->where('related_type', 'coupon');
     }
 
-    public function isValidForServiceRenewal(Service $service)
+    public function isValidForServiceRenewal(Service $service, ?string $billing = null)
     {
+        $billing ??= $service->billing;
         if ($this->applied_month == Coupon::APPLIED_MONTH_FIRST && $service->renewals > 0) {
             return false;
         } elseif ($this->applied_month != Coupon::APPLIED_MONTH_UNLIMITED) {
             if ($service->renewals >= $this->applied_month) {
                 return false;
             }
-            if ($this->getPricingRecurring($service->billing, BasketRow::PRICE) <= 0) {
+            if ($this->getPricingRecurring($billing, BasketRow::PRICE) <= 0) {
                 return false;
             }
 
             return true;
         } else {
-            if ($this->getPricingRecurring($service->billing, BasketRow::PRICE) <= 0) {
+            if ($this->getPricingRecurring($billing, BasketRow::PRICE) <= 0) {
                 return false;
             }
 

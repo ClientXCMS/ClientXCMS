@@ -721,8 +721,7 @@ class InvoiceServiceTest extends TestCase
         $service = $this->createServiceModel($user->id, 'active'); // 10% discount
         $service->attachMetadata('coupon_id', $coupon->id);
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 1);
         /** @var InvoiceItem $item */
@@ -744,8 +743,7 @@ class InvoiceServiceTest extends TestCase
         $service = $this->createServiceModel($user->id, 'active');
         $service->attachMetadata('coupon_id', $coupon->id);
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 1);
         /** @var InvoiceItem $item */
@@ -767,8 +765,7 @@ class InvoiceServiceTest extends TestCase
         $service = $this->createServiceModel($user->id, 'active');
         $service->attachMetadata('coupon_id', $coupon->id);
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 1);
         /** @var InvoiceItem $item */
@@ -792,8 +789,7 @@ class InvoiceServiceTest extends TestCase
         $service->renewals = 2;
         $service->save();
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 1);
         /** @var InvoiceItem $item */

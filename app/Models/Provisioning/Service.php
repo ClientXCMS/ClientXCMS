@@ -951,16 +951,20 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public function discountAmount()
     {
-        if (! $this->couponId()) {
-            return 0;
-        }
-        /** @var Coupon $coupon */
-        $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
-            return 0;
+        return $this->discountedPrice() ?? 0;
+    }
+
+    // Null when no coupon applies: zero is the price of a coupon that covers everything.
+    public function discountedPrice(?string $billing = null): ?float
+    {
+        $billing ??= $this->billing;
+        /** @var Coupon|null $coupon */
+        $coupon = $this->couponId() ? Coupon::find($this->couponId()) : null;
+        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this, $billing)) {
+            return null;
         }
 
-        return $coupon->applyAmount($this->getBillingPrice()->price_ht, $this->billing, BasketRow::PRICE);
+        return $coupon->applyAmount($this->getBillingPrice($billing)->price_ht, $billing, BasketRow::PRICE);
     }
 
     public function relatedName(): string

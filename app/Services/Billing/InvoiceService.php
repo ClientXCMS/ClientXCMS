@@ -385,13 +385,9 @@ class InvoiceService
 
     private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price): void
     {
-        if ($price) {
-            $price = $price->price_ht;
-        } elseif ($service->discountAmount() != 0) {
-            $price = $service->discountAmount();
-        } else {
-            $price = $service->getBillingPrice($billing ?? $service->billing)->price_ht;
-        }
+        $price = $price?->price_ht
+            ?? $service->discountedPrice($billing)
+            ?? $service->getBillingPrice($billing ?? $service->billing)->price_ht;
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $current = $service->expires_at->format('d/m/y');
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at, $billing ?? $service->billing);
