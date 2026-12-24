@@ -23,6 +23,8 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class ReplyTicketRequest extends FormRequest
 {
+    use ValidatesTicketAttachments;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -38,18 +40,8 @@ class ReplyTicketRequest extends FormRequest
      */
     public function rules(): array
     {
-        $maxFileSize = setting('helpdesk_attachments_max_size', 10);
-        $maxFileSize = $maxFileSize * 1024;
-        $allowedMimes = setting('helpdesk_attachments_allowed_types', 'jpg,jpeg,png,gif,pdf,doc,docx,txt,zip');
-
         return [
             'content' => 'required|min:5|string|max:10000',
-            'attachments' => 'nullable|array|max:5',
-            'attachments.*' => [
-                'file',
-                'mimes:'.$allowedMimes,
-                'max:'.$maxFileSize,
-            ],
-        ];
+        ] + $this->attachmentRules();
     }
 }
