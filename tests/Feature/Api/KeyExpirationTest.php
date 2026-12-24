@@ -145,7 +145,7 @@ class KeyExpirationTest extends TestCase
             'refused' => [31, null, null],
             'refused before its end' => [40, 90, null],
             'ended' => [40, 5, null],
-            'used after the update' => [45, null, 1],
+            'used past the limit in force' => [45, null, 1],
         ] as $name => [$age, $end, $usedDaysAgo]) {
             $token = $this->admin->createToken($name)->accessToken;
             $created = now()->subDays($age);
@@ -159,7 +159,7 @@ class KeyExpirationTest extends TestCase
             'refused' => now()->subDay()->toDateTimeString(),
             'refused before its end' => now()->subDays(10)->toDateTimeString(),
             'ended' => $end('ended'),
-            'used after the update' => null,
+            'used past the limit in force' => now()->subDays(15)->toDateTimeString(),
         ];
 
         $migration = require database_path('migrations/2026_12_24_000002_date_the_end_of_refused_api_keys.php');
@@ -167,6 +167,26 @@ class KeyExpirationTest extends TestCase
         $migration->up();
 
         $this->assertSame($expected, collect($ids)->map(fn ($id, $name) => $end($name))->all());
+    }
+
+    public function test_a_key_refused_since_the_limit_was_shortened_stays_refused_after_the_update(): void
+    {
+        config(['sanctum.expiration' => 60 * 24 * 10]);
+        $customer = $this->createCustomerModel();
+        $keys = [];
+        foreach ([[$this->admin, null], [$this->admin, 90], [$customer, 90]] as [$owner, $end]) {
+            $key = $owner->createToken('Bot', ['*']);
+            $created = now()->subDays(25);
+            // Used at 15 days, when the limit was still 30.
+            $key->accessToken->forceFill(['created_at' => $created, 'expires_at' => $end ? $created->copy()->addDays($end) : null, 'last_used_at' => now()->subDays(10)])->save();
+            $keys[] = [$key->plainTextToken, $owner === $customer ? '/api/client/profile' : '/api/application/customers'];
+        }
+
+        (require database_path('migrations/2026_12_24_000002_date_the_end_of_refused_api_keys.php'))->up();
+
+        foreach ($keys as [$key, $url]) {
+            $this->assertRefused($key, $url);
+        }
     }
 
     private function asAdmin(): static

@@ -17,8 +17,6 @@ return new class extends Migration
         DB::table('personal_access_tokens')
             ->where('created_at', '<=', now()->subMinutes($minutes))
             ->where(fn ($query) => $query->whereNull('expires_at')->orWhereRaw("expires_at > {$end}"))
-            // Used after the limit: accepted by its own end since the update.
-            ->where(fn ($query) => $query->whereNull('last_used_at')->orWhereRaw("last_used_at <= {$end}"))
             ->update(['expires_at' => DB::raw($end)]);
     }
 
