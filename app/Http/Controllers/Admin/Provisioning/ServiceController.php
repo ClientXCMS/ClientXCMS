@@ -31,6 +31,7 @@ use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
 use App\Http\Requests\Provisioning\UpgradeServiceRequest;
 use App\Models\Account\Customer;
+use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Subscription;
@@ -326,9 +327,7 @@ class ServiceController extends AbstractCrudController
             $params['options_html'] = collect($params['options'])->map(function ($product) {
                 return $product->render([]);
             })->implode('');
-            $params['options_prices'] = collect($params['options'])->mapWithKeys(function ($product) {
-                return [$product->key => ['pricing' => $product->getPricingArray(), 'key' => $product->key, 'type' => $product->type, 'step' => $product->step, 'unit' => $product->unit, 'title' => $product->name]];
-            });
+            $params['options_prices'] = $params['options']->flatMap(fn (ConfigOption $option) => $option->getPriceLines($params['item']->customer));
             $params['customer_id'] = $request->get('customer_id');
             $params['item']->customer_id = $request->get('customer_id');
         } else {
