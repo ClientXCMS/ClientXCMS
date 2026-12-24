@@ -20,6 +20,8 @@
 namespace App\Extensions;
 
 use App\Http\Kernel;
+use App\Http\Middleware\isAdminMiddleware;
+use App\Http\Middleware\RequirePermission;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Routing\Router;
@@ -66,11 +68,40 @@ abstract class BaseModuleServiceProvider extends ServiceProvider
 
     private Router $router;
 
+    private int $routesBeforeBoot = 0;
+
     public function __construct(Application $app)
     {
         parent::__construct($app);
 
         $this->router = $app[Router::class];
+        $this->booting(fn () => $this->routesBeforeBoot = count($this->router->getRoutes()->getRoutes()));
+        $this->booted(fn () => $this->declareAdminPermission());
+    }
+
+    /**
+     * The permission, or the permissions, every administration route registered while this provider boots requires.
+     * A route that declares its own with the "permission" middleware keeps it. Null: each route declares its own.
+     *
+     * @return string|array<int, string>|null
+     */
+    protected function adminPermission()
+    {
+        return null;
+    }
+
+    private function declareAdminPermission(): void
+    {
+        $permissions = (array) $this->adminPermission();
+        if ($permissions === []) {
+            return;
+        }
+        foreach (array_slice($this->router->getRoutes()->getRoutes(), $this->routesBeforeBoot) as $route) {
+            $middleware = $this->router->resolveMiddleware($route->middleware(), $route->excludedMiddleware());
+            if (in_array(isAdminMiddleware::class, $middleware, true) && ! RequirePermission::declaredIn($middleware)) {
+                $route->middleware('permission:'.implode(',', $permissions));
+            }
+        }
     }
 
     /**

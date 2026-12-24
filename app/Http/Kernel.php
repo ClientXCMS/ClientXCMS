@@ -108,6 +108,7 @@ class Kernel extends HttpKernel
         ],
         'admin' => [
             IsAdminMiddleware::class,
+            \App\Http\Middleware\EnsurePermissionIsDeclared::class,
         ],
     ];
 
@@ -128,6 +129,7 @@ class Kernel extends HttpKernel
         'guest' => \App\Http\Middleware\RedirectIfAuthenticated::class,
         'password.confirm' => \Illuminate\Auth\Middleware\RequirePassword::class,
         'password.confirm.admin' => \App\Http\Middleware\RequireAdminPassword::class,
+        'permission' => \App\Http\Middleware\RequirePermission::class,
         'precognitive' => \Illuminate\Foundation\Http\Middleware\HandlePrecognitiveRequests::class,
         'signed' => \App\Http\Middleware\ValidateSignature::class,
         'untrusted.html' => \App\Http\Middleware\IsolateUntrustedHtml::class,

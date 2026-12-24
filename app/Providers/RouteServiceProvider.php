@@ -20,6 +20,7 @@
 namespace App\Providers;
 
 use App\Http\Middleware\EnsureApplicationApiPrincipal;
+use App\Http\Middleware\EnsurePermissionIsDeclared;
 use App\Http\Middleware\ThrottleRequests;
 use App\Services\Core\ApiAccessService;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -82,10 +83,12 @@ class RouteServiceProvider extends ServiceProvider
             ->prefix('api/client')
             ->name('api.client.')
             ->group(base_path('routes/api-client.php'));
-        Route::middleware(['web', 'admin'])
-            ->prefix(admin_prefix())
-            ->name('admin.')
-            ->group(base_path('routes/admin.php'));
+        Route::group([
+            'middleware' => ['web', 'admin'],
+            'prefix' => admin_prefix(),
+            'as' => 'admin.',
+            EnsurePermissionIsDeclared::CORE => true,
+        ], base_path('routes/admin.php'));
         if (! is_installed()) {
             Route::middleware('web')
                 ->prefix('install')

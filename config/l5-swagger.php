@@ -37,9 +37,9 @@ return [
             */
             'middleware' => [
                 // Security: the API documentation is a full map of the admin API, staff only.
-                'api' => ['web', 'admin'],
+                'api' => ['web', 'admin', 'permission:'.\App\Models\Admin\Permission::ALLOWED],
                 'asset' => [],
-                'docs' => ['web', 'admin'],
+                'docs' => ['web', 'admin', 'permission:'.\App\Models\Admin\Permission::ALLOWED],
                 'oauth2_callback' => [],
             ],
 
