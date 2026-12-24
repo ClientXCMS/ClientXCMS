@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Billing;
 
-use App\Core\Environment\RuntimeEnvironment;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
@@ -12,11 +11,13 @@ use App\Services\Billing\InvoiceService;
 use App\Services\SettingsService;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Fixtures\SetsEnvironment;
 use Tests\TestCase;
 
 class InvoiceLineTaxRateTest extends TestCase
 {
     use RefreshDatabase;
+    use SetsEnvironment;
 
     protected function setUp(): void
     {
@@ -26,7 +27,7 @@ class InvoiceLineTaxRateTest extends TestCase
         $settings->set('store_vat_rate', TaxesService::VAT_RATE_BY_COUNTRY);
         $settings->set('store_mode_tax', TaxesService::MODE_TAX_EXCLUDED);
         $settings->save();
-        RuntimeEnvironment::put(['STORE_FIXED_VAT_RATE' => null, 'STORE_VAT_COUNTRY' => null]);
+        $this->putEnvironment(['STORE_FIXED_VAT_RATE' => null, 'STORE_VAT_COUNTRY' => null]);
     }
 
     public function test_an_invoice_created_from_a_product_is_taxed_for_its_customer_without_a_session(): void

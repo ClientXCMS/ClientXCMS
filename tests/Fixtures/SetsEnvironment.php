@@ -11,6 +11,16 @@ trait SetsEnvironment
         $this->beforeApplicationDestroyed(fn () => $this->writeEnvironment($previous));
     }
 
+    // Saving the settings rewrites the environment file: a test gives it one of its own.
+    protected function useOwnEnvironmentFile(): string
+    {
+        $file = tempnam(sys_get_temp_dir(), 'env');
+        $this->app->useEnvironmentPath(dirname($file))->loadEnvironmentFrom(basename($file));
+        $this->beforeApplicationDestroyed(fn () => @unlink($file));
+
+        return $file;
+    }
+
     private function writeEnvironment(array $values): void
     {
         foreach ($values as $key => $value) {

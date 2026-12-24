@@ -32,9 +32,10 @@ return [
           'delete' => 'Supprimer',
           'cancel' => 'Annuler',
         ],
-        'vat_default_country' => 'Pays par défaut pour la TVA',
+        'store_fixed_vat_rate' => 'Taux de TVA fixe (en %)',
         'rates' => [
           'title' => 'Taux de TVA',
+          'help' => 'Les règles s’appliquent dans cet ordre : le taux propre du client (métadonnée vat_percent), son exonération (métadonnée vat_disabled), le taux fixe, puis le taux de son pays. Les factures déjà émises ne changent pas.',
           'vat_rate_by_country' => 'Taux de TVA par pays du client',
           'vat_rate_fixed' => 'Taux de TVA fixe',
           'vat_rate_by_company_country' => 'Taux de TVA du pays de l\'entreprise payante (sinon pays du client)',
