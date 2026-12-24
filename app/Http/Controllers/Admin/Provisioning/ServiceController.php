@@ -107,7 +107,7 @@ class ServiceController extends AbstractCrudController
             }, __('provisioning.admin.services.add_days_question')),
 
             new MassActionDTO('sub_days', __('provisioning.admin.services.sub_days'), function (Service $service, ?string $days = null) {
-                return $service->addDays((int) $days);
+                return $service->subDays(abs((int) $days));
             }, __('provisioning.admin.services.sub_days_question')),
             new MassActionDTO('deliver', __('provisioning.admin.services.delivery.btn'), function (Service $service) {
                 if (! $service->isPending()) {
