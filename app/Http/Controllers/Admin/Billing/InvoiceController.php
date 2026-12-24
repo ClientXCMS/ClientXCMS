@@ -175,6 +175,9 @@ class InvoiceController extends AbstractCrudController
     public function draft(Invoice $invoice, InvoiceDraftRequest $request)
     {
         $this->checkPermission('update');
+        if ($invoice->isElectronicallyLocked()) {
+            return back()->with('error', __('admin.invoices.draft.notallowed'));
+        }
         $validatedData = $request->validated();
         $related = $validatedData['related'];
         $relatedId = $validatedData['related_id'];
@@ -219,7 +222,9 @@ class InvoiceController extends AbstractCrudController
     {
         $this->checkPermission('update');
         $invoiceItem->cancel();
-        $invoice->recalculate();
+        if (! $invoice->isElectronicallyLocked()) {
+            $invoice->recalculate();
+        }
 
         return back()->with('success', __('admin.invoices.itemcancelled'));
     }

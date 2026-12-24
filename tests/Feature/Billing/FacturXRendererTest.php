@@ -81,6 +81,22 @@ class FacturXRendererTest extends TestCase
         $this->assertStringNotContainsString('SpecifiedTradeAllowanceCharge', $document->xml);
     }
 
+    public function test_the_tax_of_an_invoice_with_many_small_lines_is_rounded_once_per_rate(): void
+    {
+        $invoice = $this->issuedInvoice();
+        $invoice->items()->update(['unit_price_ht' => 0.33, 'unit_price_ttc' => 0.396]);
+        foreach (range(1, 9) as $ignored) {
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'unit_price_ht' => 0.33, 'unit_price_ttc' => 0.396, 'vat_rate' => 20]);
+        }
+        $invoice->unsetRelation('items')->recalculate();
+
+        $document = (new FacturXRenderer)->render($invoice->fresh());
+
+        $this->assertSame(3.3, $this->amount($document->xml, 'TaxBasisTotalAmount'));
+        $this->assertSame(0.66, $this->amount($document->xml, 'TaxTotalAmount'));
+        $this->assertSame(3.96, (float) $invoice->fresh()->total);
+    }
+
     public function test_a_credit_note_is_rendered_with_the_number_of_its_invoice(): void
     {
         $invoice = $this->issuedInvoice();
