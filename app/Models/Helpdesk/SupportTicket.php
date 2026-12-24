@@ -474,7 +474,7 @@ class SupportTicket extends Model implements ProvidesMailData
         $file->fill([
             'filename' => $attachment->getClientOriginalName(),
             'path' => 'helpdesk/attachments/'.$this->id.'/'.$attachmentName,
-            'mime' => $attachment->getClientMimeType(),
+            'mime' => $attachment->getMimeType() ?: 'application/octet-stream',
             'size' => $attachment->getSize(),
             'ticket_id' => $this->id,
             'customer_id' => $customerId,
