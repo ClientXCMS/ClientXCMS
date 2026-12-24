@@ -57,5 +57,5 @@ Route::post('menulink/{type}/sort', [MenuLinkController::class, 'sort'])->name('
 Route::get('menulink/custom/{type}', [SettingsPersonalizationController::class, 'showCustomMenu'])->name('personalization.menulinks.custom');
 Route::name('settings.')->prefix('settings')->middleware('admin')->group(function () {
     Route::put('/personalization/seo', [SettingsPersonalizationController::class, 'storeSeoSettings'])->name('personalization.seo');
-    Route::put('/personalization/home', [SettingsPersonalizationController::class, 'storeHomeSettings'])->name('personalization.home');
+    Route::put('/personalization/home', [SettingsPersonalizationController::class, 'storeHomeSettings'])->name('personalization.home')->middleware('password.confirm.admin');
 });

@@ -2,12 +2,19 @@
 
 namespace Tests\Feature\Admin\Settings;
 
+use App\Http\Middleware\RequireAdminPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 
 class SettingsCoreControllerTest extends \Tests\TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
+    }
 
     public function test_show_email_settings(): void
     {

@@ -53,5 +53,5 @@ Route::post('/services/{service}/action/{action}', [ServiceController::class, 'c
 Route::resource('/configoptions-services', \App\Http\Controllers\Admin\Provisioning\ConfigOptionServiceController::class)->names('configoptions_services')->except('edit');
 
 Route::name('settings.')->prefix('settings')->middleware('admin')->group(function () {
-    Route::put('/provisioning/services', [\App\Http\Controllers\Admin\Settings\SettingsProvisioningController::class, 'storeServicesSettings'])->name('provisioning.services');
+    Route::put('/provisioning/services', [\App\Http\Controllers\Admin\Settings\SettingsProvisioningController::class, 'storeServicesSettings'])->name('provisioning.services')->middleware('password.confirm.admin');
 });

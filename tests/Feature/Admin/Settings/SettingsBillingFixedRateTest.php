@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin\Settings;
 
 use App\Core\Environment\RuntimeEnvironment;
 use App\Http\Controllers\Admin\Settings\SettingsBillingController;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -15,6 +16,7 @@ class SettingsBillingFixedRateTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
         RuntimeEnvironment::put(['STORE_FIXED_VAT_RATE' => null, 'STORE_VAT_COUNTRY' => null]);
     }
 

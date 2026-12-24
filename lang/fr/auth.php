@@ -24,6 +24,7 @@ return [
     'title' => 'Confirmer le mot de passe',
     'heading' => 'Confirmer le mot de passe',
     'subheading' => 'Pour des raisons de sécurité, veuillez confirmer votre mot de passe pour continuer.',
+    'not_saved' => 'Votre demande n\'a pas été enregistrée. Confirmez votre mot de passe, puis recommencez.',
   ],
   'confirm_register' => [
     'heading' => 'Vérification de l\'adresse e-mail',

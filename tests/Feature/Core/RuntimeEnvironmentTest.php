@@ -3,6 +3,7 @@
 namespace Tests\Feature\Core;
 
 use App\Core\Environment\RuntimeEnvironment;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\ActionLog;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -149,6 +150,7 @@ class RuntimeEnvironmentTest extends TestCase
 
     public function test_mail_settings_are_saved_without_touching_env(): void
     {
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
         $response = $this->performAdminAction('put', route('admin.settings.core.email'), [
             'mail_from_address' => 'test@test.com',
             'mail_from_name' => 'test',

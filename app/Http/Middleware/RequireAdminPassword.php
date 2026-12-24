@@ -22,6 +22,10 @@ class RequireAdminPassword extends RequirePassword
 
     public function handle($request, Closure $next, $redirectToRoute = null, $passwordTimeoutSeconds = null)
     {
+        if (! $request->isMethodSafe() && ! $request->expectsJson() && $this->shouldConfirmPassword($request, $passwordTimeoutSeconds)) {
+            $request->session()->flash('warning', __('auth.confirm.not_saved'));
+        }
+
         return parent::handle($request, $next, $redirectToRoute ?: 'admin.password.confirm', $passwordTimeoutSeconds);
     }
 

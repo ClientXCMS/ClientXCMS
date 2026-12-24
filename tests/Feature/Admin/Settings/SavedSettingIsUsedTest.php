@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin\Settings;
 
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
@@ -31,6 +32,7 @@ class SavedSettingIsUsedTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
         Carbon::setTestNow('2026-08-25 12:00:00');
     }
 
