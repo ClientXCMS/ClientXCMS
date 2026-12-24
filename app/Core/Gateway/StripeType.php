@@ -50,6 +50,9 @@ class StripeType extends AbstractGatewayType
         'checkout.session.async_payment_failed',
     ];
 
+    // An example, not the secret of a Stripe account.
+    private const EXAMPLE_WEBHOOK_SECRET = 'sandbox';
+
     protected string $name = 'Stripe';
 
     protected string $uuid = self::UUID;
@@ -105,7 +108,9 @@ class StripeType extends AbstractGatewayType
     public function notification(Gateway $gateway, Request $request)
     {
         $signature = $request->header('Stripe-Signature');
-        if (env('STRIPE_WEBHOOK_SECRET') == null) {
+        if (! self::hasWebhookSecret()) {
+            logger()->warning('Stripe webhook refused', ['reason' => 'No webhook secret of the Stripe account is saved']);
+
             return response()->json(['error' => 'Stripe webhook secret not found'], 400);
         }
         try {
@@ -158,6 +163,13 @@ class StripeType extends AbstractGatewayType
         }
     }
 
+    public static function hasWebhookSecret(): bool
+    {
+        $secret = strtolower(trim((string) env('STRIPE_WEBHOOK_SECRET')));
+
+        return $secret !== '' && $secret !== self::EXAMPLE_WEBHOOK_SECRET;
+    }
+
     public function saveConfig(array $data)
     {
         EnvEditor::updateEnv([
@@ -173,7 +185,7 @@ class StripeType extends AbstractGatewayType
         return [
             'private_key' => 'required|string',
             'public_key' => 'required|string',
-            'webhook_secret' => 'required|string',
+            'webhook_secret' => 'required|string|not_regex:/^\s*'.self::EXAMPLE_WEBHOOK_SECRET.'\s*$/i',
             'payment_types' => 'required|array',
         ];
     }

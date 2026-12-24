@@ -58,9 +58,8 @@ trait GatewayTestHelpers
         ], $attributes));
     }
 
-    protected function postStripeEvent(array $session, string $type = 'checkout.session.completed'): \Illuminate\Testing\TestResponse
+    protected function postStripeEvent(array $session, string $type = 'checkout.session.completed', string $secret = 'whsec_proof_secret'): \Illuminate\Testing\TestResponse
     {
-        $secret = 'whsec_proof_secret';
         $this->setEnvValue('STRIPE_WEBHOOK_SECRET', $secret);
         $this->setEnvValue('STRIPE_PRIVATE_KEY', 'sk_test_proof');
         $this->setEnvValue('STRIPE_PUBLIC_KEY', 'pk_test_proof');
