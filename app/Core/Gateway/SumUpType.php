@@ -48,7 +48,7 @@ class SumUpType extends AbstractGatewayType
             $response = Http::withHeaders($this->getHeaders())
                 ->post(self::API_URL.'/checkouts', [
                     'checkout_reference' => 'INV-'.$invoice->id.'-'.uniqid(),
-                    'amount' => (float) $invoice->total,
+                    'amount' => $invoice->amountDue(),
                     'currency' => strtoupper($invoice->currency),
                     'merchant_code' => runtime_env('SUMUP_MERCHANT_CODE'),
                     'description' => __('global.invoice').' #'.$invoice->id,

@@ -67,7 +67,7 @@ class PaymentGatewayController extends Controller
             abort_if($gateway->status === 'hidden' && $gateway->uuid != 'none', 403);
             abort_if($invoice->paymethod !== $gateway->uuid, 403);
             abort_unless(auth('web')->user()->canPayInvoiceWithGateway($invoice, $gateway->uuid), 403);
-            if ($gateway->minimal_amount > 0 && $invoice->total < $gateway->minimal_amount) {
+            if ($gateway->minimal_amount > 0 && $invoice->amountDue() < $gateway->minimal_amount) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
             }
 

@@ -353,6 +353,12 @@
                         <td colspan="4" class="label">{{ __('store.total') }}</td>
                         <td class="text-right">{{ formatted_price($invoice->total, $invoice->currency) }}</td>
                     </tr>
+                    @if ($invoice->canPay() && $invoice->amountDue() < $invoice->total)
+                        <tr>
+                            <td colspan="4" class="label">{{ __('client.invoices.amount_due') }}</td>
+                            <td class="text-right">{{ formatted_price($invoice->amountDue(), $invoice->currency) }}</td>
+                        </tr>
+                    @endif
                 </tfoot>
             </table>
         </section>

@@ -64,7 +64,7 @@ class BalanceType extends AbstractGatewayType
         // succeed with a stale balance read. If the debit fails (insufficient
         // funds or another concurrent payment drained the customer), we fail
         // the invoice instead of silently letting it slip into a paid state.
-        $debited = $invoice->customer->tryDeductBalance($invoice->total, 'Payment for invoice #'.$invoice->id);
+        $debited = $invoice->customer->tryDeductBalance($invoice->amountDue(), 'Payment for invoice #'.$invoice->id);
         if (! $debited) {
             $invoice->fail();
         } else {

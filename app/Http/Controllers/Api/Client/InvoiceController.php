@@ -238,7 +238,7 @@ class InvoiceController extends Controller
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
-        if ($invoice->total == 0) {
+        if ($invoice->amountDue() == 0) {
             $gatewayModel = Gateway::where('uuid', 'none')->first();
         } else {
             $gatewayModel = Gateway::getAvailable()->where('uuid', $gateway)->first();
@@ -250,7 +250,7 @@ class InvoiceController extends Controller
         }
 
         try {
-            if ($gatewayModel->minimal_amount > $invoice->total) {
+            if ($gatewayModel->minimal_amount > $invoice->amountDue()) {
                 return response()->json([
                     'error' => __('store.checkout.minimal_amount', ['amount' => formatted_price($gatewayModel->minimal_amount)]),
                 ], 400);
@@ -342,7 +342,7 @@ class InvoiceController extends Controller
             ], 400);
         }
 
-        if ($validated['amount'] > $invoice->total) {
+        if ($validated['amount'] > $invoice->amountDue()) {
             return response()->json([
                 'error' => __('client.invoices.balance.exceeds_total'),
             ], 400);
@@ -377,6 +377,7 @@ class InvoiceController extends Controller
             'tax' => $invoice->tax,
             'total' => $invoice->total,
             'balance' => $invoice->balance,
+            'amount_due' => $invoice->amountDue(),
             'formatted_subtotal' => formatted_price($invoice->subtotal, $invoice->currency),
             'formatted_tax' => formatted_price($invoice->tax, $invoice->currency),
             'formatted_total' => formatted_price($invoice->total, $invoice->currency),

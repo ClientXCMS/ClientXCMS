@@ -45,6 +45,7 @@ return [
       'setting_fielddescription' => 'Informations bancaires à afficher sur la facture',
       'flash' => 'Veuillez effectuer le paiement sur le compte bancaire indiqué sur la facture. Votre commande sera traitée une fois le paiement reçu.',
     ],
+    'amount_due' => 'Reste à payer',
     'balance' => [
       'success' => 'Le solde a été utilisé pour payer la facture.',
       'balance_addition' => 'Ajout de solde à la facture',

@@ -205,6 +205,22 @@
 
                                 <p class="text-gray-800 dark:text-gray-200 sm:text-end text-start">{{ formatted_price($invoice->total, $invoice->currency) }}</p>
                             </div>
+                        @if ($invoice->canPay() && $invoice->amountDue() < $invoice->total)
+                            <div class="hidden sm:block border-b border-gray-200 dark:border-gray-700"></div>
+
+                            <div class="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                                <div class="col-span-5 hidden sm:grid">
+                                    <p class="font-semibold text-gray-800 dark:text-gray-200 sm:text-end text-start">{{ __('client.invoices.amount_due') }}</p>
+                                </div>
+
+                                <div>
+                                    <h5 class="sm:hidden text-xs font-medium text-gray-500 uppercase">{{ __('client.invoices.amount_due') }}</h5>
+
+                                    <p class="text-gray-800 dark:text-gray-200 sm:text-end text-start">{{ formatted_price($invoice->amountDue(), $invoice->currency) }}</p>
+                                </div>
+
+                            </div>
+                        @endif
 
                         </div>
                     </div>
@@ -301,7 +317,7 @@
                             @if ($invoice->canPay())
                             <dl class="grid gap-x-3">
                                 <dt class="col-span-5">
-                                    @if ($invoice->total == 0)
+                                    @if ($invoice->amountDue() == 0)
                                         <a class="paymentmethod-btn2 hs-dropdown-toggle py-2 px-3 inline-flex items-center rounded-lg gap-x-2 text-sm font-semibold border border-transparent bg-primary-light text-primary-dark hover:bg-primary/20 disabled:opacity-50 disabled:pointer-events-none" href="{{ route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'none']) }}">
                                             <svg class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h0M2 9.5h20"/></svg>
                                             {{ __('client.invoices.pay') }}
@@ -314,7 +330,7 @@
                                                 @csrf
                                                 <div class="grid sm:grid-cols-5 gap-x-3">
                                                     <div class="col-span-4">
-                                                        @include('shared/input', ['name' => 'amount', 'value' => auth('web')->user()->balance > $invoice->total ? $invoice->total : auth('web')->user()->balance])
+                                                        @include('shared/input', ['name' => 'amount', 'value' => min(auth('web')->user()->balance, $invoice->amountDue()), 'attributes' => ['aria-label' => __('client.invoices.pay_with_balance')]])
                                                     </div>
                                                 <button type="submit" class="mt-3 hs-dropdown-toggle py-2 px-3 inline-flex items-center rounded-lg gap-x-2 text-sm font-semibold border border-transparent bg-primary-light text-primary-dark hover:bg-primary/20 disabled:opacity-50 disabled:pointer-events-none">
                                                     <i class="bi bi-plus"></i>

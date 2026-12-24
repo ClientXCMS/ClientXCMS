@@ -365,12 +365,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function pay(Gateway $gateway, Request $request)
     {
-        if ($this->total == 0) {
+        if ($this->amountDue() == 0) {
             if ($gateway->uuid != 'none') {
                 $gateway = Gateway::where('uuid', 'none')->first();
             }
         }
-        if ($gateway->minimal_amount > $this->total) {
+        if ($gateway->minimal_amount > $this->amountDue()) {
             throw new WrongPaymentException(__('store.checkout.minimal_amount', ['amount' => $gateway->minimal_amount]));
         }
         InvoiceLog::log($this, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway->uuid]);
@@ -390,9 +390,19 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $this->status == self::STATUS_FAILED;
     }
 
+    // The total of an issued invoice is frozen: the credit applied since then only shows in the balance.
+    public function amountDue(): float
+    {
+        if ($this->issued_at === null || (float) $this->balance <= 0) {
+            return round((float) $this->total, 2);
+        }
+
+        return max(0, round(min((float) $this->total, (float) $this->subtotal + (float) $this->tax - (float) $this->balance), 2));
+    }
+
     public function amountInMinorUnits(): int
     {
-        return (int) round((float) $this->total * 100);
+        return (int) round($this->amountDue() * 100);
     }
 
     public function matchesPayment(int $amountMinor, string $currency): bool
@@ -675,26 +685,43 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ($amount < 0.01 || ! $this->canPay() || ! $this->canPayWithBalance()) {
             return false;
         }
-        // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
-        $remaining = round((float) $this->total, 2);
-        $amount = min($amount, $remaining);
+        $settles = DB::transaction(function () use (&$amount) {
+            static::whereKey($this->id)->lockForUpdate()->first();
+            $this->refresh();
+            $remaining = $this->amountDue();
+            $amount = min($amount, $remaining);
+            if (! $this->canPay() || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
+                return null;
+            }
+            if ($amount >= $remaining) {
+                return true;
+            }
+            $this->balance = round((float) $this->balance + $amount, 2);
+            $this->save();
+            if ($this->issued_at === null) {
+                $this->recalculate();
+            }
 
-        if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
             return false;
-        }
+        });
 
-        if ($amount >= $remaining) {
+        return $settles === true ? $this->completeFromBalance($amount) : $settles === false;
+    }
+
+    // Completing delivers the services, so it stays out of the transaction: the debit is given back if the invoice does not end up paid.
+    private function completeFromBalance(float $amount): bool
+    {
+        try {
             $this->update(['paymethod' => 'balance']);
             $this->complete();
-
-            return true;
+        } finally {
+            $paid = static::whereKey($this->id)->value('status') === self::STATUS_PAID;
+            if (! $paid) {
+                $this->customer->addFund($amount, 'Unrecorded payment of invoice '.$this->id);
+            }
         }
 
-        $this->balance = round((float) $this->balance + $amount, 2);
-        $this->save();
-        $this->recalculate();
-
-        return true;
+        return $paid;
     }
 
     public function getBillingAddressAttribute(): array

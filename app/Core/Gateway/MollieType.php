@@ -51,7 +51,7 @@ class MollieType extends AbstractGatewayType
             $payment = Mollie::api()->payments->create([
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
-                    'value' => number_format($invoice->total, 2, '.', ''),
+                    'value' => number_format($invoice->amountDue(), 2, '.', ''),
                 ],
                 'description' => __('global.invoice').' #'.$invoice->id,
                 'redirectUrl' => $dto->returnUri,
@@ -303,7 +303,7 @@ class MollieType extends AbstractGatewayType
             $payment = Mollie::api()->payments->create([
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
-                    'value' => number_format($invoice->total, 2, '.', ''),
+                    'value' => number_format($invoice->amountDue(), 2, '.', ''),
                 ],
                 'customerId' => $mollieCustomerId,
                 'sequenceType' => 'recurring',

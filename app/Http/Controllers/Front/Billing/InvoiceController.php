@@ -88,7 +88,7 @@ class InvoiceController extends Controller
     public function pay(Invoice $invoice, string $gateway)
     {
         abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
-        if ($invoice->total == 0) {
+        if ($invoice->amountDue() == 0) {
             $gateway = \App\Models\Billing\Gateway::where('uuid', 'none')->first();
         } else {
             $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $gateway)->first();
@@ -100,7 +100,7 @@ class InvoiceController extends Controller
             }
         }
         try {
-            if ($gateway->minimal_amount > $invoice->total) {
+            if ($gateway->minimal_amount > $invoice->amountDue()) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount', ['amount' => formatted_price($gateway->minimal_amount)]));
             }
             if ($invoice->canPay()) {

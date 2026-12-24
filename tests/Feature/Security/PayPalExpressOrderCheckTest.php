@@ -63,10 +63,14 @@ namespace Tests\Feature\Security {
         /** @var array<int, string> */
         public static array $calls = [];
 
+        /** @var array<string, array> */
+        public static array $bodies = [];
+
         public static function reset(): void
         {
             self::$routes = [];
             self::$calls = [];
+            self::$bodies = [];
         }
 
         public static function handle(\stdClass $handle): string|false
@@ -75,6 +79,7 @@ namespace Tests\Feature\Security {
             $path = (string) parse_url((string) ($handle->options[CURLOPT_URL] ?? ''), PHP_URL_PATH);
             $key = $method.' '.$path;
             self::$calls[] = $key;
+            self::$bodies[$key] = json_decode((string) ($handle->options[CURLOPT_POSTFIELDS] ?? ''), true) ?? [];
             if (! isset(self::$routes[$key])) {
                 $handle->errno = 7;
                 $handle->error = 'No stubbed PayPal response for '.$key;
@@ -184,6 +189,22 @@ namespace Tests\Feature\Security {
             $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
 
             $this->assertStillPending($invoice);
+        }
+
+        public function test_the_order_asks_for_what_is_left_and_its_breakdown_adds_up(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $invoice->forceFill(['tax' => 20, 'total' => 120, 'balance' => 40, 'issued_at' => now()])->saveQuietly();
+            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [201, ['id' => 'ORDER-2', 'links' => [['rel' => 'approve', 'href' => 'https://example.com/approve']]]];
+
+            $this->actingAs($customer)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => PayPalExpressCheckoutType::UUID]))
+                ->assertRedirect('https://example.com/approve');
+
+            $eur = fn (string $value) => ['currency_code' => 'EUR', 'value' => $value];
+            $this->assertSame(
+                $eur('80.00') + ['breakdown' => ['item_total' => $eur('100.00'), 'tax_total' => $eur('20.00'), 'discount' => $eur('40.00')]],
+                PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['amount']
+            );
         }
 
         private function deleteAccountWithSavedPayPal(int $removalStatus): \ArrayObject

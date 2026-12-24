@@ -53,6 +53,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $order = new OrdersCreateRequest;
         $order->prefer('return=representation');
+        $credit = round($invoice->subtotal, 2) + round($invoice->tax, 2) - $invoice->amountDue();
         $order->body = [
             'intent' => 'CAPTURE',
             'application_context' => [
@@ -70,7 +71,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                     'custom_id' => $invoice->id,
                     'amount' => [
                         'currency_code' => $invoice->currency,
-                        'value' => number_format($invoice->total, 2, '.', ''),
+                        'value' => number_format($invoice->amountDue(), 2, '.', ''),
                         'breakdown' => [
                             'item_total' => [
                                 'currency_code' => $invoice->currency,
@@ -80,7 +81,10 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                                 'currency_code' => $invoice->currency,
                                 'value' => number_format($invoice->tax, 2, '.', ''),
                             ],
-                        ],
+                        ] + ($credit >= 0.01 ? ['discount' => [
+                            'currency_code' => $invoice->currency,
+                            'value' => number_format($credit, 2, '.', ''),
+                        ]] : []),
                     ],
                     'items' => [[
                         'name' => __('global.invoice').' #'.$invoice->id,
@@ -320,7 +324,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                     'amount' => [
                         'currency_code' => $invoice->currency,
 
-                        'value' => number_format($invoice->total, 2, '.', ''),
+                        'value' => number_format($invoice->amountDue(), 2, '.', ''),
                     ],
                     'description' => 'Payment for Invoice #'.$invoice->id,
                 ],
