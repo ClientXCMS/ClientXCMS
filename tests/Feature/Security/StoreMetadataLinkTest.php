@@ -20,7 +20,7 @@ class StoreMetadataLinkTest extends TestCase
             'model_id' => $model->id,
             'metadata_key' => array_keys($values),
             'metadata_value' => array_values($values),
-        ], ['admin.manage_metadata']);
+        ], ['admin.manage_metadata', 'admin.manage_products', 'admin.manage_groups']);
     }
 
     private function storePages($group): array

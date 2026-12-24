@@ -19,7 +19,10 @@
 
 namespace App\Models;
 
+use App\Models\Account\Customer;
 use App\Models\Admin\Permission;
+use App\Models\Provisioning\Server;
+use App\Models\Provisioning\Service;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -66,6 +69,19 @@ class Metadata extends Model
         'awaiting_delivery' => Permission::DELIVER_SERVICES,
     ];
 
+    // Facts that the modules and the gateways trust without another check: only a full administrator edits them by hand. An extension adds its own with app('extension')->addReservedMetadataKeys().
+    private const RESERVED_KEYS = [
+        Service::class => [
+            'vmid', 'node', 'type', 'config', 'used_config', 'linked_servers', 'user_id', 'webspace_id', 'reseller_id', 'login', 'domain',
+            'proxmox_reinstall', 'proxmox_need_reboot', 'proxmox_need_resize_disk', 'proxmox_backup_storage',
+        ],
+        Server::class => [
+            'proxmox_url', 'network', 'storage_local', 'searchdomain', 'nameserver', 'proxmox_backup_storage',
+            'accept_unverified_certificate', 'accept_reserved_address',
+        ],
+        Customer::class => ['stripe_customer_id', 'mollie_customer_id', 'paypal_customer_id', 'paypal_vault_id', 'live_stancer_id', 'test_stancer_id', 'default_payment_method'],
+    ];
+
     // Internal sign-in state: kept from staff, but it is data about the person, so the data export keeps it.
     private const HIDDEN_PREFIXES = ['2fa_', 'social_', 'autologin_', 'signup_social'];
 
@@ -93,8 +109,16 @@ class Metadata extends Model
         return self::isSecret($key) || Str::startsWith(strtolower($key), self::HIDDEN_PREFIXES);
     }
 
-    public static function isEditableByCurrentStaff(string $key): bool
+    public static function isReserved(string $key, string $model): bool
     {
+        return in_array(strtolower($key), [...self::RESERVED_KEYS[$model] ?? [], ...app('extension')->getReservedMetadataKeys($model)], true);
+    }
+
+    public static function isEditableByCurrentStaff(string $key, string $model): bool
+    {
+        if (self::isReserved($key, $model) && ! auth('admin')->user()?->role?->is_admin) {
+            return false;
+        }
         $permission = self::PERMISSION_KEYS[$key] ?? null;
 
         return $permission === null || staff_has_permission($permission);

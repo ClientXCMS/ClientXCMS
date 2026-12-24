@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Admin\Core;
 
 use App\Http\Requests\Admin\Metadata\UpdateMetadataRequest;
 use App\Models\Admin\Admin;
+use App\Models\Admin\Permission;
 use App\Models\Metadata;
 use App\Rules\SafeUrl;
 use Illuminate\Validation\ValidationException;
@@ -28,20 +29,20 @@ use Illuminate\Validation\ValidationException;
 class MetadataController
 {
     /**
-     * Models whose admin pages offer the metadata editor. Any other class is refused.
+     * Models whose admin pages offer the metadata editor, with the permission that manages them. Any other class is refused.
      */
     public const ALLOWED_MODELS = [
-        \App\Models\Account\Customer::class,
-        Admin::class,
-        \App\Models\Billing\Invoice::class,
-        \App\Models\Billing\InvoiceItem::class,
-        \App\Models\Provisioning\Service::class,
-        \App\Models\Provisioning\Server::class,
-        \App\Models\Provisioning\SubdomainHost::class,
-        \App\Models\Store\Product::class,
-        \App\Models\Store\Group::class,
-        \App\Models\Store\Coupon::class,
-        \App\Models\Personalization\MenuLink::class,
+        \App\Models\Account\Customer::class => Permission::MANAGE_CUSTOMERS,
+        Admin::class => Permission::MANAGE_STAFF,
+        \App\Models\Billing\Invoice::class => Permission::MANAGE_INVOICES,
+        \App\Models\Billing\InvoiceItem::class => Permission::MANAGE_INVOICES,
+        \App\Models\Provisioning\Service::class => Permission::MANAGE_SERVICES,
+        \App\Models\Provisioning\Server::class => Permission::MANAGE_SERVERS,
+        \App\Models\Provisioning\SubdomainHost::class => Permission::MANAGE_SUBDOMAINS_HOSTS,
+        \App\Models\Store\Product::class => Permission::MANAGE_PRODUCTS,
+        \App\Models\Store\Group::class => Permission::MANAGE_GROUPS,
+        \App\Models\Store\Coupon::class => Permission::MANAGE_COUPONS,
+        \App\Models\Personalization\MenuLink::class => Permission::MANAGE_PERSONALIZATION,
     ];
 
     // Store links that the themes print into an href.
@@ -50,12 +51,19 @@ class MetadataController
     // The database compares keys ignoring case, accents and trailing spaces: a new key must be canonical so a lookalike never reaches a reserved row.
     private const NEW_KEY_FORMAT = '/^[a-z0-9_]+\z/';
 
+    public static function canEdit(string $model): bool
+    {
+        return array_key_exists($model, self::ALLOWED_MODELS)
+            && staff_has_permission(Permission::MANAGE_METADATA)
+            && staff_has_permission(self::ALLOWED_MODELS[$model]);
+    }
+
     public function update(UpdateMetadataRequest $request)
     {
-        staff_aborts_permission('admin.manage_metadata');
-        $metadata = $request->validated();
+        staff_aborts_permission(Permission::MANAGE_METADATA);
         $class = ltrim((string) $request->model, '\\');
-        abort_unless(in_array($class, self::ALLOWED_MODELS, true), 403);
+        abort_unless(self::canEdit($class), 403);
+        $metadata = $request->validated();
 
         $model = $class::find($request->model_id);
         if (! $model) {
@@ -97,7 +105,7 @@ class MetadataController
 
                 continue;
             }
-            if (! Metadata::isEditableByCurrentStaff($key)) {
+            if (! Metadata::isEditableByCurrentStaff($key, $model::class)) {
                 continue;
             }
             if (in_array($key, self::LINK_KEYS, true) && ! SafeUrl::isSafe($value)) {
@@ -106,7 +114,7 @@ class MetadataController
             $submitted[$key] = $value;
         }
         foreach ($model->metadata()->get() as $row) {
-            if (! Metadata::isHiddenFromSerialization($row->key) && Metadata::isEditableByCurrentStaff($row->key) && ! array_key_exists($row->key, $submitted)) {
+            if (! Metadata::isHiddenFromSerialization($row->key) && Metadata::isEditableByCurrentStaff($row->key, $model::class) && ! array_key_exists($row->key, $submitted)) {
                 $model->detachMetadata($row->key);
             }
         }
