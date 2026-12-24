@@ -11,6 +11,7 @@ use App\Models\Account\CustomerAccountAccess;
 use App\Models\Account\CustomerAccountInvitation;
 use App\Models\ActionLog;
 use App\Models\Provisioning\Service;
+use App\Services\Account\AccountEditService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -81,7 +82,7 @@ class SubUserController extends Controller
         abort_if($service->customer_id !== auth()->id(), 404);
 
         $validated = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'permissions' => ['required', 'array', 'min:1'],
             'permissions.*' => ['required', 'in:'.implode(',', CustomerAccountAccess::PERMISSIONS)],
         ]);
@@ -249,7 +250,7 @@ class SubUserController extends Controller
             'services.*' => ['integer', 'exists:services,id'],
         ];
         if ($requireEmail) {
-            $rules['email'] = ['required', 'email'];
+            $rules['email'] = ['required', 'email', AccountEditService::NO_ANGLE_BRACKETS_RULE];
         }
 
         $validated = $request->validate($rules);
