@@ -89,6 +89,7 @@
 
 
                     <td class="h-px w-px whitespace-nowrap">
+                        @if (staff_has_permission('admin.manage_customers'))
                         <div class="flex">
                             @if (!$source->isDefault($item))
                                 <form action="{{ route('front.payment-methods.default', ['paymentMethod' => $source->id]) }}?customer_id={{ $item->id }}" method="POST">
@@ -113,6 +114,7 @@
                                 </button>
                             </form>
                         </div>
+                        @endif
 
                     </td>
                 </tr>
