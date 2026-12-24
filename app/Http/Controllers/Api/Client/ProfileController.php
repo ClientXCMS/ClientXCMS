@@ -30,6 +30,7 @@ use App\Services\Billing\FiscalProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
 /**
@@ -170,7 +171,7 @@ class ProfileController extends Controller
             'city' => ['sometimes', 'nullable', 'string', 'max:100'],
             'zipcode' => ['sometimes', 'nullable', 'string', 'max:20'],
             'region' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'country' => ['sometimes', 'nullable', 'string', 'size:2'],
+            'country' => ['sometimes', 'required', 'string', Rule::in(array_keys(Countries::names()))],
             'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
             'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
             'company_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
