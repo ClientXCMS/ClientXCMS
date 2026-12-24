@@ -39,6 +39,21 @@ class ReturnAfterSignInTest extends TestCase
         $this->signIn()->assertRedirect($page);
     }
 
+    public function test_a_form_without_a_known_page_leads_to_the_customer_area(): void
+    {
+        $this->post('/client/profile/password')->assertRedirect(route('login'));
+
+        $this->signIn()->assertRedirect(route('front.client.index'));
+    }
+
+    public function test_a_form_that_does_not_name_its_page_leads_back_to_the_last_page_seen(): void
+    {
+        $page = route('front.profile.index');
+        $this->withSession(['_previous' => ['url' => $page]])->post('/client/profile/password')->assertRedirect(route('login'));
+
+        $this->signIn()->assertRedirect($page);
+    }
+
     public function test_a_page_is_shown_after_the_sign_in_with_its_parameters(): void
     {
         $this->get('/client/services?filter=active')->assertRedirect(route('login'));

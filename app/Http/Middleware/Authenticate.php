@@ -30,7 +30,15 @@ class Authenticate extends Middleware
      */
     protected function redirectTo(Request $request): ?string
     {
-        return $request->expectsJson() ? null : route('login');
+        if ($request->expectsJson()) {
+            return null;
+        }
+        // The sign-in leads back to the previous page: the customer area stands for it when none is known.
+        if (session()->previousUrl() === null) {
+            session()->setPreviousUrl(route('front.client.index'));
+        }
+
+        return route('login');
     }
 
     protected function authenticate($request, array $guards)
