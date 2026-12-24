@@ -26,6 +26,7 @@ use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Rules\SafeUrl;
+use App\Services\Auth\CaptchaVerifier;
 use App\Support\SecretInput;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -83,7 +84,7 @@ class SettingsSecurityController
             'password_timeout' => 'nullable|integer|min:0|max:'.RequireAdminPassword::MAX_TIMEOUT_SECONDS,
             PasswordPolicy::SETTING => ['required', 'string', Rule::in(PasswordPolicy::LEVELS)],
             'banned_emails' => 'nullable|string',
-            'captcha_driver' => 'required|string',
+            'captcha_driver' => ['required', 'string', Rule::in(['none', ...CaptchaVerifier::drivers()])],
             'admin_prefix' => 'required|string',
             'captcha_site_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'captcha_secret_key' => [new RequiredIf($request->captcha_driver != 'none')],

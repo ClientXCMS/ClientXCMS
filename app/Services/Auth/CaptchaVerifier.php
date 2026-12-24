@@ -38,6 +38,12 @@ class CaptchaVerifier
 
     private const TIMEOUT = 5;
 
+    /** @return list<string> */
+    public static function drivers(): array
+    {
+        return array_keys(self::PROVIDERS);
+    }
+
     public static function field(string $driver): ?string
     {
         return self::PROVIDERS[$driver][0] ?? null;
