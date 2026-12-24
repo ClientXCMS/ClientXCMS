@@ -160,4 +160,15 @@ class ServiceControllerTest extends TestCase
                 ],
             ]);
     }
+
+    public function test_a_hidden_service_has_no_details_page(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $service = $this->createServiceModel($customer->id, 'hidden');
+
+        $this->withHeaders($this->authHeaders($token))
+            ->getJson('/api/client/services/'.$service->id)
+            ->assertNotFound()
+            ->assertJsonPath('error', __('provisioning.services.not_found'));
+    }
 }

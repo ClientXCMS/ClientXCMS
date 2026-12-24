@@ -547,6 +547,9 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public function hasInvoicePermission(Invoice $invoice, string $permission)
     {
+        if ($invoice->isDraft()) {
+            return false;
+        }
         if ($invoice->customer_id == $this->id) {
             return true;
         }

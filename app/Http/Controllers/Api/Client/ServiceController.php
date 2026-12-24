@@ -112,7 +112,7 @@ class ServiceController extends Controller
      */
     public function show(Request $request, Service $service): JsonResponse
     {
-        if ($service->customer_id !== $request->user()->id) {
+        if ($service->customer_id !== $request->user()->id || $service->status === Service::STATUS_HIDDEN) {
             return response()->json(['error' => __('provisioning.services.not_found')], 404);
         }
 

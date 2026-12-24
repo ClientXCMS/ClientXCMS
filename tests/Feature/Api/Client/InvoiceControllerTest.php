@@ -3,8 +3,11 @@
 namespace Tests\Feature\Api\Client;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
@@ -171,5 +174,27 @@ class InvoiceControllerTest extends TestCase
             ->getJson('/api/client/invoices/'.$invoice->id.'/download');
 
         $response->assertNotFound();
+    }
+
+    public function test_an_invoice_is_available_only_once_it_is_issued(): void
+    {
+        Storage::fake('local');
+        $this->seed(GatewaySeeder::class);
+        Setting::updateSettings(['allow_add_balance_to_invoices' => true], null, false);
+        [$customer, $token] = $this->authenticatedCustomer();
+        $invoice = $this->createInvoice($customer, Invoice::STATUS_DRAFT);
+        $url = '/api/client/invoices/'.$invoice->id;
+
+        foreach (['', '/pdf', '/download'] as $path) {
+            $this->withHeaders($this->authHeaders($token))->getJson($url.$path)->assertNotFound();
+        }
+        $this->withHeaders($this->authHeaders($token))->postJson($url.'/pay/balance')->assertNotFound();
+        $this->withHeaders($this->authHeaders($token))->postJson($url.'/balance', ['amount' => 1])->assertNotFound();
+        $this->assertSame([], Storage::disk('local')->allFiles());
+
+        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PENDING]);
+        foreach (['', '/pdf', '/download'] as $path) {
+            $this->withHeaders($this->authHeaders($token))->get($url.$path)->assertOk();
+        }
     }
 }

@@ -81,9 +81,6 @@ class InvoiceController extends Controller
         $address = $invoice->billing_address;
         $fiscalParties = $invoice->fiscalPartiesForPdf();
         $gateways = GatewayService::getAvailableFor($invoice->currency);
-        if ($invoice->isDraft()) {
-            return abort(404);
-        }
 
         return view('front.billing.invoices.show', compact('invoice', 'address', 'fiscalParties', 'customer', 'gateways'));
     }

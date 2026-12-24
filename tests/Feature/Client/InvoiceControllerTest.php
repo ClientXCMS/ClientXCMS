@@ -9,6 +9,7 @@ use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\GatewaySeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class InvoiceControllerTest extends TestCase
@@ -201,5 +202,28 @@ class InvoiceControllerTest extends TestCase
             'amount' => 150,
         ])->assertRedirect(route('front.invoices.show', ['invoice' => $invoice->uuid]))
             ->assertSessionHas('error', __('client.invoices.balance.balance_not_enough'));
+    }
+
+    public function test_an_invoice_is_available_only_once_it_is_issued(): void
+    {
+        Storage::fake('local');
+        $this->seed(StoreSeeder::class);
+        $this->seed(GatewaySeeder::class);
+        $customer = Customer::factory()->create(['balance' => 100]);
+        $invoice = InvoiceItem::factory()->create()->invoice;
+        $invoice->forceFill(['customer_id' => $customer->id, 'status' => Invoice::STATUS_DRAFT, 'currency' => 'EUR'])->saveQuietly();
+        $this->actingAs($customer);
+
+        foreach (['show', 'pdf', 'download'] as $page) {
+            $this->get(route('front.invoices.'.$page, $invoice))->assertNotFound();
+        }
+        $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'balance']))->assertNotFound();
+        $this->post(route('front.invoices.balance', $invoice), ['amount' => 1])->assertNotFound();
+        $this->assertSame([], Storage::disk('local')->allFiles());
+
+        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PENDING]);
+        foreach (['pdf', 'download'] as $page) {
+            $this->get(route('front.invoices.'.$page, $invoice))->assertOk();
+        }
     }
 }
