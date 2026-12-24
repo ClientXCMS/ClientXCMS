@@ -122,7 +122,7 @@ class InvoiceExporterService
         foreach ($invoices as $invoice) {
             $pdfFile = $tempDir.'/'.str_replace('/', '-', $invoice->getPdfName());
             $storagePath = storage_path('app/invoices/'.$invoice->getPdfName());
-            if (! file_exists($storagePath)) {
+            if ($invoice->isUnissuedDraft() || ! file_exists($storagePath)) {
                 $invoice->generatePdf();
             }
             $pdfFiles[] = $pdfFile;

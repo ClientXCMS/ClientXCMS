@@ -23,6 +23,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
+use Illuminate\Support\Facades\Storage;
 
 class InvoiceObserver
 {
@@ -32,6 +33,9 @@ class InvoiceObserver
     {
         if ($invoice->isDirty('status')) {
             $status = $invoice->status;
+            if ($invoice->getOriginal('status') === Invoice::STATUS_DRAFT && $invoice->issued_at === null) {
+                Storage::disk('local')->delete($invoice->getPdfPath());
+            }
             if ($status == Invoice::STATUS_PAID) {
                 InvoiceLog::log($invoice, InvoiceLog::PAID_INVOICE, ['gateway' => $invoice->gateway->uuid, 'external_id' => $invoice->external_id]);
             }

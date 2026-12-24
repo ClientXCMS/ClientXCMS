@@ -422,18 +422,18 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function download(): Response
     {
-        if (Storage::disk('local')->exists($this->getPdfPath())) {
+        if ($this->hasFinalPdf()) {
             return Storage::disk('local')->download($this->getPdfPath(), $this->identifier().'.pdf');
         }
 
-        $pdf = $this->generatePdf();
+        $pdf = $this->generatePdf(! $this->isUnissuedDraft());
 
         return $pdf->download($this->identifier().'.pdf');
     }
 
     public function invoiceOutput(): string
     {
-        if (Storage::disk('local')->exists($this->getPdfPath())) {
+        if ($this->hasFinalPdf()) {
             return Storage::disk('local')->get($this->getPdfPath());
         }
 
@@ -444,7 +444,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function pdf(): Response
     {
-        if (Storage::disk('local')->exists($this->getPdfPath())) {
+        if ($this->hasFinalPdf()) {
             $fullPath = Storage::disk('local')->path($this->getPdfPath());
 
             return response()->file($fullPath, [
@@ -455,6 +455,17 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $pdf = $this->generatePdf(false);
 
         return $pdf->stream($this->identifier().'.pdf');
+    }
+
+    public function isUnissuedDraft(): bool
+    {
+        return $this->isDraft() && $this->issued_at === null;
+    }
+
+    // The content of a draft still changes: a PDF saved for it is never served.
+    private function hasFinalPdf(): bool
+    {
+        return ! $this->isUnissuedDraft() && Storage::disk('local')->exists($this->getPdfPath());
     }
 
     public function getPdfPath(): string
