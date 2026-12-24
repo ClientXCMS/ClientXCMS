@@ -22,6 +22,7 @@ namespace App\Providers;
 use App\Core\Auth\MigratingHashManager;
 use App\Core\Auth\PasswordPolicy;
 use App\Core\License\LicenseGateway;
+use App\Rules\SafeUrl;
 use App\Services\Core\SeoService;
 use App\View\Components\BadgeStateComponant;
 use App\View\Components\Provisioning\ServiceDaysRemaining;
@@ -58,6 +59,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->definePasswordRules();
+        $this->callAfterResolving('validator', fn ($validator) => $validator->extend('page_link', fn (string $attribute, mixed $value) => SafeUrl::isPageLink($value)));
 
         if ($this->app->environment('production') && config('app.debug')) {
             // si il n'y a pas d'admin connecté, on désactive le debug pour éviter de divulguer des informations sensibles

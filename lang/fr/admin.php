@@ -684,6 +684,7 @@ return [
   ],
   'settings' => [
     'title' => 'Paramètres',
+    'page_link_help' => 'Une adresse complète ou une page du site (exemple : /cgu).',
     'core' => [
       'title' => 'Paramètres généraux',
       'description' => 'Paramètres généraux de CLIENTXCMS (nom, adresse, logo, favicon, mail)',

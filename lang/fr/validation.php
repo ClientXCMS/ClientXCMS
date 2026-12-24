@@ -104,6 +104,7 @@ return [
   'not_in' => 'Le champ :attribute sélectionné n\'est pas valide.',
   'not_regex' => 'Le format du champ :attribute n\'est pas valide.',
   'numeric' => 'Le champ :attribute doit contenir un nombre.',
+  'page_link' => 'Le champ :attribute doit être une adresse http ou https, ou une page du site qui commence par / (exemple : /cgu).',
   'password' => [
     'letters' => 'Le champ :attribute doit contenir au moins une lettre.',
     'mixed' => 'Le champ :attribute doit contenir au moins une majuscule et une minuscule.',

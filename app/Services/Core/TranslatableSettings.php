@@ -34,7 +34,7 @@ class TranslatableSettings
         'theme_home_title_meta' => [Permission::MANAGE_PERSONALIZATION, 'string|max:255'],
         'theme_footer_description' => [Permission::MANAGE_PERSONALIZATION, 'string|max:1000'],
         'seo_site_title' => [Permission::MANAGE_SETTINGS, 'string|max:1000'],
-        'checkout_toslink' => [Permission::MANAGE_SETTINGS, 'string|url'],
+        'checkout_toslink' => [Permission::MANAGE_SETTINGS, 'string|page_link'],
         'app_address' => [Permission::MANAGE_SETTINGS, 'string|max:1000'],
         'invoice_terms' => [Permission::MANAGE_SETTINGS, 'string|max:1000'],
     ];

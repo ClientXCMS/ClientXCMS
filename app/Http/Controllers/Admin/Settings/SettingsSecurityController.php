@@ -25,7 +25,6 @@ use App\Core\Environment\RuntimeEnvironment;
 use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
-use App\Rules\SafeUrl;
 use App\Services\Auth\CaptchaVerifier;
 use App\Support\SecretInput;
 use Illuminate\Http\Request;
@@ -89,7 +88,7 @@ class SettingsSecurityController
             'captcha_site_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'captcha_secret_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'gdrp_cookies_privacy_link' => ['nullable', 'string', 'url'],
-            'register_toslink' => ['nullable', 'string', 'url', new SafeUrl],
+            'register_toslink' => ['nullable', 'string', 'page_link'],
             'gdpr_purge_inactive_days' => ['nullable', 'integer', 'min:0'],
             'mfa_sms_driver' => 'required|string',
         ];

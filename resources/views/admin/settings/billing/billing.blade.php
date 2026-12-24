@@ -54,6 +54,7 @@
             <div>
                 @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.toslink'), 'name' => 'checkout_toslink', 'value' => setting('checkout_toslink'), 'translatable' => setting_is_saved('checkout_toslink'), 'attributes' => ['aria-describedby' => 'checkout_toslink_other']])
                 <p id="checkout_toslink_other" class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                    {{ __('admin.settings.page_link_help') }}
                     {{ __('billing.admin.settings.fields.toslink_other') }}
                     <a class="underline" href="{{ route('admin.settings.show', ['card' => 'security', 'uuid' => 'security']) }}">{{ __('admin.settings.core.security.title') }}</a>
                 </p>

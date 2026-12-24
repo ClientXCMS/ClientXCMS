@@ -146,6 +146,7 @@
                     'attributes' => ['aria-describedby' => 'register_toslink_other'],
             ])
             <p id="register_toslink_other" class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                {{ __('admin.settings.page_link_help') }}
                 {{ __('admin.settings.core.security.fields.register_toslink_other') }}
                 <a class="underline" href="{{ route('admin.settings.show', ['card' => 'billing', 'uuid' => 'billing']) }}">{{ __('billing.admin.settings.title') }}</a>
             </p>
