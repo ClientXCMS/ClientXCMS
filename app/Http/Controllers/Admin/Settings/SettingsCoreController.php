@@ -47,7 +47,11 @@ class SettingsCoreController extends Controller
         $locales = LocaleService::getLocalesNames();
         $timezones = collect(timezone_identifiers_list())->mapWithKeys(fn ($timezone) => [$timezone => $timezone])->toArray();
 
-        return view('admin.settings.core.app', compact('locales', 'timezones'));
+        $currentTimezone = config('app.timezone');
+        $savedTimezone = setting('app_timezone');
+        $pendingTimezone = isset($timezones[$savedTimezone]) && $savedTimezone !== $currentTimezone ? $savedTimezone : null;
+
+        return view('admin.settings.core.app', compact('locales', 'timezones', 'pendingTimezone', 'currentTimezone'));
     }
 
     public function showMaintenanceSettings()
@@ -159,6 +163,7 @@ class SettingsCoreController extends Controller
             'TELEMETRY_ENABLED' => $data['app_telemetry'] ?? 'false',
         ]);
         unset($data['app_env'], $data['app_debug'], $data['app_telemetry']);
+        $data['app_timezone_applied'] = $data['app_timezone'];
         Setting::updateSettings($data);
 
         return redirect()->back()

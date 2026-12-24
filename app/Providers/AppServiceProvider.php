@@ -57,7 +57,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        date_default_timezone_set('Europe/Paris');
         $this->definePasswordRules();
 
         if ($this->app->environment('production') && config('app.debug')) {

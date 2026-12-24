@@ -64,7 +64,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo.png'),
         ], ['admin.show_invoices']);
@@ -77,7 +77,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo.png'),
         ]);
@@ -90,7 +90,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo.png'),
         ]);
@@ -100,7 +100,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo2.png'),
         ]);
@@ -114,7 +114,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'remove_logo' => true,
         ]);

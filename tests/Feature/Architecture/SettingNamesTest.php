@@ -9,7 +9,7 @@ use Tests\TestCase;
 
 class SettingNamesTest extends TestCase
 {
-    private const SAVED_WITHOUT_READER = ['app_timezone', 'helpdesk_smtp_enable', 'helpdesk_reopen_days'];
+    private const SAVED_WITHOUT_READER = ['helpdesk_reopen_days'];
 
     /** Written by an extension, left to the operator, or handled by another task. */
     private const READ_WITHOUT_WRITER = [
@@ -23,7 +23,10 @@ class SettingNamesTest extends TestCase
         'support_ticket_reopen_days',
     ];
 
-    private const READ = '/(?<![\w>])(?:setting|translated_setting|getTranslationsForKey)\(\s*[\'"]([a-z0-9._]+)[\'"]/';
+    /** Read under a name built at run time, by the email templates or from the environment. */
+    private const DEFAULT_READ_INDIRECTLY = ['api_application_enabled', 'api_client_enabled', 'email_template_image', 'email_template_title', 'email_template_description', 'mail_smtp_password'];
+
+    private const READ = '/(?<![\w>])(?:setting|translated_setting|getTranslationsForKey|\$service->get)\(\s*[\'"]([a-z0-9._]+)[\'"]/';
 
     public function test_every_setting_saved_by_a_page_is_read_outside_of_it(): void
     {
@@ -39,6 +42,14 @@ class SettingNamesTest extends TestCase
         $this->assertGreaterThan(100, count($read));
 
         $this->assertSame([], $this->without(array_diff($read, $this->savedByPages(), $this->writtenByTheCode()), self::READ_WITHOUT_WRITER));
+    }
+
+    public function test_every_default_value_belongs_to_a_setting_that_is_read(): void
+    {
+        preg_match_all('/setDefaultValue\(\'([a-z0-9_]+)\'/', File::get(app_path('Providers/SettingServiceProvider.php')), $defaults);
+        $this->assertGreaterThan(50, count($defaults[1]));
+
+        $this->assertSame([], $this->without(array_diff($defaults[1], $this->read(pages: true)), self::DEFAULT_READ_INDIRECTLY));
     }
 
     private function without(array $names, array $known): array

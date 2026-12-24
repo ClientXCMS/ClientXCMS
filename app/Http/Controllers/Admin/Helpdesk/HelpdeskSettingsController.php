@@ -45,7 +45,6 @@ class HelpdeskSettingsController extends \App\Http\Controllers\Controller
             'helpdesk_reopen_days' => 'required|integer|min:-1',
         ])->validate();
         $data['helpdesk_allow_attachments'] = $request->has('helpdesk_allow_attachments');
-        $data['helpdesk_smtp_enable'] = $request->has('helpdesk_smtp_enable');
         Setting::updateSettings($data);
 
         return back()->with('success', __('helpdesk.admin.settings.success'));

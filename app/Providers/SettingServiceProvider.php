@@ -85,7 +85,6 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('services_renewal_grace_days', 7);
             $service->setDefaultValue('services_expire_and_delete_after_days', 90);
             $service->setDefaultValue('notifications_expiration_days', '7,5,3,1');
-            $service->setDefaultValue('days_before_subscription_renewal', 7);
             $service->setDefaultValue('allow_add_balance_to_invoices', true);
             $service->setDefaultValue('max_subscription_tries', 7);
             $service->setDefaultValue('app_default_locale', 'fr_FR');
@@ -117,7 +116,6 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('allow_registration', true);
             $service->setDefaultValue('allow_reset_password', true);
             $service->setDefaultValue('allow_plus_in_email', true);
-            $service->setDefaultValue('force_password_reset', false);
             $service->setDefaultValue('force_login_client', false);
             $service->setDefaultValue('passkeys_enabled', false);
             $service->setDefaultValue('banned_emails', '');
@@ -125,7 +123,6 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('maintenance_enabled', false);
             $service->setDefaultValue('maintenance_message', __('maintenance.in_maintenance_message'));
             $service->setDefaultValue('maintenance_url', '/maintenancebypass/'.md5(\Str::random(12)));
-            $service->setDefaultValue('maintenance_button_link', null);
             $service->setDefaultValue('maintenance_button_text', null);
             $service->setDefaultValue('maintenance_button_icon', 'bi bi-box-arrow-up-right');
             $service->setDefaultValue('email_template_image', 'https://clientxcms.com/Themes/CLIENTXCMS/images/emails/support3.png');
@@ -155,7 +152,12 @@ class SettingServiceProvider extends ServiceProvider
     protected function initSettings(SettingsService $service)
     {
         Carbon::setLocale($service->get('app_default_locale'));
-        // date_default_timezone_set($service->get('app.timezone', 'Europe/Paris'));
+        $timezone = $service->get('app_timezone');
+        // Stored dates are Paris wall times: another timezone only takes effect once the settings page has been saved with it.
+        if ($timezone === $service->get('app_timezone_applied') && in_array($timezone, timezone_identifiers_list(), true)) {
+            config(['app.timezone' => $timezone]);
+            date_default_timezone_set($timezone);
+        }
         config(['auth.password_timeout' => min((int) $service->get('password_timeout', 10800), RequireAdminPassword::MAX_TIMEOUT_SECONDS)]);
     }
 

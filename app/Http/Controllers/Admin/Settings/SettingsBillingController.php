@@ -46,7 +46,7 @@ class SettingsBillingController extends Controller
             InvoiceService::PRO_FORMA => __('billing.admin.settings.fields.billing_modes.proforma'),
         ];
         $options = [TaxesService::PRICE_TTC => __('billing.admin.settings.fields.display_product_price.included'), TaxesService::PRICE_HT => __('billing.admin.settings.fields.display_product_price.excluded')];
-        $options2 = [TaxesService::PRICE_TTC => __('billing.admin.settings.fields.store_mode_tax.included'), TaxesService::PRICE_HT => __('billing.admin.settings.fields.store_mode_tax.excluded')];
+        $taxModes = [TaxesService::PRICE_TTC => __('billing.admin.settings.fields.store_mode_tax.included'), TaxesService::PRICE_HT => __('billing.admin.settings.fields.store_mode_tax.excluded')];
         $keys = [
             'checkout_toslink' => 'text',
             'app_address' => 'textarea',
@@ -59,7 +59,7 @@ class SettingsBillingController extends Controller
             TaxesService::VAT_RATE_BY_COMPANY_COUNTRY => __('billing.admin.settings.fields.rates.vat_rate_by_company_country'),
         ];
 
-        return view('admin/settings/billing/billing', compact('billingCountries', 'billing_modes', 'options', 'currencies', 'keys', 'rates', 'options2'));
+        return view('admin/settings/billing/billing', compact('billingCountries', 'billing_modes', 'options', 'currencies', 'keys', 'rates', 'taxModes'));
     }
 
     public function saveBilling(Request $request)

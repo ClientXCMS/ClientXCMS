@@ -714,11 +714,13 @@ return [
         'title' => 'Paramètres globaux',
         'success' => 'Les paramètres globaux ont été enregistrés avec succès.',
         'description' => 'Paramètres généraux de l’espace client (nom, adresse, logo, favicon, etc.)',
+        'timezone_pending' => ':saved avait été enregistré mais n\'a jamais été appliqué, l\'application utilise :current. Pour l\'appliquer, choisissez-le dans la liste puis enregistrez.',
         'fields' => [
           'app_name' => 'Nom de l\'espace client',
           'app_env' => 'Environnement de l\'espace client',
           'app_debug' => 'Mode debug',
           'app_timezone' => 'Fuseau horaire',
+          'app_timezone_help' => 'Changer de fuseau décale la lecture des dates déjà enregistrées, comme les échéances et les factures. Elles ne sont pas converties.',
           'app_address' => 'Adresse de l\'espace client (disponible sur les factures)',
           'app_logo' => 'Logo de l\'espace client',
           'app_favicon' => 'Favicon de l\'espace client',
