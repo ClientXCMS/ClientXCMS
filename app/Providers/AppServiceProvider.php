@@ -76,7 +76,7 @@ class AppServiceProvider extends ServiceProvider
         Builder::macro('whereLike', function (string $attribute, string $searchTerm) {
             return $this->orWhere($attribute, 'LIKE', "%{$searchTerm}%");
         });
-        Paginator::defaultView('shared.pagination.default');
+        Paginator::defaultView('shared.layouts.default-pagination');
         Blade::component('badge-state', BadgeStateComponant::class);
         Blade::component('service-days-remaining', ServiceDaysRemaining::class);
         \View::share('clientxcms_version', self::VERSION);
