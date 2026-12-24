@@ -3930,6 +3930,10 @@
                                     "server_id": {
                                         "description": "Existing server ID to use credentials from",
                                         "type": "integer"
+                                    },
+                                    "accept_unverified_certificate": {
+                                        "description": "Accept a certificate of the panel that cannot be verified, by default the choice saved for the server",
+                                        "type": "boolean"
                                     }
                                 },
                                 "type": "object"
@@ -6115,6 +6119,12 @@
                         "type": "integer",
                         "example": 50,
                         "nullable": true
+                    },
+                    "accept_unverified_certificate": {
+                        "description": "Accept a certificate of the panel that cannot be verified, such as a self-signed one",
+                        "type": "boolean",
+                        "example": false,
+                        "nullable": true
                     }
                 },
                 "type": "object"
@@ -6177,6 +6187,12 @@
                         "description": "Maximum number of services allowed on this server",
                         "type": "integer",
                         "example": 50,
+                        "nullable": true
+                    },
+                    "accept_unverified_certificate": {
+                        "description": "Accept a certificate of the panel that cannot be verified, such as a self-signed one",
+                        "type": "boolean",
+                        "example": false,
                         "nullable": true
                     }
                 },
