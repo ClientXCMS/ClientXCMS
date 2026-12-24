@@ -21,7 +21,12 @@ namespace App\Services;
 
 use App\Models\Billing\Invoice;
 use Illuminate\Database\Eloquent\Collection;
+use Maatwebsite\Excel\Concerns\FromArray;
+use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
+use Maatwebsite\Excel\DefaultValueBinder;
 use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\Cell\Cell;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 
 class InvoiceExporterService
 {
@@ -72,13 +77,25 @@ class InvoiceExporterService
             mkdir(dirname($filename), 0755, true);
         }
         $file = fopen($filename, 'w');
-        fputcsv($file, self::getHeaderRow($profile));
+        // No escape character: a backslash before a quote would end the field for a spreadsheet program.
+        fputcsv($file, self::getHeaderRow($profile), escape: '');
         foreach ($invoices as $invoice) {
-            fputcsv($file, self::getInvoiceRow($invoice, $profile));
+            fputcsv($file, array_map(self::withoutFormula(...), self::getInvoiceRow($invoice, $profile)), escape: '');
         }
         fclose($file);
 
         return $filename;
+    }
+
+    // Spreadsheet programs run a CSV value starting with one of these characters. Some split on ";" or a tab instead of ",".
+    // The bytes are the no-break space and the byte order mark, then the full-width = + - @.
+    private static function withoutFormula(mixed $value): mixed
+    {
+        if (! is_string($value) || is_numeric($value)) {
+            return $value;
+        }
+
+        return preg_replace('/(^|[;\t\r\n])(?=(?:[\s"]|\xC2\xA0|\xEF\xBB\xBF)*(?:[=+\-@]|\xEF\xBC[\x9D\x8B\x8D\xA0]))/', "$1'", $value);
     }
 
     private static function exportToXlsx(Collection $invoices, string $profile): string
@@ -90,7 +107,7 @@ class InvoiceExporterService
             $data[] = self::getInvoiceRow($invoice, $profile);
         }
 
-        Excel::store(new class($data) implements \Maatwebsite\Excel\Concerns\FromArray
+        Excel::store(new class($data) extends DefaultValueBinder implements FromArray, WithCustomValueBinder
         {
             private $data;
 
@@ -102,6 +119,18 @@ class InvoiceExporterService
             public function array(): array
             {
                 return $this->data;
+            }
+
+            // The values are data written by customers and staff, never formulas.
+            public function bindValue(Cell $cell, $value)
+            {
+                if (is_string($value) && str_starts_with($value, '=')) {
+                    $cell->setValueExplicit($value, DataType::TYPE_STRING);
+
+                    return true;
+                }
+
+                return parent::bindValue($cell, $value);
             }
         }, $relativeFilename, 'local');
 
