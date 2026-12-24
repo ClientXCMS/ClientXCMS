@@ -543,6 +543,14 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         return \Str::limit($this->fullName, $length);
     }
 
+    /**
+     * @return list<string> permissions this customer can share on their services
+     */
+    public function shareableServicePermissions(): array
+    {
+        return CustomerAccountAccess::servicePermissions($this->services(true)->distinct()->orderBy('type')->pluck('type'));
+    }
+
     public function hasServicePermission(Service $service, string $permission)
     {
         if ($service->status === Service::STATUS_HIDDEN) {

@@ -167,7 +167,7 @@ class ServiceController extends Controller
         $serviceSubUserPermissions = [];
         if ($service->customer_id === auth('web')->id()) {
             $subUserAccesses = auth('web')->user()->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get();
-            $serviceSubUserPermissions = \App\Models\Account\CustomerAccountAccess::SERVICE_PERMISSIONS;
+            $serviceSubUserPermissions = \App\Models\Account\CustomerAccountAccess::servicePermissions([$service->type]);
         }
 
         return view('front.provisioning.services.show', compact('service', 'customer', 'gateways', 'panel_html', 'subUserAccesses', 'serviceSubUserPermissions'));

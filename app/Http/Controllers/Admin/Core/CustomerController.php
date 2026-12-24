@@ -139,7 +139,7 @@ class CustomerController extends AbstractCrudController
         $params['accountAccesses'] = $customer->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get();
         $params['accountInvitations'] = $customer->pendingAccountInvitations()->with('services')->orderBy('created_at', 'desc')->get();
         $params['accountAccessPermissions'] = [
-            'services' => CustomerAccountAccess::SERVICE_PERMISSIONS,
+            'services' => $customer->shareableServicePermissions(),
             'invoices' => CustomerAccountAccess::INVOICE_PERMISSIONS,
         ];
 

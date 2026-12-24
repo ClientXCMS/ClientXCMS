@@ -85,7 +85,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             'accountInvitations' => $user->pendingAccountInvitations()->with('services')->orderBy('created_at', 'desc')->get(),
             'subuserServices' => $user->services()->where('status', 'active')->orderBy('name')->get(),
             'subuserPermissions' => [
-                'services' => CustomerAccountAccess::SERVICE_PERMISSIONS,
+                'services' => $user->shareableServicePermissions(),
                 'invoices' => CustomerAccountAccess::INVOICE_PERMISSIONS,
             ],
         ]);
