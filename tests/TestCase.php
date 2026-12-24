@@ -25,6 +25,8 @@ abstract class TestCase extends BaseTestCase
 
     private ?string $environmentFileSnapshot = null;
 
+    private ?string $environmentFileSnapshotPath = null;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -33,21 +35,24 @@ abstract class TestCase extends BaseTestCase
         // Tests covering the disabled state switch them off explicitly.
         setting()->set(['api_application_enabled' => true, 'api_client_enabled' => true, 'allow_api_registration' => true]);
 
-        $contents = @file_get_contents($this->app->environmentFilePath());
+        $this->environmentFileSnapshotPath = $this->app->environmentFilePath();
+        $contents = @file_get_contents($this->environmentFileSnapshotPath);
         $this->environmentFileSnapshot = $contents === false ? null : $contents;
     }
 
     protected function tearDown(): void
     {
-        if ($this->environmentFileSnapshot !== null) {
-            $path = $this->app->environmentFilePath();
-
-            if (@file_get_contents($path) !== $this->environmentFileSnapshot) {
-                file_put_contents($path, $this->environmentFileSnapshot);
-            }
-        }
+        $this->restoreEnvironmentFile();
 
         parent::tearDown();
+    }
+
+    // Written back to the file it was read from: a test that reloads the application may end on another environment file.
+    protected function restoreEnvironmentFile(): void
+    {
+        if ($this->environmentFileSnapshot !== null && @file_get_contents($this->environmentFileSnapshotPath) !== $this->environmentFileSnapshot) {
+            file_put_contents($this->environmentFileSnapshotPath, $this->environmentFileSnapshot);
+        }
     }
 
     protected function performAction(string $method, string $url, array $abbilities = ['*'], array $data = []): TestResponse
