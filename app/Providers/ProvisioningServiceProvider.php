@@ -71,7 +71,7 @@ class ProvisioningServiceProvider extends ServiceProvider
             return view('admin.dashboard.cards.services-canvas', ['dto' => $dto]);
         }, 'admin.show_services', 1));
         $this->app['extension']->addAdminCardsWidget(new AdminCardWidget('services', function () {
-            $services = Service::where('status', 'active')->where('expires_at', '<=', \Carbon\Carbon::now()->addDays(setting('core.services.days_before_expiration', 7)))->limit(3)->get();
+            $services = Service::where('status', 'active')->where('expires_at', '<=', \Carbon\Carbon::now()->addDays(setting('days_before_expiration', 7)))->limit(3)->get();
 
             return view('admin.dashboard.cards.services-expiration', ['services' => $services]);
         }, 'admin.show_services', 2));

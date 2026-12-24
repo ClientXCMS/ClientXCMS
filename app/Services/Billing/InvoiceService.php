@@ -153,7 +153,7 @@ class InvoiceService
                 $next = $trial_ends_at;
                 $expiresAt = $trial_ends_at;
             } else {
-                $next = app(RecurringService::class)->addFromNow($item->billing())->subDays(setting('core.services.days_before_creation_renewal_invoice'));
+                $next = app(RecurringService::class)->addFromNow($item->billing())->subDays(setting('days_before_creation_renewal_invoice'));
             }
         }
         if ($product == null) {
@@ -383,7 +383,7 @@ class InvoiceService
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $current = $service->expires_at->format('d/m/y');
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at, $billing ?? $service->billing);
-        $nextBilling = app(RecurringService::class)->addFrom($expiresAt, $billing ?? $service->billing)->subDays(setting('core.services.days_before_creation_renewal_invoice'));
+        $nextBilling = app(RecurringService::class)->addFrom($expiresAt, $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));
         $months_label = "{$months} ".__('recurring.month');
         if ($months == 0.5) {
             $months_label = '1 '.__('recurring.week');

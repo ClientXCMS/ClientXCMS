@@ -38,7 +38,7 @@ class SettingsProvisioningController extends \App\Http\Controllers\Controller
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
         $rules = [
-            'days_before_creation_invoice_renewal' => 'required|integer|min:1',
+            'days_before_creation_renewal_invoice' => 'required|integer|min:1',
             'days_before_expiration' => 'required|integer|min:1',
             'webhook_renewal_url' => ['nullable', 'url', new \App\Rules\PublicHttpUrl],
             'services_suspend_after_unpaid_days' => 'required|integer|min:0|max:365',

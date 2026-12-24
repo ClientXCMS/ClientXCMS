@@ -44,7 +44,7 @@
                     @include('admin/shared/select', ['name' => 'app_timezone', 'label' => __('admin.settings.core.app.fields.app_timezone'), 'value' => setting('app.timezone'), 'options' => $timezones])
                 </div>
                 <div>
-                    @include('admin/shared/select', ['name' => 'app_default_locale', 'label' => __('admin.settings.core.app.fields.app_locale'), 'value' => setting('app_locale'), 'options' => $locales])
+                    @include('admin/shared/select', ['name' => 'app_default_locale', 'label' => __('admin.settings.core.app.fields.app_locale'), 'value' => setting('app_default_locale'), 'options' => $locales])
                     @include('admin/shared/checkbox', ['name' => 'app_telemetry', 'label' => __('admin.settings.core.app.fields.app_telemetry'), 'value' => setting('app.telemetry') ? 'true' : 'false'])
                     <p class="text-secondary text-sm">{{ __('admin.settings.core.app.fields.app_telemetry_help') }}</p>
                 </div>

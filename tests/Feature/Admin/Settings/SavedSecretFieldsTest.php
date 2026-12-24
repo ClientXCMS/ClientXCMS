@@ -144,7 +144,7 @@ class SavedSecretFieldsTest extends TestCase
     {
         $forms = [
             'helpdesk_webhook_url' => [url(admin_prefix('settings/helpdesk/settings')), ['helpdesk_ticket_auto_close_days' => 1, 'helpdesk_attachments_max_size' => 1, 'helpdesk_attachments_allowed_types' => 'png', 'helpdesk_reopen_days' => 1]],
-            'webhook_renewal_url' => [route('admin.settings.provisioning.services'), ['days_before_creation_invoice_renewal' => 1, 'days_before_expiration' => 1, 'services_suspend_after_unpaid_days' => 1, 'services_renewal_grace_days' => 1, 'max_subscription_tries' => 1]],
+            'webhook_renewal_url' => [route('admin.settings.provisioning.services'), ['days_before_creation_renewal_invoice' => 1, 'days_before_expiration' => 1, 'services_suspend_after_unpaid_days' => 1, 'services_renewal_grace_days' => 1, 'max_subscription_tries' => 1]],
             'store_checkout_webhook_url' => [route('admin.settings.store.billing.save'), $this->billingPayload()],
         ];
 

@@ -25,7 +25,6 @@ use App\Core\License\LicenseGateway;
 use App\Services\Core\SeoService;
 use App\View\Components\BadgeStateComponant;
 use App\View\Components\Provisioning\ServiceDaysRemaining;
-use Carbon\Carbon;
 use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Client\Factory as HttpFactory;
@@ -65,7 +64,7 @@ class AppServiceProvider extends ServiceProvider
             // si il n'y a pas d'admin connecté, on désactive le debug pour éviter de divulguer des informations sensibles
             if (! auth()->check() || ! auth('admin')->check() || ! auth('admin')->user()) {
                 config(['app.debug' => false]);
-                //logger()->warning('APP_DEBUG was true in production environment - forced to false at boot. Operator must set APP_DEBUG=false explicitly in .env to silence this.');
+                // logger()->warning('APP_DEBUG was true in production environment - forced to false at boot. Operator must set APP_DEBUG=false explicitly in .env to silence this.');
             }
         }
 
@@ -80,7 +79,6 @@ class AppServiceProvider extends ServiceProvider
         Blade::component('badge-state', BadgeStateComponant::class);
         Blade::component('service-days-remaining', ServiceDaysRemaining::class);
         \View::share('clientxcms_version', self::VERSION);
-        Carbon::setLocale(setting('app.locale', 'fr_FR'));
     }
 
     // The historical fallback remains length-based; administrators may opt into composition levels.

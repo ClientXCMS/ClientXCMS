@@ -35,8 +35,8 @@
                     @include('admin/shared/input', [
                         'label' => __(
                             'provisioning.admin.settings.services.fields.days_before_creation_invoice_renewal'),
-                        'name' => 'days_before_creation_invoice_renewal',
-                        'value' => setting('days_before_creation_invoice_renewal', 7),
+                        'name' => 'days_before_creation_renewal_invoice',
+                        'value' => setting('days_before_creation_renewal_invoice', 7),
                         'type' => 'number',
                         'min' => 0,
                         'max' => 365,

@@ -154,9 +154,7 @@ class SettingServiceProvider extends ServiceProvider
 
     protected function initSettings(SettingsService $service)
     {
-        // $this->app->setLocale(str_replace('_', '-', $service->get('app_default_locale', 'fr_FR')));
-        // Carbon::setLocale(config('app.locale'));
-        // setlocale(LC_ALL, $service->get('app_default_locale', 'fr_FR'));
+        Carbon::setLocale($service->get('app_default_locale'));
         // date_default_timezone_set($service->get('app.timezone', 'Europe/Paris'));
         config(['auth.password_timeout' => min((int) $service->get('password_timeout', 10800), RequireAdminPassword::MAX_TIMEOUT_SECONDS)]);
     }
