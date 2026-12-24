@@ -149,7 +149,8 @@ class ServiceService
 
         /** @var Invoice|null $invoice */
         $invoice = Invoice::query()->whereKey($renewal->invoice_id)->lockForUpdate()->first();
-        if ($invoice === null || ! $invoice->canPay()) {
+        // An invoice that also holds an upgrade is not the renewal the customer (or the subscription) asks for.
+        if ($invoice === null || ! $invoice->canPay() || $invoice->items->contains('type', 'upgrade')) {
             return null;
         }
 
@@ -183,7 +184,8 @@ class ServiceService
 
         foreach ($renewals as $renewal) {
             $invoice = Invoice::find($renewal->invoice_id);
-            if ($invoice !== null && $invoice->canPay()) {
+            // Earlier versions gave this row to the invoice of an upgrade: that one stays open, only the row is released.
+            if ($invoice !== null && $invoice->canPay() && ! $invoice->items->contains('type', 'upgrade')) {
                 $invoice->cancel();
             }
             $renewal->status = ServiceRenewals::STATUS_CANCELLED;

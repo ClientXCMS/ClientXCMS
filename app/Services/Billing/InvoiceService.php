@@ -264,27 +264,34 @@ class InvoiceService
      */
     public static function createInvoiceFromUpgrade(Service $service, Product $newProduct)
     {
-        $dto = new UpgradeDTO($service);
-        $upgrade = $dto->createUpgrade($newProduct);
-        $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
-        $invoice = Invoice::create([
-            'customer_id' => $service->customer_id,
-            'due_date' => now()->addDays($days),
-            'currency' => $service->currency,
-            'status' => 'pending',
-            'invoice_number' => Invoice::generateInvoiceNumber(),
-            'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
-        ]);
-        if (UpgradeDTO::mustForceRenewal($service)) {
-            self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $newProduct->getPriceByCurrency($service->currency, $service->billing));
-        }
-        $item = $invoice->items()->create([
-            'invoice_id' => $invoice->id,
-        ] + $dto->toInvoiceItem($newProduct, $upgrade));
-        $upgrade->update(['invoice_id' => $invoice->id]);
-        // The renewal line above loaded the items: reload them so the upgrade line is counted.
-        $invoice->unsetRelation('items');
-        $invoice->recalculate();
+        // All or nothing: a failure must not leave a half-built invoice to pay.
+        $invoice = DB::transaction(function () use ($service, $newProduct) {
+            Service::query()->whereKey($service->id)->lockForUpdate()->first();
+            $service->refresh();
+            $dto = new UpgradeDTO($service);
+            $upgrade = $dto->createUpgrade($newProduct);
+            $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
+            $invoice = Invoice::create([
+                'customer_id' => $service->customer_id,
+                'due_date' => now()->addDays($days),
+                'currency' => $service->currency,
+                'status' => 'pending',
+                'invoice_number' => Invoice::generateInvoiceNumber(),
+                'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
+            ]);
+            if (UpgradeDTO::mustForceRenewal($service)) {
+                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $newProduct->getPriceByCurrency($service->currency, $service->billing));
+            }
+            $invoice->items()->create([
+                'invoice_id' => $invoice->id,
+            ] + $dto->toInvoiceItem($newProduct, $upgrade));
+            $upgrade->update(['invoice_id' => $invoice->id]);
+            // The renewal line above loaded the items: reload them so the upgrade line is counted.
+            $invoice->unsetRelation('items');
+            $invoice->recalculate();
+
+            return $invoice;
+        });
         event(new InvoiceCreated($invoice));
 
         return $invoice;
@@ -305,14 +312,18 @@ class InvoiceService
         }
         $service_label = sprintf('%s #%d (%s)', $service->product ? $service->product->trans('name').' ' : '', $service->uuid, $service->name);
         $description = __('client.invoices.renewal_description', ['month_label' => $months_label, 'service_label' => $service_label]);
-        $invoice = Invoice::create([
-            'customer_id' => $service->customer_id,
-            'due_date' => now()->addDays($days),
-            'currency' => $currency,
-            'invoice_number' => Invoice::generateInvoiceNumber(),
-            'notes' => $description,
-        ]);
-        self::appendServiceOnExistingInvoice($service, $invoice, $billing ?? $service->billing);
+        $invoice = DB::transaction(function () use ($service, $billing, $days, $currency, $description) {
+            $invoice = Invoice::create([
+                'customer_id' => $service->customer_id,
+                'due_date' => now()->addDays($days),
+                'currency' => $currency,
+                'invoice_number' => Invoice::generateInvoiceNumber(),
+                'notes' => $description,
+            ]);
+            self::appendServiceOnExistingInvoice($service, $invoice, $billing ?? $service->billing);
+
+            return $invoice;
+        });
         event(new InvoiceCreated($invoice));
 
         return $invoice;
@@ -380,10 +391,13 @@ class InvoiceService
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
-        TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer)));
+        // Only an upgrade gives its own price: the period it bills stays optional until it is paid.
+        $status = $price === null ? ServiceRenewals::STATUS_PENDING : ServiceRenewals::STATUS_WITH_UPGRADE;
+        // The renewal line and its pending row go together: without the row, the line could be paid at a total never computed.
+        DB::transaction(fn () => TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer), $status)));
     }
 
-    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price): void
+    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price, string $status): void
     {
         if ($price) {
             $price = $price->price_ht;
@@ -430,7 +444,7 @@ class InvoiceService
             'period' => $service->getAttribute('renewals') + 1,
             'next_billing_on' => $nextBilling,
             'created_at' => Carbon::now(),
-            'status' => ServiceRenewals::STATUS_PENDING,
+            'status' => $status,
         ]);
         $invoice->unsetRelation('items');
         $invoice->recalculate();

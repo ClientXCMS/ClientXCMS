@@ -24,8 +24,8 @@ use App\Contracts\Store\GatewayTypeInterface;
 use App\Mail\Invoice\SubscriptionFailedEmail;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
-use App\Services\Billing\InvoiceService;
 use App\Services\Core\PaymentTypeService;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -167,9 +167,9 @@ class Subscription extends Model
         }
 
         $invoice = $service->invoice;
-        if (! $invoice || $invoice->status !== 'pending') {
-            $invoice = InvoiceService::createInvoiceFromService($service);
-            $service->update(['invoice_id' => $invoice->id]);
+        // Never an upgrade: it is paid only by a customer who chose to. Earlier versions could link its invoice to the service.
+        if (! $invoice || $invoice->status !== 'pending' || $invoice->items->contains('type', 'upgrade')) {
+            $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
         }
 
         $source = $invoice->customer->getSourceById($this->payment_method_id);
