@@ -449,7 +449,7 @@ class InvoiceController extends AbstractCrudController
             if ($result->success) {
                 $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
 
-                return back()->with('success', __('admin.invoices.paidsuccess'));
+                return back()->with('success', __($result->pending ? 'client.invoices.payment_pending' : 'admin.invoices.paidsuccess'));
             } else {
                 return back()->with('error', $result->message);
             }

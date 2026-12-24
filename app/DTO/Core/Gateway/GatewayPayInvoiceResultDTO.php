@@ -32,8 +32,12 @@ class GatewayPayInvoiceResultDTO
 
     public PaymentMethodSourceDTO $sourceDTO;
 
-    public function __construct(bool $success, string $message, Invoice $invoice, PaymentMethodSourceDTO $sourceDTO)
+    /** Accepted by the provider, but the money comes later (direct debit): the invoice is not paid yet. */
+    public bool $pending;
+
+    public function __construct(bool $success, string $message, Invoice $invoice, PaymentMethodSourceDTO $sourceDTO, bool $pending = false)
     {
+        $this->pending = $pending;
         $this->success = $success;
         $this->message = $message;
         $this->invoice = $invoice;

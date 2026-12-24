@@ -282,7 +282,7 @@ class BasketController extends \App\Http\Controllers\Controller
                 } else {
                     $invoice->update(['payment_method_id' => $source->id, 'paymethod' => $source->gateway_uuid]);
 
-                    return redirect()->route('front.invoices.show', $invoice)->with('success', __('admin.invoices.paidsuccess'));
+                    return redirect()->route('front.invoices.show', $invoice)->with('success', __($result->pending ? 'client.invoices.payment_pending' : 'admin.invoices.paidsuccess'));
                 }
             }
 

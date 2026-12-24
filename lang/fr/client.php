@@ -15,6 +15,7 @@ return [
     'pay_with_balance' => 'Payer une partie de la facture avec le solde',
     'pay' => 'Payer la facture',
     'invoice_not_payable' => 'Cette facture ne peut pas être payée',
+    'payment_pending' => 'Le paiement est en cours. La facture sera marquée comme payée dès qu\'il sera confirmé.',
     'thank' => 'Merci pour votre paiement',
     'thankmessage' => 'Si vous avez des questions, n\'hésitez pas à nous contacter.',
     'details' => 'Détails de la facture',
