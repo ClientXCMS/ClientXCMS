@@ -6,6 +6,8 @@ use App\Models\Account\Customer;
 
 class TaxRateResolver
 {
+    public function __construct(private readonly VatRateTable $rates) {}
+
     // The session is never read here: an invoice built by staff or by the scheduler is not the logged-in customer's.
     public function percentFor(?Customer $customer, ?string $iso = null)
     {
@@ -27,7 +29,7 @@ class TaxRateResolver
             $iso = $this->countryFor($customer);
         }
 
-        return TaxesService::arrayVatPercents()[strtoupper($iso)] ?? 20;
+        return $this->rates->percentFor($iso);
     }
 
     public function countryFor(?Customer $customer): string

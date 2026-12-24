@@ -13,6 +13,18 @@ return [
       'success' => 'Les paramètres de facturation ont été enregistrés avec succès.',
       'webhookoncheckout' => 'Webhook au checkout',
       'tax' => 'Gestion de la TVA',
+      'vat_rates' => [
+        'country' => 'Pays (code à deux lettres)',
+        'rate' => 'Taux (en %)',
+        'from' => 'Date d\'effet',
+        'source' => 'Source',
+        'unlisted' => 'Taux des autres pays (en %)',
+        'unlisted_help' => 'S\'applique aux clients d\'un pays absent de la liste des taux, par exemple hors de l\'Union européenne. Saisissez 0 pour ne pas facturer de TVA à ces clients.',
+        'in_force' => 'Taux en vigueur aujourd\'hui, par pays',
+        'corrections' => 'Corriger ou ajouter un taux',
+        'corrections_help' => 'Pour un même pays, le taux dont la date d\'effet est la plus récente s\'applique, dès le jour indiqué. Videz une ligne pour la retirer. Enregistrez pour obtenir de nouvelles lignes. Les factures déjà créées gardent leur taux.',
+        'field_of_line' => ':field, ligne :line',
+      ],
       'fields' => [
         'store_vat_enabled' => 'Activer la TVA',
         'customermustbeconfirmed' => 'Le client doit être confirmé pour commander',
