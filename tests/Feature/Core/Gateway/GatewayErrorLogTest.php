@@ -8,6 +8,7 @@ use App\Core\Gateway\StripeType;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use App\Services\Core\LocaleService;
 use App\Services\Store\GatewayService;
 use GuzzleHttp\Client as GuzzleClient;
@@ -56,12 +57,12 @@ class GatewayErrorLogTest extends TestCase
         });
     }
 
-    private function failStripe(string $code = 'card_declined'): void
+    private function failStripe(string $code = 'card_declined', array $accepted = []): void
     {
         $this->createGateway(StripeType::UUID);
         $this->setEnvValue('STRIPE_PRIVATE_KEY', 'sk_test_log');
         $this->setEnvValue('STRIPE_PUBLIC_KEY', 'pk_test_log');
-        ApiRequestor::setHttpClient(new FakeStripeHttpClient(['error' => ['type' => 'card_error', 'code' => $code, 'message' => self::MESSAGE]], [], 402));
+        ApiRequestor::setHttpClient(new FakeStripeHttpClient(['error' => ['type' => 'card_error', 'code' => $code, 'message' => self::MESSAGE]], $accepted, 402, array_fill_keys(array_keys($accepted), 200)));
     }
 
     private function failMollie(): void
@@ -107,8 +108,12 @@ class GatewayErrorLogTest extends TestCase
 
     public function test_a_stripe_payment_that_cannot_start(): void
     {
-        $this->failStripe();
-        $this->invoice->update(['tax' => 20]);
+        $this->failStripe(accepted: [
+            '/v1/customers/search' => ['object' => 'search_result', 'url' => '/v1/customers/search', 'has_more' => false, 'data' => []],
+            '/v1/customers' => ['id' => 'cus_log', 'object' => 'customer', 'metadata' => []],
+        ]);
+        InvoiceItem::factory()->create(['invoice_id' => $this->invoice->id, 'quantity' => 1, 'unit_price_ht' => 100, 'unit_price_ttc' => 120, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'vat_rate' => 20]);
+        $this->invoice->update(['tax' => 20, 'total' => 120]);
 
         $this->pay('stripe');
 
