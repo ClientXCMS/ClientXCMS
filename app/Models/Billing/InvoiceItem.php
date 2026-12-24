@@ -180,7 +180,8 @@ class InvoiceItem extends Model
 
     /**
      * Item data keys holding a third party credential (domain transfer EPP code): kept
-     * encrypted at rest and never serialised (API, exports).
+     * encrypted at rest and never serialised (API, exports). See isSecretDataKey() for the
+     * passwords and the keys declared by the extensions, which are not serialised either.
      */
     public const SECRET_DATA_KEYS = ['auth_code', 'auth_code_encrypted'];
 

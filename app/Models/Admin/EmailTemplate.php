@@ -21,6 +21,7 @@ namespace App\Models\Admin;
 
 use App\Contracts\Notifications\NotifiablePlaceholderInterface;
 use App\Contracts\Notifications\ProvidesMailData;
+use App\Models\Provisioning\Service;
 use App\Services\Mail\TemplateRenderer;
 use App\Theme\ThemeManager;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -60,6 +61,9 @@ class EmailTemplate extends Model
 {
     use HasFactory;
 
+    // Mail data entry holding the message that the history keeps instead of the one sent, credentials masked.
+    public const ARCHIVED_COPY = 'archived_copy';
+
     protected $fillable = [
         'name',
         'subject',
@@ -85,6 +89,17 @@ class EmailTemplate extends Model
             }
         }
         $data = self::prepareData($context, $locale);
+        $mail = self::buildMailMessage($template, $url, $data, $notifiable);
+        $masked = self::maskSecrets($data);
+        if ($masked !== $data) {
+            $mail->viewData[self::ARCHIVED_COPY] = self::buildMailMessage($template, $url, $masked, $notifiable);
+        }
+
+        return $mail;
+    }
+
+    private static function buildMailMessage(self $template, string $url, array $data, ?NotifiablePlaceholderInterface $notifiable): MailMessage
+    {
         $content = self::render($template->content, $data);
         $parts = explode(PHP_EOL, $content);
         $parts = collect($parts)->map(function ($part) {
@@ -193,6 +208,20 @@ class EmailTemplate extends Model
         }
 
         return app(TemplateRenderer::class)->render($content, $data);
+    }
+
+    // Booleans stay: a template uses them as conditions ("can_reset_password").
+    private static function maskSecrets(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_array($value)) {
+                $data[$key] = self::maskSecrets($value);
+            } elseif (! is_bool($value) && $value !== null && $value !== '' && Service::isSecretDataKey((string) $key)) {
+                $data[$key] = '••••••••';
+            }
+        }
+
+        return $data;
     }
 
     /**

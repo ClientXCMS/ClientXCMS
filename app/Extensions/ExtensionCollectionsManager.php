@@ -61,6 +61,8 @@ class ExtensionCollectionsManager
     /** @var Collection<class-string, array<string>> */
     public Collection $reservedMetadataKeys;
 
+    public Collection $secretDataKeys;
+
     public function __construct()
     {
         $this->productTypes = collect();
@@ -78,6 +80,7 @@ class ExtensionCollectionsManager
         $this->protectedRoutes = collect();
         $this->invoiceItems = collect();
         $this->reservedMetadataKeys = collect();
+        $this->secretDataKeys = collect();
     }
 
     public function addProductType(ProductTypeInterface $productType): void
@@ -202,5 +205,23 @@ class ExtensionCollectionsManager
     public function getReservedMetadataKeys(string $model): array
     {
         return $this->reservedMetadataKeys->get($model, []);
+    }
+
+    /**
+     * Declares keys that hold a credential in the data of a service or invoice item, or in the variables of a mail.
+     * They are left out of the API and of the admin pages, and masked in the archived copy of the mail (the customer
+     * still receives them). "password" and every key ending with "password" are covered without a
+     * declaration. The letter case of the keys does not matter.
+     *
+     * @param  array<string>  $keys
+     */
+    public function addSecretDataKeys(array $keys): void
+    {
+        $this->secretDataKeys = $this->secretDataKeys->merge(array_map(strtolower(...), $keys))->unique()->values();
+    }
+
+    public function getSecretDataKeys(): Collection
+    {
+        return $this->secretDataKeys;
     }
 }
