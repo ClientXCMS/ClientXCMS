@@ -30,6 +30,7 @@ use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Mollie\Api\Exceptions\ApiException;
 use Mollie\Laravel\Facades\Mollie;
 
 class MollieType extends AbstractGatewayType
@@ -210,9 +211,7 @@ class MollieType extends AbstractGatewayType
 
             return redirect($payment->getCheckoutUrl(), 303);
         } catch (\Exception $e) {
-            $this->logProviderError('addSource', $e);
-
-            return null;
+            throw $this->providerFailure('addSource', $e);
         }
     }
 
@@ -238,7 +237,7 @@ class MollieType extends AbstractGatewayType
                 Mollie::api()->mandates->revokeForId($mollieCustomerId, $sourceDTO->id);
             }
         } catch (\Exception $e) {
-            $this->logProviderError('removeSource', $e, ['customer_id' => $sourceDTO->customerId]);
+            throw $this->providerFailure('removeSource', $e);
         }
     }
 
@@ -248,14 +247,24 @@ class MollieType extends AbstractGatewayType
         if (! $mollieCustomerId) {
             return;
         }
+        $this->removeEach([$mollieCustomerId], fn (string $id) => $this->forgetReference($id, $customer->id));
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
         $this->initMollie();
-        // The stored id is editable metadata: only the Mollie customer created for this account is deleted.
-        $mollieCustomer = Mollie::api()->customers->get($mollieCustomerId);
-        if ((string) ($mollieCustomer->metadata->customer_id ?? '') !== (string) $customer->id) {
-            return;
+        try {
+            // The stored id is editable metadata: only the Mollie customer created for this account is deleted.
+            $mollieCustomer = Mollie::api()->customers->get($reference);
+            if ((string) ($mollieCustomer->metadata->customer_id ?? '') === (string) $customerId) {
+                // Mollie revokes the mandates of a deleted customer.
+                Mollie::api()->customers->delete($reference);
+            }
+        } catch (ApiException $e) {
+            if (! in_array($e->getCode(), [404, 410], true)) {
+                throw $e;
+            }
         }
-        // Mollie revokes the mandates of a deleted customer.
-        Mollie::api()->customers->delete($mollieCustomerId);
     }
 
     public function getSources(Customer $customer): array

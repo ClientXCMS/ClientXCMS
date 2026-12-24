@@ -25,6 +25,7 @@ use App\DTO\Admin\Dashboard\BestSellingProductsDTO;
 use App\DTO\Admin\Dashboard\IntelligentSearchDTO;
 use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\PaymentProviderRemoval;
 use App\Models\Helpdesk\SupportTicket;
 use App\Services\Core\ApiAccessService;
 use App\Services\Core\QueueHealthService;
@@ -164,6 +165,14 @@ class DashboardController
                     'task' => $failure->task_name,
                     'date' => $failure->executed_at->isoFormat('LLL'),
                     'message' => $failure->error_message,
+                ]);
+            }
+
+            $abandoned = PaymentProviderRemoval::whereNotNull('abandoned_at');
+            if ($count = $abandoned->count()) {
+                $heathcheck['red'][] = __('admin.dashboard.provider_removals_abandoned', [
+                    'count' => $count,
+                    'items' => $abandoned->oldest('id')->limit(10)->get()->map(fn (PaymentProviderRemoval $removal) => sprintf('#%d (%s, %s)', $removal->id, $removal->gateway, $removal->reference ?? __('admin.dashboard.provider_removals_account', ['id' => $removal->customer_id])))->join(', '),
                 ]);
             }
 

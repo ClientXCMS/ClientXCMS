@@ -30,6 +30,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Stancer\Config;
 use Stancer\Exceptions\Exception as StancerException;
+use Stancer\Exceptions\GoneException;
 use Stancer\Exceptions\NotFoundException;
 use Stancer\Payment;
 
@@ -102,17 +103,21 @@ class StancerType extends AbstractGatewayType
         if ($stancerId === null) {
             return;
         }
+        $this->removeEach([$stancerId], fn (string $id) => $this->forgetReference($id, $customer->id));
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
         $this->initStancer();
-        $stancerCustomer = new \Stancer\Customer($stancerId);
+        $stancerCustomer = new \Stancer\Customer($reference);
         try {
             // The stored id is editable metadata: only the Stancer customer created for this account is deleted.
-            if ($stancerCustomer->getExternalId() !== (string) $customer->id) {
-                return;
+            if ($stancerCustomer->getExternalId() === (string) $customerId) {
+                $stancerCustomer->delete();
             }
-        } catch (NotFoundException) {
+        } catch (NotFoundException|GoneException) {
             return;
         }
-        $stancerCustomer->delete();
     }
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)

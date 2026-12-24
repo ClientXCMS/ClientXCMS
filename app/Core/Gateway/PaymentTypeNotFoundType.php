@@ -62,6 +62,11 @@ class PaymentTypeNotFoundType extends AbstractGatewayType
         throw new WrongPaymentException('Payment type not found');
     }
 
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        throw new WrongPaymentException('Payment type not found');
+    }
+
     public function minimalAmount(): float
     {
         return 0;

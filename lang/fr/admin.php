@@ -111,6 +111,8 @@ return [
     'cron_never_executed' => 'Le planificateur de tâches ne semble jamais avoir été exécuté. Vérifiez la configuration de la tâche cron.',
     'cron_inactive_since' => 'Le planificateur de tâches ne répond plus depuis le :date. Vérifiez que la tâche cron s’exécute chaque minute.',
     'cron_task_failed' => 'La tâche planifiée « :task » a échoué le :date. Erreur : :message',
+    'provider_removals_abandoned' => 'Les données de comptes supprimés n’ont pas pu être retirées chez un prestataire de paiement (:count) : :items. Retirez-les depuis l’espace du prestataire, puis lancez « php artisan payments:retry-removals --done=numéro ».',
+    'provider_removals_account' => 'compte :id',
     'queue_worker_inactive' => 'Le worker de la file d’attente ne répond plus depuis plus de 5 minutes.',
     'queue_jobs_blocked' => ':count tâche(s) attendent leur exécution depuis plus de 15 minutes.',
     'queue_jobs_reserved' => ':count tâche(s) sont réservées par un worker depuis trop longtemps.',

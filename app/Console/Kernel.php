@@ -98,6 +98,10 @@ class Kernel extends ConsoleKernel
             ->daily()->at('00:00')
             ->name('clientxcms:telemetry')
             ->sendOutputTo(storage_path('logs/telemetry.log'))->sentryMonitor();
+        $schedule->command('payments:retry-removals')
+            ->hourly()->withoutOverlapping()
+            ->name('payments:retry-removals')
+            ->sendOutputTo(storage_path('logs/payments-retry-removals.log'));
         $schedule->command('einvoicing:process')
             ->hourly()->withoutOverlapping()->name('einvoicing:process');
         $schedule->command('einvoicing:reconcile')

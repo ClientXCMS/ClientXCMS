@@ -50,6 +50,7 @@ namespace Tests\Feature\Security {
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Models\Billing\PaymentProviderRemoval;
     use App\Services\Account\AccountDeletionService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Log\Events\MessageLogged;
@@ -220,7 +221,7 @@ namespace Tests\Feature\Security {
                 : [$removalStatus, ['name' => 'INTERNAL_SERVER_ERROR', 'message' => 'Token of payer@example.com could not be removed']];
             $errors = new \ArrayObject;
             Event::listen(MessageLogged::class, function (MessageLogged $log) use ($errors) {
-                if ($log->level === 'error') {
+                if (in_array($log->level, ['error', 'warning'], true)) {
                     $errors[] = $log;
                 }
             });
@@ -244,6 +245,18 @@ namespace Tests\Feature\Security {
             $this->assertCount(1, $errors);
             $this->assertStringNotContainsString('payer@example.com', $errors[0]->message.json_encode($errors[0]->context));
             $this->assertIsInt($errors[0]->context['customer_id'] ?? null);
+        }
+
+        public function test_a_saved_paypal_account_left_at_paypal_is_removed_by_a_retry(): void
+        {
+            $this->deleteAccountWithSavedPayPal(500);
+            $this->assertSame('PAYER-1', PaymentProviderRemoval::sole()->reference);
+            PayPalApiStub::$routes['DELETE /v3/vault/payment-tokens/TOKEN-1'] = [404, ['name' => 'RESOURCE_NOT_FOUND']];
+
+            $this->travel(1)->hours();
+            $this->artisan('payments:retry-removals')->assertSuccessful();
+
+            $this->assertSame(0, PaymentProviderRemoval::count());
         }
 
         public function test_a_paypal_failure_is_logged_with_its_class_and_code_only(): void

@@ -122,7 +122,13 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
         if (! $gateway) {
             return back()->with('error', __('client.payment-methods.errors.not_found'));
         }
-        $gateway->paymentType()->removeSource($source);
+        try {
+            $gateway->paymentType()->removeSource($source);
+        } catch (\Exception $e) {
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
+        }
         try {
             Cache::delete('payment_methods_'.$customer->id);
         } catch (InvalidArgumentException $e) {

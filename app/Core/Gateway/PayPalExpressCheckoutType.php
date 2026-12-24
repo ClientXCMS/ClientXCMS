@@ -263,12 +263,32 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
     public function removeSource(PaymentMethodSourceDTO $sourceDTO)
     {
-        $req = new HttpRequest('/v3/vault/payment-tokens/'.$sourceDTO->id, 'DELETE');
         try {
-            $this->executeClient($req, 'removeSource');
-        } catch (\Exception $e) {
-            $this->logProviderError('removeSource', $e, ['customer_id' => $sourceDTO->customerId]);
+            $this->executeClient(new HttpRequest('/v3/vault/payment-tokens/'.$sourceDTO->id, 'DELETE'), 'removeSource');
+        } catch (WrongPaymentException $e) {
+            if ($e->getCode() !== 404) {
+                throw $e;
+            }
         }
+    }
+
+    public function forgetCustomer(Customer $customer): void
+    {
+        $this->removeEach([$customer->getMetadata('paypal_customer_id')], fn (string $id) => $this->forgetReference($id, $customer->id));
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        foreach ($this->savedTokens($reference, 'forgetCustomer') as $token) {
+            $this->removeSource(new PaymentMethodSourceDTO($token->id, 'PayPal', '****', '-', '-', $customerId, self::UUID));
+        }
+    }
+
+    private function savedTokens(string $paypalCustomerId, string $operation): array
+    {
+        $response = $this->executeClient(new HttpRequest('/v3/vault/payment-tokens?customer_id='.rawurlencode($paypalCustomerId), 'GET'), $operation);
+
+        return $response->result->payment_tokens ?? [];
     }
 
     public function addSource(Request $request)
@@ -391,14 +411,13 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         if (! $customer_id) {
             return [];
         }
-        $req = new HttpRequest('/v3/vault/payment-tokens?customer_id='.$customer_id, 'GET');
         try {
-            $resp = $this->executeClient($req, 'getSources');
+            $tokens = $this->savedTokens($customer_id, 'getSources');
         } catch (\Exception $e) {
             return [];
         }
 
-        return collect($resp->result->payment_tokens ?? [])->map(function ($token) use ($customer) {
+        return collect($tokens)->map(function ($token) use ($customer) {
             return new PaymentMethodSourceDTO(
                 $token->id,
                 'PayPal',

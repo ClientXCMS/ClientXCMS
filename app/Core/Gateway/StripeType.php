@@ -24,6 +24,7 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
+use App\Exceptions\PaymentProviderRemovalException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
@@ -305,9 +306,7 @@ class StripeType extends AbstractGatewayType
             $user = $request->user('web');
             $customer = $this->getCustomerStripe($user);
         } catch (WrongPaymentException|ApiErrorException $e) {
-            $this->logProviderError('addSource', $e);
-
-            return null;
+            throw $this->providerFailure('addSource', $e);
         }
         try {
             $paymentMethod = $this->stripe->paymentMethods->create([
@@ -319,12 +318,6 @@ class StripeType extends AbstractGatewayType
                     'user_id' => $request->user()->id,
                 ],
             ]);
-        } catch (ApiErrorException $e) {
-            $this->logProviderError('addSource', $e);
-
-            return null;
-        }
-        try {
             $this->stripe->paymentMethods->attach($paymentMethod->id, ['customer' => $customer->id]);
         } catch (ApiErrorException $e) {
             throw $this->providerFailure('addSource', $e);
@@ -342,7 +335,7 @@ class StripeType extends AbstractGatewayType
             $this->initStripe();
             $this->stripe->paymentMethods->detach($sourceDTO->id);
         } catch (\Exception $e) {
-            $this->logProviderError('removeSource', $e);
+            throw $this->providerFailure('removeSource', $e);
         }
     }
 
@@ -353,25 +346,31 @@ class StripeType extends AbstractGatewayType
         } catch (WrongPaymentException) {
             return;
         }
-        $owned = $this->ownedStripeCustomers($customer)->pluck('id');
-        // Deleting the Stripe customer also removes its saved cards and the contact details sent with it.
-        foreach ($owned as $id) {
-            $this->stripe->customers->delete($id);
-        }
         $remembered = $customer->getMetadata('stripe_customer_id');
-        if ($remembered === null || $owned->contains($remembered)) {
-            return;
-        }
         try {
-            $found = $this->stripe->customers->retrieve($remembered);
-        } catch (InvalidRequestException $e) {
-            if ($e->getHttpStatus() === 404) {
-                return;
-            }
-            throw $e;
+            $owned = $this->ownedStripeCustomers($customer)->pluck('id')->all();
+        } catch (ApiErrorException $e) {
+            throw new PaymentProviderRemovalException(array_filter([$remembered]), self::errorSummary($e));
         }
-        if (($found->metadata->id ?? null) === (string) $customer->id) {
-            $this->stripe->customers->delete($remembered);
+        // Deleting the Stripe customer also removes its saved cards and the contact details sent with it.
+        $this->removeEach([...$owned, $remembered], function (string $id) use ($owned, $customer) {
+            in_array($id, $owned, true) ? $this->stripe->customers->delete($id) : $this->forgetReference($id, $customer->id);
+        });
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        $this->initStripe();
+        try {
+            $found = $this->stripe->customers->retrieve($reference);
+            // A customer already deleted is returned without its metadata.
+            if (($found->metadata->id ?? null) === (string) $customerId) {
+                $this->stripe->customers->delete($reference);
+            }
+        } catch (InvalidRequestException $e) {
+            if ($e->getHttpStatus() !== 404) {
+                throw $e;
+            }
         }
     }
 

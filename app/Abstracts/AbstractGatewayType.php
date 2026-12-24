@@ -22,6 +22,7 @@ namespace App\Abstracts;
 use App\Contracts\Store\GatewayTypeInterface;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
+use App\Exceptions\PaymentProviderRemovalException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
@@ -131,8 +132,31 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
     // Called before an account is deleted: whatever the provider keeps for this customer goes with it.
     public function forgetCustomer(Customer $customer): void
     {
-        foreach ($this->getSources($customer) as $source) {
-            $this->removeSource($source);
+        $sources = collect($this->getSources($customer))->keyBy('id');
+        $this->removeEach($sources->keys()->all(), fn (string $id) => $this->removeSource($sources[$id]));
+    }
+
+    // Removes one reference left by forgetCustomer(), once the account is gone: already removed is not a failure, any other outcome is thrown.
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        $this->removeSource(new PaymentMethodSourceDTO($reference, '', '', '', '', $customerId, $this->uuid));
+    }
+
+    // One refusal does not stop the others: what is left is reported at the end.
+    protected function removeEach(array $references, \Closure $remove): void
+    {
+        $left = [];
+        $error = '';
+        foreach (array_unique(array_filter($references)) as $reference) {
+            try {
+                $remove((string) $reference);
+            } catch (\Throwable $e) {
+                $left[] = (string) $reference;
+                $error = self::errorSummary($e);
+            }
+        }
+        if ($left !== []) {
+            throw new PaymentProviderRemovalException($left, $error);
         }
     }
 
@@ -159,17 +183,20 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
     // A provider message can echo the payer details: only the class and the code of its errors leave the gateway.
     protected function providerFailure(string $operation, \Throwable $e): WrongPaymentException
     {
-        $code = $this->providerErrorCode($e);
+        return new WrongPaymentException(sprintf('%s %s failed: %s', $this->uuid, $operation, self::errorSummary($e)), (int) self::providerErrorCode($e));
+    }
 
-        return new WrongPaymentException(sprintf('%s %s failed: %s (%s)', $this->uuid, $operation, class_basename($e), $code), (int) $code);
+    public static function errorSummary(\Throwable $e): string
+    {
+        return $e instanceof PaymentProviderRemovalException ? $e->error : sprintf('%s (%s)', class_basename($e), self::providerErrorCode($e));
     }
 
     protected function logProviderError(string $operation, \Throwable $e, array $context = []): void
     {
-        logger()->error('Payment provider error.', ['gateway' => $this->uuid, 'operation' => $operation, 'error' => $e::class, 'code' => $this->providerErrorCode($e)] + $context);
+        logger()->error('Payment provider error.', ['gateway' => $this->uuid, 'operation' => $operation, 'error' => $e::class, 'code' => self::providerErrorCode($e)] + $context);
     }
 
-    private function providerErrorCode(\Throwable $e): int|string
+    private static function providerErrorCode(\Throwable $e): int|string
     {
         return match (true) {
             $e instanceof ApiErrorException => $e->getStripeCode() ?? $e->getHttpStatus() ?? 0,
