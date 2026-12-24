@@ -21,6 +21,7 @@
 @section('title',  __($translatePrefix . '.show.title', ['name' => $item->name]))
 @section('scripts')
     <script src="{{ Vite::asset('resources/global/js/flatpickr.js') }}" type="module"></script>
+    <script src="{{ Vite::asset('resources/global/js/admin/pricing.js') }}" type="module"></script>
 @endsection
     @section('content')
     <div class="container mx-auto">
@@ -72,4 +73,5 @@
                         </div>
                     </form>
     </div>
+    @include('admin/shared/pricing/collapse')
 @endsection
