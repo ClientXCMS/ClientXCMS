@@ -68,6 +68,15 @@ class KeyExpirationTest extends TestCase
             ->assertSeeInOrder([__('global.expiration'), 'Without end', __('global.never'), 'Later', '04/03/27 05:06', 'Ended', __('admin.api_keys.expired', ['date' => '02/01/27 03:04'])]);
     }
 
+    public function test_the_page_shows_the_last_use_of_each_key(): void
+    {
+        $this->admin->createToken('Used')->accessToken->forceFill(['last_used_at' => '2027-01-08 09:10:00'])->save();
+        $this->admin->createToken('Unused', ['*'], Carbon::parse('2027-03-04 05:06:00'));
+
+        $this->asAdmin()->get(route('admin.api-keys.index'))->assertOk()
+            ->assertSeeInOrder([__('admin.api_keys.last_used'), 'Used', '08/01/27 09:10', 'Unused', __('global.never'), '04/03/27 05:06']);
+    }
+
     public function test_a_renewed_key_keeps_its_end_or_the_duration_of_an_ended_one(): void
     {
         $live = $this->admin->createToken('Live', ['customers:index'], now()->addDays(10))->accessToken;

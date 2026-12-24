@@ -174,12 +174,12 @@
                                         </td>
                                         <td class="h-px w-px whitespace-nowrap">
                                              <span class="block px-6 py-2">
-                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->last_used != null ? $item->last_used->format('d/m/y') : 'None' }}</span>
+                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->last_used_at?->format('d/m/y H:i') ?? __('global.never') }}</span>
                     </span>
                                         </td>
                                         <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->created_at != null ? $item->created_at->format('d/m/y') : 'None' }}</span>
+                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->created_at?->format('d/m/y') }}</span>
                     </span>
                                         </td>
                                         <td class="h-px w-px whitespace-nowrap">
