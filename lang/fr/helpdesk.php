@@ -70,6 +70,7 @@ return [
     'staff' => 'Personnel',
     'ticket_closed_reply' => 'Impossible de répondre à un ticket fermé.',
     'ticket_created' => 'Votre ticket a été créé.',
+    'ticket_reply_too_soon' => 'Vous venez d\'envoyer un message. Patientez quelques secondes avant d\'en envoyer un autre.',
     'ticket_message_cannot_edit' => 'Ce message ne peut pas être modifié.',
   ],
   'admin' => [

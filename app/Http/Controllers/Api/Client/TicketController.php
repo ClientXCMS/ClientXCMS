@@ -27,7 +27,7 @@ use App\Models\Helpdesk\SupportDepartment;
 use App\Models\Helpdesk\SupportTicket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * @OA\Tag(
@@ -271,7 +271,9 @@ class TicketController extends Controller
             return response()->json(['error' => __('helpdesk.support.ticket_closed_reply')], 400);
         }
 
-        $ticket->addMessage($request->content, $request->user()->id);
+        if (! $ticket->addMessage($request->content, $request->user()->id)) {
+            return response()->json(['error' => __('helpdesk.support.ticket_reply_too_soon')], 429, ['Retry-After' => SupportTicket::REPLY_DELAY]);
+        }
 
         if ($request->hasFile('attachments')) {
             foreach ($request->file('attachments', []) as $attachment) {
@@ -405,7 +407,7 @@ class TicketController extends Controller
      *     )
      * )
      */
-    public function downloadAttachment(Request $request, SupportTicket $ticket, $attachment): Response
+    public function downloadAttachment(Request $request, SupportTicket $ticket, $attachment): BinaryFileResponse
     {
         if ($ticket->customer_id !== $request->user()->id) {
             abort(404);

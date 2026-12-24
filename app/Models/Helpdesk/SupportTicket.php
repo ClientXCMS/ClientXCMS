@@ -162,6 +162,8 @@ class SupportTicket extends Model implements ProvidesMailData
 
     const STATUS_ANSWERED = 'answered';
 
+    const REPLY_DELAY = 10;
+
     const FILTERS = [
         'all' => 'all',
         self::STATUS_OPEN => 'open',
@@ -322,19 +324,12 @@ class SupportTicket extends Model implements ProvidesMailData
         $this->customer->notify(new NotifyCustomerEmail($this, $message instanceof SupportMessage ? $message->message : $message));
     }
 
+    /** Returns null, and keeps nothing, when the same author has just sent a message. */
     public function addMessage(string $content, ?int $customerId = null, ?int $staffId = null)
     {
-        $isSpam = false;
-        $lastMessage = $this->messages()->latest()->first();
-        if ($lastMessage != null) {
-            /** @var Carbon $createdAt */
-            $createdAt = $lastMessage->created_at;
-            if ($createdAt->diffInSeconds() < 10 && ! app()->runningUnitTests()) {
-                $isSpam = true;
-            }
-        }
-        if ($isSpam) {
-            return;
+        $lastMessage = $this->messages()->where('customer_id', $customerId)->where('admin_id', $staffId)->latest()->first();
+        if ($lastMessage !== null && $lastMessage->created_at->diffInSeconds() < self::REPLY_DELAY && ! app()->runningUnitTests()) {
+            return null;
         }
         $message = new SupportMessage;
         $message->fill([

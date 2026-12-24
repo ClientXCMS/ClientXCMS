@@ -181,7 +181,9 @@ class SupportController extends Controller
         if ($ticket->isClosed()) {
             return back()->with('error', __('helpdesk.support.ticket_closed_reply'));
         }
-        $ticket->addMessage($request->get('content'), auth()->id());
+        if (! $ticket->addMessage($request->get('content'), auth()->id())) {
+            return back()->withInput()->with('error', __('helpdesk.support.ticket_reply_too_soon'));
+        }
         foreach ($request->file('attachments', []) as $attachment) {
             $ticket->addAttachment($attachment, auth('web')->id());
         }

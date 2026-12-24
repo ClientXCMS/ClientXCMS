@@ -193,6 +193,9 @@ class TicketController extends AbstractApiController
         ]);
         $ticket = SupportTicket::create($validated);
         $ticket->addMessage($validated['content'], null, current_staff()?->id);
+        foreach ($request->file('attachments', []) as $attachment) {
+            $ticket->addAttachment($attachment, null, current_staff()?->id);
+        }
 
         return response()->json($this->withRelations($request, $ticket), 201);
     }
@@ -347,7 +350,9 @@ class TicketController extends AbstractApiController
      */
     public function reply(ReplyTicketRequest $request, SupportTicket $ticket)
     {
-        $ticket->addMessage($request->get('content'), null, current_staff()?->id);
+        if (! $ticket->addMessage($request->get('content'), null, current_staff()?->id)) {
+            return response()->json(['message' => __('helpdesk.support.ticket_reply_too_soon')], 429, ['Retry-After' => SupportTicket::REPLY_DELAY]);
+        }
 
         foreach ($request->file('attachments', []) as $attachment) {
             $ticket->addAttachment($attachment, $ticket->customer_id, current_staff()?->id);
