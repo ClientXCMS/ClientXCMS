@@ -9,7 +9,7 @@ class RecordingProductType extends NoneProductType
 {
     protected string $uuid = RecordingServerType::UUID;
 
-    public function __construct(private RecordingServerType $driver) {}
+    public function __construct(private ServerTypeInterface $driver) {}
 
     public function server(): ?ServerTypeInterface
     {

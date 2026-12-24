@@ -74,8 +74,9 @@ trait ServerTypeTrait
                 }
             }
         } catch (ExternalApiException|ProductConfigNotFoundException|\Exception $e) {
-            $this->delivery_errors = $e->getMessage();
-            $result = new ServiceStateChangeDTO($this, false, $e->getMessage());
+            $message = $e->getMessage();
+            $this->delivery_errors = $message;
+            $result = new ServiceStateChangeDTO($this, false, $message);
             event(new ServiceDeliveryFailed($this, $result));
         }
         $this->save();
