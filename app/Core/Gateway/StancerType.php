@@ -72,8 +72,10 @@ class StancerType extends AbstractGatewayType
         if ($stancerId !== null) {
             try {
                 $stancerCustomer = new \Stancer\Customer($stancerId);
-
-                return $stancerCustomer;
+                // The stored id is editable metadata: only the Stancer customer created for this account is used.
+                if ($stancerCustomer->getExternalId() === (string) $customer->id) {
+                    return $stancerCustomer;
+                }
             } catch (\Stancer\Exceptions\NotFoundException $e) {
 
             }

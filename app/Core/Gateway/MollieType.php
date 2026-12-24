@@ -30,6 +30,7 @@ use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Mollie\Api\Exceptions\ApiException;
 use Mollie\Laravel\Facades\Mollie;
 
 class MollieType extends AbstractGatewayType
@@ -43,6 +44,9 @@ class MollieType extends AbstractGatewayType
     protected string $image = 'mollie-icon.png';
 
     protected string $icon = 'bi bi-credit-card';
+
+    /** @var array<string, string> account id written in each Mollie customer read during the request */
+    private array $mollieOwners = [];
 
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
@@ -178,7 +182,7 @@ class MollieType extends AbstractGatewayType
 
         try {
             // Get or create Mollie customer
-            $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+            $mollieCustomerId = $this->ownedMollieCustomerId($customer);
 
             if (! $mollieCustomerId) {
                 $mollieCustomer = Mollie::api()->customers->create([
@@ -227,7 +231,8 @@ class MollieType extends AbstractGatewayType
         $this->initMollie();
 
         try {
-            $mollieCustomerId = Customer::find($sourceDTO->customerId)?->getMetadata('mollie_customer_id');
+            $customer = Customer::find($sourceDTO->customerId);
+            $mollieCustomerId = $customer ? $this->ownedMollieCustomerId($customer) : null;
 
             if ($mollieCustomerId) {
                 Mollie::api()->mandates->revokeForId($mollieCustomerId, $sourceDTO->id);
@@ -237,16 +242,34 @@ class MollieType extends AbstractGatewayType
         }
     }
 
-    public function forgetCustomer(Customer $customer): void
+    // The stored id is editable metadata: only the Mollie customer created for this account is used.
+    private function ownedMollieCustomerId(Customer $customer): ?string
     {
         $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
         if (! $mollieCustomerId) {
+            return null;
+        }
+        try {
+            $this->mollieOwners[$mollieCustomerId] ??= (string) (Mollie::api()->customers->get($mollieCustomerId)->metadata->customer_id ?? '');
+        } catch (ApiException $e) {
+            // Deleted at Mollie, or created with another key.
+            if (in_array($e->getCode(), [404, 410], true)) {
+                return null;
+            }
+            throw $e;
+        }
+
+        return $this->mollieOwners[$mollieCustomerId] === (string) $customer->id ? $mollieCustomerId : null;
+    }
+
+    public function forgetCustomer(Customer $customer): void
+    {
+        if (! $customer->getMetadata('mollie_customer_id')) {
             return;
         }
         $this->initMollie();
-        // The stored id is editable metadata: only the Mollie customer created for this account is deleted.
-        $mollieCustomer = Mollie::api()->customers->get($mollieCustomerId);
-        if ((string) ($mollieCustomer->metadata->customer_id ?? '') !== (string) $customer->id) {
+        $mollieCustomerId = $this->ownedMollieCustomerId($customer);
+        if (! $mollieCustomerId) {
             return;
         }
         // Mollie revokes the mandates of a deleted customer.
@@ -257,12 +280,11 @@ class MollieType extends AbstractGatewayType
     {
         $this->initMollie();
 
-        $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
-        if (! $mollieCustomerId) {
-            return [];
-        }
-
         try {
+            $mollieCustomerId = $this->ownedMollieCustomerId($customer);
+            if (! $mollieCustomerId) {
+                return [];
+            }
             $mandates = Mollie::api()->mandates->listForId($mollieCustomerId);
         } catch (\Exception $e) {
             logger()->error('Mollie get sources error: '.$e->getMessage());
@@ -294,12 +316,11 @@ class MollieType extends AbstractGatewayType
     {
         $this->initMollie();
 
-        $mollieCustomerId = $invoice->customer->getMetadata('mollie_customer_id');
-        if (! $mollieCustomerId) {
-            return new GatewayPayInvoiceResultDTO(false, 'Customer has no Mollie ID', $invoice, $sourceDTO);
-        }
-
         try {
+            $mollieCustomerId = $this->ownedMollieCustomerId($invoice->customer);
+            if (! $mollieCustomerId) {
+                return new GatewayPayInvoiceResultDTO(false, 'Customer has no Mollie ID', $invoice, $sourceDTO);
+            }
             $payment = Mollie::api()->payments->create([
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),

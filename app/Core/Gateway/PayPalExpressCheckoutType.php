@@ -28,6 +28,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Metadata;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use PayPalCheckoutSdk\Core\ProductionEnvironment;
@@ -399,11 +400,11 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
     public function getSources(Customer $customer): array
     {
-        $customer_id = $customer->getMetadata('paypal_customer_id');
-        if (! $customer_id) {
+        $customer_id = (string) $customer->getMetadata('paypal_customer_id');
+        if ($customer_id === '' || ! $this->ownsPayPalCustomer($customer, $customer_id)) {
             return [];
         }
-        $req = new HttpRequest('/v3/vault/payment-tokens?customer_id='.$customer_id, 'GET');
+        $req = new HttpRequest('/v3/vault/payment-tokens?customer_id='.rawurlencode($customer_id), 'GET');
         try {
             $resp = $this->executeClient($req);
         } catch (\Exception $e) {
@@ -422,6 +423,17 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 $token->payment_source->paypal->email_address
             );
         })->toArray();
+    }
+
+    // The stored id is editable metadata: the one sent to PayPal names its account, any other must belong to a single account.
+    private function ownsPayPalCustomer(Customer $customer, string $paypalCustomerId): bool
+    {
+        if (stripos($paypalCustomerId, 'CLIENTXCMS-') !== false) {
+            return $paypalCustomerId === 'CLIENTXCMS-'.$customer->id;
+        }
+
+        return ! Metadata::where('model_type', Customer::class)->where('model_id', '!=', $customer->id)
+            ->where('key', 'paypal_customer_id')->where('value', $paypalCustomerId)->exists();
     }
 
     private function executeClient(HttpRequest $request)

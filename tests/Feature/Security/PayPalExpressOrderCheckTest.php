@@ -224,6 +224,29 @@ namespace Tests\Feature\Security {
             $this->assertIsInt($errors[0]->context['customer_id'] ?? null);
         }
 
+        public function test_only_the_saved_paypal_accounts_of_the_customer_are_listed(): void
+        {
+            PayPalApiStub::$routes['GET /v3/vault/payment-tokens'] = [200, ['payment_tokens' => [
+                ['id' => 'TOKEN-1', 'payment_source' => ['paypal' => ['email_address' => 'payer@example.com']]],
+            ]]];
+            $owner = $this->createCustomerModel();
+            $other = $this->createCustomerModel();
+            $gateway = app(PayPalExpressCheckoutType::class);
+
+            // The id sent to PayPal, then one that PayPal chose.
+            foreach (['CLIENTXCMS-'.$owner->id => 1, 'PAYER-1' => 0] as $paypalCustomerId => $listedForOwner) {
+                $owner->attachMetadata('paypal_customer_id', $paypalCustomerId);
+                $this->assertCount(1, $gateway->getSources($owner));
+                $other->attachMetadata('paypal_customer_id', $paypalCustomerId);
+                $this->assertSame([], $gateway->getSources($other));
+                $this->assertCount($listedForOwner, $gateway->getSources($owner));
+            }
+            foreach ([' CLIENTXCMS-'.$owner->id, 'clientxcms-'.$owner->id] as $lookalike) {
+                $other->attachMetadata('paypal_customer_id', $lookalike);
+                $this->assertSame([], $gateway->getSources($other));
+            }
+        }
+
         private function pendingInvoice(): array
         {
             $customer = $this->createCustomerModel();

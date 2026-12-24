@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Account;
 
+use App\Core\Gateway\StancerType;
+use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Models\Account\Customer;
+use App\Models\Billing\Gateway;
 use App\Services\Account\AccountDeletionService;
 use App\Services\Core\PaymentTypeService;
 use GuzzleHttp\Client as GuzzleClient;
@@ -11,6 +14,7 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Mollie\Api\MollieApiClient;
@@ -345,6 +349,28 @@ class AccountDeletionPaymentProvidersTest extends TestCase
 
         $this->assertSame(['GET /v1/customers/cust_owner'], $this->stancerRequests());
         $this->assertNull(Customer::find($customer->id));
+    }
+
+    public function test_a_stancer_payment_is_made_for_the_customer_created_for_the_account(): void
+    {
+        $customer = Customer::factory()->create(['email' => 'payer@example.com']);
+        $invoice = $this->createInvoice(['external_id' => null], $customer);
+        $customer->attachMetadata('test_stancer_id', 'cust_owner');
+        $created = new Response(200, ['Content-Type' => 'application/json'], json_encode(['id' => 'cust_payer', 'external_id' => (string) $customer->id]));
+        $payment = fn () => new Response(200, ['Content-Type' => 'application/json'], json_encode(['id' => 'paym_1', 'return_url' => 'https://shop.example/return', 'currency' => 'eur', 'amount' => 10000]));
+        $this->fakeStancer([$this->stancerCustomer($customer->id + 1000), $created, $payment(), new Response(200, ['Content-Type' => 'application/json'], json_encode(['id' => 'cust_payer', 'external_id' => (string) $customer->id])), $payment()]);
+        $gateway = Gateway::where('uuid', 'stancer')->first();
+        $uris = new GatewayUriDTO($gateway, $invoice);
+        $uris->returnUri = 'https://shop.example/return';
+        $pay = fn () => app(StancerType::class)->createPayment($invoice->fresh(), $gateway, Request::create('/'), $uris);
+
+        $pay();
+        $this->assertSame('cust_payer', $customer->fresh()->getMetadata('test_stancer_id'));
+        $pay();
+
+        $this->assertSame([
+            'GET /v1/customers/cust_owner', 'POST /v1/customers', 'POST /v1/checkout', 'GET /v1/customers/cust_payer', 'POST /v1/checkout',
+        ], $this->stancerRequests());
     }
 
     public function test_stancer_is_left_alone_when_unused_or_not_configured(): void
