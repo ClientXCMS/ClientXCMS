@@ -47,6 +47,74 @@ class LongContentTest extends TestCase
         $this->assertStringNotContainsString('<script>', $html);
     }
 
+    #[DataProvider('longMessages')]
+    public function test_a_long_message_is_always_displayed_whole_at_a_bounded_cost(string $text): void
+    {
+        $message = new SupportMessage(['message' => $text.' The end']);
+        $before = memory_get_usage();
+        memory_reset_peak_usage();
+        $start = microtime(true);
+
+        $html = $message->formattedMessage();
+
+        $this->assertLessThan(20 * 1024 * 1024, memory_get_peak_usage() - $before);
+        $this->assertLessThan(1, microtime(true) - $start);
+        $this->assertSame(nl2br(e($message->message)), $html);
+    }
+
+    public static function longMessages(): array
+    {
+        return [
+            'quotes' => [str_repeat('>', 9900)],
+            'spaced quotes' => [str_repeat('> ', 4950)],
+            'bullets' => [str_repeat('+ ', 4950)],
+            'tabbed bullets' => [str_repeat("+\t", 4950)],
+            'numbers' => [str_repeat('12. ', 2475)],
+            'quoted bullets' => [str_repeat('> - ', 2475)],
+            'after a carriage return' => ["Hello\r".str_repeat('>', 9900)],
+            'stars' => ['Hello '.str_repeat('*', 9900)],
+            'more characters than a new message may hold' => [str_repeat('**a** ', 1700)],
+        ];
+    }
+
+    #[DataProvider('messagesWithBackticks')]
+    public function test_a_message_full_of_backticks_is_displayed_whole_at_a_bounded_cost(string $text): void
+    {
+        $start = microtime(true);
+
+        $html = (new SupportMessage(['message' => $text.' The end']))->formattedMessage();
+
+        $this->assertLessThan(1, microtime(true) - $start);
+        $this->assertSame(substr_count($text, '`'), substr_count($html, '`') + substr_count($html, '&#96;'));
+        $this->assertStringContainsString('The end', $html);
+    }
+
+    public static function messagesWithBackticks(): array
+    {
+        return [
+            'in a row' => ['Hello '.str_repeat('`', 9900)],
+            'before a wide gap' => ['Hello '.str_repeat('\``x', 1000).str_repeat(' ', 5900).'x'],
+        ];
+    }
+
+    #[DataProvider('formattedMessages')]
+    public function test_a_usual_message_keeps_its_formatting(string $text, string $expected): void
+    {
+        $this->assertStringContainsString($expected, (new SupportMessage(['message' => $text]))->formattedMessage());
+    }
+
+    public static function formattedMessages(): array
+    {
+        return [
+            'long conversation quoted' => [str_repeat('> ', 30).'**first**', '<strong>first</strong>'],
+            'inline code' => ['Run `` php `x`  artisan `` now', '<code>php &#96;x&#96;  artisan</code>'],
+            'inline code on two lines' => ["Run `php  \nartisan` now", '<code>php artisan</code>'],
+            'separators' => ["**title**\n\n".str_repeat('-', 200)."\n\n".str_repeat('*', 200), '<strong>title</strong>'],
+            'many quoted lines' => [str_repeat("> line\n", 500).'> **last**', '<strong>last</strong>'],
+            'as long as a new message may be' => [str_pad('**é**', 10001, 'a'), '<strong>é</strong>'],
+        ];
+    }
+
     public function test_an_ordinary_long_message_keeps_its_formatting(): void
     {
         $message = new SupportMessage(['message' => str_repeat("- **item**\n", 900)]);

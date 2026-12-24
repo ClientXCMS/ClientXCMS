@@ -21,6 +21,7 @@ namespace App\Models\Helpdesk;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
+use App\Services\Content\MessageMarkdown;
 use App\Services\Content\SafeHtml;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -99,7 +100,13 @@ class SupportMessage extends Model
         'edited_at',
     ];
 
+    /** The most characters a new message may hold. */
+    private const MAX_FORMATTED_LENGTH = 10_000;
+
     private const MAX_FORMATTED_BYTES = 100_000;
+
+    /** 50 quote or list markers in a row, or 500 emphasis ones: each may open one more level. */
+    private const DEEP_NESTING = '/(?:(?:>|(?:[-+*]|\d++\.)[ \t])[ \t]*+){50}|[*_~]{500}/';
 
     protected $casts = [
         'read_at' => 'datetime',
@@ -110,7 +117,11 @@ class SupportMessage extends Model
 
     public function formattedMessage()
     {
-        $parser = new \Parsedown;
+        if (! $this->canBeFormatted()) {
+            return $this->plainMessage();
+        }
+
+        $parser = new MessageMarkdown;
         $parser->setSafeMode(true);
 
         // Safe mode is the converter's own guard; the sanitizer is what this
@@ -118,10 +129,22 @@ class SupportMessage extends Model
         $html = nl2br($parser->parse($this->message));
         // Deeply nested quotes are costly to clean: past this size the text is shown whole, without formatting.
         if (strlen($html) > self::MAX_FORMATTED_BYTES) {
-            return nl2br(e($this->message));
+            return $this->plainMessage();
         }
 
         return app(SafeHtml::class)->sanitize($html);
+    }
+
+    private function canBeFormatted(): bool
+    {
+        // A failed match returns false, which is not 0: the text is then shown without formatting.
+        return mb_strlen((string) $this->message) <= self::MAX_FORMATTED_LENGTH
+            && preg_match(self::DEEP_NESTING, (string) $this->message) === 0;
+    }
+
+    private function plainMessage(): string
+    {
+        return nl2br(e($this->message));
     }
 
     public function containerClasses(string $view = 'customer')
