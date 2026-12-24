@@ -108,6 +108,7 @@ return [
     'subheading' => 'Bienvenue sur le tableau de bord de l\'administration',
     'monthly_usage' => 'Consommation cumulée du mois',
     'notification_error' => 'Une erreur est survenue dans les dernières 24 heures sur l\'envoi de mail. Erreur : :message',
+    'stripe_webhook_secret' => 'Le secret de webhook Stripe manque ou a gardé sa valeur d\'exemple. Les paiements Stripe ne sont pas confirmés automatiquement tant que celui de votre compte Stripe n\'est pas enregistré dans les réglages de la passerelle.',
     'cron_never_executed' => 'Le planificateur de tâches ne semble jamais avoir été exécuté. Vérifiez la configuration de la tâche cron.',
     'cron_inactive_since' => 'Le planificateur de tâches ne répond plus depuis le :date. Vérifiez que la tâche cron s’exécute chaque minute.',
     'cron_task_failed' => 'La tâche planifiée « :task » a échoué le :date. Erreur : :message',

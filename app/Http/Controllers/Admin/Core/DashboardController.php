@@ -21,9 +21,11 @@ namespace App\Http\Controllers\Admin\Core;
 
 use App\Core\Admin\Dashboard\AdminCardWidget;
 use App\Core\Admin\Dashboard\AdminCountWidget;
+use App\Core\Gateway\StripeType;
 use App\DTO\Admin\Dashboard\BestSellingProductsDTO;
 use App\DTO\Admin\Dashboard\IntelligentSearchDTO;
 use App\Models\Admin\Permission;
+use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\PaymentProviderRemoval;
 use App\Models\Helpdesk\SupportTicket;
@@ -146,6 +148,10 @@ class DashboardController
         }
         if ($apiWarning = $this->apiRequirementWarning()) {
             $heathcheck['yellow'][] = $apiWarning;
+        }
+        if (staff_has_permission(Permission::MANAGE_GATEWAYS) && ! StripeType::hasWebhookSecret()
+            && Gateway::where('uuid', StripeType::UUID)->where('status', 'active')->exists()) {
+            $heathcheck['yellow'][] = __('admin.dashboard.stripe_webhook_secret');
         }
         if ($tickets_assigned) {
             $heathcheck['blue'][] = __('admin.dashboard.assigned_tickets', ['tickets' => $tickets_assigned]);
