@@ -28,7 +28,7 @@ use Illuminate\Validation\Rule;
  *     schema="StoreServerRequest",
  *     title="Provisioning Server Store",
  *     description="Fields required to create a new provisioning server.",
- *     required={"name", "hostname", "address", "type"},
+ *     required={"name", "hostname", "address", "type", "username", "password"},
  *
  *     @OA\Property(property="name", type="string", example="Node-Paris-01"),
  *     @OA\Property(property="ip", type="string", example="192.168.0.10"),
@@ -66,13 +66,13 @@ class StoreServerRequest extends FormRequest
         })->merge(['none']);
 
         return array_merge_recursive([
-            'name' => ['string', 'max:255', Rule::unique('servers', 'name')->ignore($this->id)],
+            'name' => ['required', 'string', 'max:255', Rule::unique('servers', 'name')->ignore($this->id)],
             'ip' => ['string', 'max:255', Rule::unique('servers', 'ip')->ignore($this->id)],
             'port' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'numeric', 'min:1', 'max:65535'],
-            'username' => ['string'],
-            'password' => ['string'],
+            'username' => ['required', 'string'],
+            'password' => ['required', 'string'],
             'status' => ['string', Rule::in(['active', 'hidden', 'unreferenced'])],
-            'type' => ['string', Rule::in($types)],
+            'type' => ['required', 'string', Rule::in($types)],
             'hostname' => ['string', 'required'],
             'address' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'string'],
             'maxaccounts' => ['numeric', 'min:0', 'nullable'],

@@ -68,7 +68,10 @@ class BasketController extends \App\Http\Controllers\Controller
                 return redirect()->route('front.store.basket.show')->with('success', __('coupon.coupon_applied'));
             }
         }
-        $this->checkPrerequisites(false, $basket, 'front.store.basket.show');
+        $warning = $this->basketWarning($basket) ?? $this->accountWarning();
+        if ($warning !== null && ! session()->has('warning')) {
+            session()->now('warning', $warning);
+        }
 
         return view('front.store.basket.show', [
             'basket' => $basket,
@@ -229,7 +232,10 @@ class BasketController extends \App\Http\Controllers\Controller
     public function showCheckout()
     {
         $basket = Basket::getBasket();
-        $this->checkPrerequisites(false, $basket, 'front.store.basket.show');
+        // The page itself lets a visitor sign in and says when an address is still to confirm.
+        if (($warning = $this->basketWarning($basket)) !== null) {
+            return redirect()->route('front.store.basket.show')->with('warning', $warning);
+        }
 
         if (app('extension')->extensionIsEnabled('socialauth')) {
             $providers = \App\Addons\SocialAuth\Models\ProviderEntity::where('enabled', true)->get();
@@ -248,9 +254,11 @@ class BasketController extends \App\Http\Controllers\Controller
     public function processCheckout(ProcessCheckoutRequest $request, FiscalProfileService $fiscalProfiles)
     {
         $basket = Basket::getBasket();
-        $prerequisite = $this->checkPrerequisites(false, $basket, 'front.store.basket.checkout');
-        if ($prerequisite !== true) {
-            return $prerequisite;
+        if (($warning = $this->basketWarning($basket)) !== null) {
+            return redirect()->route('front.store.basket.show')->with('warning', $warning);
+        }
+        if (($warning = $this->accountWarning()) !== null) {
+            return redirect()->route('front.store.basket.checkout')->with('warning', $warning);
         }
 
         $fiscalProfiles->update(auth('web')->user(), $request->all());
@@ -343,44 +351,24 @@ class BasketController extends \App\Http\Controllers\Controller
         return $redirectTo;
     }
 
-    private function checkPrerequisites(bool $flash, Basket $basket, string $route)
+    private function basketWarning(Basket $basket): ?string
     {
-        if (! $basket->checkValid()) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.invalidproduct'));
-            }
+        return match (true) {
+            ! $basket->checkValid() => __('store.checkout.invalidproduct'),
+            ! $basket->checkCurrency() => __('store.checkout.invalidcurrency'),
+            $basket->rows->isEmpty() => __('store.basket.empty'),
+            default => null,
+        };
+    }
 
-            return redirect()->route($route)->with('warning', __('store.checkout.invalidproduct'));
-        }
-        if (! $basket->checkCurrency()) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.invalidcurrency'));
-            }
+    private function accountWarning(): ?string
+    {
+        $customer = auth('web')->user();
 
-            return redirect()->route($route)->with('warning', __('store.checkout.invalidcurrency'));
-        }
-        if (auth('web')->guest()) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.mustbelogged'));
-            }
-
-            return redirect()->route($route)->with('warning', __('store.checkout.mustbelogged'));
-        }
-        if (auth('web')->user() && auth('web')->user()->hasVerifiedEmail() !== true && setting('checkout.customermustbeconfirmed', false) === true) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.mustbeconfirmed'));
-            }
-
-            return redirect()->route($route)->with('warning', __('store.checkout.mustbeconfirmed'));
-        }
-        if ($basket->rows->count() == 0) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.empty'));
-            }
-
-            return redirect()->route($route)->with('warning', __('store.basket.empty'));
-        }
-
-        return true;
+        return match (true) {
+            $customer === null => __('store.checkout.mustbelogged'),
+            ! $customer->hasVerifiedEmail() && setting('checkout.customermustbeconfirmed', false) === true => __('store.checkout.mustbeconfirmed'),
+            default => null,
+        };
     }
 }
