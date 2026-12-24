@@ -69,7 +69,8 @@
             if (targetTabPane) {
                 const tabBtn = document.querySelector(`[data-hs-tab="${targetTabPane}"]`);
                 if (tabBtn) {
-                    tabBtn.click();
+                    // Preline starts its tabs on load: an earlier click is lost.
+                    window.addEventListener('load', () => tabBtn.click());
                 }
             }
 

@@ -5,11 +5,11 @@
         @foreach ($apiAccesses as $access)
             @php($accessName = $access->name === 'client-api' ? __('client.profile.api_accesses.connection') : $access->name)
             <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
-                <div class="min-w-0 flex-1">
+                <div class="min-w-48 flex-1">
                     <p class="break-words text-sm font-medium text-gray-900 dark:text-gray-100">{{ $accessName }}</p>
                     <dl class="mt-0.5 flex flex-wrap gap-x-4 text-xs text-gray-600 dark:text-gray-400">
                         @foreach (['created' => $access->created_at, 'last_used' => $access->last_used_at, 'expires' => $access->expires_at] as $label => $date)
-                            <div class="flex gap-1">
+                            <div class="flex flex-wrap gap-x-1">
                                 <dt>{{ __('client.profile.api_accesses.'.$label) }}</dt>
                                 <dd>{{ $date?->format('d/m/Y H:i') ?? __('global.never') }}</dd>
                             </div>
