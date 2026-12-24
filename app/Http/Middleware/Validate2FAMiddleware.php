@@ -57,14 +57,20 @@ class Validate2FAMiddleware
                     if ($uri !== admin_prefix('2fa') && $uri !== admin_prefix('2fa/verify') && $uri !== admin_prefix('2fa/email')) {
                         return redirect()->route('admin.auth.2fa');
                     }
-                } elseif ($request->is('api/*') || ! $request->isMethodSafe()) {
-                    // Security: module actions and the API trust the staff guard, so refuse writes and API calls.
+                } elseif ($request->is('api/*') || ! $request->isMethodSafe() || $this->isStaffRoute($request)) {
+                    // Security: module actions and the API trust the staff guard, so refuse writes, API calls and staff pages.
                     return $this->pendingResponse($request, 'admin.auth.2fa');
                 }
             }
         }
 
         return $next($request);
+    }
+
+    // Staff routes outside the admin prefix. licensing.return is a GET that changes the license and has no "admin" middleware, since the installer uses it too.
+    private function isStaffRoute(Request $request): bool
+    {
+        return $request->routeIs('licensing.return') || in_array('admin', $request->route()?->gatherMiddleware() ?? [], true);
     }
 
     // Security: each marker waives the code for the account it names only ("log in as customer", sign-in link of the console).
