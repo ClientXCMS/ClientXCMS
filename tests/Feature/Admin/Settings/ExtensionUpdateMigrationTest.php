@@ -2,54 +2,21 @@
 
 namespace Tests\Feature\Admin\Settings;
 
-use App\Extensions\ExtensionManager;
 use App\Models\ActionLog;
 use App\Models\Admin\Permission;
-use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Tests\Fixtures\UpdatedExtensionManager;
 use Tests\Fixtures\UpdatedExtensionSeeder;
+use Tests\Support\InstallsTestExtensions;
 use Tests\TestCase;
 
 class ExtensionUpdateMigrationTest extends TestCase
 {
+    use InstallsTestExtensions;
     use RefreshDatabase;
-
-    private const DETAIL = 'SQLSTATE failure in /srv/app/migrations';
-
-    private UpdatedExtensionManager $extensions;
-
-    /** @var string[] */
-    private array $directories = [];
-
-    protected function setUp(): void
-    {
-        parent::setUp();
-        Http::fake();
-        config()->set('app.debug', false);
-        $this->extensions = new UpdatedExtensionManager;
-        $this->app->instance('extension', $this->extensions);
-        UpdatedExtensionSeeder::$requiredSetting = null;
-        UpdatedExtensionSeeder::$runs = 0;
-    }
-
-    protected function tearDown(): void
-    {
-        foreach ($this->directories as $directory) {
-            (new Filesystem)->deleteDirectory($directory);
-        }
-        if (is_dir(base_path('themes'))) {
-            @rmdir(base_path('themes'));
-        }
-        ExtensionManager::writeExtensionJson([]);
-        parent::tearDown();
-    }
 
     #[DataProvider('migratedTypes')]
     public function test_updating_an_enabled_extension_runs_its_migrations_and_the_seeder(string $type): void
@@ -107,7 +74,7 @@ class ExtensionUpdateMigrationTest extends TestCase
 
         $response->assertStatus(400);
         $this->assertSame(['success' => false, 'error' => __('extensions.flash.updated_database_failed')], $response->json());
-        $this->assertMigrationFailureLogged($uuid);
+        $this->assertMigrationFailureLogged($uuid, reports: 2);
         $this->assertTrue($this->extensions->extensionIsEnabledForType('modules', $uuid));
         $this->assertFileExists(base_path("modules/{$uuid}/permissions.json"));
         $this->assertDatabaseHas('permissions', ['name' => 'admin.'.$uuid]);
@@ -174,7 +141,7 @@ class ExtensionUpdateMigrationTest extends TestCase
         $response->assertOk();
         $this->assertSame([['uuid' => $broken, 'message' => __('extensions.flash.updated_database_failed')]], $response->json('results.errors'));
         $this->assertSame([['uuid' => $healthy, 'action' => 'updated']], $response->json('results.success'));
-        $this->assertMigrationFailureLogged($broken);
+        $this->assertMigrationFailureLogged($broken, reports: 2);
         $this->assertMigrated($healthy);
         $this->assertDatabaseHas('action_logs', ['action' => ActionLog::EXTENSION_UPDATED, 'model_id' => $broken]);
     }
@@ -187,7 +154,7 @@ class ExtensionUpdateMigrationTest extends TestCase
         $this->extensions->update('addons', $bulk);
         $this->extensions->addSeeder(UpdatedExtensionSeeder::class);
 
-        $this->performAdminAction('POST', route('admin.settings.extensions.enable', ['modules', $single]), [], [Permission::MANAGE_EXTENSIONS])->assertOk();
+        $this->changeExtension('enable', 'modules', $single)->assertOk();
         $this->assertMigrated($single);
         $this->assertNotMigrated($bulk);
         $this->assertSame(1, UpdatedExtensionSeeder::$runs);
@@ -195,6 +162,63 @@ class ExtensionUpdateMigrationTest extends TestCase
         $this->actInBulk([['type' => 'addons', 'uuid' => $bulk]], 'enable')->assertOk();
         $this->assertMigrated($bulk);
         $this->assertSame(2, UpdatedExtensionSeeder::$runs);
+    }
+
+    public function test_a_failed_migration_at_the_activation_keeps_the_extension_enabled_and_can_be_replayed(): void
+    {
+        $uuid = $this->installExtension('modules', 'ano100-enable-broken', enabled: false, broken: true);
+        $this->extensions->update('modules', $uuid);
+        Exceptions::fake();
+        Log::spy();
+
+        $response = $this->changeExtension('enable', 'modules', $uuid);
+
+        $response->assertStatus(400);
+        $this->assertSame(['success' => false, 'error' => __('extensions.flash.enabled_database_failed')], $response->json());
+        $this->assertMigrationFailureLogged($uuid, reports: 1);
+        $this->assertTrue($this->extensions->extensionIsEnabledForType('modules', $uuid));
+        $this->assertDatabaseHas('action_logs', ['action' => ActionLog::EXTENSION_ENABLED, 'model_id' => $uuid]);
+
+        config()->set('ano100.repaired', true);
+        $this->changeExtension('disable', 'modules', $uuid)->assertOk();
+        $this->changeExtension('enable', 'modules', $uuid)->assertOk();
+        $this->assertMigrated($uuid);
+    }
+
+    public function test_a_failed_seeder_at_the_activation_does_not_prevent_the_migrations(): void
+    {
+        $uuid = $this->installExtension('modules', 'ano100-enable-seeder', enabled: false);
+        $this->extensions->update('modules', $uuid);
+        $this->seedAfterMigrationOf('ano100-never-written');
+        Exceptions::fake();
+
+        $response = $this->changeExtension('enable', 'modules', $uuid);
+
+        $response->assertStatus(400);
+        $this->assertSame(__('extensions.flash.enabled_database_failed'), $response->json('error'));
+        $this->assertMigrated($uuid);
+        Exceptions::assertReportedCount(1);
+    }
+
+    public function test_a_failed_migration_in_a_bulk_activation_does_not_stop_the_other_extensions(): void
+    {
+        $broken = $this->installExtension('modules', 'ano100-enable-bulk-broken', enabled: false, broken: true);
+        $healthy = $this->installExtension('addons', 'ano100-enable-bulk-healthy', enabled: false);
+        $this->extensions->update('modules', $broken);
+        $this->extensions->update('addons', $healthy);
+        $this->seedAfterMigrationOf($broken);
+        Exceptions::fake();
+        Log::spy();
+
+        $response = $this->actInBulk([['type' => 'modules', 'uuid' => $broken], ['type' => 'addons', 'uuid' => $healthy]], 'enable');
+
+        $response->assertOk();
+        $this->assertSame([['uuid' => $broken, 'message' => __('extensions.flash.enabled_database_failed')]], $response->json('results.errors'));
+        $this->assertSame([['uuid' => $healthy, 'action' => 'enabled']], $response->json('results.success'));
+        $this->assertMigrationFailureLogged($broken, reports: 2);
+        $this->assertMigrated($healthy);
+        $this->assertTrue($this->extensions->extensionIsEnabledForType('modules', $broken));
+        $this->assertDatabaseHas('action_logs', ['action' => ActionLog::EXTENSION_ENABLED, 'model_id' => $broken]);
     }
 
     public function test_the_update_is_refused_without_the_permission_to_manage_extensions(): void
@@ -207,71 +231,25 @@ class ExtensionUpdateMigrationTest extends TestCase
         $this->assertNotMigrated($uuid);
     }
 
-    public function test_the_failure_message_is_translated(): void
+    public function test_the_failure_messages_are_translated(): void
     {
-        $this->assertNotSame('extensions.flash.updated_database_failed', trans('extensions.flash.updated_database_failed', [], 'fr'));
-    }
-
-    // The migration only writes a row: a schema change would commit the transaction of the test.
-    private function installExtension(string $type, string $uuid, bool $enabled = true, bool $broken = false): string
-    {
-        $entries = ExtensionManager::readExtensionJson();
-        $entries[$type][] = ['uuid' => $uuid, 'version' => '1.0.0', 'type' => $type, 'enabled' => $enabled, 'installed' => true, 'api' => []];
-        ExtensionManager::writeExtensionJson($entries);
-
-        $singular = rtrim($type, 's');
-        $up = $broken
-            ? 'throw new \RuntimeException('.var_export(self::DETAIL, true).');'
-            : "\Illuminate\Support\Facades\DB::table('settings')->insert(['name' => '{$uuid}', 'value' => 'migrated']);";
-        $this->directories[] = base_path($type.'/'.$uuid);
-        $this->extensions->newFiles[$type.'/'.$uuid] = [
-            $singular.'.json' => json_encode(['uuid' => $uuid, 'name' => $uuid, 'version' => '1.1.0']),
-            'composer.json' => '{}',
-            'permissions.json' => json_encode([['name' => 'admin.'.$uuid, 'label' => 'permissions.'.$uuid]]),
-            $this->migrationPath($uuid) => "<?php\n\nreturn new class extends \Illuminate\Database\Migrations\Migration\n{\n    public function up(): void\n    {\n        {$up}\n    }\n};\n",
-        ];
-
-        return $uuid;
-    }
-
-    private function migrationPath(string $uuid): string
-    {
-        return 'database/migrations/2026_12_24_000000_'.str_replace('-', '_', $uuid).'.php';
-    }
-
-    private function seedAfterMigrationOf(string $uuid): void
-    {
-        UpdatedExtensionSeeder::$requiredSetting = $uuid;
-        $this->extensions->addSeeder(UpdatedExtensionSeeder::class);
+        foreach (['extensions.flash.updated_database_failed', 'extensions.flash.enabled_database_failed'] as $key) {
+            $this->assertNotSame($key, trans($key, [], 'fr'));
+        }
     }
 
     private function updateExtension(string $type, string $uuid, array $permissions = [Permission::MANAGE_EXTENSIONS])
     {
-        return $this->performAdminAction('POST', route('admin.settings.extensions.update', [$type, $uuid]), [], $permissions);
+        return $this->changeExtension('update', $type, $uuid, $permissions);
+    }
+
+    private function changeExtension(string $action, string $type, string $uuid, array $permissions = [Permission::MANAGE_EXTENSIONS])
+    {
+        return $this->performAdminAction('POST', route('admin.settings.extensions.'.$action, [$type, $uuid]), [], $permissions);
     }
 
     private function actInBulk(array $extensions, string $action = 'update', array $permissions = [Permission::MANAGE_EXTENSIONS])
     {
         return $this->performAdminAction('POST', route('admin.settings.extensions.bulk'), compact('action', 'extensions'), $permissions);
-    }
-
-    private function assertMigrated(string $uuid): void
-    {
-        $this->assertDatabaseHas('settings', ['name' => $uuid, 'value' => 'migrated']);
-        $this->assertDatabaseHas('migrations', ['migration' => basename($this->migrationPath($uuid), '.php')]);
-    }
-
-    private function assertNotMigrated(string $uuid): void
-    {
-        $this->assertSame(0, DB::table('settings')->where('name', $uuid)->count());
-        $this->assertDatabaseMissing('migrations', ['migration' => basename($this->migrationPath($uuid), '.php')]);
-    }
-
-    private function assertMigrationFailureLogged(string $uuid): void
-    {
-        Log::shouldHaveReceived('error')->with('Extension database update failed', ['extension' => $uuid, 'type' => 'modules', 'step' => 'migrations'])->once();
-        Exceptions::assertReported(fn (\RuntimeException $e) => $e->getMessage() === self::DETAIL);
-        // The migration, then the seeder that needed it: each failure once.
-        Exceptions::assertReportedCount(2);
     }
 }

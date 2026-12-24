@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Admin\Settings;
 
 use App\DTO\Core\Extensions\ExtensionDTO;
 use App\Exceptions\AccountLinkRequiredException;
+use App\Extensions\ExtensionDatabaseUpdater;
 use App\Extensions\ExtensionType;
 use App\Models\ActionLog;
 use App\Models\Admin\Permission;
@@ -29,6 +30,8 @@ use Illuminate\Validation\Rule;
 
 class SettingsExtensionController
 {
+    public function __construct(private readonly ExtensionDatabaseUpdater $database = new ExtensionDatabaseUpdater) {}
+
     public function showExtensions()
     {
         staff_aborts_permission(Permission::MANAGE_EXTENSIONS);
@@ -85,13 +88,19 @@ class SettingsExtensionController
         } catch (\Exception $e) {
             return $this->respondWithFailure($e, __('extensions.flash.cannot_enable'));
         }
-        $this->clearCachesAndSeed();
+        $seederFailure = $this->database->trySeeder();
+        $failure = $this->database->tryMigrations($type, $extension) ?? $seederFailure;
         if ($type == 'themes') {
             \App\Theme\ThemeManager::clearCache();
             ActionLog::log(ActionLog::THEME_CHANGED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
         } else {
-            $this->migrateExtension($type, $extension);
             ActionLog::log(ActionLog::EXTENSION_ENABLED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
+        }
+
+        if ($failure !== null) {
+            $payload = $this->databaseFailurePayload($failure, 'enabled_database_failed', 'error');
+
+            return $this->respondWithError($payload['error'], $payload['debug_details'] ?? null);
         }
 
         return $this->respondWithSuccess(__('extensions.flash.enabled'));
@@ -125,12 +134,12 @@ class SettingsExtensionController
             return $this->extensionUpdateErrorResponse($e);
         }
         ActionLog::log(ActionLog::EXTENSION_UPDATED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
-        if ($this->hasDatabaseToUpdate($type, $extension)) {
-            $migrationFailure = $this->attemptDatabaseUpdate($type, $extension, 'migrations', 'error');
-            $seederFailure = $this->attemptDatabaseUpdate($type, $extension, 'seeder', 'error');
+        if ($this->database->isNeededAfterUpdate($type, $extension)) {
+            $migrationFailure = $this->database->tryMigrations($type, $extension);
+            $seederFailure = $this->database->trySeeder();
             $failure = $migrationFailure ?? $seederFailure;
             if ($failure !== null) {
-                return response()->json(['success' => false] + $failure, 400);
+                return response()->json(['success' => false] + $this->databaseFailurePayload($failure, 'updated_database_failed', 'error'), 400);
             }
         }
 
@@ -197,8 +206,14 @@ class SettingsExtensionController
                             continue 2;
                         }
                         app('extension')->enable($type, $uuid);
-                        $this->migrateExtension($type, $uuid);
                         ActionLog::log(ActionLog::EXTENSION_ENABLED, ExtensionDTO::class, $uuid, auth('admin')->id(), null, ['type' => $type]);
+                        $failure = $this->database->tryMigrations($type, $uuid);
+                        if ($failure !== null) {
+                            $migrationsFailed = true;
+                            $results['errors'][] = ['uuid' => $uuid] + $this->databaseFailurePayload($failure, 'enabled_database_failed', 'message');
+
+                            continue 2;
+                        }
                         $results['success'][] = ['uuid' => $uuid, 'action' => 'enabled'];
                         break;
 
@@ -212,10 +227,10 @@ class SettingsExtensionController
                     case 'update':
                         app('extension')->update($type, $uuid);
                         ActionLog::log(ActionLog::EXTENSION_UPDATED, ExtensionDTO::class, $uuid, auth('admin')->id(), null, ['type' => $type]);
-                        $failure = $this->hasDatabaseToUpdate($type, $uuid) ? $this->attemptDatabaseUpdate($type, $uuid, 'migrations', 'message') : null;
+                        $failure = $this->database->isNeededAfterUpdate($type, $uuid) ? $this->database->tryMigrations($type, $uuid) : null;
                         if ($failure !== null) {
                             $migrationsFailed = true;
-                            $results['errors'][] = ['uuid' => $uuid] + $failure;
+                            $results['errors'][] = ['uuid' => $uuid] + $this->databaseFailurePayload($failure, 'updated_database_failed', 'message');
 
                             continue 2;
                         }
@@ -232,7 +247,7 @@ class SettingsExtensionController
         }
 
         try {
-            $this->clearCachesAndSeed();
+            $this->database->clearCachesAndSeed();
         } catch (\Throwable $e) {
             // The seeder of an extension whose migrations failed may expect the missing schema.
             if (! $migrationsFailed) {
@@ -259,39 +274,6 @@ class SettingsExtensionController
         ], $successCount > 0 ? 200 : 400);
     }
 
-    private function hasDatabaseToUpdate(string $type, string $extension): bool
-    {
-        return $type !== 'themes' && app('extension')->extensionIsEnabledForType($type, $extension);
-    }
-
-    private function attemptDatabaseUpdate(string $type, string $extension, string $step, string $messageKey): ?array
-    {
-        try {
-            $step === 'migrations' ? $this->migrateExtension($type, $extension) : $this->clearCachesAndSeed();
-        } catch (\Throwable $e) {
-            \Log::error('Extension database update failed', ['extension' => $extension, 'type' => $type, 'step' => $step]);
-
-            return $this->failurePayload($e, __('extensions.flash.updated_database_failed'), $messageKey);
-        }
-
-        return null;
-    }
-
-    private function migrateExtension(string $type, string $extension): void
-    {
-        if ($type !== 'themes') {
-            \Artisan::call('migrate', ['--force' => true, '--path' => $type.'/'.$extension.'/database/migrations']);
-        }
-    }
-
-    private function clearCachesAndSeed(): void
-    {
-        \Artisan::call('cache:clear');
-        \Artisan::call('view:clear');
-        \Artisan::call('config:clear');
-        \Artisan::call('db:seed', ['--force' => true]);
-    }
-
     private function respondWithSuccess(string $message)
     {
         if (request()->ajax() || request()->wantsJson()) {
@@ -316,6 +298,11 @@ class SettingsExtensionController
         }
 
         return $payload;
+    }
+
+    private function databaseFailurePayload(\Throwable $failure, string $message, string $key): array
+    {
+        return [$key => __('extensions.flash.'.$message)] + (config('app.debug') ? ['debug_details' => $failure->getMessage()] : []);
     }
 
     private function respondWithFailure(\Throwable $exception, string $message)
