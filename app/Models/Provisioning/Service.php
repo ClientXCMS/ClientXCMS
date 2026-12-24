@@ -930,32 +930,35 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $price;
     }
 
-    public function discountArray()
+    public function discountArray(?string $billing = null)
     {
+        $billing ??= $this->billing;
         if (! $this->couponId()) {
             return null;
         }
         /** @var Coupon $coupon */
         $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
+        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this, $billing)) {
             return null;
         }
 
-        return $coupon->discountArray($this->getBillingPrice()->price_ht, 0, $this->billing);
+        return $coupon->discountArray($this->getBillingPrice($billing)->price_ht, 0, $billing);
     }
 
-    public function discountAmount()
+    /** The renewal price once discounted, for the billed cycle: not always the cycle of the service. */
+    public function discountAmount(?string $billing = null)
     {
+        $billing ??= $this->billing;
         if (! $this->couponId()) {
             return 0;
         }
         /** @var Coupon $coupon */
         $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
+        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this, $billing)) {
             return 0;
         }
 
-        return $coupon->applyAmount($this->getBillingPrice()->price_ht, $this->billing, BasketRow::PRICE);
+        return $coupon->applyAmount($this->getBillingPrice($billing)->price_ht, $billing, BasketRow::PRICE);
     }
 
     public function relatedName(): string

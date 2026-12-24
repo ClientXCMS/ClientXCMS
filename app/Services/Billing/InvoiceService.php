@@ -412,8 +412,8 @@ class InvoiceService
     {
         if ($price) {
             $price = $price->price_ht;
-        } elseif ($service->discountAmount() != 0) {
-            $price = $service->discountAmount();
+        } elseif ($service->discountAmount($billing) != 0) {
+            $price = $service->discountAmount($billing);
         } else {
             $price = $service->getBillingPrice($billing ?? $service->billing)->price_ht;
         }

@@ -176,8 +176,9 @@ class Coupon extends Model
         return $this->products->isEmpty() || $this->products->contains('id', $productId);
     }
 
-    public function isValidForServiceRenewal(Service $service)
+    public function isValidForServiceRenewal(Service $service, ?string $billing = null)
     {
+        $billing ??= $service->billing;
         if (! $this->coversProduct($service->product_id)) {
             return false;
         }
@@ -187,13 +188,13 @@ class Coupon extends Model
             if ($service->renewals >= $this->applied_month) {
                 return false;
             }
-            if ($this->getPricingRecurring($service->billing, BasketRow::PRICE) <= 0) {
+            if ($this->getPricingRecurring($billing, BasketRow::PRICE) <= 0) {
                 return false;
             }
 
             return true;
         } else {
-            if ($this->getPricingRecurring($service->billing, BasketRow::PRICE) <= 0) {
+            if ($this->getPricingRecurring($billing, BasketRow::PRICE) <= 0) {
                 return false;
             }
 
