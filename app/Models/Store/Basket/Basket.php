@@ -217,11 +217,25 @@ class Basket extends Model
         return true;
     }
 
+    /** Lines with a paid option and more than one unit: checkValid() takes them back to one. */
+    public function rowsLimitedToOneUnit(): \Illuminate\Support\Collection
+    {
+        return $this->rows->filter(fn (BasketRow $row) => $row->quantity > 1 && $row->product !== null && $row->hasValidPricing() && $row->hasPricedOption());
+    }
+
     /**
      * Permet de vérifier que chaque item de la commande est valide
      */
     public function checkValid(): bool
     {
+        $severalUnits = $this->rowsLimitedToOneUnit();
+        if ($severalUnits->isNotEmpty()) {
+            BasketRow::whereKey($severalUnits->pluck('id'))->update(['quantity' => 1]);
+            $this->unsetRelation('rows');
+            $this->load('rows');
+
+            return false;
+        }
         $filter = $this->rows->filter(function ($row) {
             if ($row->product == null) {
                 return true;

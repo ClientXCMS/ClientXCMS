@@ -150,6 +150,9 @@ class BasketController extends \App\Http\Controllers\Controller
         if (! $product->canAddToBasket()) {
             return back()->with('error', __('store.basket.already_ordered', ['product' => $product->name]));
         }
+        if ($row->quantity > 1 && $row->hasPricedOption($request->validated()['options'] ?? [])) {
+            return back()->with('error', __('store.basket.options_single_unit'));
+        }
         $row->data = $data;
         $row->saveOptions($request->validated()['options'] ?? [], $product->configoptions);
         $row->save();
@@ -221,7 +224,11 @@ class BasketController extends \App\Http\Controllers\Controller
         if (! $row->canChangeQuantity()) {
             return redirect()->route('front.store.basket.show')->with('error', __('store.basket.already_ordered', ['product' => $product->name]));
         }
-        $row->save();
+        if (request()->has('plus') && $row->hasPricedOption()) {
+            return redirect()->route('front.store.basket.show')->with('error', __('store.basket.options_single_unit'));
+        }
+        // Only the quantity: saving the whole row would lose its options, already turned into objects.
+        BasketRow::whereKey($row->id)->update(['quantity' => $row->quantity]);
 
         return redirect()->route('front.store.basket.show')->with('success', __('store.basket.quantity_changed'));
     }
@@ -345,12 +352,13 @@ class BasketController extends \App\Http\Controllers\Controller
 
     private function checkPrerequisites(bool $flash, Basket $basket, string $route)
     {
+        $invalid = $basket->rowsLimitedToOneUnit()->isNotEmpty() ? __('store.basket.options_single_unit') : __('store.checkout.invalidproduct');
         if (! $basket->checkValid()) {
             if ($flash) {
-                session()->flash('warning', __('store.checkout.invalidproduct'));
+                session()->flash('warning', $invalid);
             }
 
-            return redirect()->route($route)->with('warning', __('store.checkout.invalidproduct'));
+            return redirect()->route($route)->with('warning', $invalid);
         }
         if (! $basket->checkCurrency()) {
             if ($flash) {
