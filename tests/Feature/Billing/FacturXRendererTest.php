@@ -116,4 +116,91 @@ class FacturXRendererTest extends TestCase
         $this->assertStringContainsString('<ram:IssuerAssignedID>'.$invoice->invoice_number.'</ram:IssuerAssignedID>', $document->xml);
         $this->assertSame(120.0, $this->amount($document->xml, 'GrandTotalAmount'));
     }
+
+    private function invoiceWithRates(array $amounts): Invoice
+    {
+        $invoice = $this->issuedInvoice();
+        $invoice->items()->forceDelete();
+        foreach ($amounts as $rate => $amount) {
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'unit_price_ht' => $amount, 'unit_price_ttc' => $amount * (1 + (float) $rate / 100), 'vat_rate' => (float) $rate]);
+        }
+        $invoice->unsetRelation('items')->recalculate();
+
+        return $invoice->fresh();
+    }
+
+    private function creditNote(Invoice $invoice, float $ttc): CreditNote
+    {
+        $this->actingAs($this->createAdminModel(), 'admin')
+            ->post(route('admin.customers.credit_notes.store', $invoice->customer), ['invoice_id' => $invoice->id, 'amount' => $ttc])
+            ->assertSessionHasNoErrors();
+
+        return CreditNote::where('invoice_id', $invoice->id)->latest('id')->firstOrFail();
+    }
+
+    /**
+     * @return array<string, float> net amount of the lines, by rate
+     */
+    private function linesByRate(string $xml): array
+    {
+        $document = new \DOMDocument;
+        $document->loadXML($xml);
+        $xpath = new \DOMXPath($document);
+        $xpath->registerNamespace('ram', 'urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100');
+        $lines = [];
+        foreach ($xpath->query('//ram:IncludedSupplyChainTradeLineItem') as $line) {
+            $rate = (string) (float) $xpath->evaluate('string(.//ram:RateApplicablePercent)', $line);
+            $this->assertArrayNotHasKey($rate, $lines);
+            $lines[$rate] = (float) $xpath->evaluate('string(.//ram:LineTotalAmount)', $line);
+        }
+        ksort($lines);
+
+        return $lines;
+    }
+
+    public function test_a_credit_note_has_one_line_per_rate_of_its_invoice(): void
+    {
+        $invoice = $this->invoiceWithRates(['0' => 500, '20' => 1000]);
+
+        $document = (new FacturXRenderer)->render($this->creditNote($invoice, 170));
+
+        $this->assertEquals(['0' => 50.0, '20' => 100.0], $this->linesByRate($document->xml));
+        $this->assertSame(150.0, $this->amount($document->xml, 'TaxBasisTotalAmount'));
+        $this->assertSame(20.0, $this->amount($document->xml, 'TaxTotalAmount'));
+        $this->assertSame(170.0, $this->amount($document->xml, 'GrandTotalAmount'));
+    }
+
+    public function test_the_lines_of_a_credit_note_add_up_to_its_recorded_amounts(): void
+    {
+        $invoice = $this->invoiceWithRates(['5.5' => 7.03, '10' => 3.33, '20' => 10.01]);
+
+        foreach ([0.07, 1.99, 3.37, 5.55, 9.13] as $ttc) {
+            $creditNote = $this->creditNote($invoice, $ttc);
+
+            $document = (new FacturXRenderer)->render($creditNote);
+
+            $this->assertSame(round($creditNote->amount, 2), $this->amount($document->xml, 'TaxBasisTotalAmount'), "HT $ttc");
+            $this->assertSame(round($creditNote->tax, 2), $this->amount($document->xml, 'TaxTotalAmount'), "TVA $ttc");
+        }
+    }
+
+    public function test_a_credit_note_of_a_single_rate_keeps_the_rate_of_its_invoice(): void
+    {
+        $invoice = $this->invoiceWithRates(['20' => 10]);
+
+        $document = (new FacturXRenderer)->render($this->creditNote($invoice, 0.99));
+
+        $this->assertEquals(['20' => 0.83], $this->linesByRate($document->xml));
+    }
+
+    public function test_a_credit_note_on_an_invoice_without_recorded_rates_keeps_its_own_rate(): void
+    {
+        $invoice = $this->issuedInvoice();
+        $invoice->items()->toBase()->update(['vat_rate' => null]);
+
+        $document = (new FacturXRenderer)->render($this->creditNote($invoice->fresh(), 120));
+
+        $this->assertEquals(['20' => 100.0], $this->linesByRate($document->xml));
+        $this->assertSame(20.0, $this->amount($document->xml, 'TaxTotalAmount'));
+    }
 }
