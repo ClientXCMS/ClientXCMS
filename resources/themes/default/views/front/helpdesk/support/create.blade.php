@@ -82,7 +82,7 @@
 
                                     <div class="col-span-2">
                                         <label for="editor" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ __('global.content') }}</label>
-                                        <textarea class="editor" data-autofocus="true" name="content">{{ old('content', $content) }}</textarea>
+                                        <textarea id="editor" class="editor" data-autofocus="true" name="content">{{ old('content', $content) }}</textarea>
 
                                     @if ($errors->has('content'))
                                             @foreach ($errors->get('content') as $error)

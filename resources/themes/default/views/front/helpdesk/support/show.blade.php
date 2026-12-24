@@ -130,7 +130,7 @@
                                             <div class="card-body">
                                                 <form method="POST" action="{{ route('front.support.messages.update', ['ticket' => $ticket, 'message' => $message]) }}">
                                                     @csrf
-                                                    <textarea class="editor" data-autofocus="true" name="content">{{ $message->message }}</textarea>
+                                                    <textarea class="editor" data-autofocus="true" name="content" aria-label="{{ __('helpdesk.message') }}">{{ $message->message }}</textarea>
                                                     <button class="btn btn-primary mt-2">{{ __('global.save') }}</button>
                                                 </form>
                                                 <form method="POST" action="{{ route('front.support.messages.destroy', ['ticket' => $ticket, 'message' => $message]) }}">
@@ -151,7 +151,7 @@
                         </h3>
                         <form method="POST" action="{{ route('front.support.reply', ['ticket' => $ticket]) }}" enctype="multipart/form-data">
                             @csrf
-                            <textarea class="editor" name="content">{{ old('content') }}</textarea>
+                            <textarea class="editor" name="content" aria-label="{{ __('helpdesk.support.show.replyinticket') }}">{{ old('content') }}</textarea>
                         @if ($errors->has('content'))
                             @foreach ($errors->get('content') as $error)
                                 <div class="text-red-500 text-sm mt-2">

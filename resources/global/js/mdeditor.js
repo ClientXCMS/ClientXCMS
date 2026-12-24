@@ -2,6 +2,15 @@ import EasyMDE from 'easymde'
 import 'easymde/dist/easymde.min.css'
 import '../css/simplemde.min.css'
 
+const PLACEHOLDER = 'Rédigez votre réponse en Markdown…'
+
+// The editor hides the field and types into its own: it takes over the name of the field.
+function accessibleName(editor) {
+    const label = editor.labels?.[0] ?? editor.form?.querySelector('label[for="editor"]')
+
+    return editor.getAttribute('aria-label') || label?.textContent.trim() || PLACEHOLDER
+}
+
 console.log('Initializing EasyMDE for all editors on the page')
 document.addEventListener('DOMContentLoaded', function () {
     const editors = document.querySelectorAll('.editor')
@@ -37,8 +46,9 @@ document.addEventListener('DOMContentLoaded', function () {
             ],
             initialValue: editor.value,
             autofocus: false,
-            placeholder: 'Rédigez votre réponse en Markdown…',
+            placeholder: PLACEHOLDER,
         })
+        simpleMDE.codemirror.setOption('screenReaderLabel', accessibleName(editor))
 
         if (editor.hasAttribute('data-autofocus')) {
             simpleMDE.codemirror.focus()
