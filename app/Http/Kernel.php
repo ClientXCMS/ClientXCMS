@@ -101,6 +101,7 @@ class Kernel extends HttpKernel
             // Must stay first: a disabled API scope stops here, before any other middleware runs.
             \App\Http\Middleware\EnsureApiEnabled::class,
             TrustProxiesMiddleware::class,
+            \App\Http\Middleware\LimitFailedAuthentications::class,
             \Illuminate\Session\Middleware\StartSession::class,
             \App\Http\Middleware\AuthenticateGuardSessions::class,
             \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
