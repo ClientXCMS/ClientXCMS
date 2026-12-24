@@ -58,7 +58,7 @@
                         @include('admin/shared/input', ['name' => 'helpdesk_ticket_auto_close_days', 'label' => __('helpdesk.admin.settings.fields.ticket_auto_close_days'), 'value' => setting('helpdesk_ticket_auto_close_days'), 'help' => __('helpdesk.admin.settings.fields.ticket_auto_close_days_help')])
                     </div>
                     <div>
-                        @include('admin/shared/input', ['name' => 'helpdesk_webhook_url', 'label' => __('helpdesk.admin.settings.fields.webhook_url'), 'value' => setting('helpdesk_webhook_url')])
+                        @include('admin/shared/password', ['name' => 'helpdesk_webhook_url', 'label' => __('helpdesk.admin.settings.fields.webhook_url'), 'savedSecret' => filled(setting('helpdesk_webhook_url'))])
                     </div>
 
                     <div>

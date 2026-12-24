@@ -170,6 +170,11 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         ];
     }
 
+    public function savedSecrets(): array
+    {
+        return ['client_secret' => runtime_env('PAYPAL_CLIENT_SECRET')];
+    }
+
     public function saveConfig(array $data)
     {
         try {

@@ -22,7 +22,7 @@
         @include('admin/shared/password', [
         'name' => 'api_key',
         'label' => __('admin.settings.store.gateways.fields.api_key'),
-        'value' => runtime_env('MOLLIE_KEY')
+        'savedSecret' => filled(runtime_env('MOLLIE_KEY')), 'clearable' => false
         ])
     </div>
     <div>

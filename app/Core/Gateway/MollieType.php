@@ -131,6 +131,11 @@ class MollieType extends AbstractGatewayType
         ];
     }
 
+    public function savedSecrets(): array
+    {
+        return ['api_key' => runtime_env('MOLLIE_KEY')];
+    }
+
     public function saveConfig(array $data)
     {
         RuntimeEnvironment::put([

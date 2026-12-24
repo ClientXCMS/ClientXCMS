@@ -95,7 +95,7 @@ class ServerControllerTest extends TestCase
         $response->assertSee('autocomplete="new-password"', false);
     }
 
-    public function test_admin_server_show_keeps_domain_env_key_names(): void
+    public function test_admin_server_show_keeps_the_domain_username_and_announces_the_saved_password(): void
     {
         $id = Server::create([
             'name' => 'Registrar',
@@ -112,7 +112,8 @@ class ServerControllerTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('REGISTRAR_API_KEY_ENV');
-        $response->assertSee('REGISTRAR_SECRET_ENV');
+        $response->assertDontSee('REGISTRAR_SECRET_ENV');
+        $response->assertSee(__('admin.secret.saved'));
     }
 
     public function test_admin_server_show_without_permission(): void

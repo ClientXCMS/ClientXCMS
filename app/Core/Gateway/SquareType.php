@@ -126,6 +126,11 @@ class SquareType extends AbstractGatewayType
         ];
     }
 
+    public function savedSecrets(): array
+    {
+        return ['access_token' => runtime_env('SQUARE_ACCESS_TOKEN'), 'webhook_signature_key' => runtime_env('SQUARE_WEBHOOK_SIGNATURE_KEY')];
+    }
+
     public function saveConfig(array $data)
     {
         RuntimeEnvironment::put([

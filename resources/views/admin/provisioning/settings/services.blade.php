@@ -145,7 +145,7 @@
                     @include('admin/shared/password', [
                         'label' => __('webhook.url'),
                         'name' => 'webhook_renewal_url',
-                        'value' => setting('webhook_renewal_url'),
+                        'savedSecret' => filled(setting('webhook_renewal_url')),
                     ])
                 </div>
                 @method('PUT')

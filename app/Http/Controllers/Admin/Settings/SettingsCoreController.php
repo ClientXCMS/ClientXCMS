@@ -28,7 +28,9 @@ use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Rules\NotContainRule;
 use App\Services\Core\LocaleService;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class SettingsCoreController extends Controller
@@ -75,7 +77,7 @@ class SettingsCoreController extends Controller
     public function storeEmailSettings(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
-        $data = $this->validate($request, [
+        $data = Validator::make(SecretInput::fill($request, ['mail_smtp_password' => runtime_env('MAIL_PASSWORD')]), [
             'mail_from_address' => 'required|string|max:255',
             'mail_from_name' => 'required|string|max:255',
             // Rendered like a template, so held to the same grammar as one.
@@ -87,7 +89,7 @@ class SettingsCoreController extends Controller
             'mail_smtp_username' => 'nullable|string|max:1000',
             'mail_smtp_password' => ['nullable', 'string', 'max:1000', new NotContainRule(['"'])],
             'mail_smtp_encryption' => [Rule::requiredIf($request->boolean('mail_smtp_enable')), 'nullable', 'string', 'in:tls,ssl,none'],
-        ]);
+        ])->validate();
 
         $mailer = $request->boolean('mail_disable_mail')
             ? 'log'

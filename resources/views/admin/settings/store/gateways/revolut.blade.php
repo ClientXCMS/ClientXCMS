@@ -29,7 +29,7 @@
         @include('admin/shared/password', [
             'name' => 'client_secret',
             'label' => __('admin.settings.store.gateways.fields.client_secret'),
-            'value' => env('REVOLUT_CLIENT_SECRET')
+            'savedSecret' => filled(env('REVOLUT_CLIENT_SECRET')), 'clearable' => false
         ])
     </div>
     <div>

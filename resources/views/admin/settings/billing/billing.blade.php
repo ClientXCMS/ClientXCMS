@@ -162,7 +162,7 @@
                         </div>
                     </div>
                 </div>
-                @include('admin/shared/password', ['label' => __('webhook.url'), 'name' => 'store_checkout_webhook_url', 'value' => setting('store_checkout_webhook_url')])
+                @include('admin/shared/password', ['label' => __('webhook.url'), 'name' => 'store_checkout_webhook_url', 'savedSecret' => filled(setting('store_checkout_webhook_url'))])
             </div>
             <div class="col-span-2">
                 <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('billing.admin.upgrades.title') }}</h3>

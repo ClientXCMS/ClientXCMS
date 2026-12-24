@@ -121,7 +121,7 @@
                     @include('admin/shared/password', [
                         'label' => __('admin.settings.core.mail.smtp.password'),
                         'name' => 'mail_smtp_password',
-                        'value' => setting('mail_smtp_password'),
+                        'savedSecret' => filled(runtime_env('MAIL_PASSWORD')),
 
                     ])
                 </div>

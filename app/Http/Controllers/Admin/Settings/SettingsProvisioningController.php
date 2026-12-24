@@ -21,7 +21,9 @@ namespace App\Http\Controllers\Admin\Settings;
 
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 class SettingsProvisioningController extends \App\Http\Controllers\Controller
 {
@@ -47,7 +49,7 @@ class SettingsProvisioningController extends \App\Http\Controllers\Controller
         if (config('features.domain_management')) {
             $rules['domain_search_enabled'] = 'nullable';
         }
-        $data = $this->validate($request, $rules);
+        $data = Validator::make(SecretInput::fillSettings($request, ['webhook_renewal_url']), $rules)->validate();
         if (config('features.domain_management')) {
             $data['domain_search_enabled'] = $request->boolean('domain_search_enabled');
         }

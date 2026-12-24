@@ -66,6 +66,16 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
 
     public function saveConfig(array $data) {}
 
+    /**
+     * Secrets the configuration page masks: field name => saved value, kept when the field is left empty.
+     *
+     * @return array<string, mixed>
+     */
+    public function savedSecrets(): array
+    {
+        return [];
+    }
+
     public function validate(): array
     {
         return [

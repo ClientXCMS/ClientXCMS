@@ -22,7 +22,7 @@
         @include('admin/shared/password', [
         'name' => 'api_key',
         'label' => __('admin.settings.store.gateways.fields.api_key'),
-        'value' => runtime_env('SUMUP_API_KEY'),
+        'savedSecret' => filled(runtime_env('SUMUP_API_KEY')), 'clearable' => false,
         'help' => __('admin.settings.store.gateways.sumup.api_key_help')
         ])
     </div>

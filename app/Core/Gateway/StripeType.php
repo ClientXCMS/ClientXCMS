@@ -156,6 +156,11 @@ class StripeType extends AbstractGatewayType
         }
     }
 
+    public function savedSecrets(): array
+    {
+        return ['private_key' => runtime_env('STRIPE_PRIVATE_KEY'), 'webhook_secret' => runtime_env('STRIPE_WEBHOOK_SECRET')];
+    }
+
     public function saveConfig(array $data)
     {
         RuntimeEnvironment::put([

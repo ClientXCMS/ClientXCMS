@@ -22,7 +22,7 @@
         @include('admin/shared/password', [
         'name' => 'access_token',
         'label' => __('admin.settings.store.gateways.fields.access_token'),
-        'value' => runtime_env('SQUARE_ACCESS_TOKEN')
+        'savedSecret' => filled(runtime_env('SQUARE_ACCESS_TOKEN')), 'clearable' => false
         ])
     </div>
     <div>
@@ -48,7 +48,7 @@
         @include('admin/shared/password', [
         'name' => 'webhook_signature_key',
         'label' => __('admin.settings.store.gateways.fields.webhook_secret'),
-        'value' => runtime_env('SQUARE_WEBHOOK_SIGNATURE_KEY'),
+        'savedSecret' => filled(runtime_env('SQUARE_WEBHOOK_SIGNATURE_KEY')),
         'help' => __('admin.settings.store.gateways.square.webhook_help')
         ])
     </div>

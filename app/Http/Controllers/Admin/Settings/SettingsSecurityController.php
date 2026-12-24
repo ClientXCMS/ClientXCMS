@@ -26,12 +26,16 @@ use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Rules\SafeUrl;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\RequiredIf;
 
 class SettingsSecurityController
 {
+    private const SMS_SECRETS = ['mfa_sms_twilio_token', 'mfa_sms_ovh_application_secret', 'mfa_sms_ovh_consumer_key'];
+
     public function showSecuritySettings()
     {
         // Offering a driver this PHP build cannot produce would break every password write
@@ -89,7 +93,9 @@ class SettingsSecurityController
             'mfa_sms_driver' => 'required|string',
         ];
 
-        $data = $request->validate(array_merge($rules, $smsRules));
+        // A secret of a provider that is not in use can still be replaced or removed.
+        $rules += array_fill_keys(self::SMS_SECRETS, 'nullable|string');
+        $data = Validator::make(SecretInput::fillSettings($request, ['captcha_secret_key', ...self::SMS_SECRETS]), array_merge($rules, $smsRules))->validate();
 
         $pendingEnv = RuntimeEnvironment::put([
             'HASH_DRIVER' => $data['hash_driver'],

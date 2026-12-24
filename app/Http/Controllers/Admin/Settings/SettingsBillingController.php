@@ -29,7 +29,9 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Core\TranslatableSettings;
 use App\Services\Store\CurrencyService;
 use App\Services\Store\TaxesService;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 class SettingsBillingController extends Controller
 {
@@ -68,7 +70,7 @@ class SettingsBillingController extends Controller
     public function saveBilling(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
-        $validated = $this->validate($request, [
+        $validated = Validator::make(SecretInput::fillSettings($request, ['store_checkout_webhook_url']), [
             'store_mode_tax' => 'in:tax_included,tax_excluded',
             'checkout_customermustbeconfirmed' => 'in:true,false',
             'checkout_toslink' => 'nullable|'.TranslatableSettings::rules('checkout_toslink'),
@@ -108,7 +110,7 @@ class SettingsBillingController extends Controller
             'einvoicing_vat_regime' => ['required', 'in:real_normal_monthly,real_normal_quarterly,simplified,franchise_base'],
             'einvoicing_timezone' => ['required', 'timezone'],
             'einvoicing_activation_date' => ['nullable', 'date'],
-        ]);
+        ])->validate();
         $validated['store_enabled'] = $validated['store_enabled'] ?? 'false';
         $validated['store_vat_enabled'] = $validated['store_vat_enabled'] ?? 'false';
         $validated['allow_add_balance_to_invoices'] = $validated['allow_add_balance_to_invoices'] ?? 'false';

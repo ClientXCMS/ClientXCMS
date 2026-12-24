@@ -141,7 +141,7 @@
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.captcha.fields.secret_key'),
                     'name' => 'captcha_secret_key',
-                    'value' => setting('captcha_secret_key'),
+                    'savedSecret' => filled(setting('captcha_secret_key')),
                 ])
                 </div>
             </div>
@@ -174,7 +174,7 @@
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.sms.fields.twilio_token'),
                     'name' => 'mfa_sms_twilio_token',
-                    'value' => setting('mfa_sms_twilio_token'),
+                    'savedSecret' => filled(setting('mfa_sms_twilio_token')),
                 ])
                 </div>
                 <div class="sms-twilio-field">
@@ -203,14 +203,14 @@
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.sms.fields.ovh_application_secret'),
                     'name' => 'mfa_sms_ovh_application_secret',
-                    'value' => setting('mfa_sms_ovh_application_secret'),
+                    'savedSecret' => filled(setting('mfa_sms_ovh_application_secret')),
                 ])
                 </div>
                 <div class="sms-ovh-field">
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.sms.fields.ovh_consumer_key'),
                     'name' => 'mfa_sms_ovh_consumer_key',
-                    'value' => setting('mfa_sms_ovh_consumer_key'),
+                    'savedSecret' => filled(setting('mfa_sms_ovh_consumer_key')),
                 ])
                 </div>
                 <div class="sms-ovh-field">

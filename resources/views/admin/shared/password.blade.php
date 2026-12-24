@@ -20,14 +20,16 @@
 @php
     $fieldId = form_field_id($name, $id ?? null);
     $hasError = isset($errors) && $errors->has($name);
-    $describedBy = trim(($hasError ? $fieldId.'-error ' : '').(isset($help) ? $fieldId.'-help' : ''));
+    $masked = isset($savedSecret);
+    $isSaved = $masked && $savedSecret;
+    $describedBy = trim(($hasError ? $fieldId.'-error ' : '').($isSaved ? $fieldId.'-saved ' : '').(isset($help) ? $fieldId.'-help' : ''));
 @endphp
     @if(isset($label))
 
     <label class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2" for="{{ $fieldId }}">{{ $label }}@if(isset($optional)) ({{ __('global.optional') }}) @endif</label>
     @endif
     <div class="relative mt-2">
-        <input id="{{ $fieldId }}" name="{{ $name }}" type="password" class="input-text input-password @if($hasError) border-red-500 @endif" value="{{ old($name, $value ?? '') }}" @if($hasError) aria-invalid="true" @endif @if($describedBy !== '') aria-describedby="{{ $describedBy }}" @endif @foreach (is_array($attributes ?? null) ? $attributes : [] as $attributeName => $attributeValue) {{ $attributeName }}="{{ $attributeValue }}" @endforeach>
+        <input id="{{ $fieldId }}" name="{{ $name }}" type="password" class="input-text input-password @if($hasError) border-red-500 @endif" value="{{ $masked ? '' : old($name, $value ?? '') }}" @if($masked && ! isset($attributes['autocomplete'])) autocomplete="new-password" @endif @if($isSaved) placeholder="********" @endif @if($hasError) aria-invalid="true" @endif @if($describedBy !== '') aria-describedby="{{ $describedBy }}" @endif @foreach (is_array($attributes ?? null) ? $attributes : [] as $attributeName => $attributeValue) {{ $attributeName }}="{{ $attributeValue }}" @endforeach>
         <button type="button" data-hs-toggle-password='{
         "target": "#{{ $fieldId }}"
       }' class="absolute top-0 end-0 p-3.5 rounded-e-md" aria-label="{{ __('admin.toggle_password_visibility') }}" aria-controls="{{ $fieldId }}" aria-pressed="false">
@@ -45,6 +47,15 @@
 <p id="{{ $fieldId }}-error" class="mt-2 text-sm text-red-700 dark:text-red-400">
     {{ $errors->first($name) }}
 </p>
+@endif
+@if ($isSaved)
+    <p id="{{ $fieldId }}-saved" class="text-sm text-gray-500 dark:text-gray-400 mt-2">{{ __('admin.secret.saved') }}</p>
+    @if ($clearable ?? true)
+    <div class="flex mt-2">
+        <input type="checkbox" id="{{ $fieldId }}-clear" name="{{ \App\Support\SecretInput::CLEAR }}[]" value="{{ $name }}" aria-label="{{ trim(__('admin.secret.clear').' : '.($label ?? $name)) }}" class="shrink-0 mt-0.5 border-gray-500 rounded text-blue-600 focus:ring-blue-500 dark:bg-gray-800 dark:border-gray-400 dark:checked:bg-blue-500 dark:checked:border-blue-500 dark:focus:ring-offset-gray-800" @checked(in_array($name, (array) old(\App\Support\SecretInput::CLEAR, []), true))>
+        <label for="{{ $fieldId }}-clear" class="ms-3 text-sm text-gray-500 dark:text-gray-400">{{ __('admin.secret.clear') }}</label>
+    </div>
+    @endif
 @endif
 @if (isset($help))
     <p id="{{ $fieldId }}-help" class="text-sm text-gray-500 dark:text-gray-400 mt-2">{{ $help }}</p>

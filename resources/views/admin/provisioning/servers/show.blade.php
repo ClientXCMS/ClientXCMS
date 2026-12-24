@@ -86,7 +86,7 @@
                             </div>
 
                             <div class="flex flex-col">
-                                @include('admin/shared/password', ['name' => 'password', 'label' => $labels[$item->type][1] ?? __('global.password'), 'value' => $item->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN ? $item->password : null, 'help' => __('admin.blanktochange'), 'attributes' => ['autocomplete' => 'new-password']])
+                                @include('admin/shared/password', ['name' => 'password', 'label' => $labels[$item->type][1] ?? __('global.password'), 'savedSecret' => filled($item->password), 'clearable' => false, 'attributes' => ['autocomplete' => 'new-password']])
                             </div>
                             <input type="hidden" name="id" value="{{ $item->id }}">
                         </div>

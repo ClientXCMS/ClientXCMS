@@ -150,6 +150,11 @@ class StancerType extends AbstractGatewayType
         return view('admin.settings.store.gateways.stancer', $context);
     }
 
+    public function savedSecrets(): array
+    {
+        return ['private_key' => runtime_env('STANCER_SECRET_KEY')];
+    }
+
     public function saveConfig(array $data)
     {
         RuntimeEnvironment::put([

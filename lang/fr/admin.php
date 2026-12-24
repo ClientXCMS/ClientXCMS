@@ -903,6 +903,10 @@ return [
   ],
   'create' => 'Créer',
   'blanktochange' => 'Laissez vide pour ne pas changer',
+  'secret' => [
+    'saved' => 'Une valeur est enregistrée. Laissez vide pour la garder.',
+    'clear' => 'Effacer la valeur enregistrée',
+  ],
   'toggle_password_visibility' => 'Afficher ou masquer le mot de passe',
   'blanktonolimit' => 'Laissez vide pour ne pas limiter',
   'updatedetails' => 'Mettre à jour les détails',
