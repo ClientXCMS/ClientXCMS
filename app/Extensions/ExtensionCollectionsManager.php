@@ -63,6 +63,8 @@ class ExtensionCollectionsManager
 
     public Collection $secretDataKeys;
 
+    public Collection $mailLinkVariables;
+
     public function __construct()
     {
         $this->productTypes = collect();
@@ -81,6 +83,7 @@ class ExtensionCollectionsManager
         $this->invoiceItems = collect();
         $this->reservedMetadataKeys = collect();
         $this->secretDataKeys = collect();
+        $this->mailLinkVariables = collect();
     }
 
     public function addProductType(ProductTypeInterface $productType): void
@@ -223,5 +226,21 @@ class ExtensionCollectionsManager
     public function getSecretDataKeys(): Collection
     {
         return $this->secretDataKeys;
+    }
+
+    /**
+     * Declares mail variables that are no secret, by the last part of their name: a customised template may put them in
+     * a link to another site. Every other variable is left out there (see VariablePlacement).
+     *
+     * @param  array<string>  $names
+     */
+    public function addMailLinkVariables(array $names): void
+    {
+        $this->mailLinkVariables = $this->mailLinkVariables->merge(array_map(strtolower(...), $names))->unique()->values();
+    }
+
+    public function getMailLinkVariables(): Collection
+    {
+        return $this->mailLinkVariables;
     }
 }
