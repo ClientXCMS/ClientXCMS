@@ -20,11 +20,13 @@
 namespace App\Models\Store\Basket;
 
 use App\Casts\OptionCast;
+use App\Casts\TransferCodeDataCast;
 use App\Contracts\Store\ProductTypeInterface;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
+use App\Models\Traits\EncryptsTransferCode;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\TaxesService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -64,6 +66,7 @@ class BasketRow extends Model
 {
     use BasketRowCouponTrait;
     use BasketRowOptionsTrait;
+    use EncryptsTransferCode;
     use HasFactory;
 
     const PRICE = 'price';
@@ -86,7 +89,7 @@ class BasketRow extends Model
 
     protected $casts = [
         'options' => OptionCast::class,
-        'data' => 'array',
+        'data' => TransferCodeDataCast::class,
         'quantity' => 'integer',
     ];
 

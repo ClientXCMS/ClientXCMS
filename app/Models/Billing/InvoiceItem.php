@@ -214,10 +214,11 @@ class InvoiceItem extends Model
         }
         try {
             $data['auth_code'] = Crypt::decryptString($data['auth_code_encrypted']);
+            unset($data['auth_code_encrypted']);
         } catch (DecryptException) {
+            // Kept, so that saving the data again does not lose a code that a restored key would read.
             $data['auth_code'] = null;
         }
-        unset($data['auth_code_encrypted']);
 
         return $data;
     }

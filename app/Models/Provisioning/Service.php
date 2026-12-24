@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning;
 
 use App\Abstracts\SupportRelateItemTrait;
+use App\Casts\TransferCodeDataCast;
 use App\Contracts\Notifications\HasNotifiableVariablesInterface;
 use App\Contracts\Notifications\ProvidesMailData;
 use App\Contracts\Store\ProductTypeInterface;
@@ -37,6 +38,7 @@ use App\Models\Store\Coupon;
 use App\Models\Store\DomainTld;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
+use App\Models\Traits\EncryptsTransferCode;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HidesSecretData;
 use App\Models\Traits\Loggable;
@@ -140,7 +142,7 @@ use Illuminate\Support\Str;
  */
 class Service extends Model implements HasNotifiableVariablesInterface, ProvidesMailData
 {
-    use HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\HoldsStockTrait, Traits\ServerTypeTrait;
+    use EncryptsTransferCode, HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\HoldsStockTrait, Traits\ServerTypeTrait;
     use PricingInteractTrait {
         pricingAvailable as private traitPricingAvailable;
         getPriceByCurrency as private traitGetPriceByCurrency;
@@ -360,7 +362,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         'suspended_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'trial_ends_at' => 'datetime',
-        'data' => 'array',
+        'data' => TransferCodeDataCast::class,
         'cancellation_reason_id' => 'integer',
         'holds_stock' => 'boolean',
     ];
