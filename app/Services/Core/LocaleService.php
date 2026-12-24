@@ -160,7 +160,7 @@ class LocaleService
      */
     protected static function referenceModules(): array
     {
-        return collect(File::files(base_path('lang/fr')))
+        return collect(File::files(lang_path('fr')))
             ->filter(fn ($file) => $file->getExtension() === 'php')
             ->map(fn ($file) => $file->getFilenameWithoutExtension())
             ->values()
@@ -240,7 +240,7 @@ class LocaleService
 
     private static function isLocaleDownloaded(string $key): bool
     {
-        return file_exists(base_path('lang/'.$key));
+        return file_exists(lang_path($key));
     }
 
     private static function isLocaleDefault(string $key): bool
