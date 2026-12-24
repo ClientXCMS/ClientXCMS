@@ -48,7 +48,6 @@ class Authenticate extends Middleware
                 return $this->auth->shouldUse($guard);
             }
         }
-        $request->session()->put('url.intended', $request->fullUrl());
         $this->unauthenticated($request, $guards);
     }
 }
