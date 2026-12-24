@@ -56,7 +56,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         ]] : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
 
         $computedHt = 0.0;
-        $computedTax = 0.0;
+        $taxBases = [];
         foreach ($lines as $index => $line) {
             $rate = (float) ($line['vat_rate'] ?? 0);
             $category = $this->taxCategory((string) ($line['tax_category'] ?? 'standard'), $rate);
@@ -68,7 +68,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $discount = (float) ($line['discount_total'] ?? 0);
             $base = round($unit * $quantity - $discount, 2);
             $computedHt += $base;
-            $computedTax += round($base * $rate / 100, 2);
+            $taxBases["$rate"] = ($taxBases["$rate"] ?? 0) + $base;
             $builder->doAddTradeLineItem((string) ($index + 1), (string) ($line['name'] ?? 'Ligne'), $unit, $quantity, 'C62', -$discount, $discount > 0 ? 'Remise commerciale' : '', $category, 'VAT', $rate);
         }
 
@@ -77,6 +77,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $builder->doSetPrepaidAmount((float) $invoice->balance);
         }
 
+        $computedTax = array_sum(array_map(fn ($base, $rate) => round($base * (float) $rate / 100, 2), $taxBases, array_keys($taxBases)));
         $expectedHt = abs((float) ($credit ? $document->amount : $invoice->subtotal));
         $expectedTax = abs((float) ($credit ? $document->tax : $invoice->tax));
         if (abs($computedHt - $expectedHt) > 0.01 || abs($computedTax - $expectedTax) > 0.01) {

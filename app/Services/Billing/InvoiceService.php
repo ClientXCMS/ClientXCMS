@@ -90,10 +90,6 @@ class InvoiceService
                 $invoice->update([
                     'customer_id' => $basket->user_id,
                     'due_date' => now()->addDays(7),
-                    'total' => $basket->total(),
-                    'subtotal' => $basket->subtotal(),
-                    'tax' => $basket->tax(),
-                    'setupfees' => $basket->setupWithoutCoupon(),
                     'currency' => $currency,
                     'status' => 'pending',
                     'notes' => "Created from basket #{$basket->id}",
@@ -111,10 +107,6 @@ class InvoiceService
         $invoice = Invoice::create([
             'customer_id' => $basket->user_id,
             'due_date' => now()->addDays($days),
-            'total' => $basket->total(),
-            'subtotal' => $basket->subtotal(),
-            'tax' => $basket->tax(),
-            'setupfees' => $basket->setupWithoutCoupon(),
             'currency' => $currency,
             'status' => 'pending',
             'notes' => "Created from basket #{$basket->id}",
@@ -491,6 +483,8 @@ class InvoiceService
                 self::createConfigOptionItem($option, $invoiceItem, $billing, $currency);
             }
         });
+        $invoice->unsetRelation('items');
+        $invoice->recalculate();
     }
 
     private static function createConfigOptionItem(ConfigOptionDTO|ConfigOptionService $option, \Illuminate\Database\Eloquent\Model $invoiceItem, string $billing, string $currency)

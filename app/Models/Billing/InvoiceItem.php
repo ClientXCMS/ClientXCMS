@@ -251,6 +251,11 @@ class InvoiceItem extends Model
         return $this->unit_price_ht * $this->quantity + $this->unit_setup_ht * $this->quantity;
     }
 
+    public function netAmount(): float
+    {
+        return round($this->price() - $this->discountTotal(), 2);
+    }
+
     public function canDisplayDescription()
     {
         if (Str::startsWith($this->description, 'Created from') || Str::startsWith($this->description, 'Add extra')) {
@@ -425,7 +430,8 @@ class InvoiceItem extends Model
             return 0;
         }
 
-        return $discount->sub_price + $discount->sub_setup;
+        // Discounts recorded before this version write a thousands separator.
+        return (float) str_replace(',', '', $discount->sub_price) + (float) str_replace(',', '', $discount->sub_setup);
     }
 
     public function couponId()

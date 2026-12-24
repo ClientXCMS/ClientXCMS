@@ -29,4 +29,15 @@ class EReportingInvoiceTest extends TestCase
         $this->assertEqualsWithDelta(1500, (float) EReportingEntry::sum('amount_ht'), 0.001);
         $this->assertEqualsWithDelta(300, (float) EReportingEntry::sum('amount_tax'), 0.001);
     }
+
+    public function test_the_reported_tax_of_the_lines_adds_up_to_the_tax_of_the_invoice(): void
+    {
+        $this->mock(ElectronicProviderResolver::class)->shouldReceive('forReporting')->andReturn('test');
+        $invoice = Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'currency' => 'EUR', 'subtotal' => 3.3, 'tax' => 0.66, 'total' => 3.96, 'issued_at' => now()]);
+        InvoiceItem::factory()->count(10)->create(['invoice_id' => $invoice->id, 'unit_price_ht' => 0.33, 'unit_price_ttc' => 0.396, 'vat_rate' => 20]);
+
+        app(EReportingService::class)->recordInvoice($invoice->fresh());
+
+        $this->assertSame([3.3, 0.66], [round((float) EReportingEntry::sum('amount_ht'), 2), round((float) EReportingEntry::sum('amount_tax'), 2)]);
+    }
 }

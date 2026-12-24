@@ -224,7 +224,7 @@ class BasketRow extends Model
      */
     public function tax()
     {
-        return TaxesService::getVatPrice($this->amountBillable());
+        return TaxesService::getVatPrice($this->subtotal());
     }
 
     /**
@@ -333,8 +333,8 @@ class BasketRow extends Model
             'applied_month' => $coupon->applied_month,
             'free_setup' => $coupon->free_setup,
             'pricing' => $coupon->pricing()->first(),
-            'sub_price' => number_format($this->recurringPaymentWithoutCoupon() - $this->recurringPayment() + $this->onetimePaymentWithoutCoupon() - $this->onetimePayment(), 2),
-            'sub_setup' => number_format($this->setupWithoutCoupon() - $this->setup(), 2),
+            'sub_price' => number_format($this->recurringPaymentWithoutCouponWithoutOptions() - $this->recurringPayment() + $this->onetimePaymentWithoutCouponWithoutOptions() - $this->onetimePayment(), 2, '.', ''),
+            'sub_setup' => number_format($this->setupWithoutCouponWithoutOptions() - $this->setup(), 2, '.', ''),
             'value_price' => (float) $coupon->getPricingRecurring($this->billing, self::PRICE) ?? 0,
             'value_setup' => (float) $coupon->getPricingRecurring($this->billing, self::SETUP_FEES) ?? 0,
         ];

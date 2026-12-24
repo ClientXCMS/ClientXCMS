@@ -23,6 +23,7 @@ use App\Models\Billing\CustomItem;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
+use App\Services\Store\TaxRateResolver;
 
 class InvoiceItemObserver
 {
@@ -38,11 +39,7 @@ class InvoiceItemObserver
         if (blank($model->operation_category)) {
             $model->operation_category = setting('billing_operation_category', 'services');
         }
-        if ($model->vat_rate === null) {
-            $ht = ((float) $model->unit_price_ht + (float) $model->unit_setup_ht);
-            $ttc = ((float) $model->unit_price_ttc + (float) $model->unit_setup_ttc);
-            $model->vat_rate = $ht > 0 ? round((($ttc - $ht) / $ht) * 100, 4) : 0;
-        }
+        $model->vat_rate ??= $this->rateOf($model);
         if ((float) $model->vat_rate === 0.0 && blank($model->tax_category)) {
             $model->tax_category = 'zero';
         }
@@ -78,6 +75,12 @@ class InvoiceItemObserver
         if ($item->invoice?->isElectronicallyLocked() && array_diff(array_keys($item->getDirty()), $allowed) !== []) {
             throw new \LogicException('Items on an issued invoice are immutable.');
         }
+        if ($item->isDirty(['unit_price_ht', 'unit_price_ttc', 'unit_setup_ht', 'unit_setup_ttc']) && ! $item->isDirty('vat_rate')) {
+            $item->vat_rate = $this->rateOf($item);
+            if (in_array($item->tax_category, ['standard', 'zero'], true)) {
+                $item->tax_category = (float) $item->vat_rate === 0.0 ? 'zero' : 'standard';
+            }
+        }
         if ($item->type == CustomItem::CUSTOM_ITEM) {
             $customItem = CustomItem::find($item->related_id);
             if ($customItem == null) {
@@ -85,5 +88,20 @@ class InvoiceItemObserver
             }
             $customItem->update($item->only('name', 'description', 'unit_price_ht', 'unit_setup_ht'));
         }
+    }
+
+    // An extension writes amounts without a rate: a line written without tax, or at the rate of an older quote, keeps the rate its amounts say.
+    private function rateOf(InvoiceItem $item): float
+    {
+        $ht = (float) $item->unit_price_ht + (float) $item->unit_setup_ht;
+        $ttc = (float) $item->unit_price_ttc + (float) $item->unit_setup_ttc;
+        foreach ([$item->vat_rate, app(TaxRateResolver::class)->percentFor($item->invoice?->customer)] as $rate) {
+            // Two amounts of a line, each rounded to the cent.
+            if ($rate !== null && abs($ttc - $ht * (1 + (float) $rate / 100)) < 0.011) {
+                return (float) $rate;
+            }
+        }
+
+        return $ht > 0 ? round(($ttc - $ht) / $ht * 100, 4) : 0;
     }
 }

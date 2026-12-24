@@ -594,16 +594,33 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $setupfees = 0;
         /** @var InvoiceItem $item */
         foreach ($this->items as $item) {
-            $subtotal += $item->price() - $item->discountTotal();
+            $subtotal += $item->netAmount();
             $setupfees += $item->unit_setup_ht * $item->quantity;
         }
-        $vat = TaxesService::getTaxAmount($subtotal, TaxesService::getVatPercent(null, $this->customer));
+        $vat = round(array_sum($this->lineTaxes()), 2);
         // An instalment is money already paid, so it comes off the tax-inclusive amount: taking it off the subtotal used to drop the tax owed on it.
         $this->total = $subtotal + $vat - $this->balance;
         $this->subtotal = $subtotal;
         $this->tax = $vat;
         $this->setupfees = $setupfees;
         $this->save();
+    }
+
+    /**
+     * The tax of each line, by line id. EN 16931 (BR-CO-17) rounds the tax of a rate once, on its whole base: its lines share that amount.
+     */
+    public function lineTaxes(): array
+    {
+        $bases = [];
+        $taxes = [];
+        foreach ($this->items as $item) {
+            $rate = (float) ($item->vat_rate ?? TaxesService::getVatPercent(null, $this->customer));
+            $before = $bases["$rate"] ?? 0;
+            $bases["$rate"] = $before + $item->netAmount();
+            $taxes[$item->id] = round(round($bases["$rate"] * $rate / 100, 2) - round($before * $rate / 100, 2), 2);
+        }
+
+        return $taxes;
     }
 
     public function getDiscountTotal()
