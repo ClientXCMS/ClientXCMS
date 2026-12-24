@@ -42,14 +42,15 @@
             </div>
         @endif
         @if ($refusedRenewal = $item->refusedServerRenewal())
+            @php $refusedText = $translatePrefix . '.renewals.refused.' . ($refusedRenewal['billings'] === [] ? 'end_date_' : ''); @endphp
             <div class="card mb-4">
-                <h2 class="font-semibold text-gray-800 dark:text-gray-200">{{ __($translatePrefix . '.renewals.refused.title') }}</h2>
-                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __($translatePrefix . '.renewals.refused.help') }}</p>
-                <p class="mt-2 text-red-700 dark:text-red-400 break-words">{{ __($translatePrefix . '.renewals.refused.reason', ['date' => $refusedRenewal['failed_at'], 'count' => count($refusedRenewal['billings']), 'error' => $refusedRenewal['message']]) }}</p>
+                <h2 class="font-semibold text-gray-800 dark:text-gray-200">{{ __($refusedText . 'title') }}</h2>
+                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __($refusedText . 'help') }}</p>
+                <p class="mt-2 text-red-700 dark:text-red-400 break-words">{{ __($refusedText . 'reason', ['date' => $refusedRenewal['failed_at'], 'count' => count($refusedRenewal['billings']), 'error' => $refusedRenewal['message']]) }}</p>
                 @if ($item->canRetryServerRenewal() && staff_has_permission('admin.deliver_services'))
                     <form method="POST" action="{{ route('admin.services.retry_renewal', ['service' => $item]) }}">
                         @csrf
-                        <button class="btn btn-primary mt-3">{{ __($translatePrefix . '.renewals.refused.retry') }}</button>
+                        <button class="btn btn-primary mt-3">{{ __($refusedText . 'retry') }}</button>
                     </form>
                 @endif
             </div>

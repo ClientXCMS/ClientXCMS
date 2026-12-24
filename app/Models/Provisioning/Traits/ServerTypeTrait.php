@@ -115,7 +115,7 @@ trait ServerTypeTrait
     {
         $billing = $billing ?? $this->billing;
         // Settled first, while the counter still designates the renewal that the server refused.
-        if ($this->refusedServerRenewal() !== null) {
+        if (($this->refusedServerRenewal()['billings'] ?? []) !== []) {
             $this->retryServerRenewal();
         }
         // While set, ServiceObserver does not call onRenew(): it is called once, explicitly, below.
@@ -134,9 +134,7 @@ trait ServerTypeTrait
 
             event(new ServiceRenewed($this));
             $result = $this->renewOnServer($billing);
-            if (! $result->success) {
-                $this->keepRefusedRenewal($billing, $result->message);
-            }
+            $result->success ? $this->settleEndDate() : $this->keepRefusedRenewal($billing, $result->message);
         } catch (ExternalApiException|\Exception $e) {
             // Raised before the server was called: the renewal is applied here and still owed there.
             $this->save();
@@ -424,13 +422,10 @@ trait ServerTypeTrait
         }
         $this->last_expires_at = $this->expires_at;
         $this->expires_at = $this->expires_at->addDays($days);
-        $server = $this->productType()->server();
-        if ($server != null) {
-            $server->onRenew($this);
-        }
+        // ServiceObserver sends the new date to the server.
         $this->save();
 
-        return new ServiceStateChangeDTO($this, true, 'Service expiration date updated');
+        return $this->endDateAnswer();
     }
 
     public function subDays(int $days): ServiceStateChangeDTO
@@ -440,12 +435,9 @@ trait ServerTypeTrait
         }
         $this->last_expires_at = $this->expires_at;
         $this->expires_at = $this->expires_at->subDays($days);
-        $server = $this->productType()->server();
-        if ($server != null) {
-            $server->onRenew($this);
-        }
+        // ServiceObserver sends the new date to the server.
         $this->save();
 
-        return new ServiceStateChangeDTO($this, true, 'Service expiration date updated');
+        return $this->endDateAnswer();
     }
 }

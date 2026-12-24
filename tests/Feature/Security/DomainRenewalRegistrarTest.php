@@ -116,9 +116,12 @@ class DomainRenewalRegistrarTest extends TestCase
 
         $service->expires_at = $service->expires_at->copy()->addYear();
         $service->save();
-        $service->addDays(10);
-        $service->subDays(5);
+        $this->assertTrue($service->addDays(10)->success);
+        $this->assertTrue($service->subDays(5)->success);
 
         $this->assertSame([], RenewCountingRegistrar::$renewCalls);
+        $this->assertNull($service->fresh()->refusedServerRenewal());
+        $service->forceFill(['data' => []])->saveQuietly();
+        $this->assertTrue($service->fresh()->addDays(1)->success, 'a domain without a registrar');
     }
 }

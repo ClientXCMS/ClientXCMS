@@ -63,13 +63,9 @@ class ServiceObserver
         }
         if ($model->wasChanged('expires_at') && $model->expires_at != null) {
             $model->last_expires_at = $model->getOriginal('expires_at');
-            $server = $model->productType()->server();
-            try {
-                // During Service::renew() the server type is notified once, by renew() itself.
-                if ($server != null && $model->renewingBilling === null) {
-                    $server->onRenew($model);
-                }
-            } catch (\Exception $e) {
+            // During Service::renew() the server type is notified once, by renew() itself.
+            if ($model->renewingBilling === null) {
+                $model->sendEndDateToServer();
             }
             /** @var \App\Models\Provisioning\ConfigOptionService $options */
             $options = $model->configoptions;

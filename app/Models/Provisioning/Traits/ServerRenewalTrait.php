@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 /**
- * Paid renewals that the server refused. They have their own key: the renewal_* metadata follow the failed payments
+ * Paid renewals and end dates that the server refused. They have their own key: the renewal_* metadata follow the failed payments
  * of a subscription, are announced to the customer and end up cancelling it.
  */
 trait ServerRenewalTrait
@@ -46,17 +46,20 @@ trait ServerRenewalTrait
     }
 
     /**
-     * @return array{billings: list<string>, message: string, failed_at: ?string}|null
+     * "billings" are the paid renewals still due, "end_date" tells that the server does not have the current end date.
+     *
+     * @return array{billings: list<string>, end_date: bool, message: string, failed_at: ?string}|null
      */
     public function refusedServerRenewal(): ?array
     {
         $refusal = json_decode((string) $this->getMetadata(self::REFUSED_RENEWAL_KEY), true);
         $billings = is_array($refusal) ? array_values(array_filter((array) ($refusal['billings'] ?? []), 'is_string')) : [];
-        if ($billings === []) {
+        $endDate = is_array($refusal) && ($refusal['end_date'] ?? false) === true;
+        if ($billings === [] && ! $endDate) {
             return null;
         }
 
-        return ['billings' => $billings, 'message' => (string) ($refusal['message'] ?? ''), 'failed_at' => $refusal['failed_at'] ?? null];
+        return ['billings' => $billings, 'end_date' => $endDate, 'message' => (string) ($refusal['message'] ?? ''), 'failed_at' => $refusal['failed_at'] ?? null];
     }
 
     public function canRetryServerRenewal(): bool
@@ -65,7 +68,7 @@ trait ServerRenewalTrait
     }
 
     /**
-     * Calls the server again for the oldest refused renewal. The end date and the counter were already moved by renew():
+     * Calls the server again for the oldest refused renewal, or for the end date alone. The end date and the counter were already moved by renew():
      * neither changes here, so a registrar recognises the renewal it has already tried.
      */
     public function retryServerRenewal(): ServiceStateChangeDTO
@@ -81,10 +84,11 @@ trait ServerRenewalTrait
             if ($refusal === null) {
                 return new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.renewals.refused.none'));
             }
-            $result = $this->renewOnServer($refusal['billings'][0]);
+            $result = $this->renewOnServer($refusal['billings'][0] ?? null);
             $result->success
-                ? $this->storeRefusedRenewals(array_slice($refusal['billings'], 1), $refusal['message'], $refusal['failed_at'])
-                : $this->storeRefusedRenewals($refusal['billings'], $result->message, now()->toDateTimeString());
+                ? $this->storeRefusedRenewals(array_slice($refusal['billings'], 1), false, $refusal['message'], $refusal['failed_at'])
+                : $this->storeRefusedRenewals($refusal['billings'], $refusal['end_date'], $result->message, now()->toDateTimeString());
+            $this->saveQuietly();
 
             return $result;
         } finally {
@@ -92,7 +96,39 @@ trait ServerRenewalTrait
         }
     }
 
-    private function renewOnServer(string $billing): ServiceStateChangeDTO
+    /**
+     * Called by ServiceObserver when the end date changes outside a paid renewal. The local date stays as it was entered.
+     */
+    public function sendEndDateToServer(): void
+    {
+        $result = $this->renewOnServer(null);
+        if ($result->success) {
+            $this->settleEndDate();
+        } elseif (in_array($this->status, [self::STATUS_ACTIVE, self::STATUS_SUSPENDED], true)) {
+            logger()->error('End date refused by the server.', ['service_id' => $this->id, 'type' => $this->type, 'reason' => $result->message]);
+            $this->storeRefusedRenewals($this->refusedServerRenewal()['billings'] ?? [], true, $result->message, now()->toDateTimeString());
+        }
+    }
+
+    private function settleEndDate(): void
+    {
+        $refusal = $this->refusedServerRenewal();
+        if ($refusal !== null && $refusal['end_date']) {
+            $this->storeRefusedRenewals($refusal['billings'], false, $refusal['message'], $refusal['failed_at']);
+        }
+    }
+
+    private function endDateAnswer(): ServiceStateChangeDTO
+    {
+        $refusal = $this->refusedServerRenewal();
+
+        return $refusal !== null && $refusal['end_date']
+            ? new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.renewals.refused.end_date_saved', ['error' => $refusal['message']]))
+            : new ServiceStateChangeDTO($this, true, 'Service expiration date updated');
+    }
+
+    /** Without a paid period, a registrar must not be asked for a renewal. */
+    private function renewOnServer(?string $billing): ServiceStateChangeDTO
     {
         $this->renewingBilling = $billing;
         try {
@@ -109,18 +145,22 @@ trait ServerRenewalTrait
     private function keepRefusedRenewal(string $billing, string $message): void
     {
         logger()->error('Paid renewal refused by the server.', ['service_id' => $this->id, 'type' => $this->type, 'reason' => $message]);
-        $this->storeRefusedRenewals([...($this->refusedServerRenewal()['billings'] ?? []), $billing], $message, now()->toDateTimeString());
+        $refusal = $this->refusedServerRenewal();
+        $this->storeRefusedRenewals([...($refusal['billings'] ?? []), $billing], $refusal['end_date'] ?? false, $message, now()->toDateTimeString());
     }
 
-    private function storeRefusedRenewals(array $billings, string $message, ?string $failedAt): void
+    private function storeRefusedRenewals(array $billings, bool $endDate, string $message, ?string $failedAt): void
     {
         $message = Str::limit($message, 1000);
-        if ($billings === []) {
+        $settled = $billings === [] && ! $endDate;
+        if ($settled) {
             $this->detachMetadata(self::REFUSED_RENEWAL_KEY);
         } else {
-            $this->attachMetadata(self::REFUSED_RENEWAL_KEY, json_encode(['billings' => $billings, 'message' => $message, 'failed_at' => $failedAt], JSON_INVALID_UTF8_SUBSTITUTE));
+            $this->attachMetadata(self::REFUSED_RENEWAL_KEY, json_encode(['billings' => $billings, 'end_date' => $endDate, 'message' => $message, 'failed_at' => $failedAt], JSON_INVALID_UTF8_SUBSTITUTE));
         }
-        $this->delivery_errors = $billings === [] ? null : mb_scrub($message);
-        $this->saveQuietly();
+        $this->delivery_errors = $settled ? null : mb_scrub($message);
+        // Written alone: a save here, during the "updated" event, would lose the original values that the next listeners read.
+        static::whereKey($this->id)->update(['delivery_errors' => $this->delivery_errors]);
+        $this->syncOriginalAttribute('delivery_errors');
     }
 }
