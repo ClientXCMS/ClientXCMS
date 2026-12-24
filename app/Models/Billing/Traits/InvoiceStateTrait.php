@@ -59,16 +59,21 @@ trait InvoiceStateTrait
         event(new InvoiceCancelled($this));
     }
 
-    /** Returns true when this call marked the invoice as paid. */
-    public function complete(bool $clearBasket = true, bool $allowClosed = false): bool
+    /**
+     * Returns true when this call marked the invoice as paid. A caller that gives the money back otherwise says so with
+     * $reversible: staff are only told about money that stays at the payment provider.
+     */
+    public function complete(bool $clearBasket = true, bool $allowClosed = false, bool $reversible = false): bool
     {
         $wasIssued = $this->issued_at !== null;
-        if ($this->status === self::STATUS_PAID) {
+        if (! $allowClosed && ! $this->canPay()) {
+            if (! $reversible && (float) $this->total > 0) {
+                $this->recordUnappliedPayment($this->external_id);
+            }
+
             return false;
         }
-        if (! $allowClosed && ! $this->canPay()) {
-            $this->logIgnoredPayment();
-
+        if ($this->status === self::STATUS_PAID) {
             return false;
         }
 
@@ -83,7 +88,10 @@ trait InvoiceStateTrait
         if ($allowClosed) {
             $query->where('status', '!=', self::STATUS_PAID);
         } else {
-            $query->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED]);
+            // The payment was checked against this copy: a new checkout may have changed the invoice since.
+            $query->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED])
+                ->where('currency', $this->currency)
+                ->whereRaw('ABS(total - ?) < 0.006', [round((float) $this->total, 2)]);
         }
         $affected = $query->update([
             'status' => self::STATUS_PAID,
@@ -91,8 +99,8 @@ trait InvoiceStateTrait
             'invoice_number' => $newInvoiceNumber,
         ]);
         if ($affected === 0) {
-            if (! $allowClosed && static::whereKey($this->id)->value('status') !== self::STATUS_PAID) {
-                $this->logIgnoredPayment();
+            if (! $allowClosed && ! $reversible) {
+                $this->recordUnappliedPayment($this->external_id);
             }
 
             return false;
@@ -287,19 +295,31 @@ trait InvoiceStateTrait
         }
     }
 
-    private function logIgnoredPayment(): void
+    /**
+     * To call where a payment is found and not applied: the provider has the money, so staff must find
+     * it in the history of the invoice, once per payment. Returns false when it is the payment that settled the invoice.
+     */
+    public function recordUnappliedPayment(?string $reference, ?float $paid = null, ?string $currency = null, ?string $gateway = null): bool
     {
-        $context = ['gateway' => $this->paymethod, 'external_id' => $this->external_id];
-        logger()->warning('Payment ignored on a closed invoice', ['invoice_id' => $this->id] + $context);
-        if (in_array(static::whereKey($this->id)->value('status'), [self::STATUS_PAID, self::STATUS_REFUNDED], true)) {
-            return;
+        $current = static::withTrashed()->find($this->id) ?? $this;
+        $own = (string) $current->external_id === (string) $reference;
+        if ($own && $current->status === self::STATUS_PAID) {
+            return false;
         }
-        // Money was taken for an invoice that is cancelled or out of date: staff find it in its history, once per payment.
-        $known = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::PAYMENT_IGNORED)->get()
-            ->contains(fn (InvoiceLog $log) => ($log->context['external_id'] ?? null) === $this->external_id);
+        $context = ['gateway' => $gateway ?? $this->paymethod, 'external_id' => $reference, 'paid' => $paid ?? (float) $this->total, 'currency' => strtoupper($currency ?? (string) $this->currency)];
+        logger()->warning('Payment received and not applied to its invoice', ['invoice_id' => $this->id, 'status' => $current->status] + $context);
+        if ($own && $current->status === self::STATUS_REFUNDED) {
+            return false;
+        }
+        $events = [InvoiceLog::PAYMENT_IGNORED, InvoiceLog::PAYMENT_MISMATCH];
+        $known = InvoiceLog::where('invoice_id', $this->id)->whereIn('status', $events)->get()
+            ->contains(fn (InvoiceLog $log) => ($log->context['external_id'] ?? null) === $reference);
         if (! $known) {
-            InvoiceLog::log($this, InvoiceLog::PAYMENT_IGNORED, $context);
+            // Still payable: it is the amount that is not the one of the invoice.
+            InvoiceLog::log($this, $current->canPay() ? InvoiceLog::PAYMENT_MISMATCH : InvoiceLog::PAYMENT_IGNORED, $context);
         }
+
+        return true;
     }
 
     private function clearBasket(bool $clearBasket = true)

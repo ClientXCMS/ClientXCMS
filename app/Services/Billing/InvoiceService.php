@@ -82,8 +82,9 @@ class InvoiceService
     {
         $currency = $basket->items->first()->currency;
         if ($basket->getMetadata('invoice') != null) {
-            $invoice = Invoice::find($basket->getMetadata('invoice'));
-            if ($invoice != null) {
+            // Locked: a payment being confirmed at this moment ends first, and its invoice is then left alone.
+            $invoice = Invoice::whereKey($basket->getMetadata('invoice'))->lockForUpdate()->first();
+            if ($invoice != null && ($invoice->status !== Invoice::STATUS_PAID || $invoice->isElectronicallyLocked())) {
                 if ($invoice->isElectronicallyLocked()) {
                     $invoice->update(['paymethod' => $gateway->uuid]);
 

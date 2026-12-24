@@ -691,7 +691,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
         if ($amount >= $remaining) {
             $this->update(['paymethod' => 'balance']);
-            $this->complete();
+            if (! $this->complete(reversible: true)) {
+                // Changed, cancelled or already paid by another request since the debit.
+                $this->customer->addFund($amount, 'Payment not used for invoice #'.$this->id);
+
+                return false;
+            }
 
             return true;
         }

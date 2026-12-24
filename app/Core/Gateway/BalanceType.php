@@ -67,8 +67,11 @@ class BalanceType extends AbstractGatewayType
         $debited = $invoice->customer->tryDeductBalance($invoice->total, 'Payment for invoice #'.$invoice->id);
         if (! $debited) {
             $invoice->fail();
-        } else {
-            $invoice->complete();
+        } elseif (! $invoice->complete(reversible: true)) {
+            // Changed, cancelled or already paid by another request since the debit.
+            $invoice->customer->addFund((float) $invoice->total, 'Payment not used for invoice #'.$invoice->id);
+
+            return $this->rejectUnsettledPayment($invoice, 'Balance payment given back: the invoice could not be settled');
         }
 
         return redirect()->route('front.invoices.show', $invoice);
