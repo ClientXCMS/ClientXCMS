@@ -64,8 +64,7 @@ class SquareType extends AbstractGatewayType
                 ]);
 
             if ($response->failed()) {
-                $errors = $response->json('errors');
-                throw new WrongPaymentException('Square error: '.json_encode($errors));
+                throw new WrongPaymentException('Square refused the payment link', $response->status());
             }
 
             $paymentLink = $response->json('payment_link');
@@ -73,7 +72,7 @@ class SquareType extends AbstractGatewayType
 
             return redirect($paymentLink['url'], 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('Square payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -109,7 +108,7 @@ class SquareType extends AbstractGatewayType
                     }
                 }
             } catch (\Exception $e) {
-                logger()->error('Square processPayment error: '.$e->getMessage());
+                $this->logProviderError('processPayment', $e, ['invoice_id' => $invoice->id]);
             }
         }
 

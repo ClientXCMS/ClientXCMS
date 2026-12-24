@@ -56,8 +56,7 @@ class SumUpType extends AbstractGatewayType
                 ]);
 
             if ($response->failed()) {
-                $error = $response->json('error_message') ?? $response->body();
-                throw new WrongPaymentException('SumUp error: '.$error);
+                throw new WrongPaymentException('SumUp refused the checkout', $response->status());
             }
 
             $checkout = $response->json();
@@ -70,7 +69,7 @@ class SumUpType extends AbstractGatewayType
 
             return redirect($checkoutUrl, 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('SumUp payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -102,7 +101,7 @@ class SumUpType extends AbstractGatewayType
                     }
                 }
             } catch (\Exception $e) {
-                logger()->error('SumUp processPayment error: '.$e->getMessage());
+                $this->logProviderError('processPayment', $e, ['invoice_id' => $invoice->id]);
             }
         }
 

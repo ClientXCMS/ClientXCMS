@@ -61,9 +61,9 @@ class StripeType extends AbstractGatewayType
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $this->initStripe();
-        $rate = $invoice->tax != 0 ? [$this->getStripeRate($invoice->customer)] : null;
-        $customer = $this->getCustomerStripe($invoice->customer);
         try {
+            $rate = $invoice->tax != 0 ? [$this->getStripeRate($invoice->customer)] : null;
+            $customer = $this->getCustomerStripe($invoice->customer);
             $session = \Stripe\Checkout\Session::create([
                 'customer' => $customer->id,
                 'payment_method_types' => $this->getPaymentMethodTypes(),
@@ -86,8 +86,8 @@ class StripeType extends AbstractGatewayType
                 'success_url' => $dto->returnUri,
                 'cancel_url' => $dto->cancelUri,
             ]);
-        } catch (InvalidRequestException $e) {
-            throw new WrongPaymentException('Payment method type is invalid. : '.$e->getMessage());
+        } catch (ApiErrorException $e) {
+            throw $this->providerFailure('createPayment', $e);
         }
 
         return redirect($session->url);
@@ -254,7 +254,7 @@ class StripeType extends AbstractGatewayType
             if ($owned !== null) {
                 return $owned;
             }
-            throw new WrongPaymentException(sprintf('Customer not found for %s', $customer->email));
+            throw new WrongPaymentException('Stripe customer not found for account '.$customer->id);
         }
     }
 
@@ -269,7 +269,7 @@ class StripeType extends AbstractGatewayType
             $this->initStripe();
             $rates = $this->stripe->taxRates->all();
         } catch (WrongPaymentException|ApiErrorException $e) {
-            logger()->error($e->getMessage());
+            $this->logProviderError('getStripeRate', $e);
 
             return null;
         }
@@ -304,8 +304,8 @@ class StripeType extends AbstractGatewayType
             $this->initStripe();
             $user = $request->user('web');
             $customer = $this->getCustomerStripe($user);
-        } catch (WrongPaymentException $e) {
-            logger()->error($e->getMessage());
+        } catch (WrongPaymentException|ApiErrorException $e) {
+            $this->logProviderError('addSource', $e);
 
             return null;
         }
@@ -320,12 +320,15 @@ class StripeType extends AbstractGatewayType
                 ],
             ]);
         } catch (ApiErrorException $e) {
+            $this->logProviderError('addSource', $e);
+
             return null;
         }
-        $this->stripe->paymentMethods->attach(
-            $paymentMethod->id,
-            ['customer' => $customer->id]
-        );
+        try {
+            $this->stripe->paymentMethods->attach($paymentMethod->id, ['customer' => $customer->id]);
+        } catch (ApiErrorException $e) {
+            throw $this->providerFailure('addSource', $e);
+        }
         if ($user->getDefaultPaymentMethod() == null) {
             $user->setDefaultPaymentMethod($paymentMethod->id);
         }
@@ -339,7 +342,7 @@ class StripeType extends AbstractGatewayType
             $this->initStripe();
             $this->stripe->paymentMethods->detach($sourceDTO->id);
         } catch (\Exception $e) {
-            logger()->error($e->getMessage());
+            $this->logProviderError('removeSource', $e);
         }
     }
 
@@ -399,6 +402,8 @@ class StripeType extends AbstractGatewayType
             $customerId = $this->getCustomerStripe($invoice->customer)->id;
         } catch (WrongPaymentException $e) {
             return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+        } catch (ApiErrorException $e) {
+            return new GatewayPayInvoiceResultDTO(false, $this->providerFailure('payInvoice', $e)->getMessage(), $invoice, $sourceDTO);
         }
         try {
             $intent = $this->stripe->paymentIntents->create([
@@ -415,7 +420,7 @@ class StripeType extends AbstractGatewayType
                 ],
             ]);
         } catch (\Exception $e) {
-            return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+            return new GatewayPayInvoiceResultDTO(false, $this->providerFailure('payInvoice', $e)->getMessage(), $invoice, $sourceDTO);
         }
         if ($intent->status == 'succeeded') {
             $invoice->update(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);

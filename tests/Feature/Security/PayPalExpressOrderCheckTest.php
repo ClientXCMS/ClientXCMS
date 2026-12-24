@@ -45,6 +45,7 @@ namespace PayPalHttp {
 
 namespace Tests\Feature\Security {
 
+    use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Environment\RuntimeEnvironment;
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
@@ -243,6 +244,36 @@ namespace Tests\Feature\Security {
             $this->assertCount(1, $errors);
             $this->assertStringNotContainsString('payer@example.com', $errors[0]->message.json_encode($errors[0]->context));
             $this->assertIsInt($errors[0]->context['customer_id'] ?? null);
+        }
+
+        public function test_a_paypal_failure_is_logged_with_its_class_and_code_only(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $customer->attachMetadata('paypal_vault_id', 'VAULT-1');
+            $refusal = [422, ['name' => 'UNPROCESSABLE_ENTITY', 'message' => 'payer@example.com cannot pay']];
+            PayPalApiStub::$routes = [
+                'POST /v2/checkout/orders' => $refusal,
+                'GET /v2/checkout/orders/'.self::ORDER => $refusal,
+                'POST /v3/vault/payment-tokens/' => $refusal,
+                'POST /v3/vault/setup-tokens' => $refusal,
+            ];
+            $logs = new \ArrayObject;
+            Event::listen(MessageLogged::class, function (MessageLogged $log) use ($logs) {
+                $logs[] = $log->message.' '.json_encode($log->context).' '.($log->context['exception'] ?? '');
+            });
+            $source = new PaymentMethodSourceDTO('TOKEN-1', 'PayPal', '****', '-', '-', $customer->id, PayPalExpressCheckoutType::UUID);
+
+            $this->returnFromPayPal($customer, $invoice);
+            $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => PayPalExpressCheckoutType::UUID]));
+            $this->get(route('gateways.source.return', ['gateway' => PayPalExpressCheckoutType::UUID, 'approval_token_id' => 'SETUP-1']));
+            $this->post(route('front.payment-methods.add', ['gateway' => Gateway::firstWhere('uuid', PayPalExpressCheckoutType::UUID)]));
+            rescue(fn () => $customer->payInvoiceWithPaymentMethod($invoice->fresh(), $source));
+
+            $all = implode("\n", $logs->getArrayCopy());
+            $this->assertStringNotContainsString('payer@example.com', $all);
+            foreach (['processPayment', 'createPayment', 'sourceReturn', 'addSource', 'payInvoice'] as $operation) {
+                $this->assertMatchesRegularExpression('/paypal_express_checkout.*'.$operation.'.*422/', $all);
+            }
         }
 
         private function pendingInvoice(): array

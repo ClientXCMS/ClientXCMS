@@ -66,7 +66,7 @@ class MollieType extends AbstractGatewayType
 
             return redirect($payment->getCheckoutUrl(), 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('Mollie payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -87,7 +87,7 @@ class MollieType extends AbstractGatewayType
         try {
             $payment = Mollie::api()->payments->get($paymentId);
         } catch (\Exception $e) {
-            logger()->error('Mollie webhook error: '.$e->getMessage());
+            $this->logProviderError('notification', $e);
 
             return response()->json(['error' => 'Payment not found'], 404);
         }
@@ -210,7 +210,7 @@ class MollieType extends AbstractGatewayType
 
             return redirect($payment->getCheckoutUrl(), 303);
         } catch (\Exception $e) {
-            logger()->error('Mollie add source error: '.$e->getMessage());
+            $this->logProviderError('addSource', $e);
 
             return null;
         }
@@ -238,7 +238,7 @@ class MollieType extends AbstractGatewayType
                 Mollie::api()->mandates->revokeForId($mollieCustomerId, $sourceDTO->id);
             }
         } catch (\Exception $e) {
-            logger()->error('Mollie remove source error: '.$e->getMessage());
+            $this->logProviderError('removeSource', $e, ['customer_id' => $sourceDTO->customerId]);
         }
     }
 
@@ -270,7 +270,7 @@ class MollieType extends AbstractGatewayType
         try {
             $mandates = Mollie::api()->mandates->listForId($mollieCustomerId);
         } catch (\Exception $e) {
-            logger()->error('Mollie get sources error: '.$e->getMessage());
+            $this->logProviderError('getSources', $e, ['customer_id' => $customer->id]);
 
             return [];
         }
@@ -332,9 +332,9 @@ class MollieType extends AbstractGatewayType
 
             return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$payment->status, $invoice, $sourceDTO);
         } catch (\Exception $e) {
-            logger()->error('Mollie payInvoice error: '.$e->getMessage());
+            $this->logProviderError('payInvoice', $e, ['invoice_id' => $invoice->id]);
 
-            return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+            return new GatewayPayInvoiceResultDTO(false, $this->providerFailure('payInvoice', $e)->getMessage(), $invoice, $sourceDTO);
         }
     }
 

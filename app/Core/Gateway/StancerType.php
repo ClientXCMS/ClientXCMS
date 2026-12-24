@@ -29,6 +29,7 @@ use App\Models\Billing\Invoice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Stancer\Config;
+use Stancer\Exceptions\Exception as StancerException;
 use Stancer\Exceptions\NotFoundException;
 use Stancer\Payment;
 
@@ -47,20 +48,20 @@ class StancerType extends AbstractGatewayType
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $this->initStancer();
-        $customer = $this->getCustomerStancer($invoice->customer);
         try {
+            $customer = $this->getCustomerStancer($invoice->customer);
             $payment = new Payment;
             $payment->setDescription(__('global.invoice').' '.$invoice->invoice_number);
             $payment->setCurrency($invoice->currency);
-        } catch (\BadMethodCallException $e) {
-            throw new WrongPaymentException($e->getMessage());
-        }
-        $payment->setAmount($invoice->amountInMinorUnits());
-        $payment->setCustomer($customer);
-        $payment->setReturnUrl($dto->returnUri);
-        $payment->setAuth(true);
+            $payment->setAmount($invoice->amountInMinorUnits());
+            $payment->setCustomer($customer);
+            $payment->setReturnUrl($dto->returnUri);
+            $payment->setAuth(true);
 
-        $paymentResponse = $payment->send();
+            $paymentResponse = $payment->send();
+        } catch (\BadMethodCallException|StancerException $e) {
+            throw $this->providerFailure('createPayment', $e);
+        }
         $invoice->update(['external_id' => $paymentResponse->getId()]);
 
         return new RedirectResponse($paymentResponse->getPaymentPageUrl());
@@ -132,8 +133,8 @@ class StancerType extends AbstractGatewayType
             }
 
             return redirect()->route('front.invoices.show', $invoice);
-        } catch (\BadMethodCallException $e) {
-            throw new WrongPaymentException($e->getMessage());
+        } catch (\BadMethodCallException|StancerException $e) {
+            throw $this->providerFailure('processPayment', $e);
         }
     }
 
