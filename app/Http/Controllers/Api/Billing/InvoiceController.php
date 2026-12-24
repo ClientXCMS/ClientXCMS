@@ -37,7 +37,7 @@ class InvoiceController extends AbstractApiController
         'id',
         'customer_id',
         'status',
-        'amount',
+        'total',
         'created_at',
         'updated_at',
     ];
@@ -51,10 +51,11 @@ class InvoiceController extends AbstractApiController
         'id',
         'customer_id',
         'status',
-        'amount',
         'created_at',
         'updated_at',
     ];
+
+    protected array $amountFilters = ['total'];
 
     /**
      * @OA\Get(

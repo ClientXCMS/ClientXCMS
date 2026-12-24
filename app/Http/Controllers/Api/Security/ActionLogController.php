@@ -105,7 +105,7 @@ class ActionLogController extends AbstractApiController
      *     @OA\Parameter(
      *         name="filter[model]",
      *         in="query",
-     *         description="Filter by model name",
+     *         description="Filter by model class, for example App\Models\Account\Customer",
      *         required=false,
      *
      *         @OA\Schema(type="string")

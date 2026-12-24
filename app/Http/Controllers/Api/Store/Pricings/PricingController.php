@@ -56,6 +56,9 @@ class PricingController extends AbstractApiController
         'related_id',
         'related_type',
         'currency',
+    ];
+
+    protected array $amountFilters = [
         'onetime',
         'monthly',
         'quarterly',

@@ -3867,7 +3867,7 @@
                     {
                         "name": "filter[model]",
                         "in": "query",
-                        "description": "Filter by model name",
+                        "description": "Filter by model class, for example App\\Models\\Account\\Customer",
                         "required": false,
                         "schema": {
                             "type": "string"
