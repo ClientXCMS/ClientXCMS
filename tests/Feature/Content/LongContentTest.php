@@ -9,6 +9,7 @@ use App\Models\Helpdesk\SupportTicket;
 use App\Models\Store\Product;
 use App\Services\Content\SafeHtml;
 use App\Services\Core\LocaleService;
+use App\Services\Core\TranslatableSettings;
 use Database\Seeders\SupportDepartmentSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -19,6 +20,9 @@ class LongContentTest extends TestCase
     use RefreshDatabase;
 
     private const COLUMN_BYTES = 65535;
+
+    // A setting that its page declares without a size rule: the declared ones are capped well below the column.
+    private const PAGE_SETTING = 'long_content_page_text';
 
     public function test_a_long_content_is_cleaned_to_its_end_and_kept_whole(): void
     {
@@ -183,16 +187,16 @@ class LongContentTest extends TestCase
 
     public function test_a_long_translated_setting_is_stored_whole_and_refused_beyond_its_column(): void
     {
-        Setting::updateSettings(['theme_footer_description' => 'Footer']);
+        Setting::updateSettings([self::PAGE_SETTING => 'Text']);
         [$locale, $other] = array_keys(LocaleService::getLocalesNames());
         $long = $this->paragraphs(60000);
 
         $this->saveSettingTranslations([$locale => $long])->assertSessionHasNoErrors();
-        $this->assertSame($long, $this->storedTranslation($locale, 'theme_footer_description'));
+        $this->assertSame($long, $this->storedTranslation($locale, self::PAGE_SETTING));
 
         $this->saveSettingTranslations([$locale => 'changed', $other => str_repeat('a', self::COLUMN_BYTES + 1)])
-            ->assertUnprocessable()->assertJsonValidationErrors("translations.{$other}.theme_footer_description");
-        $this->assertSame($long, $this->storedTranslation($locale, 'theme_footer_description'));
+            ->assertUnprocessable()->assertJsonValidationErrors("translations.{$other}.".self::PAGE_SETTING);
+        $this->assertSame($long, $this->storedTranslation($locale, self::PAGE_SETTING));
     }
 
     public function test_an_edited_ticket_message_follows_the_same_limit_as_a_new_one(): void
@@ -250,7 +254,8 @@ class LongContentTest extends TestCase
     private function saveSettingTranslations(array $values)
     {
         return $this->performAdminAction('POST', route('admin.translations.settings'), [
-            'translations' => array_map(fn (string $value) => ['theme_footer_description' => $value], $values),
+            'translations' => array_map(fn (string $value) => [self::PAGE_SETTING => $value], $values),
+            'declared' => TranslatableSettings::declare([self::PAGE_SETTING]),
         ], [Permission::MANAGE_PERSONALIZATION]);
     }
 
