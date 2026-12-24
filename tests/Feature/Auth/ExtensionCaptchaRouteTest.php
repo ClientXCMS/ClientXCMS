@@ -29,21 +29,21 @@ class ExtensionCaptchaRouteTest extends TestCase
     {
         app('extension')->addProtectedRoute(url('/extension-form'));
 
-        $this->post('/extension-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-form')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 
     public function test_route_name_declared_by_an_extension_asks_for_the_captcha(): void
     {
         app('extension')->addProtectedRoute('extension.form');
 
-        $this->post('/extension-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-form')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 
     public function test_form_posting_to_a_declared_page_asks_for_the_captcha(): void
     {
         app('extension')->addProtectedRoute('extension.page');
 
-        $this->post('/extension-page')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-page')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 
     public function test_declared_page_is_still_served(): void
@@ -66,6 +66,6 @@ class ExtensionCaptchaRouteTest extends TestCase
         Route::getRoutes()->refreshNameLookups();
         app('extension')->addProtectedRoute('extension.item');
 
-        $this->post('/extension-items/1')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-items/1')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 }

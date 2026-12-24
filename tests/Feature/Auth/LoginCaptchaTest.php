@@ -21,7 +21,7 @@ class LoginCaptchaTest extends TestCase
         $customer = Customer::factory()->create();
 
         $this->post('/login', ['email' => $customer->email, 'password' => 'password'])
-            ->assertSessionHas('error', 'Invalid captcha');
+            ->assertSessionHas('error', __('auth.captcha.invalid'));
         $this->assertGuest();
     }
 
@@ -30,7 +30,7 @@ class LoginCaptchaTest extends TestCase
         $customer = Customer::factory()->create();
 
         $this->post('/%6Cogin', ['email' => $customer->email, 'password' => 'password'])
-            ->assertSessionHas('error', 'Invalid captcha');
+            ->assertSessionHas('error', __('auth.captcha.invalid'));
         $this->assertGuest();
     }
 }
