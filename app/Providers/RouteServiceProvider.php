@@ -65,6 +65,8 @@ class RouteServiceProvider extends ServiceProvider
         // Keyed by account, not address: every TOTP, password or secret answer check of one account, sign-in included, shares this budget.
         RateLimiter::for('profile-secret', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('payment-method-add', fn (Request $request) => Limit::perMinutes(10, 5)->by(ThrottleRequests::requester($request)));
+        // Every route that emails an invitation chosen by the customer shares this budget.
+        RateLimiter::for('subuser-invitation', fn (Request $request) => Limit::perMinute(10)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('ticket-status', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('ticket-message', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('install-setup', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
