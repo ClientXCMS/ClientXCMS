@@ -137,7 +137,7 @@ class ProvisioningTabDTO
 
             return 'Tab not found';
         } catch (\Exception $e) {
-            return $inAdmin ? $e->getMessage() : __('client.alerts.internalerror');
+            return $inAdmin ? e($e->getMessage()) : __('client.alerts.internalerror');
         }
     }
 
@@ -178,7 +178,7 @@ class ProvisioningTabDTO
 
             return 'Tab not found';
         } catch (\Exception $e) {
-            return $inAdmin ? $e->getMessage() : __('client.alerts.internalerror');
+            return $inAdmin ? e($e->getMessage()) : __('client.alerts.internalerror');
         }
     }
 }
