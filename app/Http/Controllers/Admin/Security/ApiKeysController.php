@@ -230,7 +230,11 @@ class ApiKeysController extends AbstractCrudController
         if (in_array('*', (array) $token->abilities, true)) {
             abort_if(! auth('admin')->user()->role?->is_admin, 403);
         }
-        $newToken = auth('admin')->user()->createToken($token->name, $token->abilities, $token->expires_at);
+        $expiresAt = $token->expires_at;
+        if ($expiresAt?->isPast()) {
+            $expiresAt = now()->addSeconds((int) $token->created_at->diffInSeconds($expiresAt));
+        }
+        $newToken = auth('admin')->user()->createToken($token->name, $token->abilities, $expiresAt);
         $token->delete();
         $this->logToken(ActionLog::RESOURCE_DELETED, $token);
         $this->logToken(ActionLog::RESOURCE_CREATED, $newToken->accessToken);

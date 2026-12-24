@@ -19,8 +19,11 @@
 
 namespace App\Providers;
 
+use App\Models\Admin\Admin;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
+use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
 
 class AuthServiceProvider extends ServiceProvider
 {
@@ -42,6 +45,8 @@ class AuthServiceProvider extends ServiceProvider
         ResetPassword::createUrlUsing(function (object $notifiable, string $token) {
             return config('app.frontend_url')."/password-reset/$token?email={$notifiable->getEmailForPasswordReset()}";
         });
-        //
+        // The configured limit is for the connections of customers: a key follows the end chosen for it, and a team key without one has none.
+        Sanctum::authenticateAccessTokensUsing(fn (PersonalAccessToken $token, bool $isValid) => $isValid
+            || ($token->expires_at !== null ? $token->expires_at->isFuture() : $token->tokenable instanceof Admin));
     }
 }

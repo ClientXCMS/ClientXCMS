@@ -67,6 +67,7 @@ return [
     'title' => 'Clés API',
     'subheading' => 'Gérez l\'ensemble de vos clés d\'API CLIENTXCMS.',
     'last_used' => 'Dernière utilisation',
+    'expired' => 'Expirée le :date',
     'is_admin' => 'Permission administrateur',
     'admin_help' => 'Les clés API administrateurs ont accès à toutes les fonctionnalités du système',
     'create' => [
