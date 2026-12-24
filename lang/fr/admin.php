@@ -462,6 +462,10 @@ return [
   ],
   'credit_notes' => [
     'title' => 'Avoirs',
+    'credit_note' => 'Avoir',
+    'issued' => 'Émis',
+    'date' => 'Date d\'émission',
+    'refund_for_invoice' => 'Avoir sur la facture :number',
     'issue_credit_note' => 'Émettre un avoir',
     'select_invoice' => 'Sélectionner une facture',
     'no_invoices' => 'Aucune facture trouvée pour ce client',

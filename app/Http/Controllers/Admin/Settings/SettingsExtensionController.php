@@ -240,7 +240,7 @@ class SettingsExtensionController
             } catch (\Throwable $e) {
                 $results['errors'][] = ['uuid' => $uuid] + $this->failurePayload($e, match ($action) {
                     'enable' => __('extensions.flash.cannot_enable'),
-                    'disable' => __('extensions.processing_error'),
+                    'disable' => __('extensions.settings.processing_error'),
                     default => __('extensions.flash.update_failed'),
                 }, 'message');
             }

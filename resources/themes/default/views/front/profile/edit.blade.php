@@ -172,7 +172,7 @@
                                 class="hs-tab-active:text-primary dark:hs-tab-active:bg-primary/20 dark:hs-tab-active:text-primary py-3 px-4 inline-flex items-center gap-x-3 rounded-lg text-sm font-medium text-gray-500 hover:text-primary focus:outline-none focus:text-primary text-left w-full"
                                 id="tab-social-item" data-hs-tab="#pane-social" aria-controls="pane-social" role="tab">
                                 <i class="bi bi-link-45deg text-lg"></i>
-                                {{ __('client.profile.connected_accounts') }}
+                                {{ __('client.profile.2fa.connected_accounts') }}
                             </button>
                         @endif
                         <button type="button"
@@ -528,7 +528,7 @@
                             <div class="card-heading border-b border-gray-200 dark:border-gray-700 pb-4 mb-4">
                                 <div>
                                     <h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
-                                        {{ __('client.profile.connected_accounts') }}
+                                        {{ __('client.profile.2fa.connected_accounts') }}
                                     </h2>
                                     <p class="text-sm text-gray-600 dark:text-gray-400">
                                         {{ __('socialauth::messages.description') ?? 'Gérez la synchronisation de vos comptes avec les réseaux sociaux.' }}
