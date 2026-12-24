@@ -73,11 +73,8 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         }
 
         if (! $credit && (float) $invoice->balance > 0) {
-            $firstRate = (float) ($lines[0]['vat_rate'] ?? 0);
-            $firstCategory = $this->taxCategory((string) ($lines[0]['tax_category'] ?? 'standard'), $firstRate);
-            $builder->doAddTradeAllowanceCharge(-(float) $invoice->balance, 'Utilisation du solde client', $firstCategory, 'VAT', $firstRate);
-            $computedHt -= (float) $invoice->balance;
-            $computedTax -= round((float) $invoice->balance * $firstRate / 100, 2);
+            // EN 16931: the credit is a paid amount (BT-113) that lowers the amount due (BT-115), never the taxable base.
+            $builder->doSetPrepaidAmount((float) $invoice->balance);
         }
 
         $expectedHt = abs((float) ($credit ? $document->amount : $invoice->subtotal));
