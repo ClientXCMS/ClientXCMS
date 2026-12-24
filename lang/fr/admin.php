@@ -542,6 +542,7 @@ return [
       'not_in_draft' => 'La facture n\'est pas en brouillons',
       'empty' => 'Aucun article n\'a été ajouté à cette facture',
       'set_in_draft' => 'La facture est désormais éditable.',
+      'renewal_pending' => 'Ce service a déjà un renouvellement en attente sur la facture #:id. Terminez ou annulez ce renouvellement avant d\'en ajouter un autre.',
       'invoiceserviceinfo' => 'Une facture déjà existante est disponible pour ce service. En ajoutant ce produit, la facture #:id sera annulée.',
       'not_in_pending' => 'La facture n\'est pas en attente.',
     ],

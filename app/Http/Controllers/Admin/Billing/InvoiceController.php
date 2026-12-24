@@ -22,6 +22,7 @@ namespace App\Http\Controllers\Admin\Billing;
 use App\DTO\Admin\MassActionDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
+use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Billing\ExportInvoiceRequest;
@@ -195,7 +196,11 @@ class InvoiceController extends AbstractCrudController
         $relatedId = $validatedData['related_id'];
         if ($related == 'service') {
             $service = Service::find($relatedId);
-            $invoice->addService($service);
+            try {
+                $invoice->addService($service);
+            } catch (WrongPaymentException $e) {
+                return back()->with('error', $e->getMessage());
+            }
         } elseif ($related == 'product') {
             $product = Product::find($relatedId);
             if ($product->productType()->data($product) != null) {

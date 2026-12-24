@@ -31,6 +31,7 @@ use App\Mail\Invoice\InvoiceCreatedEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\Traits\InvoiceStateTrait;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
@@ -43,6 +44,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -248,14 +250,29 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $this->belongsTo(Gateway::class, 'paymethod', 'uuid')->withDefault(new NoneGatewayType);
     }
 
+    /**
+     * @throws WrongPaymentException when another invoice still holds the next renewal of the service
+     */
     public function addService(Service $service)
     {
-        InvoiceService::appendServiceOnExistingInvoice($service, $this);
-        if ($service->invoice_id != $this->id && $service->invoice_id != null) {
-            $service->update(['invoice_id' => $this->id]);
-            Invoice::find($service->invoice_id)->cancel();
+        if ($this->isElectronicallyLocked()) {
+            throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
-        $service->update(['invoice_id' => $this->id]);
+        DB::transaction(function () use ($service) {
+            Service::whereKey($service->id)->lockForUpdate()->first();
+            $service->refresh();
+            $previous = $service->invoice_id === $this->id ? null : Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
+            if ($previous?->canPay()) {
+                $previous->cancel();
+                $service->refresh();
+            }
+            $holder = ServiceRenewals::releaseSettledFor($service);
+            if ($holder !== null) {
+                throw new WrongPaymentException(__('admin.invoices.draft.renewal_pending', ['id' => $holder]));
+            }
+            InvoiceService::appendServiceOnExistingInvoice($service, $this);
+            $service->update(['invoice_id' => $this->id]);
+        });
     }
 
     public function addProduct(Product $product, array $validatedData, array $productData)

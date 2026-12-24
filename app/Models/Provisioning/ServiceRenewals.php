@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning;
 
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use Database\Factories\Provisioning\ServiceRenewalFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -132,6 +133,25 @@ class ServiceRenewals extends Model
         }
 
         return $rows->count();
+    }
+
+    /**
+     * Close the pending rows that no invoice line waits for any more, and return the invoice still holding a renewal, if any.
+     */
+    public static function releaseSettledFor(Service $service): ?int
+    {
+        $rows = self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->lockForUpdate()->get();
+        foreach ($rows as $row) {
+            $waiting = InvoiceItem::where('invoice_id', $row->invoice_id)->whereHas('invoice')
+                ->where('type', 'renewal')->where('related_id', $service->id)
+                ->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])->exists();
+            if ($waiting) {
+                return $row->invoice_id;
+            }
+            $row->update(['status' => $row->renewed_at || $row->first_period ? self::STATUS_PAID : self::STATUS_CANCELLED]);
+        }
+
+        return null;
     }
 
     public function service()
