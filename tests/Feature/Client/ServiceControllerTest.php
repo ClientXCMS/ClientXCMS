@@ -4,6 +4,7 @@ namespace Tests\Feature\Client;
 
 use App\Events\Core\Invoice\InvoiceCreated;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Upgrade;
@@ -250,6 +251,7 @@ class ServiceControllerTest extends TestCase
 
     public function test_services_change_simple_billing(): void
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->seed(ServerSeeder::class);
         $this->seed(StoreSeeder::class);
         $this->seed(GatewaySeeder::class);
@@ -284,6 +286,7 @@ class ServiceControllerTest extends TestCase
 
     public function test_services_change_billing_and_pay(): void
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->seed(ServerSeeder::class);
         $this->seed(StoreSeeder::class);
         $this->seed(GatewaySeeder::class);

@@ -19,7 +19,7 @@
 
 namespace App\Services\Store;
 
-use App\Core\Gateway\BalanceType;
+use App\Contracts\Store\GatewayTypeInterface;
 use App\Models\Billing\Gateway;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -45,11 +45,26 @@ class GatewayService
     }
 
     /**
-     * Available gateways for a payment in $currency: the balance is left out of any other currency than its own.
+     * Available gateways for a payment in $currency, without those whose type refuses it.
      */
     public static function getAvailableFor(?string $currency): Collection
     {
-        return collect(self::getAvailable())->reject(fn (Gateway $gateway) => $gateway->uuid === BalanceType::UUID && ! BalanceType::acceptsCurrency($currency))->values();
+        return collect(self::getAvailable())->filter(fn (Gateway $gateway) => self::accepts($gateway->paymentType(), $currency))->values();
+    }
+
+    public static function findAvailableFor(?string $uuid, ?string $currency): ?Gateway
+    {
+        $gateway = Gateway::getAvailable()->where('uuid', $uuid)->first();
+
+        return $gateway !== null && self::accepts($gateway->paymentType(), $currency) ? $gateway : null;
+    }
+
+    /**
+     * Optional contract: a type that only takes some currencies defines acceptsCurrency(string $currency): bool.
+     */
+    public static function accepts(GatewayTypeInterface $type, ?string $currency): bool
+    {
+        return ! method_exists($type, 'acceptsCurrency') || $type->acceptsCurrency((string) $currency);
     }
 
     public static function forgotAvailable()

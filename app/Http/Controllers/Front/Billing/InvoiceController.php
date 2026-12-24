@@ -91,7 +91,7 @@ class InvoiceController extends Controller
         if ($invoice->amountDue() == 0) {
             $gateway = \App\Models\Billing\Gateway::where('uuid', 'none')->first();
         } else {
-            $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $gateway)->first();
+            $gateway = GatewayService::findAvailableFor($gateway, $invoice->currency);
             if ($gateway === null) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.gateway_not_found'));
             }

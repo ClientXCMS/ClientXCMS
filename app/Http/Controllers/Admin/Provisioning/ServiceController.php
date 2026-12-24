@@ -173,7 +173,7 @@ class ServiceController extends AbstractCrudController
         })->put('none', __('global.none')) : collect()->put('none', __('global.none'));
         $params['servers'] = $this->getServersList($service->type);
         $params['types'] = $this->getProductTypes();
-        $params['paymentmethods'] = $service->customer ? $service->customer->getPaymentMethodsArray() : collect();
+        $params['paymentmethods'] = $service->customer ? $service->customer->getPaymentMethodsArray(currency: $service->currency) : collect();
         $params['pricing'] = $service->getPricing();
         $params['recurrings'] = app(RecurringService::class)->getRecurrings();
         $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
@@ -217,7 +217,7 @@ class ServiceController extends AbstractCrudController
 
             return back()->with('success', __('client.services.subscription.cancelled', ['date' => $service->expires_at->format('d/m')]));
         }
-        $paymentmethods = $service->customer->getPaymentMethodsArray(true)->keys()->join(',');
+        $paymentmethods = $service->customer->getPaymentMethodsArray(true, $service->currency)->keys()->join(',');
 
         $validated = $request->validate([
             'paymentmethod' => "in:$paymentmethods",
@@ -383,7 +383,7 @@ class ServiceController extends AbstractCrudController
         $params['item'] = $service;
         $params['panel_html'] = $tab_html;
         $params['renewals'] = $service->serviceRenewals()->whereRaw('(renewed_at IS NOT NULL OR first_period = 1)')->orderBy('created_at', 'desc')->get();
-        $params['paymentmethods'] = $service->customer->getPaymentMethodsArray();
+        $params['paymentmethods'] = $service->customer->getPaymentMethodsArray(currency: $service->currency);
         $params['invoices'] = $service->customer->getPendingInvoices()->mapWithKeys(function (Invoice $invoice) {
             return [$invoice->id => __('global.invoice').' - '.$invoice->invoice_number];
         })->put('none', __('global.none'));

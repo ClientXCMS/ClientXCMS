@@ -259,7 +259,7 @@ class BasketController extends \App\Http\Controllers\Controller
             $gateway = Gateway::where('uuid', 'none')->first();
         } else {
             /** @var Gateway|null $gateway */
-            $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $request->gateway)->first();
+            $gateway = GatewayService::findAvailableFor($request->gateway, $basket->currency());
         }
         if ($gateway === null) {
             return redirect()->route('front.store.basket.checkout')->with('error', __('store.checkout.gateway_not_found'));

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Database\Seeders\GatewaySeeder;
@@ -54,6 +55,7 @@ class ServiceBillingRenewalGuardTest extends TestCase
 
     public function test_active_service_can_still_change_cycle_and_pay_the_renewal(): void
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $customer = $this->createCustomerModel();
         $service = $this->createServiceModel($customer->id, 'active', ['monthly' => 10, 'quarterly' => 30]);
         $service->billing = 'monthly';

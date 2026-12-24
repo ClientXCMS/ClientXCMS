@@ -39,6 +39,7 @@ use App\Models\Store\Coupon;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\InvoiceExporterService;
+use App\Services\Store\GatewayService;
 use App\Services\Store\RecurringService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
@@ -333,7 +334,7 @@ class InvoiceController extends AbstractCrudController
         $params['customer'] = $invoice->customer;
         $params['address'] = $invoice->billing_address;
         $params['fiscalParties'] = $invoice->fiscalPartiesForPdf();
-        $params['gateways'] = $this->gateways();
+        $params['gateways'] = $this->gateways($invoice);
         $params['countries'] = Countries::names();
         $params['logs'] = $invoice->logs;
         if ($invoice->isDraft()) {
@@ -539,9 +540,11 @@ class InvoiceController extends AbstractCrudController
         return $products;
     }
 
-    private function gateways()
+    private function gateways(Invoice $invoice)
     {
-        return Gateway::getAvailable(true)->pluck('name', 'uuid')->mapWithKeys(function ($name, $uuid) {
+        return Gateway::getAvailable(true)->get()->filter(function (Gateway $gateway) use ($invoice) {
+            return $gateway->uuid === $invoice->paymethod || GatewayService::accepts($gateway->paymentType(), $invoice->currency);
+        })->pluck('name', 'uuid')->mapWithKeys(function ($name, $uuid) {
             return [$uuid => $name];
         })->toArray();
     }

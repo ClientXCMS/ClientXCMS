@@ -214,7 +214,8 @@ class ServiceController extends Controller
         if (! $service->canRenew()) {
             return redirect()->route('front.services.show', ['service' => $service])->with('error', __('client.alerts.cannot_renew'));
         }
-        $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $gateway)->first();
+        // A free renewal is settled without any gateway, whatever the one in the link.
+        $gateway = $service->isFree() ? Gateway::getAvailable()->where('uuid', $gateway)->first() : GatewayService::findAvailableFor($gateway, $service->currency);
         abort_if(! $gateway, 404);
         try {
             $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
@@ -237,7 +238,7 @@ class ServiceController extends Controller
             abort(404);
         }
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         $panel = $service->productType()->panel();
         if ($panel == null) {
             return redirect()->route('front.services.show', ['service' => $service->uuid]);
@@ -284,7 +285,7 @@ class ServiceController extends Controller
         $recurrings = collect($service->pricingAvailable($service->currency))->map(function ($recurring) {
             return $recurring->recurring;
         })->filter($isRecurring)->join(',');
-        $gateways = Gateway::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         // Paying from here creates and pays a renewal: it is subject to the same rules as the renew action
         // (status, grace window, max renewals), otherwise an expired or cancelled service could be revived.
         if ($request->has('pay') && ! $service->canRenew()) {
@@ -405,7 +406,7 @@ class ServiceController extends Controller
 
             return back()->with('success', __('client.services.subscription.cancelled', ['date' => $service->expires_at->format('d/m')]));
         }
-        $paymentmethods = $service->customer->getPaymentMethodsArray(true)->keys()->join(',');
+        $paymentmethods = $service->customer->getPaymentMethodsArray(true, $service->currency)->keys()->join(',');
         if (empty($paymentmethods)) {
             return back()->with('error', __('client.services.subscription.cannot'));
         }

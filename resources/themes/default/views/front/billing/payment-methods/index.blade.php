@@ -205,11 +205,11 @@
                                                 </td>
 
                                                 @csrf
-                                                @if (auth('web')->user()->getPaymentMethodsArray()->isNotEmpty())
+                                                @if (auth('web')->user()->getPaymentMethodsArray(currency: $service->currency)->isNotEmpty())
                                                     <td class="px-6 py-2">
                                                         @include('shared/select', [
                                                             'name' => 'paymentmethod',
-                                                            'options' => auth('web')->user()->getPaymentMethodsArray(),
+                                                            'options' => auth('web')->user()->getPaymentMethodsArray(currency: $service->currency),
                                                             'value' => $service->getSubscription()->paymentmethod_id
                                                         ])
                                                     </td>

@@ -255,7 +255,7 @@ class InvoiceController extends Controller
         if ($invoice->amountDue() == 0) {
             $gatewayModel = Gateway::where('uuid', 'none')->first();
         } else {
-            $gatewayModel = Gateway::getAvailable()->where('uuid', $gateway)->first();
+            $gatewayModel = GatewayService::findAvailableFor($gateway, $invoice->currency);
             if ($gatewayModel === null) {
                 return response()->json([
                     'error' => __('store.checkout.gateway_not_found'),

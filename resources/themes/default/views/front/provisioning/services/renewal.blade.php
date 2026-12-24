@@ -145,10 +145,10 @@
                     @endif
                     <form method="POST" action="{{ route('front.services.subscription', ['service' => $service]) }}">
                         @csrf
-                        @if ($customer->getPaymentMethodsArray()->isNotEmpty())
+                        @if ($customer->getPaymentMethodsArray(currency: $service->currency)->isNotEmpty())
                             <div class="grid grid-cols-2 gap-2">
                                 <div>
-                                    @include('admin/shared/select', ['name' => 'paymentmethod', 'options' => $customer->getPaymentMethodsArray(), 'label' => __('client.payment-methods.paymentmethod'), 'value' => $service->getSubscription()->paymentmethod_id])
+                                    @include('admin/shared/select', ['name' => 'paymentmethod', 'options' => $customer->getPaymentMethodsArray(currency: $service->currency), 'label' => __('client.payment-methods.paymentmethod'), 'value' => $service->getSubscription()->paymentmethod_id])
                                 </div>
                                 <div>
                                     @include('admin/shared/input', [ 'type' => 'number', 'name' => 'billing_day','label' => __('client.services.subscription.billing_day'), 'help' => __('client.services.subscription.billing_day_help'), 'attributes' => ['min' => 1, 'max' => 28], 'value' => $service->getSubscription()->billing_day ?? 5])

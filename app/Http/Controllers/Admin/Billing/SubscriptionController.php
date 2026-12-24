@@ -85,7 +85,7 @@ class SubscriptionController extends AbstractCrudController
         if ($service === null || ! $this->canStartSubscription($service)) {
             throw ValidationException::withMessages(['service_id' => __('client.services.subscription.cannot')]);
         }
-        $paymentMethods = $service->customer?->getPaymentMethodsArray(true)->keys()->all() ?? [];
+        $paymentMethods = $service->customer?->getPaymentMethodsArray(true, $service->currency)->keys()->all() ?? [];
         $validated = $request->validate(['paymentmethod' => ['required', 'string', Rule::in($paymentMethods)]]);
         $subscription = Subscription::createOrUpdateForService($service, $validated['paymentmethod']);
         event(new ResourceCreatedEvent($subscription));

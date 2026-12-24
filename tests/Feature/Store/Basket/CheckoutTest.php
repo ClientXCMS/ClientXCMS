@@ -144,6 +144,7 @@ class CheckoutTest extends TestCase
 
     public function test_minimal_amount_for_gateway()
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $product = $this->createProductModel();
         $user = $this->createCustomerModel();
         $this->seed(GatewaySeeder::class);
@@ -190,6 +191,7 @@ class CheckoutTest extends TestCase
 
     public function test_checkout_create_invoice()
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->seed(GatewaySeeder::class);
         $this->seed(EmailTemplateSeeder::class);
         $user = $this->createCustomerModel();

@@ -339,13 +339,13 @@
                                             </div>
                                             </form>
                                         @endif
-                                        @if (auth('web')->user()->paymentMethods()->isNotEmpty())
+                                        @if (auth('web')->user()->getPaymentMethodsArray(currency: $invoice->currency)->isNotEmpty())
                                             <form method="POST" action="{{ route('front.payment-methods.pay', ['invoice' => $invoice]) }}">
                                                 @csrf
                                                 <h3 class="font-semibold mt-2 dark:text-white">{{ __('store.checkout.choose_payment_method') }}</h3>
                                                 @include('shared/select', [
                                                             'name' => 'paymentmethod',
-                                                            'options' => auth('web')->user()->getPaymentMethodsArray()->merge(['none' => __('store.checkout.not_use_payment_method')]),
+                                                            'options' => auth('web')->user()->getPaymentMethodsArray(currency: $invoice->currency)->merge(['none' => __('store.checkout.not_use_payment_method')]),
                                                             'value' => 'none'
                                                         ])
                                                 <button type="submit" class="paymentmethod-btn1 mt-3 hs-dropdown-toggle py-2 px-3 inline-flex items-center rounded-lg gap-x-2 text-sm font-semibold border border-transparent bg-primary-light text-primary-dark hover:bg-primary/20 disabled:opacity-50 disabled:pointer-events-none">
