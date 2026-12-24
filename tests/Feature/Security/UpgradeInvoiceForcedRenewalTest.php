@@ -6,6 +6,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\Subscription;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
@@ -142,6 +143,30 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $this->assertSame($renewal->id, $service->fresh()->invoice_id);
         $this->assertSame(ServiceRenewals::STATUS_PENDING, $row->fresh()->status);
         $this->assertSame($renewal->id, ServiceService::createRenewalInvoice(Service::find($service->id), 'monthly')->id, 'the renew button still gives the renewal');
+
+        // The renewal is paid: it is the upgrade, priced for the days that were left, that gives way.
+        $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
+        $this->pay($renewal);
+        $this->assertSame(Invoice::STATUS_PAID, $renewal->fresh()->status);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
+    }
+
+    public function test_the_renewal_of_the_same_period_is_cancelled_once_the_upgrade_is_paid(): void
+    {
+        $service = $this->orderedService();
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $expiresAt = $service->fresh()->expires_at;
+        $renewal = ServiceService::createRenewalInvoice(Service::find($service->id), 'monthly');
+        $this->upgrade($service)->assertSessionMissing('error');
+        $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
+
+        $this->pay($upgrade);
+        $this->pay($renewal);
+
+        $this->assertSame(Invoice::STATUS_CANCELLED, $renewal->fresh()->status);
+        $this->assertEquals($expiresAt->copy()->addMonth(), $service->fresh()->expires_at);
+        $this->assertSame(ServiceRenewals::STATUS_PAID, ServiceRenewals::where('invoice_id', $upgrade->id)->firstOrFail()->status);
+        $this->assertSame('service_renewed', InvoiceLog::where('invoice_id', $renewal->id)->where('status', InvoiceLog::OUTDATED_INVOICE)->firstOrFail()->context['reason']);
     }
 
     public function test_an_automatic_payment_never_buys_the_upgrade(): void

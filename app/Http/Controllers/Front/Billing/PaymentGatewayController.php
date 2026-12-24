@@ -45,11 +45,15 @@ class PaymentGatewayController extends Controller
     {
         abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
         // Only an invoice that is still payable can be cancelled from here.
-        if (! $invoice->canPay()) {
+        if (! $invoice->isUnpaid()) {
             return redirect()->route('front.invoices.show', $invoice);
         }
+        // Left the page of another gateway while a direct debit is on its way: the money will arrive.
+        if ($invoice->hasPaymentInProgress()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('warning', __('client.invoices.payment_pending'));
+        }
 
-        $invoice->cancel();
+        $invoice->cancelUnpaid();
 
         return redirect()->route('front.invoices.show', $invoice)->with('warning', __('global.invoice_was_cancelled'));
     }
@@ -70,12 +74,16 @@ class PaymentGatewayController extends Controller
             if ($gateway->minimal_amount > 0 && $invoice->total < $gateway->minimal_amount) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
             }
+            // Before the gateway captures anything.
+            if (($refusal = $invoice->refusePayment()) !== null) {
+                return redirect()->route('front.invoices.show', $invoice)->with('error', $refusal);
+            }
 
             return $gateway->processPayment($invoice, $request);
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $e->customerMessage());
         }
     }
 

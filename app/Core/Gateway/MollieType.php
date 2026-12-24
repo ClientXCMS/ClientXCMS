@@ -141,6 +141,8 @@ class MollieType extends AbstractGatewayType
         }
 
         if ($payment->isFailed() || $payment->isExpired() || $payment->isCanceled()) {
+            $invoice->clearPaymentInProgress($payment->id);
+
             return response()->json(['success' => false, 'message' => 'Payment '.$payment->status]);
         }
 
@@ -350,6 +352,8 @@ class MollieType extends AbstractGatewayType
                 return new GatewayPayInvoiceResultDTO(false, 'Invoice not payable', $invoice, $sourceDTO);
             }
             if ($debitId = $this->debitInProgress($current)) {
+                $current->markPaymentInProgress($debitId);
+
                 return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$debitId, $invoice, $sourceDTO, pending: true);
             }
 
@@ -395,6 +399,8 @@ class MollieType extends AbstractGatewayType
 
             return new GatewayPayInvoiceResultDTO(true, 'Payment completed', $invoice, $sourceDTO);
         }
+
+        $invoice->markPaymentInProgress($payment->id);
 
         return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$payment->status, $invoice, $sourceDTO, pending: true);
     }

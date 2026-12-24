@@ -325,6 +325,41 @@ class InvoiceItem extends Model
             && $this->invoice?->status === Invoice::STATUS_PAID;
     }
 
+    /**
+     * True when this unpaid line was priced for a service that has changed since: the cheap plan of a service
+     * upgraded meanwhile, the days that were left on a service renewed meanwhile, or the price difference of another
+     * billing cycle. What counts is the payment of the other line, not its delivery.
+     */
+    public function isOutdated(): bool
+    {
+        if ($this->type === 'renewal') {
+            return Upgrade::where('service_id', $this->related_id)
+                ->where(fn ($query) => $query->whereNull('invoice_id')->orWhere('invoice_id', '!=', $this->invoice_id))
+                ->where('new_product_id', '!=', $this->data['product_id'] ?? 0)
+                ->where(fn ($query) => $query->awaitingDelivery()
+                    ->orWhere(fn ($query) => $query->where('upgraded', true)->where('updated_at', '>=', $this->created_at ?? now())))
+                ->exists();
+        }
+        if ($this->type === 'upgrade') {
+            $upgrade = Upgrade::find($this->related_id);
+
+            return $upgrade?->service !== null && ($upgrade->old_product_id != $upgrade->service->product_id
+                // Lines of earlier versions do not name their cycle.
+                || ($this->data['billing'] ?? $upgrade->service->billing) !== $upgrade->service->billing
+                // Another upgrade is paid: it only has to be delivered.
+                || Upgrade::where('service_id', $upgrade->service_id)->whereKeyNot($upgrade->id)->awaitingDelivery()->exists()
+                || self::where('type', 'renewal')
+                    ->where('related_id', $upgrade->service_id)
+                    ->where('invoice_id', '!=', $this->invoice_id)
+                    ->where(fn ($query) => $query->where('delivered_at', '>=', $upgrade->created_at ?? now())
+                        ->orWhere(fn ($query) => $query->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])
+                            ->whereHas('invoice', fn ($invoice) => $invoice->where('status', Invoice::STATUS_PAID))))
+                    ->exists());
+        }
+
+        return false;
+    }
+
     public function scopeNotBeingDelivered(Builder $query): void
     {
         $query->where(fn (Builder $query) => $query->whereNull('invoice_items.delivering_at')
@@ -425,7 +460,10 @@ class InvoiceItem extends Model
             return 0;
         }
 
-        return $discount->sub_price + $discount->sub_setup;
+        // Older lines may hold "1,000.00".
+        $amount = fn ($value) => (float) str_replace(',', '', (string) $value);
+
+        return $amount($discount->sub_price) + $amount($discount->sub_setup);
     }
 
     public function couponId()

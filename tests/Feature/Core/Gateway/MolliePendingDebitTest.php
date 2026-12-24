@@ -70,6 +70,12 @@ class MolliePendingDebitTest extends TestCase
             $this->assertSame(1, $this->createdPayments());
         }
         $this->assertNotSame('client.invoices.payment_pending', __('client.invoices.payment_pending'));
+
+        // The debit counts as money on its way until Mollie says that it failed.
+        $this->assertTrue($invoice->fresh()->isBeingPaid());
+        $this->mollie->routes['GET /payments/tr_new'] = ['metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid]] + $this->payment('tr_new', 'failed', 'recurring');
+        $this->post(route('gateways.notification', ['gateway' => 'mollie']), ['id' => 'tr_new'])->assertOk();
+        $this->assertFalse($invoice->fresh()->isBeingPaid());
     }
 
     public function test_a_failed_debit_an_abandoned_checkout_or_an_unknown_payment_does_not_block_a_new_debit(): void

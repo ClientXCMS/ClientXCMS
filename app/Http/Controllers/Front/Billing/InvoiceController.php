@@ -84,6 +84,10 @@ class InvoiceController extends Controller
         if ($invoice->isDraft()) {
             return abort(404);
         }
+        // The payment buttons are hidden: say why.
+        if ($invoice->isUnpaid() && $invoice->isOutdated() && ! session()->has('error')) {
+            session()->now('warning', __('client.invoices.outdated'));
+        }
 
         return view('front.billing.invoices.show', compact('invoice', 'address', 'fiscalParties', 'customer', 'gateways'));
     }
@@ -106,15 +110,12 @@ class InvoiceController extends Controller
             if ($gateway->minimal_amount > $invoice->total) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount', ['amount' => formatted_price($gateway->minimal_amount)]));
             }
-            if ($invoice->canPay()) {
-                return $invoice->pay($gateway, request());
-            }
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.invoice_not_payable'));
+            return $invoice->pay($gateway, request());
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $e->customerMessage());
         }
     }
 
@@ -141,6 +142,9 @@ class InvoiceController extends Controller
         ]);
         if (! $invoice->canPayWithBalance()) {
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
+        }
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $refusal);
         }
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;

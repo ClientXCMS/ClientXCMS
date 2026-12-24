@@ -24,6 +24,8 @@ use App\Events\Core\Service\ServiceUpgraded;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -119,6 +121,26 @@ class Upgrade extends Model
         return $this->belongsTo(Invoice::class);
     }
 
+    /**
+     * Paid by the customer, not applied to the service yet. One that failed long ago no longer counts once the service
+     * has left the product it started from.
+     */
+    public function scopeAwaitingDelivery(Builder $query): void
+    {
+        $query->where('upgraded', false)
+            ->whereExists(fn ($service) => $service->selectRaw('1')
+                ->from('services')
+                ->whereColumn('services.id', 'upgrades.service_id')
+                ->whereColumn('services.product_id', 'upgrades.old_product_id'))
+            ->whereExists(fn ($line) => $line->selectRaw('1')
+                ->from('invoice_items')
+                ->join('invoices', 'invoices.id', '=', 'invoice_items.invoice_id')
+                ->whereColumn('invoice_items.related_id', 'upgrades.id')
+                ->where('invoice_items.type', 'upgrade')
+                ->where('invoices.status', Invoice::STATUS_PAID)
+                ->whereNull(['invoice_items.delivered_at', 'invoice_items.cancelled_at', 'invoice_items.refunded_at', 'invoice_items.deleted_at']));
+    }
+
     public function deliver(): ServiceStateChangeDTO
     {
         if ($this->upgraded) {
@@ -146,6 +168,7 @@ class Upgrade extends Model
                 $service->save();
                 $this->upgraded = true;
                 $this->save();
+                ServiceService::closeOutdatedInvoices($service, 'service_upgraded');
                 event(new ServiceUpgraded($this));
             } else {
                 throw new \Exception($result->message);

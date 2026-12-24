@@ -127,6 +127,7 @@ class StripeType extends AbstractGatewayType
                     return response()->json(['success' => 'Invoice already paid']);
                 }
                 if ($event->type === 'checkout.session.async_payment_failed') {
+                    $invoice->clearPaymentInProgress((string) $object->id);
                     if ($invoice->status !== Invoice::STATUS_PENDING) {
                         logger()->warning('Stripe async payment failure ignored on a closed invoice', ['invoice_id' => $invoice->id]);
 
@@ -139,6 +140,10 @@ class StripeType extends AbstractGatewayType
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation.
                 if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency)) {
                     logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type]);
+                    if ($object->payment_status !== 'paid' && $invoice->isUnpaid()) {
+                        // Direct debit, bank transfer...: async_payment_succeeded or async_payment_failed follows days later.
+                        $invoice->markPaymentInProgress((string) $object->id);
+                    }
 
                     return response()->json(['success' => false, 'message' => 'Invoice left pending']);
                 }

@@ -21,6 +21,7 @@ namespace App\Models\Billing;
 
 use App\Abstracts\PaymentMethodSourceDTO;
 use App\Contracts\Store\GatewayTypeInterface;
+use App\Exceptions\PaymentRefusedException;
 use App\Mail\Invoice\SubscriptionFailedEmail;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
@@ -168,8 +169,11 @@ class Subscription extends Model
 
         $invoice = $service->invoice;
         // Never an upgrade: it is paid only by a customer who chose to. Earlier versions could link its invoice to the service.
-        if (! $invoice || $invoice->status !== 'pending' || $invoice->items->contains('type', 'upgrade')) {
+        if (! $invoice || $invoice->status !== 'pending' || ! $invoice->canPay() || $invoice->items->contains('type', 'upgrade')) {
             $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+        }
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            throw new PaymentRefusedException($refusal);
         }
 
         $source = $invoice->customer->getSourceById($this->payment_method_id);

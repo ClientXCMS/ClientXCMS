@@ -37,6 +37,7 @@ class RecordingSourcesGatewayType extends AbstractGatewayType
     public function payInvoice(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): GatewayPayInvoiceResultDTO
     {
         self::$debits[$invoice->id] = (float) $invoice->total;
+        $invoice->markPaymentInProgress('debit_'.$invoice->id);
 
         return new GatewayPayInvoiceResultDTO(true, 'pending', $invoice, $sourceDTO, pending: true);
     }

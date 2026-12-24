@@ -159,7 +159,7 @@ class UpgradeDTO
             'unit_setup_ht' => $price->setupHT(),
             'type' => 'upgrade',
             'related_id' => $upgrade->id,
-            'data' => [],
+            'data' => ['billing' => $this->service->billing],
         ];
     }
 }

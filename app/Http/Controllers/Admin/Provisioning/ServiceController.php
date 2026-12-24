@@ -25,6 +25,7 @@ use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\ProductConfigNotFoundException;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Provisioning\StoreServiceRequest;
@@ -248,7 +249,7 @@ class ServiceController extends AbstractCrudController
             } else {
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
-        } catch (ExternalApiException $e) {
+        } catch (ExternalApiException|PaymentRefusedException $e) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->getMessage());
         }
     }

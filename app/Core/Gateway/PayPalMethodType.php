@@ -113,6 +113,13 @@ class PayPalMethodType extends AbstractGatewayType
             return response('', 200);
         }
 
+        if ($status === 'Pending' && $invoice->isUnpaid() && filled($paymentId)) {
+            // Bank payment or review: PayPal sends the result for the same transaction.
+            $invoice->markPaymentInProgress($paymentId);
+        }
+        if (in_array($status, ['Failed', 'Denied', 'Expired', 'Voided'], true) && filled($paymentId)) {
+            $invoice->clearPaymentInProgress($paymentId);
+        }
         if ($status !== 'Completed') {
             return response('', 200);
         }

@@ -32,6 +32,7 @@ use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
@@ -40,6 +41,7 @@ use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use App\Services\Store\TaxesService;
@@ -268,6 +270,8 @@ class InvoiceService
         $invoice = DB::transaction(function () use ($service, $newProduct) {
             Service::query()->whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
+            // An upgrade that is only asked changes nothing: the renewal and the other upgrades are closed once it is paid.
+            ServiceService::refuseWhileBeingPaid($service);
             $dto = new UpgradeDTO($service);
             $upgrade = $dto->createUpgrade($newProduct);
             $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
@@ -280,7 +284,7 @@ class InvoiceService
                 'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
             ]);
             if (UpgradeDTO::mustForceRenewal($service)) {
-                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $newProduct->getPriceByCurrency($service->currency, $service->billing));
+                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $newProduct->getPriceByCurrency($service->currency, $service->billing), $newProduct->id);
             }
             $invoice->items()->create([
                 'invoice_id' => $invoice->id,
@@ -386,18 +390,25 @@ class InvoiceService
         return $invoice;
     }
 
-    public static function appendServiceOnExistingInvoice(Service $service, Invoice $invoice, ?string $billing = null, ?ProductPriceDTO $price = null)
+    public static function appendServiceOnExistingInvoice(Service $service, Invoice $invoice, ?string $billing = null, ?ProductPriceDTO $price = null, ?int $productId = null)
     {
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
         // Only an upgrade gives its own price: the period it bills stays optional until it is paid.
         $status = $price === null ? ServiceRenewals::STATUS_PENDING : ServiceRenewals::STATUS_WITH_UPGRADE;
+        $upgrade = $price === null ? Upgrade::where('service_id', $service->id)->awaitingDelivery()->latest('id')->first() : null;
+        if ($upgrade?->newProduct !== null) {
+            // The upgrade is paid and about to be delivered: the next period is one of the new product.
+            $productId = $upgrade->new_product_id;
+            $price = $upgrade->newProduct->getPriceByCurrency($service->currency, $billing ?? $service->billing);
+        }
+        $productId ??= $service->product_id;
         // The renewal line and its pending row go together: without the row, the line could be paid at a total never computed.
-        DB::transaction(fn () => TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer), $status)));
+        DB::transaction(fn () => TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer), $productId, $status)));
     }
 
-    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price, string $status): void
+    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price, ?int $productId, string $status): void
     {
         if ($price) {
             $price = $price->price_ht;
@@ -427,7 +438,7 @@ class InvoiceService
             'unit_setup_ht' => 0,
             'type' => 'renewal',
             'related_id' => $service->id,
-            'data' => ['months' => $months, 'billing' => $billing ?? $service->billing],
+            'data' => ['months' => $months, 'billing' => $billing ?? $service->billing, 'product_id' => $productId],
         ]);
 
         foreach ($service->configoptions as $configoption) {
