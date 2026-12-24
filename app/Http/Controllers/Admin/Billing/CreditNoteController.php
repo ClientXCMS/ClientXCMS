@@ -136,23 +136,29 @@ class CreditNoteController extends AbstractCrudController
 
         $totalTtc = (float) $request->amount;
 
-        // Ensure the credit note does not exceed the invoice total
-        // We can check the sum of existing credit notes on this invoice
-        $existingCredits = $invoice->creditNotes()->sum(DB::raw('amount + tax'));
-        $remainingAmount = $invoice->total - $existingCredits;
+        $creditNote = DB::transaction(function () use ($customer, $invoice, $totalTtc, $request) {
+            // Locked: two requests at once would both read the same remaining amount.
+            $invoice = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+            // The amount goes to the balance of the customer: there must be a payment to give back.
+            if ($invoice->status !== Invoice::STATUS_PAID) {
+                return __('admin.credit_notes.invoice_not_paid');
+            }
 
-        if (round($totalTtc, 2) > round($remainingAmount, 2)) {
-            return back()->with('error', __('admin.credit_notes.amount_exceeds_remaining', [
-                'remaining' => formatted_price($remainingAmount, $invoice->currency),
-            ]));
-        }
+            // Ensure the credit notes do not exceed the invoice total. A deleted one still counts: the balance kept its amount.
+            $existingCredits = $invoice->creditNotes()->withTrashed()->sum(DB::raw('amount + tax'));
+            $remainingAmount = $invoice->total - $existingCredits;
 
-        // Calculate tax components
-        $taxRate = $invoice->subtotal > 0 ? ($invoice->tax / $invoice->subtotal) : 0;
-        $taxAmount = $totalTtc * ($taxRate / (1 + $taxRate));
-        $amountHt = $totalTtc - $taxAmount;
+            if (round($totalTtc, 2) > round($remainingAmount, 2)) {
+                return __('admin.credit_notes.amount_exceeds_remaining', [
+                    'remaining' => formatted_price($remainingAmount, $invoice->currency),
+                ]);
+            }
 
-        $creditNote = DB::transaction(function () use ($customer, $invoice, $amountHt, $taxAmount, $totalTtc, $request) {
+            // Calculate tax components
+            $taxRate = $invoice->subtotal > 0 ? ($invoice->tax / $invoice->subtotal) : 0;
+            $taxAmount = $totalTtc * ($taxRate / (1 + $taxRate));
+            $amountHt = $totalTtc - $taxAmount;
+
             $creditNote = CreditNote::create([
                 'credit_note_number' => CreditNote::generateNumber(),
                 'invoice_id' => $invoice->id,
@@ -179,6 +185,9 @@ class CreditNoteController extends AbstractCrudController
 
             return $creditNote;
         });
+        if (! $creditNote instanceof CreditNote) {
+            return back()->with('error', $creditNote);
+        }
 
         // Generate PDF
         $creditNote->generatePdf(true);
