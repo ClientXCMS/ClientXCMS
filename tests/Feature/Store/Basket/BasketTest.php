@@ -113,7 +113,8 @@ class BasketTest extends TestCase
     public function test_cannot_add_product_to_basket_because_product_is_already_ordered1()
     {
         $customer = $this->createCustomerModel();
-        $product = $this->createProductModel();
+        // The service below holds one unit of the stock.
+        $product = $this->createProductModel(stock: 10);
         $service = $this->createServiceModel($customer->id);
         $service->product_id = $product->id;
         $service->save();
@@ -126,7 +127,8 @@ class BasketTest extends TestCase
     public function test_cannot_add_product_to_basket_because_product_is_already_ordered2()
     {
         $customer = $this->createCustomerModel();
-        $product = $this->createProductModel();
+        // The service below holds one unit of the stock.
+        $product = $this->createProductModel(stock: 10);
         $service = $this->createServiceModel($customer->id);
         $service->status = 'active';
         $service->product_id = $product->id;
@@ -140,7 +142,8 @@ class BasketTest extends TestCase
     public function test_can_add_product_to_basket_because_product_limitation_is_not_reached()
     {
         $customer = $this->createCustomerModel();
-        $product = $this->createProductModel();
+        // The service below holds one unit of the stock.
+        $product = $this->createProductModel(stock: 10);
         $service = $this->createServiceModel($customer->id);
         $service->status = 'active';
         $service->product_id = $product->id;
