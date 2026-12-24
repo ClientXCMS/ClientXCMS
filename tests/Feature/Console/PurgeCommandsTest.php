@@ -42,6 +42,22 @@ class PurgeCommandsTest extends TestCase
         $this->assertModelExists($identified);
     }
 
+    public function test_purge_api_keys_removes_the_ended_keys_and_leaves_the_team_a_month_to_renew(): void
+    {
+        Carbon::setTestNow('2026-08-25 12:00:00');
+        config(['sanctum.expiration' => null]);
+        $customer = Customer::factory()->create();
+        $admin = $this->createAdminModel();
+        $key = fn ($owner, ?Carbon $end, ?Carbon $created = null) => tap($owner->createToken('Key', ['*'], $end)->accessToken, fn ($token) => $token->forceFill(['created_at' => $created ?? now()])->save());
+        $removed = [$key($customer, now()->subSecond()), $key($customer, now()->subYear()), $key($admin, now()->subDays(30))];
+        $kept = [$key($customer, now()->addMinute()), $key($customer, null, now()->subYears(2)), $key($admin, now()->subDays(29)), $key($admin, null, now()->subYears(2))];
+
+        $this->artisan('clientxcms:purge-api-keys')->expectsOutputToContain('3')->assertExitCode(Command::SUCCESS);
+
+        array_map(fn ($token) => $this->assertModelMissing($token), $removed);
+        array_map(fn ($token) => $this->assertModelExists($token), $kept);
+    }
+
     public function test_purge_metadata_removes_orphans_and_keeps_valid_relations(): void
     {
         $customer = Customer::factory()->create();

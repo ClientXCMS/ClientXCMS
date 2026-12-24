@@ -58,6 +58,58 @@ class KeyExpirationTest extends TestCase
         $this->assertRefused($key, '/api/client/profile');
     }
 
+    public function test_the_key_of_a_customer_carries_the_end_that_the_limit_gives_it(): void
+    {
+        config(['sanctum.expiration' => 60 * 24 * 30]);
+        $customer = $this->createCustomerModel();
+        $limit = now()->addDays(30)->toDateTimeString();
+
+        $end = fn (?Carbon $chosen) => $customer->createToken('Phone', ['client-api'], $chosen)->accessToken->fresh()->expires_at?->toDateTimeString();
+        $this->assertSame($limit, $end(null));
+        $this->assertSame($limit, $end(now()->addDays(90)));
+        $this->assertSame(now()->addDays(5)->toDateTimeString(), $end(now()->addDays(5)));
+        $this->assertNull($this->admin->createToken('Team')->accessToken->fresh()->expires_at);
+
+        config(['sanctum.expiration' => null]);
+        $this->assertNull($end(null));
+    }
+
+    public function test_a_shorter_limit_applies_to_the_connections_already_open(): void
+    {
+        config(['sanctum.expiration' => 60 * 24 * 30]);
+        $key = $this->createCustomerModel()->createToken('client-api', ['client-api'])->plainTextToken;
+        $this->travel(2)->days();
+        $this->assertAccepted($key, '/api/client/profile');
+
+        config(['sanctum.expiration' => 60 * 24]);
+        $this->assertRefused($key, '/api/client/profile');
+    }
+
+    public function test_the_update_dates_the_customer_keys_without_ending_one(): void
+    {
+        config(['sanctum.expiration' => 60 * 24 * 30]);
+        $customer = $this->createCustomerModel();
+        $keys = [];
+        foreach (['in service' => [$customer, 29, null], 'longer end' => [$customer, 10, 90], 'shorter end' => [$customer, 10, 15], 'team' => [$this->admin, 29, null]] as $name => [$owner, $age, $end]) {
+            $token = $owner->createToken($name, ['client-api']);
+            $created = now()->subDays($age);
+            $token->accessToken->forceFill(['created_at' => $created, 'expires_at' => $end ? $created->copy()->addDays($end) : null])->save();
+            $keys[$name] = $token;
+        }
+
+        $migration = require database_path('migrations/2026_12_24_000003_date_the_end_of_customer_api_keys.php');
+        $migration->up();
+        $migration->up();
+
+        $this->assertSame([
+            'in service' => now()->addDay()->toDateTimeString(),
+            'longer end' => now()->addDays(20)->toDateTimeString(),
+            'shorter end' => now()->addDays(5)->toDateTimeString(),
+            'team' => null,
+        ], collect($keys)->map(fn ($key) => $key->accessToken->fresh()->expires_at?->toDateTimeString())->all());
+        $this->assertAccepted($keys['in service']->plainTextToken, '/api/client/profile');
+    }
+
     public function test_the_page_shows_the_end_of_each_key(): void
     {
         $this->admin->createToken('Without end');

@@ -56,6 +56,7 @@ Route::prefix('/client')->name('front.')->group(function () {
         Route::post('/2fa/trusted/revoke', [\App\Http\Controllers\Front\ProfileController::class, 'revokeTrustedDevice'])->name('.2fa_trusted_revoke');
         Route::post('/2fa/trusted/revoke-all', [\App\Http\Controllers\Front\ProfileController::class, 'revokeAllTrustedDevices'])->name('.2fa_trusted_revoke_all');
         Route::get('/download_codes', [\App\Http\Controllers\Front\ProfileController::class, 'downloadCodes'])->name('.2fa_codes')->middleware('password.confirm');
+        Route::delete('/api-accesses/{access}', [\App\Http\Controllers\Front\ProfileController::class, 'revokeApiAccess'])->whereNumber('access')->name('.api_accesses.destroy');
         Route::delete('/delete', [\App\Http\Controllers\Front\ProfileController::class, 'deleteAccount'])->middleware('throttle:profile-secret')->name('.delete.confirm');
         Route::post('/security-question', [\App\Http\Controllers\Front\ProfileController::class, 'saveSecurityQuestion'])->middleware('throttle:profile-secret')->name('.security_question');
         Route::post('/avatar', [\App\Http\Controllers\Front\ProfileController::class, 'uploadAvatar'])->name('.avatar.upload');

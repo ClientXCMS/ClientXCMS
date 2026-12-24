@@ -90,6 +90,10 @@ class Kernel extends ConsoleKernel
             ->weekly()->thursdays()
             ->name('clientxcms:purge-basket')
             ->sendOutputTo(storage_path('logs/purge-basket.log'))->sentryMonitor();
+        $schedule->command('clientxcms:purge-api-keys')
+            ->dailyAt('01:15')
+            ->name('clientxcms:purge-api-keys')
+            ->sendOutputTo(storage_path('logs/purge-api-keys.log'))->sentryMonitor();
         $schedule->command('clientxcms:telemetry')
             ->daily()->at('00:00')
             ->name('clientxcms:telemetry')

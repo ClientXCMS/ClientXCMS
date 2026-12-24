@@ -35,6 +35,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\PersonalAccessToken;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
 class ProfileController extends \App\Http\Controllers\Controller
@@ -75,6 +76,9 @@ class ProfileController extends \App\Http\Controllers\Controller
             'providers' => $providers,
             'passkeysEnabled' => (bool) setting('passkeys_enabled', false),
             'passkeys' => setting('passkeys_enabled', false) ? $user->passkeys()->latest()->get() : collect(),
+            // A key that waits for the second factor opens nothing yet.
+            'apiAccesses' => $user->tokens()->whereJsonDoesntContain('abilities', '2fa:pending')
+                ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))->latest('id')->get(),
             'qrcode' => $qrcode,
             'code' => $request->session()->get('2fa_secret'),
             'ownedAccountAccesses' => $user->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get(),
@@ -156,6 +160,16 @@ class ProfileController extends \App\Http\Controllers\Controller
         $request->user('web')->revokeAllTwoFactorTrust();
 
         return redirect()->route('front.profile.index')->with('success', __('client.profile.2fa.trusted_devices_revoked_all'));
+    }
+
+    public function revokeApiAccess(Request $request, int $access): RedirectResponse
+    {
+        $customer = $request->user('web');
+        $token = $customer->tokens()->findOrFail($access);
+        $token->delete();
+        ActionLog::log(ActionLog::RESOURCE_DELETED, PersonalAccessToken::class, $token->id, null, $customer->id, ['name' => $token->name]);
+
+        return redirect()->to(route('front.profile.index').'#pane-security')->with('success', __('client.profile.api_accesses.revoked'));
     }
 
     public function downloadCodes(Request $request)

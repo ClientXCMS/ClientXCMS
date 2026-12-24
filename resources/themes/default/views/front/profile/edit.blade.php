@@ -511,6 +511,9 @@
                         @if($passkeysEnabled ?? false)
                             @include('front.profile.passkeys')
                         @endif
+                        @if($apiAccesses->isNotEmpty())
+                            @include('front.profile.api-accesses')
+                        @endif
                     </div>
 
                     <!-- Subusers Panel -->
