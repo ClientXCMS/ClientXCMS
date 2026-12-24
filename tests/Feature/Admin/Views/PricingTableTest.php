@@ -98,4 +98,25 @@ class PricingTableTest extends TestCase
             $this->nameOf($xpath, $xpath->query('//input[@name="options[3][pricing][monthly][price]"]')->item(0))
         );
     }
+
+    public function test_tables_on_one_page_share_no_identifier_and_each_button_opens_its_own(): void
+    {
+        $xpath = $this->render("@include('admin.shared.pricing.table')\n@include('admin.shared.pricing.table', ['pricing_key' => 'options[3][pricing]'])\n@include('admin.shared.pricing.table', ['pricing_key' => 'options[31][pricing]'])");
+
+        $ids = array_map(fn ($node) => $node->nodeValue, iterator_to_array($xpath->query('//@id')));
+        $this->assertNotEmpty($ids);
+        $this->assertSame([], array_values(array_diff_assoc($ids, array_unique($ids))));
+
+        $tables = [];
+        foreach ($xpath->query('//button[@aria-expanded]') as $button) {
+            $table = $xpath->query('//table[@id="'.$button->getAttribute('aria-controls').'"]')->item(0);
+            $this->assertNotNull($table);
+            $this->assertTrue($table->parentNode->parentNode->isSameNode($button->parentNode));
+            $tables[] = $table->getAttribute('id');
+        }
+        $this->assertCount(3, $tables);
+        // The names that the pages and the extensions with a single table know.
+        $this->assertSame('pricingtable', $tables[0]);
+        $this->assertSame(1, $xpath->query('//button[@id="showmorepricingbtn"]')->length);
+    }
 }

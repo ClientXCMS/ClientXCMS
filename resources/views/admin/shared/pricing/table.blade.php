@@ -18,10 +18,11 @@
 ?>
 @php($fees = isset($fees) ? $fees : true)
 @php($__pricingId = 'pricing-table-' . \Illuminate\Support\Str::slug($pricing_key ?? 'pricing'))
+@php($__suffix = isset($pricing_key) ? '-' . \Illuminate\Support\Str::slug($pricing_key) : '')
 <div class="p-1.5 min-w-full max-w-full inline-block align-middle">
-    <button type="button" class="text-primary" id="showmorepricingbtn" aria-expanded="false" aria-controls="pricingtable">{{ __('admin.products.showmorepricing') }}</button>
+    <button type="button" class="text-primary" id="showmorepricingbtn{{ $__suffix }}" aria-expanded="false" aria-controls="pricingtable{{ $__suffix }}">{{ __('admin.products.showmorepricing') }}</button>
     <div class="overflow-x-auto">
-        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700" id="pricingtable">
+        <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700" id="pricingtable{{ $__suffix }}">
             <thead>
             <tr>
                 <th scope="col" class="px-6 py-3 text-start text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">
