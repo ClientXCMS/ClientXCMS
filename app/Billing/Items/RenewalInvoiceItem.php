@@ -30,6 +30,10 @@ class RenewalInvoiceItem implements InvoiceItemInterface
         if ($service == null) {
             throw new \Exception("Service not found for invoice item {$item->id}");
         }
+        if ($item->isForEndedService()) {
+            $item->logRefusedDelivery($service->id);
+            throw new \Exception(__('provisioning.admin.services.delivery.terminated', ['id' => $service->id]));
+        }
         $service->renew($item->data['billing'] ?? null);
         $item->delivered_at = now();
         $item->save();

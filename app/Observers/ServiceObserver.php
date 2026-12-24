@@ -21,6 +21,7 @@ namespace App\Observers;
 
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use App\Services\Provisioning\ServiceService;
 
 class ServiceObserver
 {
@@ -111,18 +112,18 @@ class ServiceObserver
     public function deleting(Service $model)
     {
         $invoice = $model->invoice;
-        if ($invoice != null) {
-            $active = setting('remove_pending_invoice_type', 'cancel');
-            if ($active === 'delete') {
-                $invoice->items()->delete();
-                $invoice->delete();
-            } else {
-                $invoice->cancel();
-            }
+        if ($invoice != null && setting('remove_pending_invoice_type', 'cancel') === 'delete' && ! $invoice->isBeingPaid() && ! $invoice->concernsMoreThan($model)) {
+            $invoice->items()->delete();
+            $invoice->delete();
         }
         $model->configoptions()->delete();
         $model->serviceRenewals()->delete();
         $this->cancelSubscriptions($model);
+    }
+
+    public function deleted(Service $model)
+    {
+        ServiceService::closeInvoicesOfEndedService($model);
     }
 
     private function cancelSubscriptions(Service $service): void

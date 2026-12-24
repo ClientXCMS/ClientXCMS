@@ -21,6 +21,7 @@ namespace App\Services\Provisioning;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\UpgradeDTO;
+use App\Exceptions\ExternalApiException;
 use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
@@ -214,7 +215,7 @@ class ServiceService
     }
 
     /** The open renewal and upgrade invoices of a service, whether or not the service is linked to them. */
-    private static function openInvoices(Service $service, array $types): Collection
+    private static function openInvoices(Service $service, array $types, array $statuses = [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED]): Collection
     {
         $upgrades = Upgrade::where('service_id', $service->id)->where('upgraded', false)->select('id');
         $lines = InvoiceItem::query()
@@ -223,7 +224,7 @@ class ServiceService
                 ->where(fn ($query) => $query->where('type', 'renewal')->where('related_id', $service->id))
                 ->orWhere(fn ($query) => $query->where('type', 'upgrade')->whereIn('related_id', $upgrades)));
 
-        return Invoice::whereIn('id', $lines->select('invoice_id'))->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])->get();
+        return Invoice::whereIn('id', $lines->select('invoice_id'))->whereIn('status', $statuses)->get();
     }
 
     /**
@@ -244,12 +245,25 @@ class ServiceService
     }
 
     /**
-     * Tidies up after a payment. No check depends on it: Invoice::canPay() refuses an outdated
+     * Tidies up after a payment or the end of a service. No check depends on it: Invoice::canPay() refuses an outdated
      * invoice whatever its status. Never throws, so that it cannot stop a delivery.
      */
     public static function closeOutdatedInvoices(Service $service, string $reason): void
     {
         self::closeInvoices(self::openInvoices($service, ['renewal', 'upgrade'])->filter(fn (Invoice $invoice) => $invoice->isOutdated()), $service, $reason);
+    }
+
+    /** To call once the end of a service is saved. One that will end with its period only has useless renewals. */
+    public static function closeInvoicesOfEndedService(Service $service, array $types = ['renewal', 'upgrade']): void
+    {
+        $invoices = self::openInvoices($service, $types, [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED, Invoice::STATUS_DRAFT]);
+        if ($service->invoice_id !== null && ($linked = Invoice::find($service->invoice_id)) !== null) {
+            $invoices = $invoices->push($linked)->unique('id');
+        }
+        self::closeInvoices($invoices, $service, 'service_ended');
+        // The caller goes on with its own copy of the service.
+        $service->invoice_id = Service::withTrashed()->whereKey($service->id)->value('invoice_id');
+        $service->syncOriginalAttribute('invoice_id')->unsetRelation('invoice');
     }
 
     private static function closeInvoices(Collection $invoices, Service $service, string $reason): void
@@ -277,7 +291,10 @@ class ServiceService
         } elseif ($type == UpgradeDTO::MODE_NO_INVOICE) {
             $dto = new UpgradeDTO($service);
             $upgrade = $dto->createUpgrade($product);
-            $upgrade->deliver();
+            $result = $upgrade->deliver();
+            if (! $result->success) {
+                throw new ExternalApiException($result->message);
+            }
 
             return $upgrade;
         } else {

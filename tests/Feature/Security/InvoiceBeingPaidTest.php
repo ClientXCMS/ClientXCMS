@@ -7,6 +7,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
@@ -251,7 +252,7 @@ class InvoiceBeingPaidTest extends TestCase
         $this->assertEqualsWithDelta(950, $this->balance(), 0.001);
     }
 
-    public function test_the_instalment_comes_back_when_the_customer_cancels_the_invoice(): void
+    public function test_the_instalment_comes_back_when_the_service_ends_or_the_customer_cancels_the_invoice(): void
     {
         $renewal = $this->renewal();
         $this->payInstalment($renewal);
@@ -260,6 +261,30 @@ class InvoiceBeingPaidTest extends TestCase
         $this->assertEqualsWithDelta(1000, $this->balance(), 0.001);
         $this->assertEqualsWithDelta(0, (float) $renewal->fresh()->balance, 0.001);
         $this->assertEqualsWithDelta(50, (float) $renewal->fresh()->total, 0.001);
+
+        $renewal = $this->renewal();
+        $this->payInstalment($renewal);
+        $this->service->fresh()->cancel('no longer needed', new \DateTime, true);
+        $renewal->fresh()->cancelUnpaid();
+        $this->assertSame(Invoice::STATUS_CANCELLED, $renewal->fresh()->status);
+        $this->assertEqualsWithDelta(1000, $this->balance(), 0.001, 'given back once');
+    }
+
+    public function test_the_invoice_of_a_debit_in_progress_stays_open_when_the_service_ends(): void
+    {
+        $renewal = $this->renewal();
+        $this->startDebit($renewal);
+        $this->actingAs($this->customer)->get(route('gateways.cancel', ['invoice' => $renewal->uuid, 'gateway' => 'balance']))->assertSessionHas('warning');
+        $this->assertSame(Invoice::STATUS_PENDING, $renewal->fresh()->status);
+
+        $this->service->fresh()->cancel('no longer needed', new \DateTime, true);
+        $this->assertSame(Invoice::STATUS_PENDING, $renewal->fresh()->status);
+
+        $debited = Invoice::find($renewal->id);
+        $debited->external_id = 'debit_'.$renewal->id;
+        $this->assertFalse($debited->complete());
+        $this->assertSame(Service::STATUS_CANCELLED, $this->service->fresh()->status);
+        $this->assertSame(1, InvoiceLog::where('invoice_id', $renewal->id)->where('status', InvoiceLog::PAYMENT_IGNORED)->count());
     }
 
     public function test_the_removal_of_old_invoices_keeps_those_being_paid(): void

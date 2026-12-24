@@ -456,6 +456,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'reinstall' => 'Le service va être livré à nouveau',
         'not_pending' => 'Le service n\'est pas en attente de livraison',
         'not_delivered' => 'Le service n\'a pas encore été livré : il ne peut pas être réactivé.',
+        'terminated' => 'Le service n° :id est terminé : réactivez-le avant de livrer cette ligne, ou remboursez le client.',
       ],
       'suspend' => [
         'btn' => 'Suspendre',

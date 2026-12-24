@@ -32,6 +32,11 @@ class RenewServiceListerner
         $upgraded = [];
         foreach ($invoice->items as $item) {
             if ($item->type == 'renewal' && $item->delivered_at == null) {
+                if ($item->isForEndedService()) {
+                    $item->logRefusedDelivery($item->related_id);
+
+                    continue;
+                }
                 $item->whileReservedForDelivery(function () use ($item, $invoice) {
                     $service = $item->relatedType();
                     if ($service) {

@@ -151,7 +151,7 @@ trait InvoiceStateTrait
         event(new InvoiceFailed($this));
     }
 
-    /** A line was priced for a service that has been renewed or upgraded since. */
+    /** A line was priced for a service that has been renewed, upgraded or ended since. */
     public function isOutdated(): bool
     {
         return $this->items->contains(fn (InvoiceItem $item) => $item->isOutdated());

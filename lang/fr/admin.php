@@ -585,6 +585,7 @@ return [
           'update_balance' => 'Solde mis à jour',
           'outdated_invoice' => 'Facture sans objet : le service a été renouvelé, amélioré, refacturé ou résilié depuis. Si elle reste ouverte, refacturez ses autres lignes puis annulez-la',
           'payment_ignored' => 'Paiement reçu mais non appliqué (facture annulée ou sans objet) : à rembourser ou à traiter à la main',
+          'delivery_refused' => 'Ligne payée non livrée : le service est terminé. Réactivez-le puis livrez la ligne, ou remboursez le client',
         ],
       ],
       'fulfillment' => [

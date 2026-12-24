@@ -147,6 +147,9 @@ class Upgrade extends Model
             return new ServiceStateChangeDTO($this->service, true, 'Service already upgraded');
         }
         try {
+            if ($this->service->isTerminated()) {
+                throw new \Exception(__('provisioning.admin.services.delivery.terminated', ['id' => $this->service->id]));
+            }
             if ($this->service->product == null) {
                 throw new \Exception('No product found for service '.$this->service->id);
             }

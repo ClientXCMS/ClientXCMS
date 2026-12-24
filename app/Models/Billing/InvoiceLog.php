@@ -86,6 +86,8 @@ class InvoiceLog extends Model
 
     const PAYMENT_IGNORED = 'payment_ignored';
 
+    const DELIVERY_REFUSED = 'delivery_refused';
+
     protected $fillable = [
         'invoice_id',
         'status',

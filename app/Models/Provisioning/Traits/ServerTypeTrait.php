@@ -34,6 +34,7 @@ use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 
@@ -160,14 +161,12 @@ trait ServerTypeTrait
                 if ($result->success) {
                     $this->detachMetadata('disable_expiration');
                     $this->status = self::STATUS_EXPIRED;
-                    if ($this->invoice_id != null && $this->invoice) {
-                        $this->invoice->cancel();
-                    }
                     if ($this->expires_at && $this->expires_at->isFuture()) {
                         $this->expires_at = now();
                     }
                     $this->save();
                     ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
+                    ServiceService::closeInvoicesOfEndedService($this);
                     event(new ServiceExpired($this));
                     if ($this->product_id != null) {
                         Product::addStock($this->product_id);
@@ -177,15 +176,12 @@ trait ServerTypeTrait
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' expired');
                 $this->detachMetadata('disable_expiration');
                 $this->status = self::STATUS_EXPIRED;
-
-                if ($this->invoice_id != null) {
-                    $this->invoice->cancel();
-                }
                 if ($this->expires_at && $this->expires_at->isFuture()) {
                     $this->expires_at = now();
                 }
                 ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
                 $this->save();
+                ServiceService::closeInvoicesOfEndedService($this);
                 event(new ServiceExpired($this));
             }
         } catch (ExternalApiException|\Exception $e) {
@@ -194,6 +190,8 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_expiration');
                 $this->status = self::STATUS_EXPIRED;
                 $this->save();
+                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
+                ServiceService::closeInvoicesOfEndedService($this);
                 event(new ServiceExpired($this));
             }
             $this->delivery_errors = $e->getMessage();
@@ -340,10 +338,9 @@ trait ServerTypeTrait
             $this->status = self::STATUS_CANCELLED;
             ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
         }
-        if ($this->invoice != null) {
-            $this->invoice->cancel();
-        }
         $this->save();
+        // Until the end of the period the service can still be upgraded: only its renewals are useless.
+        ServiceService::closeInvoicesOfEndedService($this, $changeState ? ['renewal', 'upgrade'] : ['renewal']);
 
         return new ServiceStateChangeDTO($this, true, 'Service cancelled');
     }
@@ -387,9 +384,6 @@ trait ServerTypeTrait
     public function markAsCancelled()
     {
         $this->status = self::STATUS_CANCELLED;
-        if ($this->invoice != null) {
-            $this->invoice->cancel();
-        }
         $this->is_cancelled = true;
         if ($this->notes != null) {
             $this->notes = $this->notes.' | Service was cancelled '.$this->cancelled_reason.' on '.date('Y-m-d H:i:s');
@@ -400,6 +394,7 @@ trait ServerTypeTrait
         $date = $this->cancelled_at ?? now();
         ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
         $this->save();
+        ServiceService::closeInvoicesOfEndedService($this);
 
         try {
             $server = $this->productType()->server();
@@ -414,6 +409,27 @@ trait ServerTypeTrait
         } catch (ExternalApiException|\Exception $e) {
         }
         event(new ServiceCancelled($this));
+    }
+
+    public function isTerminated(): bool
+    {
+        return $this->trashed() || in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_HIDDEN], true);
+    }
+
+    /** Staff may still sell a renewal of an ended service: only what was invoiced before the end is out of date. */
+    public function wasTerminatedSince(\DateTimeInterface $date): bool
+    {
+        if ($this->trashed()) {
+            return true;
+        }
+        $end = $this->status === self::STATUS_CANCELLED ? $this->cancelled_at : $this->expires_at;
+        if ($this->status !== self::STATUS_CANCELLED && $end !== null) {
+            // The account is removed some days after the expiry date: a renewal written in between is out of date as well.
+            $removed = ActionLog::where('action', ActionLog::SERVICE_EXPIRED)->where('model', get_class($this))->where('model_id', $this->id)->latest('id')->first();
+            $end = $end->max($removed?->created_at ?? $end);
+        }
+
+        return $this->isTerminated() && $end !== null && $end->isPast() && $end >= $date;
     }
 
     public function addDays(int $days): ServiceStateChangeDTO
