@@ -282,6 +282,7 @@ trait ServerTypeTrait
             ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Server unsuspended']);
             $this->status = self::STATUS_PENDING;
             $this->suspended_at = null;
+            $this->suspend_reason = null;
             $this->save();
 
             return new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' unsuspended');
@@ -294,6 +295,7 @@ trait ServerTypeTrait
                     ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Server unsuspended']);
                     $this->status = self::STATUS_ACTIVE;
                     $this->suspended_at = null;
+                    $this->suspend_reason = null;
                     $this->save();
                     event(new ServiceUnsuspended($this));
                 }
@@ -302,6 +304,7 @@ trait ServerTypeTrait
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' unsuspended');
                 $this->status = self::STATUS_ACTIVE;
                 $this->suspended_at = null;
+                $this->suspend_reason = null;
                 $this->save();
                 event(new ServiceUnsuspended($this));
             }

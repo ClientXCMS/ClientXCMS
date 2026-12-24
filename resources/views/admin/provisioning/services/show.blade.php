@@ -861,7 +861,7 @@
 
                     @csrf
                     @if ($item->isActivated())
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason', $item->suspendReasonLabel())])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason')])
                         <div class="mt-2">
                             @include('/admin/shared/checkbox', ['name' => 'notify', 'label' => __('provisioning.admin.services.suspend.notify')])
                         </div>
