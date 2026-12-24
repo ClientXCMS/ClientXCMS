@@ -137,7 +137,7 @@ class ProvisioningTabDTO
 
             return 'Tab not found';
         } catch (\Exception $e) {
-            return $inAdmin ? $e->getMessage() : __('client.alerts.internalerror');
+            return self::failureMessage($e, $inAdmin);
         }
     }
 
@@ -148,6 +148,13 @@ class ProvisioningTabDTO
         }
 
         return true;
+    }
+
+    private static function failureMessage(\Exception $exception, bool $inAdmin): string
+    {
+        $details = report_failure($exception);
+
+        return $inAdmin ? e($details ?? __('global.unexpected_error')) : __('client.alerts.internalerror');
     }
 
     public static function renderPanel(Service $service, bool $inAdmin = false)
@@ -178,7 +185,7 @@ class ProvisioningTabDTO
 
             return 'Tab not found';
         } catch (\Exception $e) {
-            return $inAdmin ? $e->getMessage() : __('client.alerts.internalerror');
+            return self::failureMessage($e, $inAdmin);
         }
     }
 }

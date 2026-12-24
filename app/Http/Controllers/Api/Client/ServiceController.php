@@ -158,6 +158,10 @@ class ServiceController extends Controller
         if ($detailed) {
             // Add service-specific data
             $data['data'] = $service->data ?? [];
+            if (isset($data['data']['dns_initialization']['error'])) {
+                // The stored text is the registrar's reply, meant for the staff.
+                $data['data']['dns_initialization']['error'] = __('client.alerts.power_error');
+            }
 
             // Add renewal info
             if ($service->canRenew()) {

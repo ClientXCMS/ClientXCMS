@@ -221,10 +221,10 @@ class ServiceController extends Controller
 
             return $invoice->pay($gateway, $request);
         } catch (WrongPaymentException $e) {
-            logger()->error($e->getMessage());
+            $details = report_failure($e);
             $message = __('store.checkout.wrong_payment');
-            if (auth('admin')->check()) {
-                $message .= ' Debug admin : '.$e->getMessage();
+            if ($details !== null && auth('admin')->check()) {
+                $message .= ' Debug admin : '.$details;
             }
 
             return back()->with('error', $message);
@@ -304,10 +304,10 @@ class ServiceController extends Controller
 
                 return $invoice->pay($gateway, $request);
             } catch (WrongPaymentException $e) {
-                logger()->error($e->getMessage());
+                $details = report_failure($e);
                 $message = __('store.checkout.wrong_payment');
-                if (auth('admin')->check()) {
-                    $message .= ' Debug admin : '.$e->getMessage();
+                if ($details !== null && auth('admin')->check()) {
+                    $message .= ' Debug admin : '.$details;
                 }
 
                 return back()->with('error', $message);
