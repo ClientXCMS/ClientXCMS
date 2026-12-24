@@ -154,6 +154,9 @@
                             </div>
 
                             <input type="hidden" name="customer_id" value="{{ $item->customer_id }}">
+                            @error('customer_id')
+                                <p class="text-sm text-red-700 dark:text-red-400" role="alert">{{ $message }}</p>
+                            @enderror
 
                         </div>
                         <div>
