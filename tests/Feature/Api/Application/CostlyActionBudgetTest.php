@@ -82,12 +82,37 @@ class CostlyActionBudgetTest extends TestCase
         $invoice = $this->invoice($this->unverified());
         $other = $this->invoice($this->unverified());
         for ($i = 0; $i < self::EXPORTS; $i++) {
-            $this->send($key, "invoices/{$invoice->id}/export", ['format' => 'csv'])->assertOk()->assertDownload();
+            $this->send($key, $i % 2 ? "invoices/{$invoice->id}/export" : 'invoices/export', ['format' => 'csv'])->assertOk()->assertDownload();
         }
 
         $this->send($key, "invoices/{$other->id}/export", ['format' => 'csv'])->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->send($key, 'invoices/export', ['format' => 'csv'])->assertTooManyRequests()->assertHeader('Retry-After');
         $this->send($key, "invoices/{$invoice->id}", [], 'GET')->assertOk();
         $this->send($this->key(), "invoices/{$invoice->id}/export", ['format' => 'csv'])->assertOk();
+    }
+
+    public function test_an_export_needs_no_invoice_and_the_address_with_one_announces_its_end(): void
+    {
+        $key = $this->key();
+        $invoice = $this->invoice($this->unverified());
+
+        $export = $this->send($key, 'invoices/export', ['format' => 'csv'])->assertOk()->assertDownload()->assertHeaderMissing('Deprecation');
+        $earlier = $this->send($key, "invoices/{$invoice->id}/export", ['format' => 'csv'])->assertOk()->assertDownload()->assertHeader('Deprecation', '@1798070400');
+        $this->assertStringContainsString((string) $invoice->invoice_number, $export->getFile()->getContent());
+        $this->assertSame($export->getFile()->getContent(), $earlier->getFile()->getContent());
+
+        $this->send($key, "invoices/{$invoice->id}/export", ['format' => 'csv', 'customer_id' => $this->unverified()->id])->assertNotFound()->assertHeader('Deprecation');
+    }
+
+    public function test_an_export_without_an_invoice_needs_its_ability_and_its_permission(): void
+    {
+        $this->invoice($this->unverified());
+        $this->send($this->admin->createToken('key', ['invoices:show'])->plainTextToken, 'invoices/export', ['format' => 'csv'])->assertForbidden();
+
+        foreach (['admin.show_invoices' => 403, 'admin.export_invoices' => 200] as $permission => $status) {
+            $key = $this->createAdminWithPermissions([$permission])->createToken('key', ['invoices:index'])->plainTextToken;
+            $this->send($key, 'invoices/export', ['format' => 'csv'])->assertStatus($status);
+        }
     }
 
     public function test_an_invoice_reminder_is_sent_with_post_and_get_announces_its_end(): void

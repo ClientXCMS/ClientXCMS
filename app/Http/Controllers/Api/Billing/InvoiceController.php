@@ -33,7 +33,7 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 class InvoiceController extends AbstractApiController
 {
     /** RFC 9745: the date since which the reminder is asked with POST. */
-    private const NOTIFY_BY_GET_DEPRECATION = '@1798070400';
+    private const DEPRECATED_SINCE_2_18 = '@1798070400';
 
     protected string $model = Invoice::class;
 
@@ -279,9 +279,35 @@ class InvoiceController extends AbstractApiController
 
     /**
      * @OA\Post(
-     *     path="/application/invoices/{invoice}/export",
+     *     path="/application/invoices/export",
      *     summary="Export the invoices that match the filters of the body",
      *     tags={"Invoices"},
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(ref="#/components/schemas/ExportInvoiceRequest")
+     *     ),
+     *
+     *     @OA\Response(response=200, description="File in the requested format"),
+     *     @OA\Response(response=404, description="No invoice matches the filters"),
+     *     @OA\Response(response=422, description="Invalid value, or more invoices than one export accepts"),
+     *     @OA\Response(response=429, description="Too many exports with this key, see Retry-After")
+     * )
+     */
+    public function export(ExportInvoiceRequest $request)
+    {
+        $export = $request->export();
+
+        return $export instanceof BinaryFileResponse ? $export : response()->json(['message' => __('global.no_results')], 404);
+    }
+
+    /**
+     * @OA\Post(
+     *     path="/application/invoices/{invoice}/export",
+     *     summary="Export the invoices that match the filters of the body, use POST /application/invoices/export instead",
+     *     tags={"Invoices"},
+     *     deprecated=true,
      *
      *     @OA\RequestBody(
      *         required=true,
@@ -306,9 +332,10 @@ class InvoiceController extends AbstractApiController
      */
     public function excel(ExportInvoiceRequest $request, Invoice $invoice)
     {
-        $export = $request->export();
+        $response = $this->export($request);
+        $response->headers->set('Deprecation', self::DEPRECATED_SINCE_2_18);
 
-        return $export instanceof BinaryFileResponse ? $export : response()->json(['message' => __('global.no_results')], 404);
+        return $response;
     }
 
     /**
@@ -475,7 +502,7 @@ class InvoiceController extends AbstractApiController
         return response()->json([
             'message' => __('admin.invoices.notify_sent'),
             'invoice' => $invoice,
-        ], 200, request()->isMethod('POST') ? [] : ['Deprecation' => self::NOTIFY_BY_GET_DEPRECATION]);
+        ], 200, request()->isMethod('POST') ? [] : ['Deprecation' => self::DEPRECATED_SINCE_2_18]);
     }
 
     /**

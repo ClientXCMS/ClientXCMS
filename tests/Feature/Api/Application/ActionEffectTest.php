@@ -142,8 +142,7 @@ class ActionEffectTest extends TestCase
 
     public function test_an_export_without_any_invoice_answers_the_api(): void
     {
-        $other = Invoice::factory()->create(['customer_id' => $this->createCustomerModel()->id]);
-        $url = "/api/application/invoices/{$other->id}/export";
+        $url = '/api/application/invoices/export';
 
         $this->performAction('POST', $url, ['invoices:index'], ['format' => 'csv', 'customer_id' => $this->customer->id])
             ->assertNotFound()->assertExactJson(['message' => __('global.no_results')]);

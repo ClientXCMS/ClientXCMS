@@ -86,6 +86,7 @@ Route::middleware(['ability:services:suspend,*'])->post('/services/{service}/sus
 
 Route::middleware(['ability:invoices:index,*'])->get('/invoices', [InvoiceController::class, 'index'])->name('invoices.index');
 Route::middleware(['ability:invoices:store,*'])->post('/invoices', [InvoiceController::class, 'store'])->name('invoices.store');
+Route::middleware(['ability:invoices:index,*', 'throttle:api-export'])->post('/invoices/export', [InvoiceController::class, 'export'])->name('invoices.export.all');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
 Route::middleware(['ability:invoices:update,*'])->match(['post', 'put'], '/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
 Route::middleware(['ability:invoices:delete,*'])->delete('/invoices/{invoice}', [InvoiceController::class, 'destroy'])->name('invoices.delete');
@@ -93,6 +94,7 @@ Route::middleware(['ability:invoices:delete,*'])->delete('/invoices/{invoice}', 
 Route::middleware(['ability:invoices:update,*', 'throttle:api-email'])->match(['get', 'post'], '/invoices/{invoice}/notify', [InvoiceController::class, 'notify'])->name('invoices.notify');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}/download', [InvoiceController::class, 'download'])->name('invoices.download');
+// Deprecated since v2.18 for POST /invoices/export and removed in the next version.
 Route::middleware(['ability:invoices:index,*', 'throttle:api-export'])->post('/invoices/{invoice}/export', [InvoiceController::class, 'excel'])->name('invoices.export');
 Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/validate', [InvoiceController::class, 'validate'])->name('invoices.validate');
 Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->name('invoices.edit');

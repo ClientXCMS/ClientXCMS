@@ -252,12 +252,46 @@
                 }
             }
         },
-        "/application/invoices/{invoice}/export": {
+        "/application/invoices/export": {
             "post": {
                 "tags": [
                     "Invoices"
                 ],
                 "summary": "Export the invoices that match the filters of the body",
+                "description": "Ability: `invoices:index`",
+                "operationId": "a6aae19e06295fac082297e28840177a",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ExportInvoiceRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "File in the requested format"
+                    },
+                    "404": {
+                        "description": "No invoice matches the filters"
+                    },
+                    "422": {
+                        "description": "Invalid value, or more invoices than one export accepts"
+                    },
+                    "429": {
+                        "description": "Too many exports with this key, see Retry-After"
+                    }
+                }
+            }
+        },
+        "/application/invoices/{invoice}/export": {
+            "post": {
+                "tags": [
+                    "Invoices"
+                ],
+                "summary": "Export the invoices that match the filters of the body, use POST /application/invoices/export instead",
                 "description": "Ability: `invoices:index`",
                 "operationId": "5c1d32f6a5e6cf666cba447daae41367",
                 "parameters": [
@@ -294,7 +328,8 @@
                     "429": {
                         "description": "Too many exports with this key, see Retry-After"
                     }
-                }
+                },
+                "deprecated": true
             }
         },
         "/application/invoices/{invoice}/validate": {

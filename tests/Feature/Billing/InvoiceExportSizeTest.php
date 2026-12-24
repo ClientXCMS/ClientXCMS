@@ -53,7 +53,7 @@ class InvoiceExportSizeTest extends TestCase
 
     private function export(string $format, array $filters = [])
     {
-        return $this->performAction('POST', "/api/application/invoices/{$this->invoice->id}/export", ['invoices:index'], ['format' => $format] + $filters);
+        return $this->performAction('POST', '/api/application/invoices/export', ['invoices:index'], ['format' => $format] + $filters);
     }
 
     private function reach(int $total): void
