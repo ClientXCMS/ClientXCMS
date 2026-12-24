@@ -308,13 +308,8 @@ class BasketRow extends Model
                 return false;
             }
         }
-        if ($coupon->products()->count() > 0) {
-            if (! $coupon->products->contains($this->product->id)) {
-                return false;
-            }
-        }
 
-        return true;
+        return $coupon->coversProduct($this->product->id);
     }
 
     public function getDiscountArray()
@@ -324,6 +319,10 @@ class BasketRow extends Model
         }
         /** @var Coupon $coupon */
         $coupon = $this->basket->coupon;
+        // Without this the service of a line that gets no discount would keep the coupon for its renewals.
+        if (! $this->canApplyCoupon($coupon)) {
+            return [];
+        }
 
         return [
             'code' => $coupon->code,

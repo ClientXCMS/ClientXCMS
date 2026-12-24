@@ -170,8 +170,17 @@ class Coupon extends Model
         return $this->hasMany(Pricing::class, 'related_id')->where('related_type', 'coupon');
     }
 
+    /** The products a coupon is limited to are the only ones it discounts, at the order and at each renewal. */
+    public function coversProduct(?int $productId): bool
+    {
+        return $this->products->isEmpty() || $this->products->contains('id', $productId);
+    }
+
     public function isValidForServiceRenewal(Service $service)
     {
+        if (! $this->coversProduct($service->product_id)) {
+            return false;
+        }
         if ($this->applied_month == Coupon::APPLIED_MONTH_FIRST && $service->renewals > 0) {
             return false;
         } elseif ($this->applied_month != Coupon::APPLIED_MONTH_UNLIMITED) {
