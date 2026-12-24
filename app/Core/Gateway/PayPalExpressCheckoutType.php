@@ -30,6 +30,7 @@ use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Metadata;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use PayPalCheckoutSdk\Core\ProductionEnvironment;
 use PayPalCheckoutSdk\Core\SandboxEnvironment;
@@ -220,9 +221,12 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     public function sourceReturn(Request $request)
     {
         $token = $request->query('approval_token_id');
-        if (! $token) {
+        // The link can be opened by anyone: only the customer who started the setup may finish it.
+        $owner = is_string($token) ? Cache::get($this->setupTokenKey($token)) : null;
+        if ($owner === null || (string) $owner !== (string) auth()->id()) {
             return redirect()->route('front.payment-methods.index')->with('error', __('client.payment-methods.errors.not_found'));
         }
+        Cache::forget($this->setupTokenKey($token));
         $req = new HttpRequest('/v3/vault/payment-tokens/', 'POST');
         $req->body = json_encode([
             'approval_token_id' => $token,
@@ -257,6 +261,11 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
             return redirect()->route('front.payment-methods.index')->with('error', __('client.payment-methods.errors.not_found'));
         }
+    }
+
+    private function setupTokenKey(string $token): string
+    {
+        return 'paypal_setup_token_'.sha1($token);
     }
 
     public function removeSource(PaymentMethodSourceDTO $sourceDTO)
@@ -295,6 +304,8 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         try {
             $resp = $this->executeClient($req);
             $approveLink = collect($resp->result->links)->first(fn ($link) => $link->rel === 'approve');
+            // Kept in the cache, not in the session: the client API starts the setup without a session.
+            Cache::put($this->setupTokenKey((string) $resp->result->id), auth()->id(), now()->addDay());
 
             return redirect($approveLink->href);
         } catch (\Exception $e) {

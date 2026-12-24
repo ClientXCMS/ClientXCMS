@@ -247,6 +247,44 @@ namespace Tests\Feature\Security {
             }
         }
 
+        private function startSavingPayPalAccount($customer, string $token): void
+        {
+            PayPalApiStub::$routes['POST /v3/vault/setup-tokens'] = [201, ['id' => $token, 'links' => [['rel' => 'approve', 'href' => 'https://www.paypal.com/agreements/approve?approval_session_id='.$token]]]];
+            $this->actingAs($customer)->post(route('front.payment-methods.add', Gateway::where('uuid', PayPalExpressCheckoutType::UUID)->first()))->assertRedirectContains('www.paypal.com');
+        }
+
+        private function returnFromSaving($customer, string $token)
+        {
+            PayPalApiStub::$routes['POST /v3/vault/payment-tokens/'] = [200, ['customer' => ['id' => 'CLIENTXCMS-'.$customer->id], 'payment_tokens' => [['id' => 'TOKEN-1']]]];
+
+            return $this->actingAs($customer)->get(route('gateways.source.return', ['gateway' => PayPalExpressCheckoutType::UUID, 'approval_token_id' => $token]));
+        }
+
+        public function test_a_paypal_account_is_saved_by_the_customer_who_asked_for_it(): void
+        {
+            $customer = $this->createCustomerModel();
+            $this->startSavingPayPalAccount($customer, 'SETUP-1');
+
+            $this->returnFromSaving($customer, 'SETUP-1')->assertSessionHas('success');
+
+            $this->assertSame('CLIENTXCMS-'.$customer->id, $customer->fresh()->getMetadata('paypal_customer_id'));
+        }
+
+        public function test_the_return_link_of_another_customer_saves_nothing(): void
+        {
+            $attacker = $this->createCustomerModel();
+            $victim = $this->createCustomerModel();
+            $this->startSavingPayPalAccount($attacker, 'SETUP-1');
+            PayPalApiStub::$calls = [];
+
+            $this->returnFromSaving($victim, 'SETUP-1')->assertSessionHas('error');
+            $this->returnFromSaving($victim, 'SETUP-UNKNOWN')->assertSessionHas('error');
+
+            $this->assertSame([], PayPalApiStub::$calls);
+            $this->assertNull($victim->fresh()->getMetadata('paypal_customer_id'));
+            $this->assertNull($victim->fresh()->getDefaultPaymentMethod());
+        }
+
         private function pendingInvoice(): array
         {
             $customer = $this->createCustomerModel();
