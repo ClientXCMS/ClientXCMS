@@ -699,7 +699,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function getBillingAddressAttribute(): array
     {
-        $address = $this->getBillingAddressArray();
+        $address = $this->getBillingAddressArray() + array_fill_keys(['company_name', 'email', 'address', 'address2', 'region', 'city', 'zipcode', 'country'], null);
         $lines = [];
         if ($address['company_name'] != null && $address['company_name'] != '') {
             $lines[] = $address['company_name'];

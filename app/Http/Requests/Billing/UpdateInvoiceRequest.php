@@ -20,7 +20,12 @@
 namespace App\Http\Requests\Billing;
 
 use App\Models\Billing\Invoice;
+use App\Observers\InvoiceObserver;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * @OA\Schema(
@@ -134,21 +139,67 @@ class UpdateInvoiceRequest extends FormRequest
     public function update(Invoice $invoice)
     {
         $validatedData = $this->validated();
-        if ($validatedData['status'] != $invoice->status) {
-            if ($validatedData['status'] == Invoice::STATUS_PAID) {
-                $invoice->complete(false, allowClosed: true);
-            }
-            if ($validatedData['status'] == Invoice::STATUS_CANCELLED) {
-                $invoice->cancel();
-            }
-            if ($validatedData['status'] == Invoice::STATUS_REFUNDED) {
-                $invoice->refund();
-            }
-            if ($validatedData['status'] == Invoice::STATUS_FAILED) {
-                $invoice->fail();
-            }
+        $status = $validatedData['status'];
+        $fields = Arr::except($validatedData, ['status', 'paid_at']);
+        $issued = $invoice->issued_at !== null;
+        if ($issued) {
+            $fields = Arr::reject($fields, fn ($value, $field) => $this->isUnchanged($invoice, $field, $value));
         }
-        $invoice->update($validatedData);
-        $invoice->recalculate();
+        $invoice->fill($fields);
+        if ($issued) {
+            $this->refuseLockedFields($invoice, $status);
+        }
+
+        DB::transaction(function () use ($invoice, $issued) {
+            $invoice->save();
+            if (! $issued) {
+                $invoice->recalculate();
+            }
+        });
+
+        // Last, as a payment issues the invoice and starts its deliveries.
+        match ($status) {
+            $invoice->status => null,
+            Invoice::STATUS_PAID => $invoice->complete(false, allowClosed: true),
+            Invoice::STATUS_CANCELLED => $invoice->cancel(),
+            Invoice::STATUS_REFUNDED => $invoice->refund(),
+            Invoice::STATUS_FAILED => $invoice->fail(),
+            default => null,
+        };
+
+        $invoice->status = $status;
+        if (array_key_exists('paid_at', $validatedData) && ($validatedData['paid_at'] !== null || $status !== Invoice::STATUS_PAID)) {
+            $invoice->paid_at = $validatedData['paid_at'];
+        }
+        $invoice->save();
+    }
+
+    private function refuseLockedFields(Invoice $invoice, string $status): void
+    {
+        // The balance is part of the total, which the issue has fixed.
+        $editable = array_diff(InvoiceObserver::EDITABLE_ONCE_ISSUED, ['balance']);
+        $locked = array_diff(array_keys($invoice->getDirty()), $editable);
+        if ($status === Invoice::STATUS_DRAFT && ! $invoice->isDraft()) {
+            $locked[] = 'status';
+        }
+        if ($locked !== []) {
+            throw ValidationException::withMessages(array_fill_keys($locked, __('admin.invoices.issued_field_locked')));
+        }
+    }
+
+    // A form sends back what it did not change in another shape: 20 for 20.00, a day with its hour, other line breaks.
+    private function isUnchanged(Invoice $invoice, string $field, mixed $value): bool
+    {
+        $current = $field === 'billing_address' ? $invoice->getBillingAddressArray() : $invoice->$field;
+        $text = fn ($notes) => trim(str_replace("\r\n", "\n", (string) $notes));
+        $address = fn ($lines) => collect($lines)->filter(fn ($line) => filled($line))->sortKeys()->all();
+
+        return match ($field) {
+            'tax', 'balance' => (float) $value === (float) $current,
+            'due_date' => $current !== null && $current->isSameDay(Carbon::parse($value)->setTimezone($current->getTimezone())),
+            'notes' => $text($value) === $text($current),
+            'billing_address' => $address($value) === $address($current),
+            default => false,
+        };
     }
 }

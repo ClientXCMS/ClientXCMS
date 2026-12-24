@@ -26,6 +26,8 @@ use App\Models\Provisioning\ServiceRenewals;
 
 class InvoiceObserver
 {
+    public const EDITABLE_ONCE_ISSUED = ['status', 'paid_at', 'paymethod', 'payment_method_id', 'external_id', 'fees', 'balance', 'updated_at'];
+
     public function updated(Invoice $invoice)
     {
         if ($invoice->isDirty('status')) {
@@ -61,8 +63,7 @@ class InvoiceObserver
             return;
         }
 
-        $allowed = ['status', 'paid_at', 'paymethod', 'payment_method_id', 'external_id', 'fees', 'balance', 'updated_at'];
-        $forbidden = array_diff(array_keys($invoice->getDirty()), $allowed);
+        $forbidden = array_diff(array_keys($invoice->getDirty()), self::EDITABLE_ONCE_ISSUED);
         if ($forbidden !== []) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }

@@ -611,6 +611,7 @@ return [
     'payinvoicedescription' => 'Débitez à partir d\'une source du client pour payer la facture.',
     'regenerated_pdf_success' => 'Le PDF de la facture a été régénéré avec succès.',
     'edit_not_pending' => 'Seules les factures en attente peuvent être modifiées.',
+    'issued_field_locked' => 'Cette facture est émise : ce champ ne change plus. Créez un avoir pour la corriger.',
     'notify_not_pending' => 'Seules les factures en attente peuvent être notifiées.',
     'notify_sent' => 'La notification a été envoyée.',
   ],
