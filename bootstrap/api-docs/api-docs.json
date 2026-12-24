@@ -6022,7 +6022,9 @@
                     "name",
                     "hostname",
                     "address",
-                    "type"
+                    "type",
+                    "username",
+                    "password"
                 ],
                 "properties": {
                     "name": {
