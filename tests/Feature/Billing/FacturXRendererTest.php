@@ -1,0 +1,88 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\Models\Account\Customer;
+use App\Models\Billing\CreditNote;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Services\Billing\FacturXRenderer;
+use horstoeko\zugferd\ZugferdDocumentPdfReader;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Smalot\PdfParser\Parser;
+use Tests\TestCase;
+
+class FacturXRendererTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function issuedInvoice(): Invoice
+    {
+        $customer = Customer::factory()->create();
+        $address = ['address' => '1 rue du Test', 'zipcode' => '69001', 'city' => 'Lyon', 'country' => 'FR'];
+        $invoice = Invoice::factory()->create([
+            'customer_id' => $customer->id,
+            'invoice_number' => 'CTX-2026-0001',
+            'currency' => 'EUR',
+            'subtotal' => 1500,
+            'tax' => 300,
+            'total' => 1800,
+            'billing_snapshot' => [
+                'seller' => ['legal_name' => 'Hébergeur SAS', 'vat_number' => 'FR32123456789', 'address' => $address],
+                'buyer' => ['legal_name' => 'Client SARL', 'address' => $address],
+            ],
+        ]);
+        InvoiceItem::factory()->create([
+            'invoice_id' => $invoice->id,
+            'name' => 'Serveur dédié',
+            'unit_price_ht' => 1500,
+            'unit_price_ttc' => 1800,
+            'vat_rate' => 20,
+        ]);
+
+        return $invoice->fresh();
+    }
+
+    private function amount(string $xml, string $element): float
+    {
+        $this->assertSame(1, preg_match('#<ram:'.$element.'[^>]*>([^<]+)</ram:'.$element.'>#', $xml, $match), $element);
+
+        return (float) $match[1];
+    }
+
+    public function test_an_invoice_is_rendered_as_a_pdf_that_carries_its_xml(): void
+    {
+        $invoice = $this->issuedInvoice();
+
+        $document = (new FacturXRenderer)->render($invoice);
+
+        $this->assertStringStartsWith('%PDF-', $document->pdf);
+        $this->assertSame($document->xml, ZugferdDocumentPdfReader::getXmlFromContent($document->pdf));
+        $this->assertStringContainsString($invoice->invoice_number, (new Parser)->parseContent($document->pdf)->getText());
+        $this->assertStringContainsString('<ram:ID>'.$invoice->invoice_number.'</ram:ID>', $document->xml);
+        $this->assertStringContainsString('<ram:TypeCode>380</ram:TypeCode>', $document->xml);
+        $this->assertSame(1500.0, $this->amount($document->xml, 'TaxBasisTotalAmount'));
+        $this->assertSame(300.0, $this->amount($document->xml, 'TaxTotalAmount'));
+        $this->assertSame(1800.0, $this->amount($document->xml, 'GrandTotalAmount'));
+    }
+
+    public function test_a_credit_note_is_rendered_with_the_number_of_its_invoice(): void
+    {
+        $invoice = $this->issuedInvoice();
+        $creditNote = CreditNote::create([
+            'credit_note_number' => 'AV-2026-0001',
+            'invoice_id' => $invoice->id,
+            'customer_id' => $invoice->customer_id,
+            'amount' => 100,
+            'tax' => 20,
+            'currency' => 'EUR',
+        ]);
+
+        $document = (new FacturXRenderer)->render($creditNote);
+
+        $this->assertStringStartsWith('%PDF-', $document->pdf);
+        $this->assertStringContainsString('<ram:TypeCode>381</ram:TypeCode>', $document->xml);
+        $this->assertStringContainsString('<ram:IssuerAssignedID>'.$invoice->invoice_number.'</ram:IssuerAssignedID>', $document->xml);
+        $this->assertSame(120.0, $this->amount($document->xml, 'GrandTotalAmount'));
+    }
+}
