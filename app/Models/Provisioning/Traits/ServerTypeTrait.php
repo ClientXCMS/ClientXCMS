@@ -95,7 +95,7 @@ trait ServerTypeTrait
             $this->attachMetadata('must_created_manually', '0');
         }
         event(new ServiceDelivered($this, $result));
-        ActionLog::log(ActionLog::SERVICE_DELIVERED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => $result->message ?? 'Service delivered']);
+        ActionLog::log(ActionLog::SERVICE_DELIVERED, get_class($this), $this->id, current_staff()?->id, null, ['message' => $result->message ?? 'Service delivered']);
         $this->takeStockUnit();
     }
 
@@ -123,7 +123,7 @@ trait ServerTypeTrait
                 $this->unsuspend();
             }
             $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
-            ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, auth('admin')->id(), null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
+            ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, current_staff()?->id, null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
             $this->save();
 
             event(new ServiceRenewed($this));
@@ -164,7 +164,7 @@ trait ServerTypeTrait
                         $this->expires_at = now();
                     }
                     $this->save();
-                    ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
+                    ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Service expired']);
                     event(new ServiceExpired($this));
                 } elseif ($force) {
                     // Handled below like a server that cannot be reached: a forced expiration always ends the service.
@@ -181,7 +181,7 @@ trait ServerTypeTrait
                 if ($this->expires_at && $this->expires_at->isFuture()) {
                     $this->expires_at = now();
                 }
-                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
+                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Service expired']);
                 $this->save();
                 event(new ServiceExpired($this));
             }
@@ -191,7 +191,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_expiration');
                 $this->status = self::STATUS_EXPIRED;
                 $this->save();
-                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => $e->getMessage()]);
+                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => $e->getMessage()]);
                 event(new ServiceExpired($this));
             }
             $this->delivery_errors = $e->getMessage();
@@ -217,7 +217,7 @@ trait ServerTypeTrait
                     $this->status = self::STATUS_SUSPENDED;
                     $this->suspended_at = now();
                     $this->suspend_reason = $reason;
-                    ActionLog::log(ActionLog::SERVICE_SUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['reason' => $reason, 'notify' => $notify]);
+                    ActionLog::log(ActionLog::SERVICE_SUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['reason' => $reason, 'notify' => $notify]);
                     $this->save();
                     event(new ServiceSuspended($this));
                     if ($notify) {
@@ -231,7 +231,7 @@ trait ServerTypeTrait
                 $this->suspended_at = now();
                 $this->suspend_reason = $reason;
                 $this->save();
-                ActionLog::log(ActionLog::SERVICE_SUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['reason' => $reason, 'notify' => $notify]);
+                ActionLog::log(ActionLog::SERVICE_SUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['reason' => $reason, 'notify' => $notify]);
                 event(new ServiceSuspended($this));
                 if ($notify) {
                     $this->customer->notify(new ServiceSuspendedEmail($this, $reason));
@@ -279,7 +279,7 @@ trait ServerTypeTrait
             return new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.delivery.not_delivered'));
         }
         if ($this->getMetadata('awaiting_delivery') === '1') {
-            ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
+            ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Server unsuspended']);
             $this->status = self::STATUS_PENDING;
             $this->suspended_at = null;
             $this->save();
@@ -291,14 +291,14 @@ trait ServerTypeTrait
             if ($server != null) {
                 $result = $server->unsuspendAccount($this);
                 if ($result->success) {
-                    ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
+                    ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Server unsuspended']);
                     $this->status = self::STATUS_ACTIVE;
                     $this->suspended_at = null;
                     $this->save();
                     event(new ServiceUnsuspended($this));
                 }
             } else {
-                ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
+                ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Server unsuspended']);
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' unsuspended');
                 $this->status = self::STATUS_ACTIVE;
                 $this->suspended_at = null;
@@ -336,7 +336,7 @@ trait ServerTypeTrait
         $this->cancelled_reason = $reason;
         if ($changeState) {
             $this->status = self::STATUS_CANCELLED;
-            ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
+            ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, current_staff()?->id, auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
         }
         if ($this->invoice != null) {
             $this->invoice->cancel();
@@ -361,7 +361,7 @@ trait ServerTypeTrait
         } elseif ($this->status === self::STATUS_CANCELLED) {
             $this->status = $this->suspended_at !== null ? self::STATUS_SUSPENDED : self::STATUS_ACTIVE;
         }
-        ActionLog::log(ActionLog::SERVICE_UNCANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['message' => 'Service uncanceled']);
+        ActionLog::log(ActionLog::SERVICE_UNCANCELLED, get_class($this), $this->id, current_staff()?->id, auth('web')->id(), ['message' => 'Service uncanceled']);
         $this->save();
 
         return new ServiceStateChangeDTO($this, true, 'Service uncanceled');
@@ -396,7 +396,7 @@ trait ServerTypeTrait
         }
         $reason = $this->cancelled_reason ?? 'Service expired';
         $date = $this->cancelled_at ?? now();
-        ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
+        ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, current_staff()?->id, auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
         $this->save();
 
         try {

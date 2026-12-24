@@ -33,7 +33,7 @@ class ResourceListener
         if ($eventName === 'updated' && empty($model->getChanges())) {
             return;
         }
-        $staffId = auth('admin')->id();
+        $staffId = current_staff()?->id;
         $customerId = auth('web')->id();
         if (! method_exists($model, 'getLogData')) {
             return;

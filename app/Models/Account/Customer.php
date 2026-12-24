@@ -617,12 +617,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         });
         if ($reason !== null) {
             $reason = ' '.strtolower(__('global.for')).' '.$reason;
-            if (auth('admin')->check()) {
-                $adminId = auth('admin')->id();
-            } else {
-                $adminId = null;
-            }
-            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, $adminId, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
+            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, current_staff()?->id, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
         }
     }
 
@@ -648,8 +643,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         $this->refresh();
         if ($reason !== null) {
             $reason = ' '.strtolower(__('global.for')).' '.$reason;
-            $adminId = auth('admin')->check() ? auth('admin')->id() : null;
-            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, $adminId, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
+            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, current_staff()?->id, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
         }
 
         return true;

@@ -8,6 +8,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Provisioning\Server;
+use App\Models\Store\Pricing;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
@@ -124,6 +125,7 @@ class ApplicationApiPrincipalTest extends TestCase
         $this->withKey($customer, ['probe:read'])->getJson('/api/application/probe/strict')->assertOk()->assertExactJson(['ok' => true]);
         $this->assertSame([], $this->refusals);
         $this->withKey($customer, ['client-api'])->getJson('/api/application/probe/scoped')->assertForbidden();
+        $this->assertSame(['missing_ability'], array_column($this->refusals, 'reason'));
     }
 
     public function test_extension_route_refuses_a_customer_key_without_restriction(): void
@@ -269,7 +271,8 @@ class ApplicationApiPrincipalTest extends TestCase
     public function test_a_refusal_is_logged_once_with_its_context_and_without_the_key(): void
     {
         $customer = Customer::factory()->create();
-        $token = $customer->createToken('probe', ['client-api'])->plainTextToken;
+        $key = $customer->createToken('probe', ['client-api']);
+        $token = $key->plainTextToken;
 
         $this->withToken($token)->getJson('/api/application/probe/open')->assertForbidden();
 
@@ -282,8 +285,43 @@ class ApplicationApiPrincipalTest extends TestCase
             'ip' => '127.0.0.1',
             'principal' => Customer::class,
             'principal_id' => $customer->id,
+            'key_id' => $key->accessToken->id,
         ], $this->refusals[0]);
         $this->assertStringNotContainsString($token, json_encode($this->refusals));
+    }
+
+    public function test_a_key_without_the_ability_of_the_route_is_logged_like_any_other_refusal(): void
+    {
+        $admin = $this->createAdminWithPermissions([Permission::SHOW_CUSTOMERS, Permission::MANAGE_PRODUCTS]);
+        $service = $this->createServiceModel($this->createCustomerModel()->id);
+        $pricing = Pricing::where('related_type', 'service')->where('related_id', $service->id)->firstOrFail();
+        $requests = [
+            ['GET', '/api/application/customers', ['servers:index'], 'missing_ability', 'api.application.customers.index'],
+            ['GET', '/api/application/probe/scoped', ['unrelated'], 'missing_ability', 'api.application.probe.scoped'],
+            ['GET', '/api/application/probe/strict', ['unrelated'], 'missing_ability', 'api.application.probe.strict'],
+            ['GET', '/api/application/customers?include=invoices', ['customers:index'], 'related_resource', 'api.application.customers.index'],
+            ['DELETE', "/api/application/pricings/{$pricing->id}", ['pricings:delete'], 'related_resource', 'api.application.pricings.delete'],
+        ];
+
+        foreach ($requests as [$method, $url, $abilities, $reason, $route]) {
+            $this->app['auth']->forgetGuards();
+            $key = $admin->createToken('probe', $abilities);
+
+            $this->withToken($key->plainTextToken)->json($method, $url)->assertForbidden();
+
+            $this->assertSame([[
+                'level' => 'warning',
+                'reason' => $reason,
+                'route' => $route,
+                'method' => $method,
+                'ip' => '127.0.0.1',
+                'principal' => Admin::class,
+                'principal_id' => $admin->id,
+                'key_id' => $key->accessToken->id,
+            ]], $this->refusals);
+            $this->assertStringNotContainsString($key->plainTextToken, json_encode($this->refusals));
+            $this->refusals = [];
+        }
     }
 
     /**

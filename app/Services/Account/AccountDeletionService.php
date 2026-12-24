@@ -85,7 +85,7 @@ class AccountDeletionService
 
         return DB::transaction(function () use ($customer, $reason) {
             $customerId = $customer->id;
-            $staffId = auth('admin')->id();
+            $staffId = current_staff()?->id;
 
             $customer->tickets()
                 ->where('status', 'open')

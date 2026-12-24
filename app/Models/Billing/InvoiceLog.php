@@ -116,7 +116,7 @@ class InvoiceLog extends Model
             'status' => $status,
             'context' => $context,
             'customer_id' => auth('web')->id(),
-            'staff_id' => auth('admin')->id(),
+            'staff_id' => current_staff()?->id,
         ]);
     }
 }

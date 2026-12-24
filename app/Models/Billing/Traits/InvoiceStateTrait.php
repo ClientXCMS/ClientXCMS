@@ -89,7 +89,7 @@ trait InvoiceStateTrait
             return;
         }
         $this->refresh();
-        ActionLog::log(ActionLog::INVOICE_PAID, self::class, $this->id, auth('admin')->id(), auth('web')->id());
+        ActionLog::log(ActionLog::INVOICE_PAID, self::class, $this->id, current_staff()?->id, auth('web')->id());
         $this->items->map(function (InvoiceItem $item) {
             $item->uncancel();
         });

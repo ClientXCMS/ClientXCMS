@@ -146,7 +146,7 @@ class InvoiceController extends AbstractApiController
     public function store(StoreInvoiceRequest $request)
     {
         $validatedData = $request->validated();
-        $invoice = InvoiceService::createFreshInvoice($validatedData['customer_id'], $validatedData['currency'], 'Created manually by '.(auth('admin')->user()->username ?? 'API'));
+        $invoice = InvoiceService::createFreshInvoice($validatedData['customer_id'], $validatedData['currency'], 'Created manually by '.(current_staff()?->username ?? 'API'));
 
         return response()->json($invoice, 201);
     }

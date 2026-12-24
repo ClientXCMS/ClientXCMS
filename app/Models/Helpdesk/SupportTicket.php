@@ -437,7 +437,7 @@ class SupportTicket extends Model implements ProvidesMailData
         ])) {
             return false;
         }
-        ActionLog::log(ActionLog::TICKET_REOPENED, get_class($this), $this->id, $this->assigned_to, $this->customer_id);
+        ActionLog::log(ActionLog::TICKET_REOPENED, get_class($this), $this->id, current_staff()?->id ?? $this->assigned_to, $this->customer_id);
         event(new HelpdeskTicketReopenEvent($this));
 
         return true;

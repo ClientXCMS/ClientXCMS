@@ -192,7 +192,7 @@ class TicketController extends AbstractApiController
             'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->withoutTrashed()],
         ]);
         $ticket = SupportTicket::create($validated);
-        $ticket->addMessage($validated['content'], null, auth('admin')->id());
+        $ticket->addMessage($validated['content'], null, current_staff()?->id);
 
         return response()->json($this->withRelations($request, $ticket), 201);
     }
@@ -307,7 +307,7 @@ class TicketController extends AbstractApiController
             return response()->json(['message' => 'Ticket deleted successfully'], 200);
         }
 
-        $ticket->close('admin', auth('admin')->id());
+        $ticket->close('admin', current_staff()?->id);
 
         return response()->json(['message' => __('helpdesk.support.ticket_closed')], 200);
     }
@@ -347,10 +347,10 @@ class TicketController extends AbstractApiController
      */
     public function reply(ReplyTicketRequest $request, SupportTicket $ticket)
     {
-        $ticket->addMessage($request->get('content'), null, auth('admin')->id());
+        $ticket->addMessage($request->get('content'), null, current_staff()?->id);
 
         foreach ($request->file('attachments', []) as $attachment) {
-            $ticket->addAttachment($attachment, $ticket->customer_id, auth('admin')->id());
+            $ticket->addAttachment($attachment, $ticket->customer_id, current_staff()?->id);
         }
 
         return response()->json([
@@ -397,7 +397,7 @@ class TicketController extends AbstractApiController
             return response()->json(['message' => 'Ticket is already closed'], 400);
         }
 
-        $ticket->close('admin', auth('admin')->id(), $request->get('reason'));
+        $ticket->close('admin', current_staff()?->id, $request->get('reason'));
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_closed'),

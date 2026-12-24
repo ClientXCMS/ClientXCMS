@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Api\Store\Pricings;
 
 use App\Http\Controllers\Api\AbstractApiController;
 use App\Http\Middleware\AuthorizeApplicationApi;
+use App\Http\Middleware\EnsureApplicationApiPrincipal;
 use App\Http\Requests\Store\PricingRequest;
 use App\Http\Resources\Store\PricingCollection;
 use App\Models\Admin\Admin;
@@ -311,6 +312,8 @@ class PricingController extends AbstractApiController
             return;
         }
         $admin = $request->user();
-        abort_unless($admin instanceof Admin && AuthorizeApplicationApi::allows($admin, $resource, 'update'), 403);
+        if (! $admin instanceof Admin || ! AuthorizeApplicationApi::allows($admin, $resource, 'update')) {
+            EnsureApplicationApiPrincipal::deny($request, 'related_resource', $admin);
+        }
     }
 }

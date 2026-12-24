@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Middleware\AuthorizeApplicationApi;
+use App\Http\Middleware\EnsureApplicationApiPrincipal;
 use App\Models\Admin\Admin;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -136,7 +137,7 @@ class AbstractApiController
             $resource = self::INCLUDE_RESOURCES[$relation] ?? null;
             if ($resource !== null && in_array($relation, $this->relations, true)
                 && ! AuthorizeApplicationApi::allows($user, $resource, 'index')) {
-                abort(403);
+                EnsureApplicationApiPrincipal::deny($request, 'related_resource', $user);
             }
         }
     }

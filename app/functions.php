@@ -17,6 +17,7 @@
  * Year: 2025
  */
 
+use App\Models\Admin\Admin;
 use App\Services\Core\LocaleService;
 use App\Services\SettingsService;
 use App\Services\Store\CurrencyService;
@@ -291,6 +292,17 @@ if (! function_exists('staff_has_permission')) {
     function staff_aborts_permission(string $permission): void
     {
         abort_if(! staff_has_permission($permission), 403);
+    }
+}
+if (! function_exists('current_staff')) {
+    /**
+     * The staff member who acts, for the records only: administration session, else owner of the application key. Never a customer.
+     */
+    function current_staff(): ?Admin
+    {
+        $staff = auth('admin')->user() ?? request()->user();
+
+        return $staff instanceof Admin ? $staff : null;
     }
 }
 if (! function_exists('report_failure')) {
