@@ -21,8 +21,10 @@ namespace App\Http;
 
 use App\Http\Middleware\ApiJsonMiddleware;
 use App\Http\Middleware\AuthorizeApplicationApi;
+use App\Http\Middleware\AuthorizeClientApi;
 use App\Http\Middleware\BannedMiddleware;
 use App\Http\Middleware\EnsureApplicationApiPrincipal;
+use App\Http\Middleware\EnsureClientApiPrincipal;
 use App\Http\Middleware\ForceLoginMiddleware;
 use App\Http\Middleware\InstallationMiddleware;
 use App\Http\Middleware\isAdminMiddleware;
@@ -47,6 +49,8 @@ class Kernel extends HttpKernel
         // Account checks run after the rate limit and before model binding.
         $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, EnsureApplicationApiPrincipal::class);
         $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, AuthorizeApplicationApi::class);
+        $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, EnsureClientApiPrincipal::class);
+        $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, AuthorizeClientApi::class);
     }
 
     /**

@@ -20,6 +20,7 @@
 namespace App\Providers;
 
 use App\Http\Middleware\EnsureApplicationApiPrincipal;
+use App\Http\Middleware\EnsureClientApiPrincipal;
 use App\Http\Middleware\EnsurePermissionIsDeclared;
 use App\Http\Middleware\ThrottleRequests;
 use App\Services\Core\ApiAccessService;
@@ -68,21 +69,27 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('ticket-message', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('install-setup', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
         RateLimiter::for('admin-profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user('admin')?->getAuthIdentifier() ?? $request->ip()));
-        // Extensions declare their own groups under this prefix: the account check follows the path, whatever the group.
+        // Extensions declare their own groups under these prefixes: the account check follows the path, whatever the group.
         Route::matched(function (RouteMatched $event) {
-            $attached = in_array(EnsureApplicationApiPrincipal::class, $event->route->middleware(), true);
-            if (! $attached && app(ApiAccessService::class)->scopeForPath($event->request->decodedPath()) === ApiAccessService::SCOPE_APPLICATION) {
-                $event->route->middleware(EnsureApplicationApiPrincipal::class);
+            $check = match (app(ApiAccessService::class)->scopeForPath($event->request->decodedPath())) {
+                ApiAccessService::SCOPE_APPLICATION => EnsureApplicationApiPrincipal::class,
+                ApiAccessService::SCOPE_CLIENT => EnsureClientApiPrincipal::class,
+                default => null,
+            };
+            if ($check !== null && ! in_array($check, $event->route->middleware(), true)) {
+                $event->route->middleware($check);
             }
         });
         Route::middleware(['api', 'auth:sanctum', \App\Http\Middleware\AuthorizeApplicationApi::class])
             ->prefix('api/application')
             ->name('api.application.')
             ->group(base_path('routes/api-application.php'));
-        Route::middleware('api')
-            ->prefix('api/client')
-            ->name('api.client.')
-            ->group(base_path('routes/api-client.php'));
+        Route::group([
+            'middleware' => 'api',
+            'prefix' => 'api/client',
+            'as' => 'api.client.',
+            EnsurePermissionIsDeclared::CORE => true,
+        ], base_path('routes/api-client.php'));
         Route::group([
             'middleware' => ['web', 'admin'],
             'prefix' => admin_prefix(),

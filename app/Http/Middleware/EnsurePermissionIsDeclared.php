@@ -29,7 +29,7 @@ use Symfony\Component\HttpFoundation\Response;
 class EnsurePermissionIsDeclared
 {
     /**
-     * Route action key the core sets on its own administration routes: any other route comes from an extension.
+     * Route action key the core sets on its own administration and client API routes: any other route comes from an extension.
      */
     public const CORE = 'core';
 
