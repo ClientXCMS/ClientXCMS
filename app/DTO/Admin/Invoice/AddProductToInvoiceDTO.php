@@ -96,10 +96,10 @@ class AddProductToInvoiceDTO implements Arrayable
     public function setup(bool $withQuantity = true)
     {
         if (! $withQuantity) {
-            return $this->unit_price_ht;
+            return $this->unit_setup_ht;
         }
 
-        return $this->unit_price_ht * $this->quantity;
+        return $this->unit_setup_ht * $this->quantity;
     }
 
     public function tax()

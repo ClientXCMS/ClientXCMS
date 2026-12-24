@@ -3,6 +3,7 @@
 namespace Tests\Feature\Billing;
 
 use App\Core\Environment\RuntimeEnvironment;
+use App\DTO\Admin\Invoice\AddProductToInvoiceDTO;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
@@ -185,6 +186,22 @@ class InvoiceTaxFromLinesTest extends TestCase
         $this->assertSame([19.0], $this->rates($invoice));
         $this->expectException(\LogicException::class);
         Invoice::find($invoice->id)->recalculate();
+    }
+
+    public function test_a_product_added_to_an_invoice_is_described_with_its_own_setup_fees(): void
+    {
+        $invoice = $this->draft();
+        $dto = new AddProductToInvoiceDTO($invoice, $this->createProductModel(), [
+            'name' => 'Line', 'quantity' => 2, 'unit_price_ttc' => 119, 'unit_setup_ttc' => 11.9,
+        ]);
+
+        $this->assertEqualsWithDelta(10, $dto->setup(false), 0.001);
+        $this->assertEqualsWithDelta(20, $dto->setup(), 0.001);
+        $line = $dto->toArray();
+        $this->assertEqualsWithDelta(20, $line['setupfee'], 0.001);
+        $this->assertEqualsWithDelta(220, $line['subtotal'], 0.001);
+        $this->assertEqualsWithDelta(41.8, $line['tax'], 0.001);
+        $this->assertEqualsWithDelta(261.8, $line['total'], 0.001);
     }
 
     private function draft(): Invoice
