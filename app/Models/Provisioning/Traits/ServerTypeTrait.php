@@ -166,6 +166,9 @@ trait ServerTypeTrait
                     $this->save();
                     ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
                     event(new ServiceExpired($this));
+                } elseif ($force) {
+                    // Handled below like a server that cannot be reached: a forced expiration always ends the service.
+                    throw new ExternalApiException($result->message);
                 }
             } else {
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' expired');
@@ -188,6 +191,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_expiration');
                 $this->status = self::STATUS_EXPIRED;
                 $this->save();
+                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => $e->getMessage()]);
                 event(new ServiceExpired($this));
             }
             $this->delivery_errors = $e->getMessage();
