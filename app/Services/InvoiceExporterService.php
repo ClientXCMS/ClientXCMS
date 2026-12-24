@@ -29,6 +29,9 @@ class InvoiceExporterService
 
     public const PROFILE_CLIENT = 'client';
 
+    /** Largest export of each format that ends within 30 seconds and 512 MB. */
+    public const MAX_INVOICES = ['csv' => 10000, 'xlsx' => 10000, 'pdf' => 1000];
+
     public static function getAvailableFormats(): array
     {
         return [

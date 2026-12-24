@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests as BaseThrottleRequests;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class ThrottleRequests extends BaseThrottleRequests
 {
@@ -26,6 +27,13 @@ class ThrottleRequests extends BaseThrottleRequests
         $user = self::isAdminRoute($request) ? $request->user('admin') : $request->user();
 
         return $user ? $user::class.'|'.$user->getAuthIdentifier() : $request->ip();
+    }
+
+    public static function apiKey(Request $request): string
+    {
+        $key = $request->user()?->currentAccessToken();
+
+        return $key instanceof PersonalAccessToken ? 'key|'.$key->getKey() : static::requester($request);
     }
 
     private static function isAdminRoute(Request $request): bool

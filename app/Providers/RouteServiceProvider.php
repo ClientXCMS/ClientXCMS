@@ -23,6 +23,8 @@ use App\Http\Middleware\EnsureApplicationApiPrincipal;
 use App\Http\Middleware\EnsureClientApiPrincipal;
 use App\Http\Middleware\EnsurePermissionIsDeclared;
 use App\Http\Middleware\ThrottleRequests;
+use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
 use App\Services\Core\ApiAccessService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
@@ -72,6 +74,14 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('ticket-message', fn (Request $request) => Limit::perMinute(6)->by(ThrottleRequests::requester($request)));
         RateLimiter::for('install-setup', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
         RateLimiter::for('admin-profile-secret', fn (Request $request) => Limit::perMinute(6)->by($request->user('admin')?->getAuthIdentifier() ?? $request->ip()));
+        RateLimiter::for('domain-change', fn (Request $request) => Limit::perMinute(20)->by(ThrottleRequests::requester($request)));
+        // Every application API route that emails a customer shares these budgets, by key and by customer written to.
+        RateLimiter::for('api-email', function (Request $request) {
+            $key = ThrottleRequests::apiKey($request);
+
+            return [Limit::perMinute(20)->by($key), Limit::perHour(10)->by($key.'|'.self::emailedCustomer($request))];
+        });
+        RateLimiter::for('api-export', fn (Request $request) => Limit::perMinute(5)->by(ThrottleRequests::apiKey($request)));
         // Extensions declare their own groups under these prefixes: the account check follows the path, whatever the group.
         Route::matched(function (RouteMatched $event) {
             $check = match (app(ApiAccessService::class)->scopeForPath($event->request->decodedPath())) {
@@ -107,5 +117,15 @@ class RouteServiceProvider extends ServiceProvider
         }
         Route::middleware('web')
             ->group(base_path('routes/web.php'));
+    }
+
+    // Limits run before the models are bound, and one customer or invoice can be named in several ways.
+    private static function emailedCustomer(Request $request): ?int
+    {
+        $invoice = $request->route('invoice');
+
+        return $invoice !== null
+            ? (new Invoice)->resolveRouteBinding($invoice)->customer_id
+            : (new Customer)->resolveRouteBinding($request->route('customer'))?->id;
     }
 }

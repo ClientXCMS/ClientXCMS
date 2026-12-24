@@ -508,6 +508,7 @@ return [
       'format' => 'Format',
       'date_to' => 'Date de fin',
       'date_from' => 'Date de début',
+      'too_many' => 'Cet export dépasse :max factures, la limite de ce format. Veuillez réduire la période ou ajouter un filtre.',
     ],
     'filters' => [
       'date_from' => 'Factures créées depuis',

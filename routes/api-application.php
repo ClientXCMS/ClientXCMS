@@ -52,8 +52,8 @@ Route::middleware(['ability:customers:store,*'])->post('/customers', [CustomerCo
 Route::middleware(['ability:customers:show,*'])->get('/customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
 Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
 Route::middleware(['ability:customers:delete,*'])->delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.delete');
-Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/resend_confirmation', [CustomerController::class, 'resendConfirmation'])->name('customers.resend_confirmation');
-Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/send_password', [CustomerController::class, 'sendForgotPassword'])->name('customers.send_password');
+Route::middleware(['ability:customers:update,*', 'throttle:api-email'])->post('/customers/{customer}/resend_confirmation', [CustomerController::class, 'resendConfirmation'])->name('customers.resend_confirmation');
+Route::middleware(['ability:customers:update,*', 'throttle:api-email'])->post('/customers/{customer}/send_password', [CustomerController::class, 'sendForgotPassword'])->name('customers.send_password');
 Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/confirm', [CustomerController::class, 'confirm'])->name('customers.confirm');
 Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/action/{action}', [CustomerController::class, 'action'])->name('customers.action');
 
@@ -89,10 +89,11 @@ Route::middleware(['ability:invoices:store,*'])->post('/invoices', [InvoiceContr
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
 Route::middleware(['ability:invoices:update,*'])->match(['post', 'put'], '/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
 Route::middleware(['ability:invoices:delete,*'])->delete('/invoices/{invoice}', [InvoiceController::class, 'destroy'])->name('invoices.delete');
-Route::middleware(['ability:invoices:update,*'])->get('/invoices/{invoice}/notify', [InvoiceController::class, 'notify'])->name('invoices.notify');
+// GET is deprecated since v2.18 and is removed in the next version.
+Route::middleware(['ability:invoices:update,*', 'throttle:api-email'])->match(['get', 'post'], '/invoices/{invoice}/notify', [InvoiceController::class, 'notify'])->name('invoices.notify');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}/download', [InvoiceController::class, 'download'])->name('invoices.download');
-Route::middleware(['ability:invoices:index,*'])->post('/invoices/{invoice}/export', [InvoiceController::class, 'excel'])->name('invoices.export');
+Route::middleware(['ability:invoices:index,*', 'throttle:api-export'])->post('/invoices/{invoice}/export', [InvoiceController::class, 'excel'])->name('invoices.export');
 Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/validate', [InvoiceController::class, 'validate'])->name('invoices.validate');
 Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->name('invoices.edit');
 

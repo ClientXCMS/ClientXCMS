@@ -289,7 +289,10 @@
                         "description": "No invoice matches the filters"
                     },
                     "422": {
-                        "description": "Invalid value"
+                        "description": "Invalid value, or more invoices than one export accepts"
+                    },
+                    "429": {
+                        "description": "Too many exports with this key, see Retry-After"
                     }
                 }
             }
@@ -371,7 +374,7 @@
                 "tags": [
                     "Invoices"
                 ],
-                "summary": "Notify about an invoice",
+                "summary": "Notify about an invoice, use POST instead",
                 "description": "Ability: `invoices:update`",
                 "operationId": "ca1f43d9bf232d6cd0e8a22c6b1b5fb5",
                 "parameters": [
@@ -397,7 +400,48 @@
                         }
                     },
                     "400": {
-                        "description": "Validation errors"
+                        "description": "The invoice is not pending"
+                    },
+                    "429": {
+                        "description": "Too many emails sent with this key, see Retry-After"
+                    }
+                },
+                "deprecated": true
+            },
+            "post": {
+                "tags": [
+                    "Invoices"
+                ],
+                "summary": "Notify about an invoice",
+                "description": "Ability: `invoices:update`",
+                "operationId": "a2836083dc12326072c7c9d0bac874e4",
+                "parameters": [
+                    {
+                        "name": "invoice",
+                        "in": "path",
+                        "description": "ID or UUID of the invoice",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Notification sent successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Invoice"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The invoice is not pending"
+                    },
+                    "429": {
+                        "description": "Too many emails sent with this key, see Retry-After"
                     }
                 }
             }
@@ -2521,7 +2565,7 @@
                         "description": "Link sent"
                     },
                     "429": {
-                        "description": "A link was sent too recently"
+                        "description": "A link was sent too recently, or too many emails sent with this key"
                     }
                 }
             }
@@ -2550,6 +2594,9 @@
                     },
                     "400": {
                         "description": "Already verified"
+                    },
+                    "429": {
+                        "description": "Too many emails sent with this key, see Retry-After"
                     }
                 }
             }

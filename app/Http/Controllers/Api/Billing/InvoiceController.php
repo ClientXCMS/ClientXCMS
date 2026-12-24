@@ -32,6 +32,9 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class InvoiceController extends AbstractApiController
 {
+    /** RFC 9745: the date since which the reminder is asked with POST. */
+    private const NOTIFY_BY_GET_DEPRECATION = '@1798070400';
+
     protected string $model = Invoice::class;
 
     protected array $sorts = [
@@ -288,7 +291,8 @@ class InvoiceController extends AbstractApiController
      *
      *     @OA\Response(response=200, description="File in the requested format"),
      *     @OA\Response(response=404, description="No invoice matches the filters"),
-     *     @OA\Response(response=422, description="Invalid value"),
+     *     @OA\Response(response=422, description="Invalid value, or more invoices than one export accepts"),
+     *     @OA\Response(response=429, description="Too many exports with this key, see Retry-After"),
      *
      *     @OA\Parameter(
      *         name="invoice",
@@ -402,7 +406,7 @@ class InvoiceController extends AbstractApiController
     }
 
     /**
-     * @OA\Get(
+     * @OA\Post(
      *     path="/application/invoices/{invoice}/notify",
      *     summary="Notify about an invoice",
      *     tags={"Invoices"},
@@ -416,8 +420,38 @@ class InvoiceController extends AbstractApiController
      *
      *     @OA\Response(
      *         response=400,
-     *         description="Validation errors",
+     *         description="The invoice is not pending",
      *     ),
+     *     @OA\Response(response=429, description="Too many emails sent with this key, see Retry-After"),
+     *
+     *     @OA\Parameter(
+     *         name="invoice",
+     *         in="path",
+     *         description="ID or UUID of the invoice",
+     *         required=true,
+     *
+     *         @OA\Schema(type="string")
+     *     )
+     * )
+     *
+     * @OA\Get(
+     *     path="/application/invoices/{invoice}/notify",
+     *     summary="Notify about an invoice, use POST instead",
+     *     deprecated=true,
+     *     tags={"Invoices"},
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Notification sent successfully",
+     *
+     *         @OA\JsonContent(ref="#/components/schemas/Invoice")
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=400,
+     *         description="The invoice is not pending",
+     *     ),
+     *     @OA\Response(response=429, description="Too many emails sent with this key, see Retry-After"),
      *
      *     @OA\Parameter(
      *         name="invoice",
@@ -441,7 +475,7 @@ class InvoiceController extends AbstractApiController
         return response()->json([
             'message' => __('admin.invoices.notify_sent'),
             'invoice' => $invoice,
-        ], 200);
+        ], 200, request()->isMethod('POST') ? [] : ['Deprecation' => self::NOTIFY_BY_GET_DEPRECATION]);
     }
 
     /**

@@ -202,7 +202,7 @@ class CustomerController extends AbstractApiController
      *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
      *
      *     @OA\Response(response=200, description="Link sent"),
-     *     @OA\Response(response=429, description="A link was sent too recently")
+     *     @OA\Response(response=429, description="A link was sent too recently, or too many emails sent with this key")
      * )
      */
     public function sendForgotPassword(Customer $customer)
@@ -225,7 +225,8 @@ class CustomerController extends AbstractApiController
      *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
      *
      *     @OA\Response(response=200, description="Verification link sent"),
-     *     @OA\Response(response=400, description="Already verified")
+     *     @OA\Response(response=400, description="Already verified"),
+     *     @OA\Response(response=429, description="Too many emails sent with this key, see Retry-After")
      * )
      */
     public function resendConfirmation(Customer $customer)

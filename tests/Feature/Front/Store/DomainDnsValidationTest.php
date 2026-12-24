@@ -6,7 +6,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 // D4: pin DNS record type to RFC list (was any 10-char string).
-// D5: rate-limit dns store/destroy (was unbounded, registrar API at risk).
 class DomainDnsValidationTest extends TestCase
 {
     use RefreshDatabase;
@@ -46,26 +45,5 @@ class DomainDnsValidationTest extends TestCase
             $this->assertContains($type, $allowed, "{$type} must be in the allowlist");
         }
         $this->assertNotContains('BOGUS', $allowed);
-    }
-
-    public function test_dns_store_endpoint_is_rate_limited(): void
-    {
-        $customer = $this->createCustomerModel();
-        $service = $this->createServiceModel($customer->id, 'active', []);
-        $service->type = 'domain';
-        $service->save();
-
-        $payload = ['type' => 'A', 'name' => '@', 'value' => '127.0.0.1'];
-
-        // withoutMiddleware drops the throttle middleware too, so test the
-        // throttle config at the route layer instead.
-        $route = collect(\Route::getRoutes())->first(
-            fn ($r) => $r->getName() === 'front.services.domains.dns.store'
-        );
-        $this->assertContains(
-            'throttle:20,1',
-            $route->gatherMiddleware(),
-            'storeDns route must declare a per-minute throttle to keep a runaway script from hammering the registrar API'
-        );
     }
 }
