@@ -23,9 +23,11 @@ abstract class TestCase extends BaseTestCase
 {
     use CreatesApplication;
 
-    private ?string $environmentFileSnapshot = null;
+    private ?string $testEnvironmentFile = null;
 
-    private ?string $environmentFileSnapshotPath = null;
+    private ?string $projectEnvironmentFile = null;
+
+    private string|false $projectEnvironment = false;
 
     protected function setUp(): void
     {
@@ -34,25 +36,48 @@ abstract class TestCase extends BaseTestCase
         // The API and sign-up through it are off by default in production; most API tests assume they are on.
         // Tests covering the disabled state switch them off explicitly.
         setting()->set(['api_application_enabled' => true, 'api_client_enabled' => true, 'allow_api_registration' => true]);
+    }
 
-        $this->environmentFileSnapshotPath = $this->app->environmentFilePath();
-        $contents = @file_get_contents($this->environmentFileSnapshotPath);
-        $this->environmentFileSnapshot = $contents === false ? null : $contents;
+    // A process that is stopped never reaches tearDown(), so the application must not write to the file of the project at all.
+    protected function refreshApplication(): void
+    {
+        parent::refreshApplication();
+
+        if ($this->testEnvironmentFile === null) {
+            $this->watchEnvironmentFile($this->app->environmentFilePath());
+            $this->testEnvironmentFile = tempnam(sys_get_temp_dir(), 'test-environment-');
+        }
+        $this->app->useEnvironmentPath(dirname($this->testEnvironmentFile))->loadEnvironmentFrom(basename($this->testEnvironmentFile));
     }
 
     protected function tearDown(): void
     {
-        $this->restoreEnvironmentFile();
+        $changed = $this->restoreEnvironmentFile();
+        if ($this->testEnvironmentFile !== null) {
+            @unlink($this->testEnvironmentFile);
+        }
 
         parent::tearDown();
+
+        $this->assertFalse($changed, 'This test wrote to the environment file of the project instead of its own.');
     }
 
-    // Written back to the file it was read from: a test that reloads the application may end on another environment file.
-    protected function restoreEnvironmentFile(): void
+    protected function watchEnvironmentFile(string $path): void
     {
-        if ($this->environmentFileSnapshot !== null && @file_get_contents($this->environmentFileSnapshotPath) !== $this->environmentFileSnapshot) {
-            file_put_contents($this->environmentFileSnapshotPath, $this->environmentFileSnapshot);
+        $this->projectEnvironmentFile = $path;
+        $this->projectEnvironment = @file_get_contents($path);
+    }
+
+    protected function restoreEnvironmentFile(): bool
+    {
+        if ($this->projectEnvironmentFile === null || @file_get_contents($this->projectEnvironmentFile) === $this->projectEnvironment) {
+            return false;
         }
+        if ($this->projectEnvironment !== false) {
+            file_put_contents($this->projectEnvironmentFile, $this->projectEnvironment);
+        }
+
+        return true;
     }
 
     protected function performAction(string $method, string $url, array $abbilities = ['*'], array $data = []): TestResponse
