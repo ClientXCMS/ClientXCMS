@@ -21,7 +21,10 @@ namespace App\Http\Controllers\Api\Security;
 
 use App\Http\Controllers\Api\AbstractApiController;
 use App\Models\ActionLog;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Spatie\QueryBuilder\AllowedFilter;
 
 class ActionLogController extends AbstractApiController
 {
@@ -48,12 +51,22 @@ class ActionLogController extends AbstractApiController
     protected array $filters = [
         'id',
         'action',
-        'model',
         'model_id',
         'staff_id',
         'customer_id',
         'created_at',
     ];
+
+    protected function allowedFilters(): array
+    {
+        return [...parent::allowedFilters(), AllowedFilter::callback('model', function (Builder $query, $value) {
+            $query->where(function (Builder $query) use ($value) {
+                foreach (Arr::flatten(Arr::wrap($value)) as $name) {
+                    $query->orWhere('model', $name)->orWhere('model', 'like', '%'.addcslashes('\\'.$name, '\\%_'));
+                }
+            });
+        })];
+    }
 
     /**
      * @OA\Get(
@@ -105,7 +118,7 @@ class ActionLogController extends AbstractApiController
      *     @OA\Parameter(
      *         name="filter[model]",
      *         in="query",
-     *         description="Filter by model class, for example App\Models\Account\Customer",
+     *         description="Filter by model, short name (Customer) or full class name",
      *         required=false,
      *
      *         @OA\Schema(type="string")

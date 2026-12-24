@@ -99,7 +99,7 @@ class AbstractApiController
         return $page;
     }
 
-    private function allowedFilters(): array
+    protected function allowedFilters(): array
     {
         $filters = array_map(fn ($filter) => match (true) {
             ! is_string($filter) => $filter,

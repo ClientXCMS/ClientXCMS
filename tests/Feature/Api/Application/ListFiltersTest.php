@@ -119,4 +119,17 @@ class ListFiltersTest extends TestCase
         $this->assertSame(13, $checked);
         $this->assertSame([], $unknown);
     }
+
+    public function test_the_log_is_filtered_by_a_short_or_a_full_model_name(): void
+    {
+        $customer = ActionLog::log(ActionLog::OTHER, Customer::class, 1);
+        $invoice = ActionLog::log(ActionLog::OTHER, Invoice::class, 1);
+        ActionLog::log(ActionLog::OTHER, 'App\\Models\\Account\\CustomerNote', 1);
+        ActionLog::log(ActionLog::OTHER, 'App\\Models\\Account\\FormerCustomer', 1);
+
+        $this->assertSame([$customer->id], $this->listedIds('logs', 'filter[model]=Customer'));
+        $this->assertSame([$customer->id], $this->listedIds('logs', 'filter[model]='.urlencode(Customer::class)));
+        $this->assertSame([$customer->id, $invoice->id], $this->listedIds('logs', 'filter[model]=Customer,Invoice'));
+        $this->assertSame([], $this->listedIds('logs', 'filter[model]=Custom%25'));
+    }
 }
