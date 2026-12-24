@@ -7,7 +7,9 @@ use App\Models\Admin\Role;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\PendingCommand;
@@ -134,7 +136,8 @@ class InstallSetupSecretTest extends TestCase
         $this->get('/install/summary')->assertOk()->assertSee('owner@example.com');
         $this->post('/install/summary')->assertRedirect(route('admin.dashboard'));
 
-        $this->assertTrue(Admin::query()->where('email', 'owner@example.com')->exists());
+        $stored = (string) DB::table('admins')->where('email', 'owner@example.com')->value('password');
+        $this->assertTrue(Hash::isHashed($stored) && Hash::check($this->administrator('owner@example.com')['password'], $stored));
         $this->assertFileExists($this->storage.'/installed');
         $this->assertFileDoesNotExist($this->secretPath());
     }
