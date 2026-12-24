@@ -319,7 +319,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
       'address' => 'Adresse IP',
       'port' => 'Port',
       'type' => 'Type de serveur',
-      'credentials_required' => 'Pour changer l\'adresse ou le nom d\'hôte de ce serveur, saisissez à nouveau l\'identifiant et le mot de passe : ceux enregistrés ne sont jamais envoyés vers une autre destination.',
+      'credentials_required' => 'Pour changer l\'adresse, le nom d\'hôte, le port ou le type de ce serveur, saisissez à nouveau l\'identifiant et le mot de passe : ceux enregistrés ne sont jamais envoyés vers une autre destination.',
       'target_not_allowed' => 'Cette adresse ne peut pas être testée : les adresses de la machine elle-même, lien-local et réservées sont refusées. Une adresse de réseau privé reste acceptée.',
       'show' => [
         'title' => 'Fiche serveur :name',

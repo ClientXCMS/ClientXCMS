@@ -95,7 +95,7 @@ class ServerControllerTest extends TestCase
         $response->assertSee('autocomplete="new-password"', false);
     }
 
-    public function test_admin_server_show_keeps_domain_env_key_names(): void
+    public function test_admin_server_show_keeps_the_domain_env_key_name_but_never_the_password(): void
     {
         $id = Server::create([
             'name' => 'Registrar',
@@ -112,7 +112,7 @@ class ServerControllerTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('REGISTRAR_API_KEY_ENV');
-        $response->assertSee('REGISTRAR_SECRET_ENV');
+        $response->assertDontSee('REGISTRAR_SECRET_ENV');
     }
 
     public function test_admin_server_show_without_permission(): void
@@ -213,6 +213,51 @@ class ServerControllerTest extends TestCase
         $response->assertRedirect(self::API_URL."/{$id}");
         $response->assertSessionHasErrors(['password' => __('provisioning.admin.servers.credentials_required')]);
         $this->assertEquals('test.com', Server::find($id)->address);
+    }
+
+    public function test_changing_the_port_without_credentials_is_refused(): void
+    {
+        $id = $this->createServerWithCredentials('Test Server', 'test.com', 'stored-secret-7QZ');
+        $input = ['name' => 'Renamed', 'address' => 'test.com', 'hostname' => 'test.com', 'status' => 'active', 'type' => 'none'];
+        $this->performAdminAction('GET', self::API_URL, [], ['admin.manage_servers']);
+
+        $this->from(self::API_URL."/{$id}")->put(self::API_URL."/{$id}", $input + ['port' => 4443])
+            ->assertSessionHasErrors(['password' => __('provisioning.admin.servers.credentials_required')]);
+        $this->assertSame(443, (int) Server::find($id)->port);
+
+        $this->put(self::API_URL."/{$id}", $input + ['port' => 443])->assertRedirect()->assertSessionHasNoErrors();
+        $this->put(self::API_URL."/{$id}", $input + ['port' => 4443, 'username' => 'new-user', 'password' => 'new-secret'])->assertRedirect()->assertSessionHasNoErrors();
+        $server = Server::find($id);
+        $this->assertSame(['Renamed', 4443, 'new-user', 'new-secret'], [$server->name, (int) $server->port, $server->username, $server->password]);
+    }
+
+    public function test_changing_the_type_without_credentials_is_refused_and_prints_nothing(): void
+    {
+        $id = $this->createServerWithCredentials('Test Server', 'test.com', 'stored-secret-7QZ');
+        Server::find($id)->update(['username' => 'stored-user-7QZ']);
+        $input = ['name' => 'Test Server', 'address' => 'test.com', 'hostname' => 'test.com', 'status' => 'active', 'type' => 'domain', 'port' => 443];
+        $this->performAdminAction('GET', self::API_URL, [], ['admin.manage_servers']);
+
+        $this->from(self::API_URL."/{$id}")->put(self::API_URL."/{$id}", $input)->assertRedirect(self::API_URL."/{$id}")
+            ->assertSessionHasErrors(['password' => __('provisioning.admin.servers.credentials_required')]);
+        $this->assertSame('none', Server::find($id)->type);
+        $this->get(self::API_URL."/{$id}")->assertOk()->assertDontSee('stored-secret-7QZ')->assertDontSee('stored-user-7QZ');
+
+        $this->put(self::API_URL."/{$id}", $input + ['username' => 'NEW_KEY_ENV', 'password' => 'NEW_SECRET_ENV'])->assertRedirect()->assertSessionHasNoErrors();
+        $server = Server::find($id);
+        $this->assertSame(['domain', 'NEW_KEY_ENV', 'NEW_SECRET_ENV'], [$server->type, $server->username, $server->password]);
+
+        // Same type, blank fields: the stored credentials are kept.
+        $this->put(self::API_URL."/{$id}", ['name' => 'Renamed'] + $input)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame(['Renamed', 'NEW_SECRET_ENV'], [Server::find($id)->name, Server::find($id)->password]);
+    }
+
+    public function test_admin_server_test_never_hands_the_stored_credentials_to_another_type(): void
+    {
+        $id = $this->createServerWithCredentials('Test Server', 'test.com', 'stored-secret-7QZ');
+
+        $this->performAdminAction('GET', self::TEST_ENDPOINT.'?'.http_build_query(['server_id' => $id, 'type' => 'domain']), [], ['admin.manage_servers'])
+            ->assertUnprocessable()->assertJsonPath('success', false);
     }
 
     public function test_admin_server_update_without_permission(): void
