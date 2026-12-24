@@ -5,6 +5,7 @@ namespace Tests\Feature\Services;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Exceptions\ExternalApiException;
 use App\Models\Account\Customer;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
@@ -360,6 +361,124 @@ class ServiceStockReturnTest extends TestCase
         $this->assertTrue(Product::addStock($product->id));
 
         $this->assertSame(16, (int) DB::table('products')->where('id', $product->id)->value('stock'));
+    }
+
+    /** @return array<string, array{int, bool, int, bool, int, int, int, int}> old stock, old automatic, new stock, new automatic, then both stocks after the change and after the end */
+    public static function offerChanges(): array
+    {
+        return [
+            'between automatic offers' => [5, true, 3, true, 5, 2, 5, 3],
+            'to an unlimited offer' => [5, true, -1, true, 5, -1, 5, -1],
+            'from an unlimited offer' => [-1, true, 3, true, -1, 2, -1, 3],
+            'to a sold out offer' => [5, true, 0, true, 5, 0, 5, 0],
+            'from an offer without automatic stock' => [5, false, 3, true, 4, 2, 4, 3],
+        ];
+    }
+
+    #[DataProvider('offerChanges')]
+    public function test_an_upgrade_moves_the_unit_to_the_new_offer(int $oldStock, bool $oldAuto, int $newStock, bool $newAuto, int $oldAfter, int $newAfter, int $oldEnd, int $newEnd): void
+    {
+        $old = $this->product('none', $oldStock, $oldAuto);
+        $new = $this->product('none', $newStock, $newAuto);
+        $service = $this->deliveredService('none', $old);
+        $upgrade = $this->upgrade($service, $new);
+
+        $this->assertTrue($upgrade->deliver()->success);
+        $upgrade->fresh()->deliver();
+        $this->assertStocks($oldAfter, $old, $newAfter, $new);
+
+        $service->fresh()->expire(true);
+        $this->assertStocks($oldEnd, $old, $newEnd, $new);
+    }
+
+    public function test_an_offer_changed_with_other_fields_moves_one_unit(): void
+    {
+        [$old, $new] = [$this->product('none', 5), $this->product('none', 3)];
+        $service = $this->deliveredService('none', $old);
+        $service->suspend('late payment', false);
+        $service->update(['cancelled_at' => now()->addDay()]);
+
+        // The observer saves the service again while it handles this update.
+        $service->update(['product_id' => $new->id, 'status' => Service::STATUS_ACTIVE, 'expires_at' => now()->addYear()]);
+
+        $this->assertStocks(5, $old, 2, $new);
+    }
+
+    public function test_two_copies_of_a_service_changing_offer_move_one_unit(): void
+    {
+        [$old, $new] = [$this->product('none', 5), $this->product('none', 3)];
+        $service = $this->deliveredService('none', $old);
+        [$first, $second, $third] = [Service::find($service->id), Service::find($service->id), Service::find($service->id)];
+
+        $first->update(['product_id' => $new->id]);
+        $second->update(['product_id' => $new->id]);
+        $this->assertStocks(5, $old, 2, $new);
+        $third->expire(true);
+
+        $this->assertStocks(5, $old, 3, $new);
+    }
+
+    public function test_two_copies_changing_offer_at_the_same_time_count_one_sale(): void
+    {
+        [$old, $new] = [$this->product('none', 5), $this->product('none', 3, false)];
+        $service = $this->deliveredService('none', $old);
+        [$first, $second] = [Service::find($service->id), Service::find($service->id)];
+
+        // Both copies move the unit before either of them is saved.
+        $first->fill(['product_id' => $new->id])->moveStockUnitToNewOffer();
+        $second->fill(['product_id' => $new->id])->moveStockUnitToNewOffer();
+
+        $this->assertStocks(5, $old, 2, $new);
+    }
+
+    public function test_changing_the_offer_of_a_service_ended_before_the_record_existed_keeps_it_unrecorded(): void
+    {
+        $service = $this->deliveredService('none');
+        $service->expire(true);
+        $this->forgetRecord($service);
+
+        $service->update(['product_id' => $this->product('none', 3)->id]);
+
+        $this->assertNull($service->fresh()->holds_stock);
+    }
+
+    public function test_an_offer_changed_as_the_service_ends_takes_nothing(): void
+    {
+        [$old, $new] = [$this->product('none', 5), $this->product('none', 3, false)];
+        $service = $this->deliveredService('none', $old);
+
+        $service->update(['product_id' => $new->id, 'status' => Service::STATUS_EXPIRED]);
+
+        $this->assertStocks(5, $old, 3, $new);
+    }
+
+    public function test_an_undelivered_service_changing_offer_moves_nothing(): void
+    {
+        [$old, $new] = [$this->product('none', 5), $this->product('none', 3)];
+        $pending = $this->serviceFor('none', $old);
+        $suspended = $this->serviceFor('none', $old);
+        $suspended->suspend('review', false);
+
+        $pending->update(['product_id' => $new->id]);
+        $suspended->update(['product_id' => $new->id]);
+
+        $this->assertStocks(5, $old, 3, $new);
+    }
+
+    private function upgrade(Service $service, Product $new): Upgrade
+    {
+        return Upgrade::create([
+            'customer_id' => $service->customer_id,
+            'service_id' => $service->id,
+            'old_product_id' => $service->product_id,
+            'new_product_id' => $new->id,
+        ]);
+    }
+
+    private function assertStocks(int $oldStock, Product $old, int $newStock, Product $new): void
+    {
+        $stocks = DB::table('products')->pluck('stock', 'id');
+        $this->assertSame([$oldStock, $newStock], [(int) $stocks[$old->id], (int) $stocks[$new->id]]);
     }
 
     private function product(string $type, int $stock, bool $automatic = true): Product

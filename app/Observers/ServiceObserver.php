@@ -26,6 +26,9 @@ class ServiceObserver
 {
     public function updating(Service $model)
     {
+        if ($model->isDirty('product_id')) {
+            $model->moveStockUnitToNewOffer();
+        }
         if ($model->isDirty('billing')) {
             event(new \App\Events\Core\Service\ServiceChangeBillingEvent($model, $model->billing));
         }

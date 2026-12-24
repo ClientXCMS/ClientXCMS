@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning\Traits;
 
 use App\Models\Store\Product;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -48,37 +49,74 @@ trait HoldsStockTrait
         }
     }
 
+    /** Called by ServiceObserver before a new product_id is stored: the unit goes back to the old offer, one is taken on the new. */
+    public function moveStockUnitToNewOffer(): void
+    {
+        $this->withLockedStockUnit(function (?int $productId, bool $holds) {
+            $keeps = ! $this->hasEnded($this->status, $this->cancelled_at) && ($holds || $this->wasDelivered());
+            if ($productId == $this->product_id || ! $holds && ! $keeps) {
+                return null;
+            }
+            if ($holds) {
+                Product::addStock($productId);
+            }
+
+            // Stored with the stock move, so another copy of the service making the same change finds it done.
+            return ['product_id' => $this->product_id, 'holds_stock' => $keeps && Product::removeStock($this->product_id)];
+        });
+    }
+
     private function moveStockUnit(bool $take): void
     {
-        if ($this->product_id == null) {
-            return;
-        }
-        DB::transaction(function () use ($take) {
-            $holds = self::withTrashed()->whereKey($this->id)->lockForUpdate()->value('holds_stock') ?? $this->holdsUnrecordedUnit();
-            if ($holds === $take) {
+        $this->withLockedStockUnit(function (?int $productId, bool $holds) use ($take) {
+            if ($productId === null || $holds === $take) {
+                return null;
+            }
+
+            return ['holds_stock' => $take ? Product::removeStock($productId) : ! Product::addStock($productId)];
+        });
+    }
+
+    /** @param  callable(?int, bool): ?array  $move  receives the stored offer and whether a unit is held, returns the columns to store */
+    private function withLockedStockUnit(callable $move): void
+    {
+        DB::transaction(function () use ($move) {
+            $query = fn () => self::withTrashed()->whereKey($this->id)->toBase();
+            $stored = $query()->lockForUpdate()->first(['product_id', 'holds_stock']);
+            if ($stored === null) {
                 return;
             }
-            $holds = $take ? Product::removeStock($this->product_id) : ! Product::addStock($this->product_id);
-            self::withTrashed()->whereKey($this->id)->toBase()->update(['holds_stock' => $holds]);
+            $values = $move($stored->product_id, (bool) ($stored->holds_stock ?? $this->holdsUnrecordedUnit()));
+            if ($values !== null) {
+                $query()->update($values);
+            }
         });
     }
 
     /** Reads the state before the change being saved: units of services already ended are left to services:stock-audit. */
     private function holdsUnrecordedUnit(): bool
     {
-        return ! in_array($this->getOriginal('status'), [self::STATUS_PENDING, self::STATUS_EXPIRED, self::STATUS_HIDDEN], true)
-            && ! ($this->getOriginal('is_cancelled') && $this->getOriginal('cancelled_at') !== null)
-            && $this->getMetadata('awaiting_delivery') !== '1';
+        return $this->wasDelivered()
+            && ! in_array($this->getOriginal('status'), [self::STATUS_EXPIRED, self::STATUS_HIDDEN], true)
+            && ! ($this->getOriginal('is_cancelled') && $this->getOriginal('cancelled_at') !== null);
+    }
+
+    private function wasDelivered(): bool
+    {
+        return $this->getOriginal('status') !== self::STATUS_PENDING && $this->getMetadata('awaiting_delivery') !== '1';
     }
 
     private function isBackInService(): bool
     {
-        // The scheduled task suspends a cancelled service once its period is over: it has still ended.
-        $ended = fn (?string $status, $cancelledAt) => in_array($status, self::ENDED_STATUSES, true)
-            || $status === self::STATUS_SUSPENDED && $cancelledAt?->isPast();
-
         return $this->status !== self::STATUS_PENDING
-            && ! $ended($this->status, $this->cancelled_at)
-            && $ended($this->getOriginal('status'), $this->getOriginal('cancelled_at'));
+            && ! $this->hasEnded($this->status, $this->cancelled_at)
+            && $this->hasEnded($this->getOriginal('status'), $this->getOriginal('cancelled_at'));
+    }
+
+    /** The scheduled task suspends a cancelled service once its period is over: it has still ended. */
+    private function hasEnded(?string $status, ?Carbon $cancelledAt): bool
+    {
+        return in_array($status, self::ENDED_STATUSES, true)
+            || $status === self::STATUS_SUSPENDED && $cancelledAt?->isPast();
     }
 }
