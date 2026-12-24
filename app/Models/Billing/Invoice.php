@@ -736,20 +736,20 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $settles === true ? $this->completeFromBalance($amount) : $settles === false;
     }
 
-    // Completing delivers the services, so it stays out of the transaction: the debit is given back if the invoice does not end up paid.
+    // Completing delivers the services, so it stays out of the transaction: the debit is given back unless it is the payment that settled the invoice.
     private function completeFromBalance(float $amount): bool
     {
         try {
-            $this->update(['paymethod' => 'balance']);
-            $this->complete();
+            static::whereKey($this->id)->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED])->update(['paymethod' => 'balance']);
+            $this->setAttribute('paymethod', 'balance')->syncOriginalAttribute('paymethod');
+            $this->settle();
         } finally {
-            $paid = static::whereKey($this->id)->value('status') === self::STATUS_PAID;
-            if (! $paid) {
+            if (! $this->settledByThisPayment) {
                 $this->customer->addFund($amount, 'Unrecorded payment of invoice '.$this->id);
             }
         }
 
-        return $paid;
+        return $this->settledByThisPayment;
     }
 
     public function getBillingAddressAttribute(): array

@@ -119,6 +119,10 @@ class StripeType extends AbstractGatewayType
                 // Invoice::complete(), an early return here also avoids the
                 // wasteful PaymentIntent API call on every replay.
                 if ($invoice->status === Invoice::STATUS_PAID) {
+                    if (($object->payment_status ?? null) === 'paid') {
+                        $invoice->reportExtraPayment($object->payment_intent ?? null, self::UUID);
+                    }
+
                     return response()->json(['success' => 'Invoice already paid']);
                 }
                 if ($event->type === 'checkout.session.async_payment_failed') {

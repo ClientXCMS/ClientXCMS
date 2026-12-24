@@ -27,11 +27,16 @@ use App\Events\Core\Invoice\InvoiceRefunded;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Support\Facades\DB;
 
 trait InvoiceStateTrait
 {
+    // True when the last call to settle() paid the invoice, as another payment may have done it.
+    private bool $settledByThisPayment = false;
+
     public function cancel(bool $clearBasket = true)
     {
         $wasIssued = $this->issued_at !== null;
@@ -53,13 +58,23 @@ trait InvoiceStateTrait
 
     public function complete(bool $clearBasket = true, bool $allowClosed = false)
     {
-        $wasIssued = $this->issued_at !== null;
-        if ($this->status === self::STATUS_PAID) {
+        $this->settle($clearBasket, $allowClosed);
+        // The team marking an invoice as paid is not a payment.
+        if ($this->settledByThisPayment || $allowClosed) {
             return;
         }
-        if (! $allowClosed && ! $this->canPay()) {
+        if ($this->status === self::STATUS_PAID || static::whereKey($this->id)->value('status') === self::STATUS_PAID) {
+            $this->reportExtraPayment($this->external_id, $this->paymethod);
+        } else {
             $this->logIgnoredPayment();
+        }
+    }
 
+    private function settle(bool $clearBasket = true, bool $allowClosed = false): void
+    {
+        $this->settledByThisPayment = false;
+        $wasIssued = $this->issued_at !== null;
+        if ($this->status === self::STATUS_PAID || (! $allowClosed && ! $this->canPay())) {
             return;
         }
 
@@ -76,16 +91,20 @@ trait InvoiceStateTrait
         } else {
             $query->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED]);
         }
-        $affected = $query->update([
-            'status' => self::STATUS_PAID,
-            'paid_at' => $paidAt,
-            'invoice_number' => $newInvoiceNumber,
-        ]);
-        if ($affected === 0) {
-            if (! $allowClosed && static::whereKey($this->id)->value('status') !== self::STATUS_PAID) {
-                $this->logIgnoredPayment();
+        // The journal keeps the reference of the payment in the same transaction: a concurrent confirmation is compared with it.
+        $this->settledByThisPayment = DB::transaction(function () use ($query, $paidAt, $newInvoiceNumber) {
+            $affected = $query->update([
+                'status' => self::STATUS_PAID,
+                'paid_at' => $paidAt,
+                'invoice_number' => $newInvoiceNumber,
+            ]);
+            if ($affected !== 0) {
+                InvoiceLog::log($this, InvoiceLog::PAID_INVOICE, ['gateway' => $this->paymethod, 'external_id' => $this->external_id]);
             }
 
+            return $affected !== 0;
+        });
+        if (! $this->settledByThisPayment) {
             return;
         }
         $this->refresh();
@@ -138,6 +157,29 @@ trait InvoiceStateTrait
             $this->generatePdf(true);
         }
         event(new InvoiceFailed($this));
+    }
+
+    /**
+     * Records a payment confirmed once the invoice is paid, for the team to give it back. The same payment announced
+     * again is not recorded, and the invoice keeps the reference of the payment that settled it.
+     */
+    public function reportExtraPayment(?string $reference, ?string $gateway): void
+    {
+        if (blank($reference)) {
+            return;
+        }
+        $settled = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::PAID_INVOICE)->latest('id')->first();
+        // An invoice paid before its reference went to the journal only has its own.
+        $settledBy = $settled ? ($settled->context['external_id'] ?? null) : ($this->wasChanged('external_id') ? $this->getPrevious()['external_id'] : $this->external_id);
+        $known = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::EXTRA_PAYMENT)->get()->pluck('context.external_id')->push($settledBy);
+        if ($known->contains($reference)) {
+            return;
+        }
+        InvoiceLog::log($this, InvoiceLog::EXTRA_PAYMENT, ['gateway' => $gateway, 'external_id' => $reference]);
+        logger()->warning('Another payment was received on a paid invoice', ['invoice_id' => $this->id, 'gateway' => $gateway, 'external_id' => $reference]);
+        if (filled($settledBy)) {
+            static::whereKey($this->id)->update(['external_id' => $settledBy]);
+        }
     }
 
     private function logIgnoredPayment(): void

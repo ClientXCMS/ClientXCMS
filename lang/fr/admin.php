@@ -590,6 +590,7 @@ return [
           'draft_invoice' => 'Facture en brouillon',
           'send_invoice' => 'Facture envoyée',
           'paid_invoice' => 'Paiement confirmé',
+          'extra_payment' => 'Paiement reçu en plus, à rembourser',
           'failed_invoice' => 'Paiement échoué',
           'pending_invoice' => 'Paiement en attente',
           'add_line' => 'Ligne ajoutée',

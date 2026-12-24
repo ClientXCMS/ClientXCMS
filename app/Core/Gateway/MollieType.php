@@ -103,6 +103,14 @@ class MollieType extends AbstractGatewayType
             return response()->json(['error' => 'Invoice not found'], 404);
         }
 
+        if ($invoice->status === Invoice::STATUS_PAID) {
+            if ($payment->isPaid()) {
+                $invoice->reportExtraPayment($payment->id, self::UUID);
+            }
+
+            return response()->json(['success' => true, 'message' => 'Invoice already paid']);
+        }
+
         $invoice->update(['external_id' => $payment->id]);
 
         if ($payment->isPaid()) {

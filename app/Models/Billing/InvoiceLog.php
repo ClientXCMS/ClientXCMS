@@ -70,6 +70,8 @@ class InvoiceLog extends Model
 
     const PAID_INVOICE = 'paid_invoice';
 
+    const EXTRA_PAYMENT = 'extra_payment';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';
