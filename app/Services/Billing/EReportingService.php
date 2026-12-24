@@ -24,15 +24,6 @@ class EReportingService
                 'operation_category' => $item->operation_category ?? data_get($invoice->billing_snapshot, 'tax.operation_category', 'services'),
             ], 'invoice:'.$invoice->uuid.':'.$item->id);
         }
-        if ((float) $invoice->balance > 0 && $invoice->items->isNotEmpty()) {
-            $item = $invoice->items->first();
-            $rate = (float) ($item->vat_rate ?? 0);
-            $ht = -(float) $invoice->balance;
-            $this->record($invoice, EReportingPeriod::TYPE_TRANSACTION, $invoice->issued_at ?? $invoice->created_at, $ht, round($ht * $rate / 100, 2), [
-                'vat_rate' => $rate, 'tax_category' => $item->tax_category ?? 'standard',
-                'operation_category' => $item->operation_category ?? data_get($invoice->billing_snapshot, 'tax.operation_category', 'services'),
-            ], 'invoice:'.$invoice->uuid.':balance');
-        }
     }
 
     public function recordPayment(PaymentTransaction $transaction): void

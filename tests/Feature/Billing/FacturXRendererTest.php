@@ -66,6 +66,21 @@ class FacturXRendererTest extends TestCase
         $this->assertSame(1800.0, $this->amount($document->xml, 'GrandTotalAmount'));
     }
 
+    public function test_the_credit_applied_to_an_invoice_is_shown_as_already_paid(): void
+    {
+        $invoice = $this->issuedInvoice();
+        $invoice->forceFill(['balance' => 600, 'issued_at' => now()])->saveQuietly();
+
+        $document = (new FacturXRenderer)->render($invoice->fresh());
+
+        $this->assertSame(1500.0, $this->amount($document->xml, 'TaxBasisTotalAmount'));
+        $this->assertSame(300.0, $this->amount($document->xml, 'TaxTotalAmount'));
+        $this->assertSame(1800.0, $this->amount($document->xml, 'GrandTotalAmount'));
+        $this->assertSame(600.0, $this->amount($document->xml, 'TotalPrepaidAmount'));
+        $this->assertSame(1200.0, $this->amount($document->xml, 'DuePayableAmount'));
+        $this->assertStringNotContainsString('SpecifiedTradeAllowanceCharge', $document->xml);
+    }
+
     public function test_a_credit_note_is_rendered_with_the_number_of_its_invoice(): void
     {
         $invoice = $this->issuedInvoice();
