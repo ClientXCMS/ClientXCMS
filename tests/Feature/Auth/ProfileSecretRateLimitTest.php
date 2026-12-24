@@ -40,7 +40,7 @@ class ProfileSecretRateLimitTest extends TestCase
 
     private function customerSession(Customer $customer): static
     {
-        return $this->actingAs($customer, 'web')->withSession(['2fa_verified_web' => true]);
+        return $this->actingAs($customer, 'web')->withSession(['2fa_verified_web' => $customer->id]);
     }
 
     private function changeCustomerPassword(Customer $customer, string $current, string $code)
@@ -127,7 +127,7 @@ class ProfileSecretRateLimitTest extends TestCase
         $admin = Admin::first();
         $admin->forceFill(['password' => Hash::make('password')])->save();
         $admin->twoFactorEnable(self::SECRET);
-        $staff = fn () => $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => true]);
+        $staff = fn () => $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => $admin->id]);
 
         $this->assertNotSame(429, $staff()->{$method}(route($name))->status());
         for ($i = 1; $i < self::BUDGET; $i++) {

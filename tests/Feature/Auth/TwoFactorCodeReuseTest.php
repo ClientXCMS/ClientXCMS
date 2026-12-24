@@ -55,7 +55,7 @@ class TwoFactorCodeReuseTest extends TestCase
         $code = (new Google2FA)->getCurrentOtp($this->secret);
 
         $this->actingAs($admin, 'admin')->post('/'.admin_prefix().'/2fa', ['2fa' => $code])->assertSessionHasNoErrors();
-        $this->assertTrue(session()->get('2fa_verified_admin'));
+        $this->assertSame($admin->id, session()->get('2fa_verified_admin'));
         $this->flushSession();
 
         $this->actingAs($admin, 'admin')->post('/'.admin_prefix().'/2fa', ['2fa' => $code])->assertSessionHasErrors('2fa');

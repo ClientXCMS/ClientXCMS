@@ -43,14 +43,14 @@ class Validate2FAMiddleware
         }
         $uri = $request->route()?->uri();
 
-        if (auth('web')->user() && ! Session::has('autologin')) {
+        if (auth('web')->user() && ! $this->openedByStaff('autologin_customer', auth('web')->id())) {
             $user = auth('web')->user();
             // Security: enforced on every route (API, OAuth SSO, module actions), not only client/*.
             if ($this->requiresTwoFactorValidation($user, 'web', $request->ip()) && ! in_array($uri, self::WEB_PENDING_ALLOWED, true)) {
                 return $this->pendingResponse($request, 'auth.2fa');
             }
         }
-        if (auth('admin')->user() && ! Session::has('autologin')) {
+        if (auth('admin')->user() && ! $this->openedByStaff('autologin_admin', auth('admin')->id())) {
             $user = auth('admin')->user();
             if ($this->requiresTwoFactorValidation($user, 'admin', $request->ip())) {
                 if ($request->is(admin_prefix('*'))) {
@@ -65,6 +65,12 @@ class Validate2FAMiddleware
         }
 
         return $next($request);
+    }
+
+    // Security: each marker waives the code for the account it names only ("log in as customer", sign-in link of the console).
+    private function openedByStaff(string $marker, int|string|null $id): bool
+    {
+        return Session::has($marker) && (string) Session::get($marker) === (string) $id;
     }
 
     private function pendingResponse(Request $request, string $route): Response

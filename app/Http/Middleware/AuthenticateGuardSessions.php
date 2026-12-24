@@ -39,7 +39,7 @@ class AuthenticateGuardSessions
                 $this->store($request, $name, $guard);
             } elseif (! $this->matches($guard, $user->getAuthPassword(), $stored)) {
                 $guard->logoutCurrentDevice();
-                $request->session()->forget(['password_hash_'.$name, 'password_hash_user_'.$name, Customer::twoFactorSessionKeyFor($name), Customer::twoFactorSessionKeyFor($name, 'totp_verified')]);
+                $request->session()->forget(['password_hash_'.$name, 'password_hash_user_'.$name, 'autologin_'.$name, Customer::twoFactorSessionKeyFor($name), Customer::twoFactorSessionKeyFor($name, 'totp_verified')]);
             }
         }
 

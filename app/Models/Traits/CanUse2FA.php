@@ -47,12 +47,31 @@ trait CanUse2FA
 
     public function twoFactorSessionKey(): string
     {
-        return self::twoFactorSessionKeyFor($this instanceof \App\Models\Admin\Admin ? 'admin' : 'web');
+        return self::twoFactorSessionKeyFor($this->twoFactorGuard());
+    }
+
+    // Security: the flag names the account that passed. Whoever signs in next in the same session does not inherit it.
+    // Only for the account signed in to the current session, never for an account that a staff member edits.
+    public function markTwoFactorStep(string $step = 'verified'): void
+    {
+        Session::put(self::twoFactorSessionKeyFor($this->twoFactorGuard(), $step), $this->getKey());
+    }
+
+    public function passedTwoFactorStep(string $step = 'verified'): bool
+    {
+        $passed = Session::get(self::twoFactorSessionKeyFor($this->twoFactorGuard(), $step));
+
+        // Sessions opened before the flag named an account hold `true`: they are asked for the code once.
+        return ! is_bool($passed) && $passed !== null && (string) $passed === (string) $this->getKey();
+    }
+
+    private function twoFactorGuard(): string
+    {
+        return $this instanceof \App\Models\Admin\Admin ? 'admin' : 'web';
     }
 
     public function twoFactorDisable(): void
     {
-        Session::put($this->twoFactorSessionKey(), true);
         $this->detachMetadata('2fa_secret');
         $this->detachMetadata('2fa_recovery_codes');
         $this->detachMetadata('2fa_totp_last_step');
@@ -60,7 +79,6 @@ trait CanUse2FA
 
     public function twoFactorEnable(string $secret): void
     {
-        Session::put($this->twoFactorSessionKey(), true);
         $codes = $this->generateRecoveryCodes();
         $this->storeRecoveryCodes($codes);
         $this->attachMetadata('2fa_secret', \Crypt::encryptString($secret));
@@ -532,6 +550,6 @@ trait CanUse2FA
 
     public function twoFactorVerified(): bool
     {
-        return (bool) Session::get($this->twoFactorSessionKey(), false);
+        return $this->passedTwoFactorStep();
     }
 }

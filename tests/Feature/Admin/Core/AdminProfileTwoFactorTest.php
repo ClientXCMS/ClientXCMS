@@ -16,7 +16,7 @@ class AdminProfileTwoFactorTest extends TestCase
         $admin = Admin::factory()->create();
         $admin->setTwoFactorEmailOnNewIp(true);
 
-        $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => true])
+        $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => $admin->id])
             ->post(route('admin.profile.2fa_options'))
             ->assertRedirect(route('admin.password.confirm'));
 
@@ -42,7 +42,7 @@ class AdminProfileTwoFactorTest extends TestCase
         $admin = Admin::factory()->create();
         $admin->twoFactorEnable('SOMESECRET2FAKEY');
 
-        $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => true])
+        $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => $admin->id])
             ->get(route('admin.profile.2fa_codes'))
             ->assertRedirect(route('admin.password.confirm'));
     }
@@ -54,7 +54,7 @@ class AdminProfileTwoFactorTest extends TestCase
         $code = $admin->twoFactorRecoveryCodes()[0];
 
         $response = $this->actingAs($admin, 'admin')
-            ->withSession(['2fa_verified_admin' => true, RequireAdminPassword::SESSION_KEY => time()])
+            ->withSession(['2fa_verified_admin' => $admin->id, RequireAdminPassword::SESSION_KEY => time()])
             ->get(route('admin.profile.2fa_codes'));
 
         $response->assertOk();

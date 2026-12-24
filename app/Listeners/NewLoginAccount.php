@@ -28,7 +28,9 @@ class NewLoginAccount
     public function handle(Login|Failed $event): void
     {
         $action = $event instanceof Login ? ActionLog::NEW_LOGIN : ActionLog::FAILED_LOGIN;
-        if (\Session::has('autologin')) {
+        // Only the session a staff member opened for this account stays out of its sign-in log.
+        $marker = \Session::get($event->guard === 'admin' ? 'autologin_admin' : 'autologin_customer');
+        if ($marker !== null && (string) $marker === (string) $event->user?->getAuthIdentifier()) {
             return;
         }
         if (in_array($event->guard, ['web', 'sanctum', 'admin'], true) && $event->user != null) {

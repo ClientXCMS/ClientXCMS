@@ -105,6 +105,7 @@ class ApiSecondFactorThrottleTest extends TestCase
         Setting::updateSettings(['force_2fa_client' => 'true']);
         $customer = Customer::factory()->create();
         $customer->twoFactorEnable((new Google2FA)->generateSecretKey());
+        $customer->markTwoFactorStep();
         $customer->setTwoFactorEmailOnNewIp(true);
 
         $this->actingAs($customer, 'web')->postJson('/api/client/auth/2fa/verify', ['code' => '123456'])

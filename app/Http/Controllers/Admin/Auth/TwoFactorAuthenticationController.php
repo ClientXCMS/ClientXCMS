@@ -43,7 +43,7 @@ class TwoFactorAuthenticationController
         }
 
         $needs = $user->twoFactorFactors('admin', $request->ip());
-        $totpDone = $request->session()->get(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), false);
+        $totpDone = $user->passedTwoFactorStep('totp_verified');
 
         if ($needs['totp'] && ! $totpDone) {
             return view('admin.auth.2fa', [
@@ -109,7 +109,7 @@ class TwoFactorAuthenticationController
 
         $code = $request->input('2fa');
         $needs = $user->twoFactorFactors('admin', $request->ip());
-        $totpDone = $request->session()->get(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), false);
+        $totpDone = $user->passedTwoFactorStep('totp_verified');
 
         if ($needs['totp'] && ! $totpDone) {
             return $this->handleDeviceStep($request, $user, $code, $needs['email']);
@@ -150,7 +150,7 @@ class TwoFactorAuthenticationController
             return redirect()->route('admin.auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 
-        $request->session()->put(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), true);
+        $user->markTwoFactorStep('totp_verified');
 
         if (! $emailWillFollow) {
             return $this->completeFlow($request, $user);
@@ -173,7 +173,7 @@ class TwoFactorAuthenticationController
     private function completeFlow(Request $request, $user): RedirectResponse
     {
         session()->regenerate();
-        \Session::put(Admin::twoFactorSessionKeyFor('admin'), true);
+        $user->markTwoFactorStep();
         $request->session()->forget(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'));
 
         if ($request->boolean('trust_device')) {

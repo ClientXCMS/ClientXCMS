@@ -188,10 +188,12 @@ class AdminController extends AbstractCrudController
         ]);
         if ($request->user('admin')->twoFactorEnabled()) {
             $request->user('admin')->twoFactorDisable();
+            $request->user('admin')->markTwoFactorStep();
 
             return back()->with('success', __('client.profile.2fa.disabled'));
         }
         $request->user('admin')->twoFactorEnable($request->session()->get('2fa_secret_admin'));
+        $request->user('admin')->markTwoFactorStep();
         $request->user('admin')->trustTwoFactorIp($request->ip(), $request->userAgent());
 
         return back()->with('success', __('client.profile.2fa.enabled'));

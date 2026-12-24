@@ -52,7 +52,7 @@ class SecurityFixesTest extends TestCase
         $customer = $this->customerWith2fa();
 
         // The customer side of the session passed 2FA...
-        Session::put($customer->twoFactorSessionKey(), true);
+        $customer->markTwoFactorStep();
         $this->assertTrue($customer->twoFactorVerified());
         // ...that must not validate the staff 2FA.
         $this->assertFalse($admin->fresh()->twoFactorVerified());

@@ -33,7 +33,7 @@ class AdminPasswordChangeTokenRevokeTest extends TestCase
         $admin = Admin::first();
         $admin->role->update(['is_admin' => true, 'level' => 100]);
 
-        return $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => true])
+        return $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => $admin->id])
             ->put(route('admin.staffs.update', $staff), array_merge([
                 'id' => $staff->id, 'firstname' => 'First', 'lastname' => 'Last', 'email' => $staff->email,
                 'username' => 'user'.$staff->id, 'role_id' => $staff->role_id,
@@ -54,7 +54,7 @@ class AdminPasswordChangeTokenRevokeTest extends TestCase
     {
         $staff = $this->staff();
 
-        $this->actingAs($staff, 'admin')->withSession(['2fa_verified_admin' => true])->put(route('admin.profile.password'), [
+        $this->actingAs($staff, 'admin')->withSession(['2fa_verified_admin' => $staff->id])->put(route('admin.profile.password'), [
             'current_password' => 'password', 'password' => self::NEW_PASSWORD, 'password_confirmation' => self::NEW_PASSWORD,
         ])->assertRedirect();
 
