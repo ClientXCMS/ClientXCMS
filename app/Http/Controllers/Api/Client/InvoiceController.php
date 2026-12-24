@@ -357,6 +357,12 @@ class InvoiceController extends Controller
             ], 400);
         }
 
+        if ((float) $validated['amount'] < (float) $invoice->total && ! $invoice->acceptsInstalments()) {
+            return response()->json([
+                'error' => __('client.invoices.balance.full_only'),
+            ], 400);
+        }
+
         if (! $invoice->addBalance((float) $validated['amount'])) {
             return response()->json([
                 'error' => __('client.invoices.balance.balance_not_enough'),

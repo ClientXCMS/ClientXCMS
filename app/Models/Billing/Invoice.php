@@ -44,6 +44,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -685,27 +686,49 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $remaining = round((float) $this->total, 2);
         $amount = min($amount, $remaining);
 
+        if ($amount < $remaining) {
+            return $this->addInstalment($amount, $remaining);
+        }
+
         if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
             return false;
         }
 
-        if ($amount >= $remaining) {
-            $this->update(['paymethod' => 'balance']);
-            if (! $this->complete(reversible: true)) {
-                // Changed, cancelled or already paid by another request since the debit.
-                $this->customer->addFund($amount, 'Payment not used for invoice #'.$this->id);
+        $this->update(['paymethod' => 'balance']);
+        if (! $this->complete(reversible: true)) {
+            // Changed, cancelled or already paid by another request since the debit.
+            $this->customer->addFund($amount, 'Payment not used for invoice #'.$this->id);
 
-                return false;
-            }
-
-            return true;
+            return false;
         }
 
-        $this->balance = round((float) $this->balance + $amount, 2);
-        $this->save();
-        $this->recalculate();
-
         return true;
+    }
+
+    /** An instalment lowers the total, which an issued invoice does not allow: it can only be paid in full. */
+    public function acceptsInstalments(): bool
+    {
+        return ! $this->isElectronicallyLocked();
+    }
+
+    /** The debit and the new total are written together or not at all. */
+    private function addInstalment(float $amount, float $remaining): bool
+    {
+        return DB::transaction(function () use ($amount, $remaining) {
+            $current = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($current === null || ! $current->canPay() || ! $current->acceptsInstalments() || round((float) $current->total, 2) !== $remaining) {
+                return false;
+            }
+            if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
+                return false;
+            }
+            $this->refresh();
+            $this->balance = round((float) $this->balance + $amount, 2);
+            $this->save();
+            $this->recalculate();
+
+            return true;
+        });
     }
 
     public function getBillingAddressAttribute(): array

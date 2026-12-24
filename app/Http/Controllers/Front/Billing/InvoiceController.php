@@ -154,6 +154,9 @@ class InvoiceController extends Controller
         if ($amount > $invoice->total) {
             $amount = (float) $invoice->total;
         }
+        if ($amount < (float) $invoice->total && ! $invoice->acceptsInstalments()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.full_only'));
+        }
         if (! $invoice->addBalance($amount)) {
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.balance_not_enough'));
         }

@@ -57,6 +57,7 @@ return [
       'balance_not_enough' => 'Le solde n\'est pas suffisant pour l\'ajouter à la facture.',
       'disabled' => 'Le paiement par solde est désactivé.',
       'exceeds_total' => 'Le montant du solde utilisé dépasse le total de la facture.',
+      'full_only' => 'Cette facture est émise : le solde ne peut la régler qu\'en totalité.',
       'currency_mismatch' => 'Le solde ne peut régler qu\'une facture dans la devise de la boutique.',
     ],
     'credit_notes' => 'Avoirs',
