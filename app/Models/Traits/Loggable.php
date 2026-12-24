@@ -19,6 +19,7 @@
 
 namespace App\Models\Traits;
 
+use App\Http\Middleware\WithoutCredentials;
 use App\Models\ActionLog;
 
 trait Loggable
@@ -48,14 +49,20 @@ trait Loggable
             return;
         }
 
-        foreach ($this->getChanges() as $attribute => $value) {
-            $original = $this->getOriginal($attribute);
+        // The model is already saved: its original values are the new ones.
+        $previous = $this->getPrevious();
+        $before = (new static)->setRawAttributes($previous + $this->getAttributes(), true);
 
-            if ($this->shouldLogAttribute($attribute) && $this->isValidLogType($original) && $this->isValidLogType($value)) {
+        foreach ($this->getChanges() as $attribute => $value) {
+            $old = $before->getOriginal($attribute);
+
+            // The raw values are written, the cast ones tell a structured value, which is left out.
+            if ($this->shouldLogAttribute($attribute) && ($old instanceof \DateTimeInterface || $this->isValidLogType($old)) && $this->isValidLogType($this->getOriginal($attribute))) {
+                $masked = WithoutCredentials::namesCredential($attribute);
                 $log->entries()->create([
                     'attribute' => $attribute,
-                    'old_value' => $original,
-                    'new_value' => $value,
+                    'old_value' => $masked ? 'Encrypted' : $previous[$attribute] ?? null,
+                    'new_value' => $masked ? 'Encrypted' : $value,
                 ]);
             }
         }
