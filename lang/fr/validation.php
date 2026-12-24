@@ -120,6 +120,8 @@ return [
   'prohibited_if' => 'Le champ :attribute est interdit quand :other a la valeur :value.',
   'prohibited_unless' => 'Le champ :attribute est interdit à moins que :other est l\'une des valeurs :values.',
   'prohibits' => 'Le champ :attribute interdit :other d\'être présent.',
+  'public_http_url' => 'Le champ :attribute doit être une adresse http ou https publique (les adresses privées, locales et de lien local ne sont pas acceptées).',
+  'public_smtp_host' => 'Le champ :attribute doit désigner un serveur public (les adresses privées, locales et de lien local ne sont pas acceptées).',
   'regex' => 'Le format du champ :attribute est invalide.',
   'required' => 'Le champ :attribute est obligatoire.',
   'required_array_keys' => 'Le champ :attribute doit contenir des entrées pour : :values.',
