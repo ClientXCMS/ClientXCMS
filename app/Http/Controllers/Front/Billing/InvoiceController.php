@@ -120,14 +120,14 @@ class InvoiceController extends Controller
 
     public function download(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download') || $invoice->isDraft(), 404);
 
         return $invoice->download();
     }
 
     public function pdf(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download') || $invoice->isDraft(), 404);
 
         return $invoice->pdf();
     }

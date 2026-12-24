@@ -339,7 +339,10 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return;
         }
 
+        // A file made before the issue shows the draft, not the invoice.
+        Storage::disk('local')->delete($this->getPdfPath());
         $this->forceFill([
+            'pdf_sha256' => null,
             'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this),
             'issued_at' => now(),
         ])->saveQuietly();
@@ -399,7 +402,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return Storage::disk('local')->download($this->getPdfPath(), $this->identifier().'.pdf');
         }
 
-        $pdf = $this->generatePdf();
+        // The stored file is the final document: nothing is kept while the invoice can still change.
+        $pdf = $this->generatePdf($this->issued_at !== null || $this->paid_at !== null);
 
         return $pdf->download($this->identifier().'.pdf');
     }
@@ -465,7 +469,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         ]);
         if ($save) {
             $bytes = $pdf->output();
-            Storage::put($filename, $bytes);
+            Storage::disk('local')->put($filename, $bytes);
             try {
                 $this->forceFill(['pdf_sha256' => hash('sha256', $bytes)])->saveQuietly();
             } catch (\Throwable $e) {
