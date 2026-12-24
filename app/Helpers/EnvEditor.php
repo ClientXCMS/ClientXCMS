@@ -22,7 +22,6 @@ namespace App\Helpers;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Artisan;
 use RuntimeException;
-use Str;
 
 /**
  * @see https://github.com/Azuriom/Azuriom/blob/new-installation/app/Support/EnvEditor.php
