@@ -43,17 +43,9 @@ class TaxesService
 
     private static ?array $named = null;
 
+    // The price is always without tax here, whatever the mode of the store.
     public static function getTaxAmount(float $price, float $taxPercent, ?string $mode = null): float
     {
-        if ($mode == null) {
-            $mode = config('store_mode_tax', self::MODE_TAX_EXCLUDED);
-        }
-        if ($price != 0) {
-            if ($mode === self::MODE_TAX_INCLUDED) {
-                return store_round(($price * ($taxPercent / 100)), 2);
-            }
-        }
-
         return store_round($price * ($taxPercent / 100), 2);
     }
 
