@@ -51,6 +51,13 @@ class StockAuditCommandTest extends TestCase
         $this->assertEquals($before, $this->snapshot());
     }
 
+    public function test_its_help_warns_about_the_full_read_of_the_action_logs(): void
+    {
+        $this->artisan('help', ['command_name' => 'services:stock-audit'])
+            ->expectsOutputToContain('action_logs')
+            ->assertSuccessful();
+    }
+
     public function test_it_says_when_no_offer_uses_automatic_stock(): void
     {
         $this->createProductModel('active', 9);

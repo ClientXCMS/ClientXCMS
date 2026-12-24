@@ -45,6 +45,13 @@ class StockAuditCommand extends Command
     protected $description = 'Compare the stock of offers with automatic stock to the units held by their services, without changing anything.';
 
     /**
+     * The console command help text.
+     *
+     * @var string
+     */
+    protected $help = 'Reads the whole action_logs table once, because it has no index on the model: on a large history, run it outside busy hours.';
+
+    /**
      * Execute the console command.
      */
     public function handle(): int
