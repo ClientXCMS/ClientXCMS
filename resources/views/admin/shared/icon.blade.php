@@ -17,7 +17,10 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__value = old(str_replace(['[', ']'], ['.', ''], $name), $value ?? '');
+@endphp
 @if(isset($label))
 <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}
     @if (isset($help))
@@ -34,12 +37,12 @@
 @endif
 <div class="mt-2 flex items-center gap-2">
     <div id="{{ $name }}_preview{{ $rand }}" class="w-10 h-10 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 flex items-center justify-center text-xl text-gray-700 dark:text-gray-300">
-        <i class="{{ $value ?? old($name) ?? 'bi-star' }}"></i>
+        <i class="{{ $__value ?: 'bi-star' }}"></i>
     </div>
     <input type="text"
         name="{{ $name }}"
         id="{{ $name }}{{ $rand }}"
-        value="{{ $value ?? old($name) }}"
+        value="{{ $__value }}"
         placeholder="bi-star"
         class="input-text flex-1 @error($name) border-red-500 @enderror"
         oninput="document.getElementById('{{ $name }}_preview{{ $rand }}').innerHTML = '<i class=\'' + this.value + '\'></i>'"
