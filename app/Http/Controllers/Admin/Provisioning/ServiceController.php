@@ -158,6 +158,12 @@ class ServiceController extends AbstractCrudController
             'uuid' => 'UUID',
             'name' => __('global.name'),
             'product_id' => __('global.product'),
+            'server_error' => [
+                'label' => __('provisioning.admin.services.server_errors.filter'),
+                'type' => 'select',
+                'options' => [1 => __('provisioning.admin.services.server_errors.option')],
+                'scope' => 'withServerError',
+            ],
         ];
     }
 
@@ -660,7 +666,7 @@ class ServiceController extends AbstractCrudController
     protected function queryIndex(): LengthAwarePaginator
     {
         return QueryBuilder::for($this->model)
-            ->allowedFilters(array_merge(array_keys($this->getSearchFields()), [$this->filterField, 'status']))
+            ->allowedFilters(array_merge($this->getAllowedSearchFilters(), [$this->filterField, 'status']))
             ->allowedSorts($this->sorts)
             ->with($this->relations)
             ->when(! request()->has('filter.status'), function ($query) {

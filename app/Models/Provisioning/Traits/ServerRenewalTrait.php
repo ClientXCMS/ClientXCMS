@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning\Traits;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -30,6 +31,19 @@ use Illuminate\Support\Str;
 trait ServerRenewalTrait
 {
     public const REFUSED_RENEWAL_KEY = 'server_renewal_refused';
+
+    /**
+     * Services the team still has to settle with the server. An error kept by a service delivered since is only history.
+     */
+    public function scopeWithServerError(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query) {
+            $query->where('status', self::STATUS_PENDING)->where('delivery_errors', '!=', '');
+        })->orWhere(function (Builder $query) {
+            $query->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_SUSPENDED])
+                ->whereHas('metadata', fn (Builder $metadata) => $metadata->where('key', self::REFUSED_RENEWAL_KEY));
+        });
+    }
 
     /**
      * @return array{billings: list<string>, message: string, failed_at: ?string}|null

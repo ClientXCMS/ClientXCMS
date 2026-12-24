@@ -177,6 +177,7 @@ abstract class AbstractCrudController extends Controller
                 'fields' => array_values((array) $fields),
                 'options' => $definition['options'] ?? [],
                 'column' => $definition['column'] ?? $key,
+                'scope' => $definition['scope'] ?? null,
             ]];
         })->all();
     }
@@ -217,6 +218,10 @@ abstract class AbstractCrudController extends Controller
                         $query->whereBetween($definition['column'], [$date->startOfDay(), $date->endOfDay()]);
                     }
                 })];
+            }
+
+            if (isset($definition['scope'])) {
+                return [AllowedFilter::scope($definition['fields'][0], $definition['scope'])];
             }
 
             return $definition['fields'];

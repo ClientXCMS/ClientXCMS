@@ -64,6 +64,9 @@ class ProvisioningServiceProvider extends ServiceProvider
             return Service::where('status', 'active')->count();
         }, 'admin.manage_services');
         $this->app['extension']->addAdminCountWidget($serviceWidgets);
+        $this->app['extension']->addAdminCountWidget(new AdminCountWidget('services_server_errors', 'bi bi-exclamation-triangle', 'provisioning.admin.services.server_errors.title', function () {
+            return Service::withServerError()->count();
+        }, 'admin.show_services', false, route('admin.services.index', ['filter' => ['server_error' => 1]])));
         $this->app['extension']->addAdminCardsWidget(new AdminCardWidget('services_canvas', function () {
             $data = Service::selectRaw('count(*) as count, status')->groupBy('status')->get();
             $dto = new \App\DTO\Admin\Dashboard\ServiceStatesCanvaDTO($data->toArray());
