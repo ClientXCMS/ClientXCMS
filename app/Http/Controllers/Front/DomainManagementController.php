@@ -72,12 +72,8 @@ class DomainManagementController extends Controller
      */
     private function authorizeService(Service $service): void
     {
-        $customer = auth('web')->user();
-        if (! $customer->hasServicePermission($service, 'service.show') || $service->type !== 'domain') {
-            abort(404);
-        }
-        if (! $customer->hasServicePermission($service, 'service.options') || ! $service->isActivated()) {
-            abort(403);
-        }
+        $this->authorize('access', [$service, 'service.show']);
+        abort_if($service->type !== 'domain', 404);
+        abort_if(! auth('web')->user()->can('access', [$service, 'service.options']) || ! $service->isActivated(), 403);
     }
 }

@@ -92,9 +92,7 @@ class ServiceController extends Controller
 
     public function upgrade(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.upgrade']);
         abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
@@ -106,9 +104,7 @@ class ServiceController extends Controller
 
     public function options(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.options')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.options']);
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
@@ -118,9 +114,7 @@ class ServiceController extends Controller
 
     public function upgradeProcess(Service $service, Product $product)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.upgrade']);
         abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         abort_if(! $product->isValid(), 404);
@@ -140,9 +134,7 @@ class ServiceController extends Controller
 
     public function show(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.show')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.show']);
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
@@ -165,7 +157,7 @@ class ServiceController extends Controller
         }
         $subUserAccesses = collect();
         $serviceSubUserPermissions = [];
-        if ($service->customer_id === auth('web')->id()) {
+        if (auth('web')->user()->can('own', $service)) {
             $subUserAccesses = auth('web')->user()->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get();
             $serviceSubUserPermissions = \App\Models\Account\CustomerAccountAccess::servicePermissions([$service->type]);
         }
@@ -175,10 +167,7 @@ class ServiceController extends Controller
 
     public function status(Request $request, Service $service): JsonResponse
     {
-        $user = $request->user('web');
-        if ($user === null || ! $user->hasServicePermission($service, 'service.show')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.show']);
 
         $data = [
             'status_badge_html' => view('components.badge-state-componant', [
@@ -208,9 +197,7 @@ class ServiceController extends Controller
 
     public function renew(Request $request, Service $service, string $gateway)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.renew')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.renew']);
         if (! $service->canRenew()) {
             return redirect()->route('front.services.show', ['service' => $service])->with('error', __('client.alerts.cannot_renew'));
         }
@@ -234,9 +221,7 @@ class ServiceController extends Controller
 
     public function tab(Service $service, string $tab)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.show')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.show']);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
         $panel = $service->productType()->panel();
@@ -258,9 +243,7 @@ class ServiceController extends Controller
 
     public function renewal(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.renewal')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.renewal']);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
         $renewals = $service->serviceRenewals()->whereNotNull('renewed_at')->orderBy('created_at', 'desc')->paginate(10);
@@ -270,9 +253,7 @@ class ServiceController extends Controller
 
     public function billing(Request $request, Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.billing')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.billing']);
         // Only switching between recurring cycles is allowed from the client area: moving to (or from) a
         // one-time or free cycle would wipe the expiry date without the one-time price ever being paid.
         $recurringService = app(RecurringService::class);
@@ -320,9 +301,7 @@ class ServiceController extends Controller
 
     public function name(Request $request, Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.name')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.name']);
         $this->validate($request, [
             'name' => 'required|string|max:50|'.AccountEditService::NO_ANGLE_BRACKETS_RULE,
         ]);
@@ -335,10 +314,7 @@ class ServiceController extends Controller
 
     public function cancel(Request $request, Service $service)
     {
-
-        if (! auth('web')->user()->hasServicePermission($service, 'service.cancel')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.cancel']);
         if ($service->isOneTime()) {
             $request->request->set('expiration', 'now');
         }
@@ -395,9 +371,7 @@ class ServiceController extends Controller
 
     public function subscription(Request $request, Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.subscription')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.subscription']);
         if (! $service->canSubscribe()) {
             return back()->with('error', __('client.services.subscription.cannot'));
         }

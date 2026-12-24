@@ -19,7 +19,13 @@
 
 namespace App\Providers;
 
+use App\Models\Account\CustomerAccountAccess;
+use App\Models\Account\CustomerAccountInvitation;
 use App\Models\Admin\Admin;
+use App\Models\Provisioning\Service;
+use App\Policies\CustomerAccountAccessPolicy;
+use App\Policies\CustomerAccountInvitationPolicy;
+use App\Policies\ServicePolicy;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -33,7 +39,9 @@ class AuthServiceProvider extends ServiceProvider
      * @var array<class-string, class-string>
      */
     protected $policies = [
-        // 'App\Models\Model' => 'App\Policies\ModelPolicy',
+        CustomerAccountAccess::class => CustomerAccountAccessPolicy::class,
+        CustomerAccountInvitation::class => CustomerAccountInvitationPolicy::class,
+        Service::class => ServicePolicy::class,
     ];
 
     /**
