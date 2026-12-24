@@ -62,6 +62,7 @@ class MollieType extends AbstractGatewayType
                 'webhookUrl' => $dto->notificationUri,
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
                     'customer_id' => $invoice->customer->id,
                 ],
             ]);
@@ -106,7 +107,11 @@ class MollieType extends AbstractGatewayType
             return response()->json(['error' => 'Invoice not found'], 404);
         }
 
-        $invoice->update(['external_id' => $payment->id]);
+        // Invoice numbers repeat between two shops sharing one Mollie account. Payments made before an update have no uuid.
+        $invoiceUuid = $payment->metadata->invoice_uuid ?? null;
+        if ($invoiceUuid !== null && $invoiceUuid !== $invoice->uuid) {
+            return response()->json(['error' => 'Invoice not found'], 404);
+        }
 
         if ($payment->isPaid()) {
             $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
@@ -115,6 +120,15 @@ class MollieType extends AbstractGatewayType
 
                 return response()->json(['success' => false, 'message' => 'Invoice left pending']);
             }
+            // The reference of an invoice settled by another payment is needed for its refund or its dispute.
+            if (! $invoice->canPay()) {
+                if ($invoice->external_id !== $payment->id) {
+                    logger()->warning('Mollie payment received for an invoice that is not payable', ['invoice_id' => $invoice->id, 'payment' => $payment->id]);
+                }
+
+                return response()->json(['success' => false, 'message' => 'Invoice not payable']);
+            }
+            $invoice->update(['external_id' => $payment->id]);
             $invoice->complete();
 
             return response()->json(['success' => true, 'message' => 'Payment completed']);
@@ -333,6 +347,7 @@ class MollieType extends AbstractGatewayType
                 'webhookUrl' => route('gateways.notification', ['gateway' => self::UUID]),
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
                     'customer_id' => $invoice->customer->id,
                 ],
             ]);
