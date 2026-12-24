@@ -30,8 +30,8 @@ use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
  * attributes and javascript: urls are simply absent from the list, so no pattern
  * has to recognise them and no one has to keep that pattern up to date.
  *
- * Cleans on write rather than on render: a visitor pays nothing, and what sits
- * in the database is already safe.
+ * Clean on write, so that what sits in the database is already safe, and show it
+ * with `rich_text()`, which covers what was stored by another way.
  */
 class SafeHtml
 {

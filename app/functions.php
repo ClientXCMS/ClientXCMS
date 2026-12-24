@@ -625,6 +625,22 @@ if (! function_exists('sanitize')) {
     }
 }
 
+if (! function_exists('rich_text')) {
+    /** Formatted content typed by someone: `{{ rich_text($html) }}` keeps its formatting and removes everything active. */
+    function rich_text(?string $html): \Illuminate\Support\HtmlString
+    {
+        return new \Illuminate\Support\HtmlString((string) app(\App\Services\Content\SafeHtml::class)->sanitize($html));
+    }
+}
+
+if (! function_exists('multiline_text')) {
+    /** Plain text typed by someone: `{{ multiline_text($text) }}` shows it as typed, line breaks included. */
+    function multiline_text(?string $text): \Illuminate\Support\HtmlString
+    {
+        return new \Illuminate\Support\HtmlString(nl2br(e($text)));
+    }
+}
+
 if (! function_exists('is_local_url')) {
     function is_local_url(mixed $url): bool
     {

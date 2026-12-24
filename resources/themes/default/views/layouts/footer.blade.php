@@ -31,11 +31,11 @@
                 <img src="{{ setting('app_logo_text') }}" class="h-12 w-auto mt-4" alt="{{ setting('app_name') }}">
             </a>
             <p class="mx-auto ml-auto mt-4 text-gray-500 dark:text-neutral-500">
-                {!! translated_setting('theme_footer_description') !!}
+                {{ rich_text(translated_setting('theme_footer_description')) }}
             </p>
         </div>
         <div class="col-span-2 flex justify-start sm:justify-end">
-            {!! setting('theme_footer_topheberg') !!}
+            {{ rich_text(setting('theme_footer_topheberg')) }}
         </div>
     </div>
 
