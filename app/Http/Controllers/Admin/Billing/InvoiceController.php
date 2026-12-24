@@ -131,25 +131,32 @@ class InvoiceController extends AbstractCrudController
     {
         return [
             new MassActionDTO('delete', __('global.delete'), function (Invoice $invoice) {
-                if (! $invoice->canDelete()) {
-                    return;
-                }
+                abort_if(! $invoice->canDelete(), 409, __('admin.invoices.mass.not_deletable'));
                 $invoice->items()->delete();
                 $invoice->delete();
             }),
             new MassActionDTO('complete', __('admin.invoices.mass.complete'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_PAID);
                 $invoice->complete(false, allowClosed: true);
             }),
             new MassActionDTO('cancel', __('admin.invoices.mass.cancel'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_CANCELLED);
                 $invoice->cancel();
             }),
             new MassActionDTO('refund', __('admin.invoices.mass.refund'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_REFUNDED);
                 $invoice->refund();
             }),
             new MassActionDTO('fail', __('admin.invoices.mass.fail'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_FAILED);
                 $invoice->fail();
             }),
         ];
+    }
+
+    private function abortIfAlready(Invoice $invoice, string $status): void
+    {
+        abort_if($invoice->status === $status, 409, __('admin.invoices.mass.already_done'));
     }
 
     public function store(StoreInvoiceRequest $request)

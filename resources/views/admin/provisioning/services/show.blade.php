@@ -729,7 +729,8 @@
                                         {{ __('provisioning.admin.services.delivery.btn') }}
                                     </button>
                                 </form>
-                            @else
+                            @endif
+                            @if ($item->isPending() && $item->delivery_attempts > 0)
                                 <form method="POST" action="{{ route('admin.services.reinstall', ['service' => $item]) }}">
                                     @csrf
                                     <button type="submit" class="btn btn-success w-full mb-2 text-left" onclick="return confirmation();">

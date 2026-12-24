@@ -57,6 +57,8 @@ class MassActionDTO
                 $result = call_user_func_array($this->callback, [$item, $this->response]);
                 if ($result instanceof ServiceStateChangeDTO && ! $result->success) {
                     $errors[$item->id] = $this->reason($result->message);
+                } elseif ($result === false) {
+                    $errors[$item->id] = $this->reason(null);
                 } else {
                     $success[$item->id] = 'Success';
                 }

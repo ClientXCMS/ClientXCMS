@@ -310,7 +310,9 @@ abstract class AbstractCrudController extends Controller
             $redirect->with('success', __('admin.flash.updated_elements', ['counts' => count($success)]));
         }
         if (! empty($errors)) {
-            $redirect->with('error', collect($errors)->map(fn ($message, $id) => __('admin.flash.mass_action_failed', ['id' => $id, 'message' => $message]))->implode('<br>'));
+            $redirect->with('error', collect($errors)->map(fn ($message, $id) => __('admin.flash.mass_action_failed', ['id' => $id, 'message' => $message]))
+                ->prepend(__('admin.flash.mass_action_summary', ['updated' => count($success), 'refused' => count($errors)]))
+                ->implode('<br>'));
         }
         if (empty($success) && empty($errors)) {
             $redirect->with('error', __('admin.flash.no_items_selected'));

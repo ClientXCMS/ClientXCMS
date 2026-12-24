@@ -42,6 +42,11 @@ class MassActionResultTest extends TestCase
         return $massAction->execute(Service::class);
     }
 
+    private function summary(int $updated, int $refused): string
+    {
+        return __('admin.flash.mass_action_summary', ['updated' => $updated, 'refused' => $refused]).'<br>';
+    }
+
     private function failure(Service $service, string $message): string
     {
         return __('admin.flash.mass_action_failed', ['id' => $service->id, 'message' => $message]);
@@ -53,7 +58,7 @@ class MassActionResultTest extends TestCase
 
         $this->massAction('unsuspend', [$pending->id]);
 
-        $this->assertFlash(null, $this->failure($pending, __('provisioning.admin.services.delivery.not_delivered')));
+        $this->assertFlash(null, $this->summary(0, 1).$this->failure($pending, __('provisioning.admin.services.delivery.not_delivered')));
 
         $this->assertSame(Service::STATUS_PENDING, $pending->fresh()->status);
     }
@@ -65,7 +70,7 @@ class MassActionResultTest extends TestCase
 
         $this->massAction('unsuspend', [$pending->id, $suspended->id]);
 
-        $this->assertFlash(__('admin.flash.updated_elements', ['counts' => 1]), $this->failure($pending, __('provisioning.admin.services.delivery.not_delivered')));
+        $this->assertFlash(__('admin.flash.updated_elements', ['counts' => 1]), $this->summary(1, 1).$this->failure($pending, __('provisioning.admin.services.delivery.not_delivered')));
 
         $this->assertSame(Service::STATUS_ACTIVE, $suspended->fresh()->status);
     }
@@ -97,7 +102,7 @@ class MassActionResultTest extends TestCase
 
         $this->massAction('unsuspend', [$first->id, $second->id]);
 
-        $this->assertFlash(null, $this->failure($first, $message).'<br>'.$this->failure($second, $message));
+        $this->assertFlash(null, $this->summary(0, 2).$this->failure($first, $message).'<br>'.$this->failure($second, $message));
     }
 
     public function test_a_refused_delivery_is_reported_as_an_error(): void
@@ -106,7 +111,7 @@ class MassActionResultTest extends TestCase
 
         $this->massAction('deliver', [$active->id]);
 
-        $this->assertFlash(null, $this->failure($active, __('provisioning.admin.services.delivery.not_pending')));
+        $this->assertFlash(null, $this->summary(0, 1).$this->failure($active, __('provisioning.admin.services.delivery.not_pending')));
     }
 
     public function test_a_missing_item_does_not_stop_the_following_ones(): void
@@ -135,6 +140,13 @@ class MassActionResultTest extends TestCase
         $service = $this->service(Service::STATUS_ACTIVE);
 
         $this->assertSame([[$service->id => 'Success'], []], $this->executeOn($service, fn () => null));
+    }
+
+    public function test_a_callback_that_returns_false_is_counted_as_refused(): void
+    {
+        $service = $this->service(Service::STATUS_ACTIVE);
+
+        $this->assertSame([[], [$service->id => __('admin.flash.mass_action_unknown_reason')]], $this->executeOn($service, fn () => false));
     }
 
     public function test_an_unexpected_exception_is_logged_and_its_raw_message_is_not_shown(): void

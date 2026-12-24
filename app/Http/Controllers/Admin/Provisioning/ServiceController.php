@@ -106,11 +106,11 @@ class ServiceController extends AbstractCrudController
                 return $service->cancel($reason ?? 'Not specified', now(), true);
             }, __('client.services.cancel.reason')),
             new MassActionDTO('add_days', __('provisioning.admin.services.add_days'), function (Service $service, ?string $days = null) {
-                return $service->addDays((int) $days);
+                return $service->addDays($this->numberOfDays($days));
             }, __('provisioning.admin.services.add_days_question')),
 
             new MassActionDTO('sub_days', __('provisioning.admin.services.sub_days'), function (Service $service, ?string $days = null) {
-                return $service->addDays((int) $days);
+                return $service->subDays($this->numberOfDays($days));
             }, __('provisioning.admin.services.sub_days_question')),
             new MassActionDTO('deliver', __('provisioning.admin.services.delivery.btn'), function (Service $service) {
                 if (! $service->isPending()) {
@@ -136,6 +136,14 @@ class ServiceController extends AbstractCrudController
             }),
 
         ];
+    }
+
+    private function numberOfDays(?string $days): int
+    {
+        $number = filter_var($days, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        abort_if($number === false, 422, __('provisioning.admin.services.invalid_days'));
+
+        return $number;
     }
 
     protected function getSearchFields()
@@ -510,18 +518,11 @@ class ServiceController extends AbstractCrudController
         staff_aborts_permission('admin.deliver_services');
         if ($service->isPending()) {
             try {
-                $result = $service->expire(true);
-                if ($result->success) {
-                    $service->status = Service::STATUS_PENDING;
-                    $service->save();
+                // Only removes what the failed delivery left on the server: the end date, the stock and the subscription stay as they are.
+                $result = $service->productType()->server()?->expireAccount($service);
+                $redirect = back()->with('info', __('provisioning.admin.services.delivery.reinstall'));
 
-                    return back()->with('info', __('provisioning.admin.services.delivery.reinstall'));
-                } else {
-                    $service->status = Service::STATUS_PENDING;
-                    $service->save();
-
-                    return back()->with('info', __('provisioning.admin.services.delivery.reinstall'))->with('error', $result->message);
-                }
+                return $result === null || $result->success ? $redirect : $redirect->with('error', $result->message);
             } catch (\Exception $e) {
                 return back()->with('error', $e->getMessage());
             }

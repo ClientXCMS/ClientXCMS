@@ -493,6 +493,8 @@ return [
       'refund' => 'Marquer comme remboursé',
       'cancel' => 'Marquer comme annulé',
       'fail' => 'Marquer comme échoué',
+      'not_deletable' => 'seule une facture en brouillon, en attente ou annulée, et jamais émise, peut être supprimée',
+      'already_done' => 'la facture est déjà dans cet état',
     ],
     'export' => [
       'btn' => 'Exporter',
@@ -891,6 +893,7 @@ return [
     'updated' => 'Les informations ont été mises à jour avec succès.',
     'updated_elements' => 'Les :counts éléments ont été mis à jour avec succès.',
     'no_items_selected' => 'Aucun élément sélectionné',
+    'mass_action_summary' => 'Éléments mis à jour : :updated, éléments refusés : :refused.',
     'mass_action_failed' => 'Élément n° :id non modifié : :message',
     'mass_action_unknown_reason' => 'motif non communiqué',
   ],
