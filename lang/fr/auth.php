@@ -3,6 +3,10 @@
 return [
   'failed' => 'Ces identifiants ne correspondent pas à nos enregistrements.',
   'password' => 'Le mot de passe est incorrect',
+  'captcha' => [
+    'invalid' => 'La vérification anti-robot n\'a pas abouti. Recommencez-la, puis renvoyez le formulaire.',
+    'unavailable' => 'Le service de vérification anti-robot ne répond pas pour le moment. Réessayez dans quelques instants.',
+  ],
   'throttle' => 'Tentatives de connexion trop nombreuses. Veuillez essayer de nouveau dans :seconds secondes.',
   'signed_in_as' => 'Connecté en tant que',
   'login' => [
