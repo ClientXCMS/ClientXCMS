@@ -23,6 +23,8 @@
     <script src="{{ Vite::asset('resources/global/js/admin/testmail.js') }}" type="module" defer></script>
 @endsection
 @section('setting')
+    {{-- Same rule as SettingsCoreController::storeEmailSettings. --}}
+    @php($canSetTransport = (bool) auth('admin')->user()->role->is_admin)
     <div class="card">
         <h4 class="font-semibold uppercase text-gray-600 dark:text-gray-400">
             {{ __('admin.settings.core.mail.title') }}
@@ -65,6 +67,7 @@
                     'value' => setting('mail_salutation'),
                 ])
                 </div>
+                @if ($canSetTransport)
                 <div>
 
                 @include('admin/shared/input', [
@@ -73,10 +76,12 @@
                     'value' => setting('mail_domain'),
                 ])
                 </div>
+                @endif
 
             @method('PUT')
             </div>
 
+            @if ($canSetTransport)
             <div class="relative flex items-start mr-3 mt-3">
                 <div class="flex items-center h-5 mt-1">
                     <input id="hs-log-delete" name="mail_disable_mail" {{ runtime_env('MAIL_MAILER') == 'log' ? 'checked' : '' }} type="checkbox" class="border-gray-200 rounded text-blue-600 focus:ring-blue-500 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-gray-700 dark:checked:bg-blue-500 dark:checked:border-blue-500 dark:focus:ring-offset-gray-800"  data-hs-collapse="#hs-smtp" aria-describedby="hs-smtp-description">
@@ -138,6 +143,7 @@
                     ])
                 </div>
             </div>
+            @endif
             <p class="text-gray-500 mt-2">{{ __('admin.settings.core.mail.test.help') }}</p>
             <button class="btn btn-primary mt-2">{{ __('global.save') }}</button>
             <button class="btn btn-secondary mt-2" type="button" id="test-connection" data-url="{{ route('admin.settings.testmail') }}">{{ __('admin.settings.core.mail.test.btn') }}</button>

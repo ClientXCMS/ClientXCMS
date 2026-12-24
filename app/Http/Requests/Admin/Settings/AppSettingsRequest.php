@@ -19,6 +19,7 @@
 
 namespace App\Http\Requests\Admin\Settings;
 
+use App\Models\Admin\Permission;
 use App\Rules\NoScriptOrPhpTags;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -29,7 +30,13 @@ class AppSettingsRequest extends FormRequest
      */
     public function authorize(): bool
     {
-        return true;
+        return staff_has_permission(Permission::MANAGE_SETTINGS);
+    }
+
+    // Debug pages print the configuration of the application: only an administrator role may switch them on.
+    public function canSetEnvironment(): bool
+    {
+        return (bool) $this->user('admin')?->role?->is_admin;
     }
 
     /**
@@ -41,8 +48,8 @@ class AppSettingsRequest extends FormRequest
     {
         return [
             'app_name' => 'required|string|max:255',
-            'app_env' => 'required|string|max:255',
-            'app_debug' => 'required',
+            'app_env' => $this->canSetEnvironment() ? 'required|string|max:255' : 'prohibited',
+            'app_debug' => $this->canSetEnvironment() ? 'required' : 'prohibited',
             'app_timezone' => 'required|string|max:255',
             'app_default_locale' => 'required|string|max:255',
             'app_logo' => ['nullable', 'image', 'mimes:jpeg,png,jpg', 'max:2048', new NoScriptOrPhpTags],
