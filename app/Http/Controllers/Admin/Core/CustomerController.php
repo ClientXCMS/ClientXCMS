@@ -249,6 +249,7 @@ class CustomerController extends AbstractCrudController
         $this->checkPermission('admin.autologin_customer', $customer);
         \Session::put('autologin', true);
         \Session::put('autologin_customer', $customer->id);
+        \Session::put('autologin_staff', auth('admin')->id());
         auth('web')->loginUsingId($customer->id);
         \Session::regenerate();
         \Session::forget(['2fa_verified', Customer::twoFactorSessionKeyFor('web'), Customer::twoFactorSessionKeyFor('web', 'totp_verified'), '2fa_secret']);
@@ -264,8 +265,12 @@ class CustomerController extends AbstractCrudController
         $customer = Customer::find(\Session::get('autologin_customer'));
         \Session::remove('autologin');
         \Session::remove('autologin_customer');
+        \Session::remove('autologin_staff');
         \Session::regenerate();
         \Session::forget(['2fa_verified', Customer::twoFactorSessionKeyFor('web'), Customer::twoFactorSessionKeyFor('web', 'totp_verified'), '2fa_secret']);
+        if (! $customer) {
+            return redirect()->route('admin.customers.index');
+        }
         \Session::flash('success', __('admin.customers.autologin.logoutsuccess', ['name' => e($customer->fullName)]));
 
         return redirect()->route('admin.customers.show', $customer);

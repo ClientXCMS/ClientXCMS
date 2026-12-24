@@ -223,4 +223,59 @@ class SecondFactorAccountBindingTest extends TestCase
         $this->browse('POST', route('admin.login'), ['email' => $super->email, 'password' => 'super-password'])->assertRedirect();
         $this->browse('GET', route('admin.dashboard'))->assertRedirect(route('admin.auth.2fa'));
     }
+
+    private function openCustomerAsStaff(): array
+    {
+        $this->superAdmin();
+        $staff = $this->staff([Permission::AUTOLOGIN_CUSTOMER, 'admin.show_customers']);
+        $customer = $this->customer('password', true);
+        $this->browse('POST', route('admin.login'), ['email' => $staff->email, 'password' => 'staff-password'])->assertRedirect();
+        $this->browse('POST', route('admin.customers.autologin', $customer))->assertRedirect();
+        $this->browse('GET', '/client/profile')->assertOk();
+        $this->assertSame($customer->id, auth('web')->id());
+
+        return [$staff, $customer];
+    }
+
+    private function assertCustomerAreaIsClosed(): void
+    {
+        $this->browse('GET', '/client/profile')->assertRedirect(route('login'));
+        $this->assertNull(auth('web')->id());
+        $this->assertFalse(app('session')->driver()->has('autologin_customer'));
+    }
+
+    public function test_customer_session_opened_by_staff_ends_when_the_staff_account_expires(): void
+    {
+        [$staff] = $this->openCustomerAsStaff();
+        $staff->forceFill(['expires_at' => now()->subMinute()])->save();
+
+        $this->assertCustomerAreaIsClosed();
+    }
+
+    public function test_customer_session_opened_by_staff_ends_when_the_staff_account_is_deleted(): void
+    {
+        [$staff] = $this->openCustomerAsStaff();
+        $staff->delete();
+
+        $this->assertCustomerAreaIsClosed();
+    }
+
+    public function test_customer_session_opened_by_staff_ends_when_the_staff_password_changes(): void
+    {
+        [$staff] = $this->openCustomerAsStaff();
+        $staff->forceFill(['password' => Hash::driver('bcrypt')->make('another-password')])->save();
+
+        $this->assertCustomerAreaIsClosed();
+    }
+
+    public function test_staff_goes_back_from_the_customer_session_to_the_customer_page(): void
+    {
+        [$staff, $customer] = $this->openCustomerAsStaff();
+
+        $this->browse('POST', route('admin.customers.logout'))->assertRedirect(route('admin.customers.show', $customer));
+        $this->assertNull(auth('web')->id());
+        $this->assertSame($staff->id, auth('admin')->id());
+        // A second click has no customer to go back to.
+        $this->browse('POST', route('admin.customers.logout'))->assertRedirect(route('admin.customers.index'));
+    }
 }
