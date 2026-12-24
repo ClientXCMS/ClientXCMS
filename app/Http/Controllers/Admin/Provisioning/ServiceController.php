@@ -220,7 +220,7 @@ class ServiceController extends AbstractCrudController
             return back()->with('success', __('client.services.subscription.billing_day_updated', ['date' => $subscription->getNextPaymentDate()]));
         }
 
-        return redirect()->route($this->routePath.'.show', [$service])->with('success', __('client.services.subscription.success', ['date' => $subscription->getNextPaymentDate()->format('d/m')]));
+        return redirect()->route($this->routePath.'.show', [$service])->with('success', __('client.services.subscription.success', ['date' => $subscription->getNextPaymentDate()]));
     }
 
     public function massAction(Request $request)

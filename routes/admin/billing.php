@@ -45,7 +45,7 @@ Route::patch('invoices/{invoice}/update/{invoiceItem}', [InvoiceController::clas
 Route::post('invoices/{invoice}/cancel/{invoiceItem}', [InvoiceController::class, 'cancelItem'])->name('invoices.cancelitem');
 Route::post('invoices/export', [InvoiceController::class, 'export'])->name('invoices.export');
 Route::post('/invoices/mass-action', [InvoiceController::class, 'massAction'])->name('invoices.mass_action');
-Route::resource('/subscriptions', SubscriptionController::class)->names('subscriptions')->except('edit');
+Route::resource('/subscriptions', SubscriptionController::class)->names('subscriptions')->except(['edit', 'update']);
 
 Route::post('/customers/{customer}/credit-notes', [CreditNoteController::class, 'store'])->name('customers.credit_notes.store');
 Route::get('/credit-notes', [CreditNoteController::class, 'index'])->name('credit_notes.index');

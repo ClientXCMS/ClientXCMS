@@ -100,9 +100,7 @@ class ServiceObserver
         if ($model->status == 'cancelled' && $model->isDirty('status') && $model->cancelled_at == null) {
             $model->cancelled_at = now();
             $model->save();
-            if (Subscription::where('service_id', $model->id)->whereNull('cancelled_at')->exists()) {
-                Subscription::where('service_id', $model->id)->cancel();
-            }
+            $this->cancelSubscriptions($model);
         }
         if ($model->wasChanged('billing') && $model->billing == 'onetime' && $model->expires_at != null) {
             $model->expires_at = null;
@@ -124,8 +122,11 @@ class ServiceObserver
         }
         $model->configoptions()->delete();
         $model->serviceRenewals()->delete();
-        if (Subscription::where('service_id', $model->id)->whereNull('cancelled_at')->exists()) {
-            Subscription::where('service_id', $model->id)->cancel();
-        }
+        $this->cancelSubscriptions($model);
+    }
+
+    private function cancelSubscriptions(Service $service): void
+    {
+        Subscription::where('service_id', $service->id)->whereNull('cancelled_at')->get()->each->cancel();
     }
 }

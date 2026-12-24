@@ -19,11 +19,15 @@
 
 namespace App\Http\Controllers\Admin\Billing;
 
-use App\Abstracts\PaymentMethodSourceDTO;
+use App\Events\Resources\ResourceCreatedEvent;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class SubscriptionController extends AbstractCrudController
 {
@@ -55,8 +59,9 @@ class SubscriptionController extends AbstractCrudController
             $customerId = (int) request('customer_id');
             $customer = Customer::find($customerId);
             if ($customer) {
-                $data['services'] = Service::where('customer_id', $customerId)->where('status', 'active')->get()->pluck('name', 'id')->toArray();
-                $data['paymentMethods'] = $this->paymentmethods($customer);
+                $data['services'] = Service::with('subscription')->where('customer_id', $customerId)->get()
+                    ->filter(fn (Service $service) => $this->canStartSubscription($service))->pluck('name', 'id')->toArray();
+                $data['paymentMethods'] = $customer->getPaymentMethodsArray();
             } else {
                 $data['step'] = 1;
             }
@@ -65,24 +70,62 @@ class SubscriptionController extends AbstractCrudController
         return $data;
     }
 
-    private function paymentmethods(Customer $customer)
+    public function create(Request $request)
     {
-        $paymentmethods = $customer->paymentMethods();
-        if ($paymentmethods->isNotEmpty()) {
-            $paymentmethods = collect(['default' => __('client.payment-methods.default')])->merge($paymentmethods->mapWithKeys(function (PaymentMethodSourceDTO $sourceDTO) {
-                return [$sourceDTO->id => $sourceDTO->title()];
-            }));
-        }
+        $this->checkSubscriptionPermissions();
 
-        return $paymentmethods;
+        return parent::create($request);
+    }
+
+    public function store(Request $request)
+    {
+        $this->checkSubscriptionPermissions();
+        $serviceId = $request->validate(['service_id' => ['required', 'integer']])['service_id'];
+        $service = Service::with('subscription')->find($serviceId);
+        if ($service === null || ! $this->canStartSubscription($service)) {
+            throw ValidationException::withMessages(['service_id' => __('client.services.subscription.cannot')]);
+        }
+        $paymentMethods = $service->customer?->getPaymentMethodsArray(true)->keys()->all() ?? [];
+        $validated = $request->validate(['paymentmethod' => ['required', 'string', Rule::in($paymentMethods)]]);
+        $subscription = Subscription::createOrUpdateForService($service, $validated['paymentmethod']);
+        event(new ResourceCreatedEvent($subscription));
+
+        return redirect()->route($this->routePath.'.index')->with('success', __($this->flashs['created']));
+    }
+
+    public function show(Subscription $subscription)
+    {
+        $this->checkPermission('show');
+        abort_if($subscription->service === null, 404);
+
+        return redirect()->to(route('admin.services.show', ['service' => $subscription->service]).'#renewals');
     }
 
     public function destroy(Subscription $subscription)
     {
         $this->checkPermission('delete');
-        $subscription->logs()->delete();
+        // The renewal reads deleted subscriptions too, and the revenue statistics read the payment logs.
+        if ($subscription->isActive()) {
+            $subscription->cancel();
+        }
         $subscription->delete();
 
         return $this->deleteRedirect($subscription);
+    }
+
+    // Same permissions as enabling the automatic renewal from the service page.
+    private function checkSubscriptionPermissions(): void
+    {
+        $this->checkPermission('create');
+        staff_aborts_permission(Permission::MANAGE_SERVICES);
+        staff_aborts_permission(Permission::SHOW_PAYMENT_METHODS);
+    }
+
+    private function canStartSubscription(Service $service): bool
+    {
+        return $service->status === Service::STATUS_ACTIVE
+            && $service->cancelled_at === null
+            && $service->canSubscribe()
+            && ! ($service->subscription?->isActive() && $service->subscription->cancelled_at === null);
     }
 }
