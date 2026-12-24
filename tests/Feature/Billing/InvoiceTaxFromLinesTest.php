@@ -11,6 +11,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\SettingsService;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class InvoiceTaxFromLinesTest extends TestCase
@@ -151,6 +152,22 @@ class InvoiceTaxFromLinesTest extends TestCase
         $this->assertSame('standard', $line->fresh()->tax_category);
     }
 
+    #[TestWith(['percent', 30.0, 15.0])]
+    #[TestWith(['fixed', 10.0, 30.0])]
+    public function test_the_coupon_of_a_line_edited_by_staff_counts_its_quantity_as_the_basket_does(string $type, float $price, float $setup): void
+    {
+        $invoice = $this->draft();
+        $line = $this->line($invoice, 100, 119);
+        $coupon = $this->createCouponModel($type, ['monthly' => 10, 'setup_monthly' => 50]);
+
+        $this->edit($invoice, $line, 100, 119, ['quantity' => 3, 'unit_setup_ht' => 10, 'unit_setup_ttc' => 11.9, 'coupon_id' => $coupon->id]);
+
+        $discount = $line->fresh()->getDiscount();
+        $this->assertSame([$price, $setup], [(float) $discount->sub_price, (float) $discount->sub_setup]);
+        $subtotal = 330 - $price - $setup;
+        $this->assertAmounts($subtotal, $subtotal * 0.19, $subtotal * 1.19, $invoice);
+    }
+
     public function test_a_paid_invoice_never_changes_its_amounts(): void
     {
         $invoice = $this->draft();
@@ -187,9 +204,9 @@ class InvoiceTaxFromLinesTest extends TestCase
         ]);
     }
 
-    private function edit(Invoice $invoice, InvoiceItem $line, float $ht, float $ttc): void
+    private function edit(Invoice $invoice, InvoiceItem $line, float $ht, float $ttc, array $fields = []): void
     {
-        $this->performAdminAction('PATCH', route('admin.invoices.updateitem', [$invoice, $line]), [
+        $this->performAdminAction('PATCH', route('admin.invoices.updateitem', [$invoice, $line]), $fields + [
             'name' => 'Line', 'quantity' => 1, 'unit_price_ht' => $ht, 'unit_price_ttc' => $ttc, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0,
         ])->assertRedirect()->assertSessionHas('success');
     }
