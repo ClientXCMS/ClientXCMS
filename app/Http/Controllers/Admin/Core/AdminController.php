@@ -100,9 +100,8 @@ class AdminController extends AbstractCrudController
         $this->checkPermission('create');
         $validated = $request->validated();
         if ($request->password == null) {
-            $validated['password'] = \Str::uuid();
+            $validated['password'] = \Str::uuid()->toString();
         }
-        $validated['password'] = \Hash::make($validated['password']);
 
         if ($role = Role::find($request->role_id)) {
             if (! $this->canAssignRole($role)) {

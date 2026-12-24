@@ -35,6 +35,7 @@ use App\Models\Traits\CanUse2FA;
 use App\Models\Traits\ChangesPassword;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HasPaymentMethods;
+use App\Models\Traits\HasSecurityQuestion;
 use App\Models\Traits\Loggable;
 use App\Observers\CustomerObserver;
 use Illuminate\Auth\MustVerifyEmail;
@@ -164,7 +165,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public const TAX_STATUS_VAT_LIABLE = 'vat_liable';
 
-    use CanBlocked, CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, HasPaymentMethods, Loggable, MustVerifyEmail, Notifiable, PasskeyAuthenticatable, softDeletes;
+    use CanBlocked, CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, HasPaymentMethods, HasSecurityQuestion, Loggable, MustVerifyEmail, Notifiable, PasskeyAuthenticatable, softDeletes;
 
     /**
      * The attributes that are mass assignable.
@@ -800,55 +801,5 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         }
 
         return true;
-    }
-
-    /**
-     * Get the security question associated with the customer.
-     */
-    public function securityQuestion()
-    {
-        return $this->belongsTo(\App\Models\Admin\SecurityQuestion::class, 'security_question_id');
-    }
-
-    /**
-     * Check if the customer has a security question set.
-     */
-    public function hasSecurityQuestion(): bool
-    {
-        return $this->security_question_id !== null && $this->security_answer !== null;
-    }
-
-    /**
-     * Verify the security answer (case insensitive).
-     */
-    public function verifySecurityAnswer(string $answer): bool
-    {
-        if (! $this->hasSecurityQuestion()) {
-            return true;
-        }
-
-        return strtolower(trim($answer)) === strtolower(trim($this->security_answer));
-    }
-
-    /**
-     * Set the security question and answer.
-     */
-    public function setSecurityQuestion(int $questionId, string $answer): void
-    {
-        $this->update([
-            'security_question_id' => $questionId,
-            'security_answer' => strtolower(trim($answer)),
-        ]);
-    }
-
-    /**
-     * Reset the security question.
-     */
-    public function resetSecurityQuestion(): void
-    {
-        $this->update([
-            'security_question_id' => null,
-            'security_answer' => null,
-        ]);
     }
 }
