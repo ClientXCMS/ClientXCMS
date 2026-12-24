@@ -373,7 +373,11 @@ class ServiceController extends AbstractApiController
     public function destroy(string $id)
     {
         $item = Service::findOrFail($id);
-        $item->delete();
+        $result = ServiceService::terminateAndDelete($item);
+        $item = $item->withoutRelations();
+        if (! $result->success) {
+            return response()->json(['message' => __('provisioning.admin.services.delete_failed', ['error' => $result->message]), 'data' => $item], 409);
+        }
 
         return response()->json($item);
     }

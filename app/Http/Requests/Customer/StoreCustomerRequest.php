@@ -100,7 +100,7 @@ class StoreCustomerRequest extends FormRequest
         if (! $this->filled('password')) {
             Password::broker('users')->sendResetLink(['email' => $customer->email]);
         }
-        if ($this->filled('verified')) {
+        if ($this->boolean('verified')) {
             $customer->markEmailAsVerified();
         }
 

@@ -270,9 +270,7 @@ class ServerController extends AbstractApiController
      */
     public function destroy(Server $server)
     {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        $server->delete();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        DB::transaction(fn () => $server->delete());
 
         return response()->json(['message' => 'Server deleted successfully'], 200);
     }

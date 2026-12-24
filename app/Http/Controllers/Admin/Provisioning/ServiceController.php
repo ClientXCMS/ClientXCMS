@@ -556,8 +556,7 @@ class ServiceController extends AbstractCrudController
             }
         }
 
-        $result = $service->expire();
-        $service->delete();
+        $result = ServiceService::terminateAndDelete($service);
         if (! $result->success) {
             \Session::flash('error', __('provisioning.admin.services.delete_failed', ['error' => $result->message]));
         }

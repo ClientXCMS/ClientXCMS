@@ -91,6 +91,21 @@ class ProfileControllerTest extends TestCase
         $this->assertEquals('123 New Street', $customer->address);
     }
 
+    public function test_a_country_that_does_not_exist_is_refused(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $customer->update(['country' => 'FR']);
+
+        foreach (['ZZ', '12'] as $country) {
+            $this->withHeaders($this->authHeaders($token))->putJson('/api/client/profile', ['country' => $country])
+                ->assertUnprocessable()->assertJsonValidationErrors('country');
+        }
+        $this->assertSame('FR', $customer->fresh()->country);
+
+        $this->withHeaders($this->authHeaders($token))->putJson('/api/client/profile', ['country' => 'BE'])->assertOk();
+        $this->assertSame('BE', $customer->fresh()->country);
+    }
+
     public function test_customer_can_change_password(): void
     {
         [$customer, $token] = $this->authenticatedCustomer();

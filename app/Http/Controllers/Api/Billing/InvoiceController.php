@@ -28,6 +28,7 @@ use App\Http\Resources\Billing\InvoiceCollection;
 use App\Models\Billing\Invoice;
 use App\Services\Billing\InvoiceService;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class InvoiceController extends AbstractApiController
 {
@@ -295,7 +296,9 @@ class InvoiceController extends AbstractApiController
      */
     public function excel(ExportInvoiceRequest $request, Invoice $invoice)
     {
-        return $request->export();
+        $export = $request->export();
+
+        return $export instanceof BinaryFileResponse ? $export : response()->json(['message' => __('global.no_results')], 404);
     }
 
     /**

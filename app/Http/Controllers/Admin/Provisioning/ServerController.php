@@ -202,9 +202,7 @@ class ServerController extends AbstractCrudController
     public function destroy(Server $server)
     {
         $this->checkPermission('delete', $server);
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        $server->delete();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        DB::transaction(fn () => $server->delete());
 
         return $this->deleteRedirect($server);
     }

@@ -66,7 +66,7 @@ Route::middleware(['ability:products:update,*'])->put('/products/{product}/confi
 
 Route::middleware(['ability:groups:index,*'])->get('/groups', [GroupController::class, 'index'])->name('groups.index');
 Route::middleware(['ability:groups:store,*'])->post('/groups', [GroupController::class, 'store'])->name('groups.store');
-Route::middleware(['ability:groups:show,*'])->get('/groups/{product}', [GroupController::class, 'show'])->name('groups.show');
+Route::middleware(['ability:groups:show,*'])->get('/groups/{group}', [GroupController::class, 'show'])->name('groups.show');
 Route::middleware(['ability:groups:update,*'])->post('/groups/{group}', [GroupController::class, 'update'])->name('groups.update');
 Route::middleware(['ability:groups:delete,*'])->delete('/groups/{group}', [GroupController::class, 'destroy'])->name('groups.delete');
 

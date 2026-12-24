@@ -132,8 +132,12 @@ class CancellationReasonController extends AbstractApiController
      */
     public function analytics(Request $request): JsonResponse
     {
-        $startDate = $request->get('start_date', now()->subMonths(6)->format('Y-m-d'));
-        $endDate = $request->get('end_date', now()->format('Y-m-d'));
+        $dates = $request->validate([
+            'start_date' => 'nullable|date_format:Y-m-d',
+            'end_date' => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
+        ]);
+        $startDate = $dates['start_date'] ?? now()->subMonths(6)->format('Y-m-d');
+        $endDate = $dates['end_date'] ?? now()->format('Y-m-d');
 
         // Get cancellation statistics
         $stats = Service::selectRaw('cancelled_reason, COUNT(*) as count')

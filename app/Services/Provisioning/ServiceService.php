@@ -75,6 +75,14 @@ class ServiceService
      *
      * @throws \WrongPaymentException
      */
+    public static function terminateAndDelete(Service $service): ServiceStateChangeDTO
+    {
+        $result = $service->expire();
+        $service->delete();
+
+        return $result;
+    }
+
     public static function createRenewalInvoice(Service $service, string $billing, string $mode = InvoiceService::CREATE_INVOICE, ?int $invoice_id = null): Invoice
     {
         if ($service->billing == 'onetime') {

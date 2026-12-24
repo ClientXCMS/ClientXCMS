@@ -25,6 +25,9 @@ class RecordingServerType extends NoneServerType
 
     public ?string $expireRefusal = null;
 
+    /** @var list<int> */
+    public array $expired = [];
+
     // Like the HTTP drivers, query the target so the test sees what an answer from it leads to.
     public bool $fetchesTarget = false;
 
@@ -49,6 +52,8 @@ class RecordingServerType extends NoneServerType
         if ($this->expireRefusal !== null) {
             return new ServiceStateChangeDTO($service, false, $this->expireRefusal);
         }
+
+        $this->expired[] = $service->id;
 
         return parent::expireAccount($service);
     }
