@@ -55,6 +55,9 @@ class ServiceObserver
 
     public function updated(Service $model)
     {
+        if ($model->wasChanged(['status', 'is_cancelled'])) {
+            $model->syncStockUnit();
+        }
         if ($model->wasChanged('expires_at') && $model->expires_at != null) {
             $model->last_expires_at = $model->getOriginal('expires_at');
             $server = $model->productType()->server();
@@ -110,6 +113,7 @@ class ServiceObserver
 
     public function deleting(Service $model)
     {
+        $model->releaseStockUnit();
         $invoice = $model->invoice;
         if ($invoice != null) {
             $active = setting('remove_pending_invoice_type', 'cancel');

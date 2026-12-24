@@ -5,7 +5,9 @@ namespace Tests\Fixtures;
 use App\Contracts\Provisioning\ImportServiceInterface;
 use App\Core\NoneServerType;
 use App\DTO\Provisioning\ConnectionResponse;
+use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Models\Provisioning\Server;
+use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Facades\Http;
@@ -18,6 +20,8 @@ class RecordingServerType extends NoneServerType
     public array $received = [];
 
     public ?\Throwable $lookupFailure = null;
+
+    public ?\Throwable $expireFailure = null;
 
     // Like the HTTP drivers, query the target so the test sees what an answer from it leads to.
     public bool $fetchesTarget = false;
@@ -33,6 +37,15 @@ class RecordingServerType extends NoneServerType
         }
 
         return parent::findServer($product);
+    }
+
+    public function expireAccount(Service $service): ServiceStateChangeDTO
+    {
+        if ($this->expireFailure !== null) {
+            throw $this->expireFailure;
+        }
+
+        return parent::expireAccount($service);
     }
 
     public function importService(): ?ImportServiceInterface

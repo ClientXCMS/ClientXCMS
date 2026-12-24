@@ -223,23 +223,14 @@ class Product extends Model
         });
     }
 
+    /** @return bool whether a unit was added: only offers with automatic stock, never an unlimited one */
     public static function addStock(?int $id = null)
     {
-        if ($id == null) {
-            return;
-        }
-        $product = self::find($id);
-        if ($product == null) {
-            return;
+        if ($id == null || self::find($id)?->getMetadata('auto_stock') == null) {
+            return false;
         }
 
-        if ($product->getMetadata('auto_stock') != null) {
-            $product->stock += 1;
-            $product->save();
-        }
-        if ($product->stock == self::UNLIMITED_STOCK) {
-            return;
-        }
+        return self::whereKey($id)->where('stock', '>=', 0)->increment('stock') === 1;
     }
 
     public function isOutOfStock(): bool
@@ -251,19 +242,14 @@ class Product extends Model
         return $this->stock == 0;
     }
 
+    /** @return bool whether a unit was taken: zero stays zero, one less would mean unlimited */
     public static function removeStock(?int $id = null)
     {
         if ($id == null) {
-            return;
+            return false;
         }
-        $product = self::find($id);
-        if ($product == null) {
-            return;
-        }
-        if ($product->getMetadata('auto_stock') != null || $product->stock > 0) {
-            $product->stock -= 1;
-            $product->save();
-        }
+
+        return self::whereKey($id)->where('stock', '>', 0)->decrement('stock') === 1;
     }
 
     public function group()

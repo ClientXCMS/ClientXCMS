@@ -36,6 +36,7 @@ class CustomerObserver
 
     public function deleting(Customer $customer)
     {
+        $customer->services()->lazyById()->each->releaseStockUnit();
         $customer->services()->delete();
         $customer->invoices()->delete();
         $customer->emails()->delete();

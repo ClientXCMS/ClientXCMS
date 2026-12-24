@@ -81,6 +81,7 @@ use Illuminate\Support\Str;
  * @property string $currency
  * @property string $suspend_reason
  * @property bool $is_cancelled
+ * @property bool|null $holds_stock
  * @property string $description
  * @property Carbon $created_at
  * @property Carbon $updated_at
@@ -139,7 +140,7 @@ use Illuminate\Support\Str;
  */
 class Service extends Model implements HasNotifiableVariablesInterface, ProvidesMailData
 {
-    use HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
+    use HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\HoldsStockTrait, Traits\ServerTypeTrait;
     use PricingInteractTrait {
         pricingAvailable as private traitPricingAvailable;
         getPriceByCurrency as private traitGetPriceByCurrency;
@@ -169,6 +170,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     const STATUS_EXPIRED = 'expired';
 
     const STATUS_HIDDEN = 'hidden';
+
+    const ENDED_STATUSES = [self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_HIDDEN];
 
     const FILTERS = [
         'all' => 'all',
@@ -359,7 +362,10 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         'trial_ends_at' => 'datetime',
         'data' => 'array',
         'cancellation_reason_id' => 'integer',
+        'holds_stock' => 'boolean',
     ];
+
+    protected $hidden = ['holds_stock'];
 
     protected $attributes = [
         'status' => self::STATUS_PENDING,

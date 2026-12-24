@@ -33,7 +33,6 @@ use App\Exceptions\ProductConfigNotFoundException;
 use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\InvoiceItem;
-use App\Models\Store\Product;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 
@@ -97,9 +96,7 @@ trait ServerTypeTrait
         }
         event(new ServiceDelivered($this, $result));
         ActionLog::log(ActionLog::SERVICE_DELIVERED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => $result->message ?? 'Service delivered']);
-        if ($this->product_id != null) {
-            Product::removeStock($this->product_id);
-        }
+        $this->takeStockUnit();
     }
 
     public function renewConfigOption(InvoiceItem $invoiceItem)
@@ -169,9 +166,6 @@ trait ServerTypeTrait
                     $this->save();
                     ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
                     event(new ServiceExpired($this));
-                    if ($this->product_id != null) {
-                        Product::addStock($this->product_id);
-                    }
                 }
             } else {
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' expired');
@@ -404,12 +398,7 @@ trait ServerTypeTrait
         try {
             $server = $this->productType()->server();
             if ($server != null) {
-                $result = $server->expireAccount($this);
-                if ($result->success) {
-                    if ($this->product_id != null) {
-                        Product::addStock($this->product_id);
-                    }
-                }
+                $server->expireAccount($this);
             }
         } catch (ExternalApiException|\Exception $e) {
         }

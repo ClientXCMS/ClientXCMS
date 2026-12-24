@@ -125,6 +125,7 @@ class Server extends Model implements HasNotifiableVariablesInterface, ProvidesM
     {
         parent::boot();
         static::deleting(function ($server) {
+            $server->services()->lazyById()->each->releaseStockUnit();
             $server->services()->delete();
         });
     }
