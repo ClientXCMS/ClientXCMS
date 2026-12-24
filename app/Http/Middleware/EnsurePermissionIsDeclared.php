@@ -38,15 +38,16 @@ class EnsurePermissionIsDeclared
     public function __construct(private Router $router) {}
 
     /**
-     * An extension route of the administration declares its permission with the "permission" middleware.
-     * Until the declaration is required, a route without one is reported once a day when a role that is not administrator calls it.
+     * An extension route of the administration declares its permission, from its provider or with the "permission" middleware.
+     * A route without a declaration is refused to a role that is not administrator, and reported once a day.
      */
     public function handle(Request $request, Closure $next): Response
     {
         $route = $request->route();
-        $role = $request->user('admin')?->role;
-        if ($route->getAction(self::CORE) !== true && $role?->isAdmin() !== true && ! RequirePermission::declaredIn($this->router->gatherRouteMiddleware($route))) {
+        $staff = $request->user('admin');
+        if ($staff !== null && $route->getAction(self::CORE) !== true && $staff->role?->isAdmin() !== true && ! RequirePermission::declaredIn($this->router->gatherRouteMiddleware($route))) {
             $this->report($request, $route);
+            abort(403);
         }
 
         return $next($request);

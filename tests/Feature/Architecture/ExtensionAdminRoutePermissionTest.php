@@ -4,11 +4,13 @@ namespace Tests\Feature\Architecture;
 
 use App\Extensions\BaseAddonServiceProvider;
 use App\Extensions\BaseModuleServiceProvider;
+use App\Http\Middleware\isAdminMiddleware;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Route as Router;
 use Tests\Fixtures\PermissionDeclaringController;
@@ -96,32 +98,64 @@ class ExtensionAdminRoutePermissionTest extends TestCase
         $this->assertSame([], $this->reported);
     }
 
-    public function test_an_extension_route_without_a_declaration_is_reported_once_a_day_and_still_answers(): void
+    public function test_an_extension_route_without_a_declaration_is_refused_before_its_action_and_reported_once_a_day(): void
     {
         $this->registerExtensionRoutes();
         $staff = $this->createAdminWithPermissions([]);
 
-        $this->be($staff, 'admin')->get(admin_prefix('architecture/extension/undeclared'))->assertNoContent();
-        $this->be($staff, 'admin')->get(admin_prefix('architecture/extension/undeclared'))->assertNoContent();
-        $this->be($staff, 'admin')->post(admin_prefix('architecture/extension/undeclared'))->assertNoContent();
+        $this->be($staff, 'admin')->get(admin_prefix('architecture/extension/undeclared'))->assertForbidden();
+        $this->be($staff, 'admin')->get(admin_prefix('architecture/extension/undeclared'))->assertForbidden();
+        $this->be($staff, 'admin')->post(admin_prefix('architecture/extension/undeclared'))->assertForbidden();
 
+        $this->assertFalse(Cache::has('architecture.extension.undeclared'));
         $this->assertSame([
             ['level' => 'warning', 'method' => 'GET', 'route' => admin_prefix('architecture/extension/undeclared'), 'action' => 'Closure'],
             ['level' => 'warning', 'method' => 'POST', 'route' => admin_prefix('architecture/extension/undeclared'), 'action' => 'Closure'],
         ], $this->reported);
 
         $this->travel(25)->hours();
-        $this->be($staff, 'admin')->get(admin_prefix('architecture/extension/undeclared'))->assertNoContent();
+        $this->be($staff, 'admin')->get(admin_prefix('architecture/extension/undeclared'))->assertForbidden();
         $this->assertCount(3, $this->reported);
     }
 
-    public function test_an_extension_route_that_checks_its_permission_itself_still_refuses_and_is_reported(): void
+    public function test_an_extension_route_that_only_checks_its_permission_itself_is_refused_and_reported(): void
     {
         $this->registerExtensionRoutes();
-        $staff = $this->staffWithoutPermission();
 
-        $this->assertNull($this->defectOf($staff, 'DELETE architecture/extension/checked'));
-        $this->assertSame(['architecture/extension/checked'], array_map(fn (array $entry) => ltrim(substr($entry['route'], strlen(admin_prefix())), '/'), $this->reported));
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF]), 'admin')->delete(admin_prefix('architecture/extension/checked'))->assertForbidden();
+        $this->assertSame([admin_prefix('architecture/extension/checked')], array_column($this->reported, 'route'));
+    }
+
+    public function test_a_route_that_left_the_staff_sign_in_out_is_not_refused(): void
+    {
+        Router::middleware(['web', 'admin'])->get(admin_prefix('architecture/extension/public'), fn () => response()->noContent())->withoutMiddleware(isAdminMiddleware::class);
+
+        $this->get(admin_prefix('architecture/extension/public'))->assertNoContent();
+        $this->assertSame([], $this->reported);
+    }
+
+    public function test_every_admin_route_registered_outside_the_core_refuses_a_role_without_permission(): void
+    {
+        $this->registerExtensionRoutes();
+        $this->app->register(new class($this->app) extends BaseAddonServiceProvider
+        {
+            public function boot(): void
+            {
+                Router::middleware(['web', 'admin'])->match(['PUT', 'PATCH'], admin_prefix('architecture/provider/silent'), fn () => response()->noContent());
+            }
+        });
+        $staff = $this->staffWithoutPermission();
+        $open = ['GET /api/documentation', 'GET /docs/api-docs.json', 'GET architecture/extension/open'];
+        $routes = array_diff_key($this->extensionAdminRoutes(self::VERBS), array_flip($open));
+        $this->assertCount(11, $routes);
+
+        $faulty = [];
+        foreach ($routes as $key => $route) {
+            $defect = $this->refusalDefect($staff, $key, $route);
+            $faulty[] = $defect === $key.' answered 403 without checking a permission' ? null : $defect;
+        }
+
+        $this->assertSame([], array_values(array_filter($faulty)));
     }
 
     public function test_an_administrator_role_is_not_reported(): void
@@ -200,7 +234,7 @@ class ExtensionAdminRoutePermissionTest extends TestCase
         $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF]), 'admin')->get(admin_prefix('architecture/provider/page'))->assertNoContent();
         $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF_PROFILE]), 'admin')->get(admin_prefix('architecture/provider/own'))->assertNoContent();
         $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF_PROFILE]), 'admin')->get(admin_prefix('architecture/provider/page'))->assertForbidden();
-        $this->be($this->createAdminWithPermissions([]), 'admin')->get(admin_prefix('architecture/extension/undeclared'))->assertNoContent();
+        $this->assertFalse($this->declaresPermission($this->extensionAdminRoutes(self::VERBS)['GET architecture/extension/undeclared']));
         $this->be($this->createAdminWithPermissions([]), 'admin')->get(admin_prefix('profile'))->assertOk();
         auth('admin')->logout();
         $this->get('/architecture/provider/public')->assertNoContent();
@@ -228,7 +262,7 @@ class ExtensionAdminRoutePermissionTest extends TestCase
         $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF_PROFILE]), 'admin')->get(admin_prefix('architecture/provider/several'))->assertNoContent();
     }
 
-    public function test_an_extension_that_declares_nothing_keeps_its_routes_as_they_are(): void
+    public function test_the_routes_of_an_extension_that_declares_nothing_are_refused(): void
     {
         $this->app->register(new class($this->app) extends BaseAddonServiceProvider
         {
@@ -238,7 +272,7 @@ class ExtensionAdminRoutePermissionTest extends TestCase
             }
         });
 
-        $this->be($this->createAdminWithPermissions([]), 'admin')->get(admin_prefix('architecture/provider/silent'))->assertNoContent();
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF]), 'admin')->get(admin_prefix('architecture/provider/silent'))->assertForbidden();
         $this->assertSame([admin_prefix('architecture/provider/silent')], array_column($this->reported, 'route'));
     }
 
@@ -255,7 +289,7 @@ class ExtensionAdminRoutePermissionTest extends TestCase
             Router::get('/open', fn () => response()->noContent())->middleware('permission:'.Permission::ALLOWED);
             Router::get('/controller', [PermissionDeclaringController::class, 'index']);
             Router::get('/undeclared', fn () => response()->noContent());
-            Router::post('/undeclared', fn () => response()->noContent());
+            Router::post('/undeclared', fn () => tap(response()->noContent(), fn () => Cache::put('architecture.extension.undeclared', true)));
             Router::delete('/checked', fn () => staff_aborts_permission(Permission::MANAGE_STAFF));
         });
     }

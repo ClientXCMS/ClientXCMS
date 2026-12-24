@@ -69,7 +69,7 @@ class AdminRoutePermissionTest extends TestCase
 
     public function test_a_route_that_checks_no_permission_is_reported(): void
     {
-        Router::middleware(['web', 'admin'])->prefix(admin_prefix())->group(function () {
+        Router::group(['middleware' => ['web', 'admin'], 'prefix' => admin_prefix(), 'core' => true], function () {
             Router::post('/architecture/open', fn () => response()->noContent());
             Router::put('/architecture/refused-for-another-reason', fn () => abort(403));
             Router::delete('/architecture/guarded/{staff}', function (Admin $staff, Request $request) {
@@ -86,7 +86,7 @@ class AdminRoutePermissionTest extends TestCase
 
     public function test_each_verb_of_a_route_is_called(): void
     {
-        Router::middleware(['web', 'admin'])->prefix(admin_prefix())->group(function () {
+        Router::group(['middleware' => ['web', 'admin'], 'prefix' => admin_prefix(), 'core' => true], function () {
             Router::match(['PUT', 'PATCH'], '/architecture/two-verbs', fn () => response()->noContent());
             Router::put('/architecture/two-verbs', fn () => staff_aborts_permission(Permission::MANAGE_STAFF));
         });
@@ -98,7 +98,7 @@ class AdminRoutePermissionTest extends TestCase
 
     public function test_a_route_the_request_does_not_reach_is_reported(): void
     {
-        Router::middleware(['web', 'admin'])->prefix(admin_prefix())->group(function () {
+        Router::group(['middleware' => ['web', 'admin'], 'prefix' => admin_prefix(), 'core' => true], function () {
             Router::post('/architecture/{slug}', fn () => response()->noContent())->where('slug', '[b-z]+');
             Router::post('/architecture/{id}', fn () => staff_aborts_permission(Permission::MANAGE_STAFF));
         });
@@ -112,7 +112,7 @@ class AdminRoutePermissionTest extends TestCase
 
     public function test_a_route_behind_the_admin_middleware_outside_the_prefix_is_checked(): void
     {
-        Router::middleware(['web', 'admin'])->post('/architecture/elsewhere', fn () => response()->noContent());
+        Router::group(['middleware' => ['web', 'admin'], 'core' => true], fn () => Router::post('/architecture/elsewhere', fn () => response()->noContent()));
         $staff = $this->staffWithoutPermission();
 
         $this->assertSame('POST /architecture/elsewhere answered 204 instead of 403', $this->defectOf($staff, 'POST /architecture/elsewhere'));
@@ -120,7 +120,7 @@ class AdminRoutePermissionTest extends TestCase
 
     public function test_a_constrained_parameter_gets_a_value_its_route_accepts(): void
     {
-        Router::middleware(['web', 'admin'])->prefix(admin_prefix())->group(function () {
+        Router::group(['middleware' => ['web', 'admin'], 'prefix' => admin_prefix(), 'core' => true], function () {
             Router::post('/architecture/{word}/{id}/{kind}', fn () => staff_aborts_permission(Permission::MANAGE_STAFF))
                 ->whereAlpha('word')->whereUuid('id')->whereIn('kind', ['first', 'second']);
         });

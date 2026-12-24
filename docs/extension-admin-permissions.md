@@ -48,13 +48,13 @@ The `permission` middleware exists from version 2.18 of the core: on an earlier 
 
 ## Routes without a declaration
 
-An administration route registered by an extension without any declaration still answers for now. When a role that is not administrator calls it, the application log receives one warning a day for that route and HTTP method:
+An administration route registered by an extension without any declaration answers 403 to every role that is not administrator, before its controller runs, even when the controller checks a permission itself. The application log receives one warning a day for that route and HTTP method:
 
 ```
 extensions.admin_route.permission_not_declared {"method":"GET","route":"admin/example","action":"App\\Addons\\Example\\ExampleController@index"}
 ```
 
-A later version will refuse these routes to every role that is not administrator. Add the declaration now, even when your controllers already check their permissions.
+A route that leaves the staff sign-in out (`withoutMiddleware`) is not concerned.
 
 ## Testing it
 
