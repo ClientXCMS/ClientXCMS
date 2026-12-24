@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Permission;
+use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\Billing\FakesSavedCardGateway;
 use Tests\TestCase;
@@ -79,5 +80,23 @@ class StaffPaymentMethodPermissionTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->performAdminAction('GET', $page, [], [Permission::SHOW_CUSTOMERS, Permission::MANAGE_CUSTOMERS, Permission::SHOW_PAYMENT_METHODS])
             ->assertOk()->assertSee('/payment-methods/default/', false);
+    }
+
+    public function test_paying_an_invoice_with_a_saved_method_needs_the_permission_to_see_them(): void
+    {
+        $invoice = Invoice::factory()->create(['customer_id' => $this->customer->id, 'status' => Invoice::STATUS_PENDING, 'paymethod' => 'savedcard', 'currency' => 'EUR', 'subtotal' => 40, 'tax' => 0, 'total' => 40]);
+        $page = route('admin.invoices.show', $invoice);
+        $pay = route('admin.invoices.pay', $invoice);
+        $source = ['source' => 'card_'.$this->customer->id];
+
+        $this->performAdminAction('GET', $page, [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk()->assertDontSee('4242');
+        $this->performAdminAction('POST', $pay, $source, [Permission::MANAGE_INVOICES])->assertForbidden();
+        $this->assertSame([], $this->charged);
+
+        $this->app['auth']->forgetGuards();
+        $permissions = [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES, Permission::SHOW_PAYMENT_METHODS];
+        $this->performAdminAction('GET', $page, [], $permissions)->assertOk()->assertSee('4242');
+        $this->performAdminAction('POST', $pay, $source, $permissions)->assertSessionHas('success');
+        $this->assertSame([$this->customer->id], $this->charged);
     }
 }

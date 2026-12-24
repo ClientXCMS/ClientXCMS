@@ -439,6 +439,7 @@ class InvoiceController extends AbstractCrudController
     public function payInvoice(Invoice $invoice, Request $request)
     {
         $this->checkPermission('update');
+        staff_aborts_permission(Permission::SHOW_PAYMENT_METHODS);
         $validatedData = $request->validate([
             'source' => 'required|string|max:255',
         ]);
