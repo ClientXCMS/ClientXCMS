@@ -237,7 +237,7 @@ class ServiceController extends AbstractCrudController
         // Changes the service (and can skip the invoice): manage permission, not read-only.
         $this->checkPermission('update', $service);
         $validated = $request->validated();
-        abort_if(! $service->canUpgrade(), 404);
+        abort_if($service->product === null, 404);
         $product = Product::find($validated['product_id']);
         if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('client.alerts.service_upgrade_not_allowed'));

@@ -21,7 +21,9 @@ namespace App\Http\Requests\Store\Basket;
 
 use App\Contracts\Store\ProductTypeInterface;
 use App\Core\Domain\Nameserver;
+use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Store\DomainTld;
+use App\Models\Store\Pricing;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\CurrencyService;
 use Illuminate\Contracts\Validation\Validator;
@@ -95,6 +97,14 @@ class BasketConfigRequest extends FormRequest
         $configOptions = $this->product->configoptions()->orderBy('sort_order')->get();
         foreach ($configOptions as $configOption) {
             $rules['options.'.$configOption->key] = $configOption->validate();
+            $rules['options.'.$configOption->key][] = function ($attribute, $value, $fail) use ($configOption) {
+                $billing = $this->input('billing');
+                $currency = $this->input('currency');
+                if (is_scalar($value) && (string) $value !== '0' && is_string($billing) && in_array($billing, Pricing::getRecurringTypes(), true) && is_string($currency)
+                    && (new ConfigOptionDTO($configOption, (string) $value))->borrowsPriceFor($currency, $billing)) {
+                    $fail(__('store.basket.option_not_priced', ['option' => $configOption->name]));
+                }
+            };
         }
 
         return $rules;

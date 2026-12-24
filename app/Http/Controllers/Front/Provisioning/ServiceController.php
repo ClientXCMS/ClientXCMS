@@ -100,7 +100,7 @@ class ServiceController extends Controller
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
-        $products = $service->product->getUpgradeProducts();
+        $products = $service->upgradeProducts();
 
         return view('front.provisioning.services.upgrade', compact('service', 'customer', 'gateways', 'products'));
     }
@@ -125,7 +125,7 @@ class ServiceController extends Controller
         abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         abort_if(! $product->isValid(), 404);
-        if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
+        if (! $service->upgradeProducts()->contains('id', $product->id)) {
             return redirect()->route('front.services.upgrade', ['service' => $service->uuid])->with('error', __('client.alerts.service_upgrade_not_allowed'));
         }
         try {
@@ -284,7 +284,7 @@ class ServiceController extends Controller
         if (! $isRecurring($service->billing) || $service->expires_at == null) {
             abort(403);
         }
-        $recurrings = collect($service->pricingAvailable($service->currency))->map(function ($recurring) {
+        $recurrings = collect($service->billingCyclesAvailable())->map(function ($recurring) {
             return $recurring->recurring;
         })->filter($isRecurring)->join(',');
         $gateways = Gateway::getAvailable();

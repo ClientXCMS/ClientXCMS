@@ -417,6 +417,7 @@ class InvoiceService
         } else {
             $price = $service->getBillingPrice($billing ?? $service->billing)->price_ht;
         }
+        self::warnAboutBorrowedPrices($service, $billing ?? $service->billing);
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $current = $service->expires_at->format('d/m/y');
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at, $billing ?? $service->billing);
@@ -460,6 +461,18 @@ class InvoiceService
         $invoice->unsetRelation('items');
         $invoice->recalculate();
         $invoice->refresh();
+    }
+
+    // Refusing would leave the customer without renewal invoice, then without service: staff have to add the missing price.
+    private static function warnAboutBorrowedPrices(Service $service, string $billing): void
+    {
+        if ($service->type === ProductTypeInterface::DOMAIN) {
+            return;
+        }
+        $options = $service->configoptions->filter(fn (ConfigOptionService $option) => $option->expires_at !== null && $option->borrowsPriceFor($service->currency, $billing));
+        if ($options->isNotEmpty() || $service->borrowsPriceFor($service->currency, $billing)) {
+            logger()->warning('Service renewed at the price of another billing cycle: no price is set for its own', ['service_id' => $service->id, 'billing' => $billing, 'options' => $options->pluck('key')->all()]);
+        }
     }
 
     public static function appendProductOnExistingInvoice(AddProductToInvoiceDTO $dto)

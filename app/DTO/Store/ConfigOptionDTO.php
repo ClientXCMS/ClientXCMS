@@ -214,6 +214,11 @@ class ConfigOptionDTO
         return $this->option->getPriceByCurrency($currency, $recurring)->tax() * $quantity;
     }
 
+    public function borrowsPriceFor(string $currency, string $billing): bool
+    {
+        return $this->option->pricedBy($this->value)->borrowsPriceFor($currency, $billing);
+    }
+
     public function quantity()
     {
         return $this->option->type == 'slider' ? (int) $this->value : 1;

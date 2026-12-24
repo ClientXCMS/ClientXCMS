@@ -21,6 +21,7 @@ namespace App\Models\Store\Basket;
 
 use App\Casts\OptionCast;
 use App\Contracts\Store\ProductTypeInterface;
+use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Coupon;
@@ -126,7 +127,8 @@ class BasketRow extends Model
         }
 
         return is_string($this->currency) && is_string($this->billing)
-            && $this->product->hasPriceFor($this->currency, $this->billing);
+            && $this->product->hasPriceFor($this->currency, $this->billing)
+            && ! collect($this->options)->contains(fn ($option) => $option instanceof ConfigOptionDTO && $option->borrowsPriceFor($this->currency, $this->billing));
     }
 
     public function hasValidDomainPricing(?string $billing = null): bool

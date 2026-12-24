@@ -31,6 +31,7 @@ return [
     'quantity_changed' => 'La quantité a été modifiée',
     'already_ordered' => 'Vous avez déjà commandé un service :product',
     'validation_failed' => 'La validation du panier a échoué.',
+    'option_not_priced' => 'L\'option « :option » n\'est pas disponible pour cette durée. Choisissez une autre durée ou retirez l\'option.',
   ],
   'checkout' => [
     'title' => 'Commande',

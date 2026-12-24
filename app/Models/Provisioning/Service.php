@@ -47,6 +47,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -650,7 +651,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return $pricing;
         }
         if ($this->product_id != null) {
-            return $this->product->getAllPricingCurrency($related_id, $this->pricing_key, $currency);
+            return $this->product->getAllPricingCurrency($this->product_id, $currency);
         }
         throw new \Exception('Service Pricing not found for #'.$this->id);
     }
@@ -988,7 +989,33 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        return $this->product->getUpgradeProducts()->count() != 0;
+        return $this->upgradeProducts()->isNotEmpty();
+    }
+
+    /** The products a customer may upgrade to: only those sold for the billing cycle and the currency of the service. */
+    public function upgradeProducts(): Collection
+    {
+        $billing = $this->expires_at == null ? 'onetime' : $this->billing;
+
+        return $this->product->getUpgradeProducts()->filter(fn (Product $product) => $product->hasPriceFor($this->currency, $billing))->values();
+    }
+
+    /**
+     * The cycles a customer may switch to: priced in the currency of the service, for the service and for each of
+     * its recurring options. While a paid upgrade waits for its delivery, the new product must be sold for it too.
+     *
+     * @return ProductPriceDTO[]
+     */
+    public function billingCyclesAvailable(): array
+    {
+        $upgrade = Upgrade::where('service_id', $this->id)->awaitingDelivery()->latest('id')->first();
+
+        return collect($this->pricingAvailable($this->currency))
+            ->filter(fn (ProductPriceDTO $price) => $price->currency === $this->currency)
+            // The current cycle stays: it is how the service is billed today, with a price missing or not.
+            ->reject(fn (ProductPriceDTO $price) => $price->recurring !== $this->billing && $this->configoptions->contains(fn (ConfigOptionService $option) => $option->expires_at !== null && $option->borrowsPriceFor($this->currency, $price->recurring)))
+            ->filter(fn (ProductPriceDTO $price) => $price->recurring === $this->billing || $upgrade?->newProduct === null || $upgrade->newProduct->hasPriceFor($this->currency, $price->recurring))
+            ->values()->all();
     }
 
     public function getOptionValue(string $key, $default = null)
