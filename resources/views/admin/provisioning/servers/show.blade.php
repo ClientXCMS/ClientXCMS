@@ -80,6 +80,11 @@
                                 @include('admin/shared/checkbox', ['name' => 'test_mode', 'label' => 'Test mode', 'checked' => old('test_mode', $item->isTestMode())])
                             </div>
 
+                            <div class="flex flex-col justify-center" id="certificate-container">
+                                <input type="hidden" name="accept_unverified_certificate" value="0">
+                                @include('admin/shared/checkbox', ['name' => 'accept_unverified_certificate', 'label' => __($translatePrefix . '.accept_unverified_certificate'), 'help' => __($translatePrefix . '.accept_unverified_certificate_help'), 'value' => '1', 'checked' => $item->acceptsUnverifiedCertificate()])
+                            </div>
+
                             <div class="flex flex-col">
                                 @include('admin/shared/input', ['name' => 'username', 'id' => 'username', 'label' => $labels[$item->type][0] ?? __('global.username'), 'value' => $item->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN ? old('username', $item->username) : old('username'), 'attributes' => ['autocomplete' => 'off', 'aria-describedby' => 'username-help']])
                                 <p id="username-help" class="text-sm text-gray-500 dark:text-gray-400 mt-2">{{ __('admin.blanktochange') }}</p>

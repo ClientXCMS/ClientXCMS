@@ -25,6 +25,7 @@ use App\Exceptions\CustomTargetRequiresCredentialsException;
 use App\Models\Provisioning\Server;
 use App\Rules\PublicHttpUrl;
 use Closure;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 
 class ServerConnectionTestPayload
@@ -109,6 +110,17 @@ class ServerConnectionTestPayload
     private static function connectsToTarget(ServerTypeInterface $server): bool
     {
         return ! $server instanceof DomainServerType;
+    }
+
+    /**
+     * What the driver needs to follow the settings of the server, as PanelHttpClient::testedServer() reads them.
+     */
+    public static function settings(Request $request, ?Server $stored): array
+    {
+        $key = Server::UNVERIFIED_CERTIFICATE_METADATA_KEY;
+        $settings = $stored === null ? [] : ['server_id' => $stored->id];
+
+        return $request->filled($key) ? $settings + [$key => $request->boolean($key)] : $settings;
     }
 
     /**

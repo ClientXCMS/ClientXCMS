@@ -111,6 +111,9 @@ class ServerController extends AbstractCrudController
         if ($server->type === 'domain') {
             $server->attachMetadata(Server::TEST_MODE_METADATA_KEY, $request->boolean('test_mode') ? 'true' : 'false');
         }
+        if ($request->filled(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY)) {
+            $server->acceptUnverifiedCertificate($request->boolean(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY));
+        }
 
         return $this->storeRedirect($server);
     }
@@ -135,6 +138,9 @@ class ServerController extends AbstractCrudController
             $server->attachMetadata(Server::TEST_MODE_METADATA_KEY, $request->boolean('test_mode') ? 'true' : 'false');
         } else {
             $server->detachMetadata(Server::TEST_MODE_METADATA_KEY);
+        }
+        if ($request->filled(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY)) {
+            $server->acceptUnverifiedCertificate($request->boolean(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY));
         }
 
         return $this->updateRedirect($server);
@@ -187,7 +193,7 @@ class ServerController extends AbstractCrudController
             // The driver rebuilds a Server from this payload, so it needs the credentials that $hidden keeps out of every other serialization.
             $result = ServerConnectionTestPayload::withoutRedirects($serverType->server(), fn () => $serverType->server()->testConnection(array_merge($copy->makeVisible(['username', 'password'])->toArray(), [
                 'test_mode' => filter_var($data['test_mode'] ?? false, FILTER_VALIDATE_BOOL),
-            ])));
+            ], ServerConnectionTestPayload::settings($request, $server))));
             if ($result->successful()) {
                 return response()->json(['success' => true, 'status' => $result->status(), 'message' => $result->toString()]);
             }

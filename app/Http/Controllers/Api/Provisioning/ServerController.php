@@ -163,6 +163,9 @@ class ServerController extends AbstractApiController
         $server = new Server;
         $server->fill($data);
         $server->save();
+        if ($request->filled(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY)) {
+            $server->acceptUnverifiedCertificate($request->boolean(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY));
+        }
 
         return response()->json($server, 201);
     }
@@ -244,6 +247,9 @@ class ServerController extends AbstractApiController
         });
         $server->fill($data);
         $server->save();
+        if ($request->filled(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY)) {
+            $server->acceptUnverifiedCertificate($request->boolean(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY));
+        }
 
         return response()->json($server, 200);
     }
@@ -294,7 +300,8 @@ class ServerController extends AbstractApiController
      *             @OA\Property(property="username", type="string"),
      *             @OA\Property(property="password", type="string"),
      *             @OA\Property(property="hostname", type="string"),
-     *             @OA\Property(property="server_id", type="integer", description="Existing server ID to use credentials from")
+     *             @OA\Property(property="server_id", type="integer", description="Existing server ID to use credentials from"),
+     *             @OA\Property(property="accept_unverified_certificate", type="boolean", description="Accept a certificate of the panel that cannot be verified, by default the choice saved for the server")
      *         )
      *     ),
      *
@@ -345,7 +352,7 @@ class ServerController extends AbstractApiController
             }
 
             // The driver rebuilds a Server from this payload, so it needs the credentials that $hidden keeps out of every other serialization.
-            $result = ServerConnectionTestPayload::withoutRedirects($serverType->server(), fn () => $serverType->server()->testConnection($copy->makeVisible(['username', 'password'])->toArray()));
+            $result = ServerConnectionTestPayload::withoutRedirects($serverType->server(), fn () => $serverType->server()->testConnection(array_merge($copy->makeVisible(['username', 'password'])->toArray(), ServerConnectionTestPayload::settings($request, $server))));
             if ($result->successful()) {
                 return response()->json(['success' => true, 'status' => $result->status(), 'message' => $result->toString()]);
             }

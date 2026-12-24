@@ -95,6 +95,11 @@
                             @include('admin/shared/checkbox', ['name' => 'test_mode', 'label' => 'Test mode', 'checked' => old('test_mode', false)])
                         </div>
 
+                        <div class="flex flex-col justify-center" id="certificate-container">
+                            <input type="hidden" name="accept_unverified_certificate" value="0">
+                            @include('admin/shared/checkbox', ['name' => 'accept_unverified_certificate', 'label' => __($translatePrefix . '.accept_unverified_certificate'), 'help' => __($translatePrefix . '.accept_unverified_certificate_help'), 'value' => '1', 'checked' => false])
+                        </div>
+
                         <div class="flex flex-col">
                             @include('admin/shared/input', ['name' => 'username', 'label' => $labels[$item->type][0] ?? __('global.username'), 'value' => old('username', $item->username),  'attributes' => ['autocomplete' => 'off']])
                         </div>
