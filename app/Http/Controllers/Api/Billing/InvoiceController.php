@@ -184,6 +184,7 @@ class InvoiceController extends AbstractApiController
      * @OA\Put(
      *     path="/application/invoices/{invoice}",
      *     summary="Update an existing invoice",
+     *     description="POST is accepted too.",
      *     tags={"Invoices"},
      *
      *     @OA\RequestBody(
@@ -197,7 +198,9 @@ class InvoiceController extends AbstractApiController
      *         description="Invoice updated successfully",
      *
      *         @OA\JsonContent(ref="#/components/schemas/Invoice")
-     *     )
+     *     ),
+     *
+     *     @OA\Response(response=422, description="Invalid value, or field that the issue of the invoice has fixed")
      * )
      */
     public function update(UpdateInvoiceRequest $request, Invoice $invoice)
@@ -273,21 +276,24 @@ class InvoiceController extends AbstractApiController
 
     /**
      * @OA\Post(
-     *     path="/application/invoices/export",
-     *     summary="Get the Excel of a single invoice",
+     *     path="/application/invoices/{invoice}/export",
+     *     summary="Export the invoices that match the filters of the body",
      *     tags={"Invoices"},
      *
-     *     @OA\Response(
-     *         response=200,
-     *         description="Excel of the invoice",
+     *     @OA\RequestBody(
+     *         required=true,
      *
-     *         @OA\JsonContent(ref="#/components/schemas/Invoice")
+     *         @OA\JsonContent(ref="#/components/schemas/ExportInvoiceRequest")
      *     ),
+     *
+     *     @OA\Response(response=200, description="File in the requested format"),
+     *     @OA\Response(response=404, description="No invoice matches the filters"),
+     *     @OA\Response(response=422, description="Invalid value"),
      *
      *     @OA\Parameter(
      *         name="invoice",
      *         in="path",
-     *         description="ID or UUID of the invoice",
+     *         description="ID of any existing invoice, the filters alone choose what is exported",
      *         required=true,
      *
      *         @OA\Schema(type="string")

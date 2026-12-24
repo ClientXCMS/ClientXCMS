@@ -199,6 +199,7 @@ class ServerController extends AbstractApiController
      * @OA\Put(
      *     path="/application/servers/{server}",
      *     summary="Update an existing server",
+     *     description="POST is accepted too.",
      *     tags={"Servers"},
      *
      *     @OA\RequestBody(

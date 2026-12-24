@@ -100,7 +100,7 @@ return [
              * @see \OpenApi\scan
              */
             'processors' => [
-                // new \App\SwaggerProcessors\SchemaQueryParameter(),
+                App\OpenApi\DescribeAbility::class,
             ],
 
             /**
@@ -130,6 +130,10 @@ return [
                     'description' => 'Enter token in format (Bearer <token>)',
                     'name' => 'Authorization', // The name of the header or query parameter to be used.
                     'in' => 'header', // The location of the API key. Valid values are "query" or "header".
+                ],
+                'bearerAuth' => [
+                    'type' => 'http',
+                    'scheme' => 'bearer',
                 ],
             ],
             'security' => [

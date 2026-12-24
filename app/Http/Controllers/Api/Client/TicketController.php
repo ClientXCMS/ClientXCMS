@@ -144,6 +144,7 @@ class TicketController extends Controller
      * @OA\Post(
      *     path="/client/tickets",
      *     summary="Create a new ticket",
+     *     description="Files are sent as attachments[] in multipart/form-data.",
      *     tags={"Customer Tickets"},
      *     security={{"bearerAuth": {}}},
      *
@@ -157,8 +158,8 @@ class TicketController extends Controller
      *             @OA\Property(property="subject", type="string"),
      *             @OA\Property(property="content", type="string"),
      *             @OA\Property(property="priority", type="string", enum={"low", "medium", "high"}),
-     *             @OA\Property(property="related_id", type="integer"),
-     *             @OA\Property(property="related_type", type="string")
+     *             @OA\Property(property="related_id", type="integer", nullable=true, description="Service or invoice of the customer"),
+     *             @OA\Property(property="related_type", type="string", nullable=true, enum={"service", "invoice"}, description="Required with related_id")
      *         )
      *     ),
      *
@@ -167,7 +168,9 @@ class TicketController extends Controller
      *         description="Ticket created",
      *
      *         @OA\JsonContent(type="object")
-     *     )
+     *     ),
+     *
+     *     @OA\Response(response=422, description="Invalid value")
      * )
      */
     public function store(SubmitTicketRequest $request): JsonResponse
@@ -234,6 +237,7 @@ class TicketController extends Controller
      * @OA\Post(
      *     path="/client/tickets/{ticket}/reply",
      *     summary="Reply to a ticket",
+     *     description="Files are sent as attachments[] in multipart/form-data.",
      *     tags={"Customer Tickets"},
      *     security={{"bearerAuth": {}}},
      *
@@ -258,7 +262,9 @@ class TicketController extends Controller
      *     @OA\Response(
      *         response=200,
      *         description="Reply added"
-     *     )
+     *     ),
+     *     @OA\Response(response=400, description="Closed ticket"),
+     *     @OA\Response(response=429, description="Too many messages, or sent less than 10 seconds after the previous one, see Retry-After")
      * )
      */
     public function reply(ReplyTicketRequest $request, SupportTicket $ticket): JsonResponse

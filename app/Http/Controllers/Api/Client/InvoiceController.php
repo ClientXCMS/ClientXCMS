@@ -112,8 +112,22 @@ class InvoiceController extends Controller
      *
      *     @OA\Response(
      *         response=200,
-     *         description="Invoice details with items"
+     *         description="Invoice details with items",
+     *
+     *         @OA\JsonContent(@OA\Property(property="data", type="object",
+     *
+     *             @OA\Property(property="total", type="number"),
+     *             @OA\Property(property="balance", type="number", description="Part already paid from the balance"),
+     *             @OA\Property(property="amount_due", type="number", description="What is left to pay"),
+     *             @OA\Property(property="items", type="array", @OA\Items(
+     *                 @OA\Property(property="name", type="string"),
+     *                 @OA\Property(property="quantity", type="integer"),
+     *                 @OA\Property(property="unit_price", type="number", description="Without tax"),
+     *                 @OA\Property(property="total", type="number", description="Without tax, setup fees and discount included")
+     *             ))
+     *         ))
      *     ),
+     *
      *     @OA\Response(response=404, description="Invoice not found")
      * )
      */

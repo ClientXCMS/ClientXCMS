@@ -30,7 +30,7 @@ use Illuminate\Validation\Rule;
  *     @OA\Property(
  *         property="customer_id",
  *         type="integer",
- *         description="The ID of the customer"
+ *         description="The ID of an existing customer, not a deleted one"
  *     ),
  *     @OA\Property(
  *         property="currency",

@@ -171,8 +171,8 @@ class ServiceController extends AbstractApiController
     }
 
     /**
-     * @OA\delete(
-     *      path="/application/expire/{id}",
+     * @OA\Post(
+     *      path="/application/services/{id}/expire",
      *      operationId="expireServiceById",
      *      tags={"Services"},
      *      summary="expire service",
@@ -209,7 +209,11 @@ class ServiceController extends AbstractApiController
      *          response=200,
      *          description="Successful operation",
      *
-     *          @OA\JsonContent(ref="#/components/schemas/ProvisioningService")
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService"),
+     *              @OA\Property(property="result")
+     *          )
      *       ),
      *
      *      @OA\Response(
@@ -234,8 +238,8 @@ class ServiceController extends AbstractApiController
     }
 
     /**
-     * @OA\Put(
-     *      path="/application/suspend/{id}",
+     * @OA\Post(
+     *      path="/application/services/{id}/suspend",
      *      operationId="suspendServiceById",
      *      tags={"Services"},
      *      summary="suspend service",
@@ -276,7 +280,11 @@ class ServiceController extends AbstractApiController
      *          response=200,
      *          description="Successful operation",
      *
-     *          @OA\JsonContent(ref="#/components/schemas/ProvisioningService")
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService"),
+     *              @OA\Property(property="result")
+     *          )
      *       ),
      *
      *      @OA\Response(
@@ -302,8 +310,8 @@ class ServiceController extends AbstractApiController
     }
 
     /**
-     * @OA\Put(
-     *      path="/application/unsuspend/{id}",
+     * @OA\Post(
+     *      path="/application/services/{id}/unsuspend",
      *      operationId="unsuspendServiceById",
      *      tags={"Services"},
      *      summary="unsuspend service",
@@ -324,7 +332,11 @@ class ServiceController extends AbstractApiController
      *          response=200,
      *          description="Successful operation",
      *
-     *          @OA\JsonContent(ref="#/components/schemas/ProvisioningService")
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService"),
+     *              @OA\Property(property="result")
+     *          )
      *       ),
      *
      *      @OA\Response(
@@ -362,7 +374,7 @@ class ServiceController extends AbstractApiController
      *      operationId="deleteServiceById",
      *      tags={"Services"},
      *      summary="Delete service information",
-     *      description="Delete service data",
+     *      description="Ends the service at its provider, then deletes it",
      *
      *      @OA\Parameter(
      *          name="id",
@@ -389,6 +401,16 @@ class ServiceController extends AbstractApiController
      *      @OA\Response(
      *          response=404,
      *          description="service not found"
+     *      ),
+     *      @OA\Response(
+     *          response=409,
+     *          description="Service deleted here, but its provider refused to end it: message tells why",
+     *
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="message", type="string"),
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService")
+     *          )
      *      ),
      * )
      */

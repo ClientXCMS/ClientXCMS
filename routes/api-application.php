@@ -87,7 +87,7 @@ Route::middleware(['ability:services:suspend,*'])->post('/services/{service}/sus
 Route::middleware(['ability:invoices:index,*'])->get('/invoices', [InvoiceController::class, 'index'])->name('invoices.index');
 Route::middleware(['ability:invoices:store,*'])->post('/invoices', [InvoiceController::class, 'store'])->name('invoices.store');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
-Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
+Route::middleware(['ability:invoices:update,*'])->match(['post', 'put'], '/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
 Route::middleware(['ability:invoices:delete,*'])->delete('/invoices/{invoice}', [InvoiceController::class, 'destroy'])->name('invoices.delete');
 Route::middleware(['ability:invoices:update,*'])->get('/invoices/{invoice}/notify', [InvoiceController::class, 'notify'])->name('invoices.notify');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
@@ -100,14 +100,14 @@ Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/edit
 Route::middleware(['ability:departments:index,*'])->get('/departments', [DepartmentController::class, 'index'])->name('departments.index');
 Route::middleware(['ability:departments:store,*'])->post('/departments', [DepartmentController::class, 'store'])->name('departments.store');
 Route::middleware(['ability:departments:show,*'])->get('/departments/{department}', [DepartmentController::class, 'show'])->name('departments.show');
-Route::middleware(['ability:departments:update,*'])->post('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
+Route::middleware(['ability:departments:update,*'])->match(['post', 'put'], '/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
 Route::middleware(['ability:departments:delete,*'])->delete('/departments/{department}', [DepartmentController::class, 'destroy'])->name('departments.delete');
 
 // Tickets
 Route::middleware(['ability:tickets:index,*'])->get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
 Route::middleware(['ability:tickets:store,*'])->post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
 Route::middleware(['ability:tickets:show,*'])->get('/tickets/{ticket}', [TicketController::class, 'show'])->name('tickets.show');
-Route::middleware(['ability:tickets:update,*'])->post('/tickets/{ticket}', [TicketController::class, 'update'])->name('tickets.update');
+Route::middleware(['ability:tickets:update,*'])->match(['post', 'put'], '/tickets/{ticket}', [TicketController::class, 'update'])->name('tickets.update');
 Route::middleware(['ability:tickets:delete,*'])->delete('/tickets/{ticket}', [TicketController::class, 'destroy'])->name('tickets.delete');
 Route::middleware(['ability:tickets:reply,*'])->post('/tickets/{ticket}/reply', [TicketController::class, 'reply'])->name('tickets.reply');
 Route::middleware(['ability:tickets:close,*'])->post('/tickets/{ticket}/close', [TicketController::class, 'close'])->name('tickets.close');
@@ -117,7 +117,7 @@ Route::middleware(['ability:tickets:reopen,*'])->post('/tickets/{ticket}/reopen'
 Route::middleware(['ability:coupons:index,*'])->get('/coupons', [CouponController::class, 'index'])->name('coupons.index');
 Route::middleware(['ability:coupons:store,*'])->post('/coupons', [CouponController::class, 'store'])->name('coupons.store');
 Route::middleware(['ability:coupons:show,*'])->get('/coupons/{coupon}', [CouponController::class, 'show'])->name('coupons.show');
-Route::middleware(['ability:coupons:update,*'])->post('/coupons/{coupon}', [CouponController::class, 'update'])->name('coupons.update');
+Route::middleware(['ability:coupons:update,*'])->match(['post', 'put'], '/coupons/{coupon}', [CouponController::class, 'update'])->name('coupons.update');
 Route::middleware(['ability:coupons:delete,*'])->delete('/coupons/{coupon}', [CouponController::class, 'destroy'])->name('coupons.delete');
 
 // Servers
@@ -125,7 +125,7 @@ Route::middleware(['ability:servers:index,*'])->get('/servers', [ServerControlle
 Route::middleware(['ability:servers:store,*'])->post('/servers', [ServerController::class, 'store'])->name('servers.store');
 Route::middleware(['ability:servers:test,*'])->post('/servers/test', [ServerController::class, 'test'])->name('servers.test');
 Route::middleware(['ability:servers:show,*'])->get('/servers/{server}', [ServerController::class, 'show'])->name('servers.show');
-Route::middleware(['ability:servers:update,*'])->post('/servers/{server}', [ServerController::class, 'update'])->name('servers.update');
+Route::middleware(['ability:servers:update,*'])->match(['post', 'put'], '/servers/{server}', [ServerController::class, 'update'])->name('servers.update');
 Route::middleware(['ability:servers:delete,*'])->delete('/servers/{server}', [ServerController::class, 'destroy'])->name('servers.delete');
 
 // Action Logs (read-only)
@@ -136,7 +136,7 @@ Route::middleware(['ability:logs:show,actionlogs:show,*'])->get('/logs/{log}', [
 Route::middleware(['ability:subdomains:index,*'])->get('/subdomains', [SubdomainHostController::class, 'index'])->name('subdomains.index');
 Route::middleware(['ability:subdomains:store,*'])->post('/subdomains', [SubdomainHostController::class, 'store'])->name('subdomains.store');
 Route::middleware(['ability:subdomains:show,*'])->get('/subdomains/{subdomain}', [SubdomainHostController::class, 'show'])->name('subdomains.show');
-Route::middleware(['ability:subdomains:update,*'])->post('/subdomains/{subdomain}', [SubdomainHostController::class, 'update'])->name('subdomains.update');
+Route::middleware(['ability:subdomains:update,*'])->match(['post', 'put'], '/subdomains/{subdomain}', [SubdomainHostController::class, 'update'])->name('subdomains.update');
 Route::middleware(['ability:subdomains:delete,*'])->delete('/subdomains/{subdomain}', [SubdomainHostController::class, 'destroy'])->name('subdomains.delete');
 
 // Cancellation Reasons

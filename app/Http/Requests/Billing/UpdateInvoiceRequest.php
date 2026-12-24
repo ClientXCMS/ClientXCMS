@@ -30,7 +30,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * @OA\Schema(
  *     title="UpdateInvoiceRequest",
- *     description="Request body for updating invoices",
+ *     description="Request body for updating invoices. Once the invoice is issued, only status, paymethod, payment_method_id, external_id, fees and paid_at change, and it does not go back to draft",
  *
  *     @OA\Property(
  *         property="status",
