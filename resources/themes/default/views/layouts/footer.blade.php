@@ -28,7 +28,7 @@
         <div>
 
             <a class="flex-none text-xl font-semibold text-black dark:text-white" href="#" aria-label="{{ setting('app_name') }}">
-                <img src="{{ setting('app_logo_text') }}" class="h-12 w-auto mt-4">
+                <img src="{{ setting('app_logo_text') }}" class="h-12 w-auto mt-4" alt="{{ setting('app_name') }}">
             </a>
             <p class="mx-auto ml-auto mt-4 text-gray-500 dark:text-neutral-500">
                 {!! translated_setting('theme_footer_description') !!}
