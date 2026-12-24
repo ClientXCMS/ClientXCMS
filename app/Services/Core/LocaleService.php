@@ -255,10 +255,19 @@ class LocaleService
 
     public static function storeTranslations(string $model, int $model_id, array $translations)
     {
+        $item = $model::find($model_id);
+        abort_if($item === null, 404);
+        $keys = $item->translatableKeys();
         // Translated link targets (menu links) are printed into an href like the base value:
         // refuse unsafe schemes before anything is written.
         foreach ($translations as $locale => $values) {
             foreach ((array) $values as $key => $value) {
+                // The database finds a row whatever the letter case of the key: only the declared spelling is accepted, or the checks below would not apply to it.
+                if (! array_key_exists($key, $keys)) {
+                    throw ValidationException::withMessages([
+                        "translations.{$locale}.{$key}" => __('validation.in', ['attribute' => $key]),
+                    ]);
+                }
                 if ($key === 'url' && $value !== null && (! is_string($value) || ! SafeUrl::isSafe($value))) {
                     throw ValidationException::withMessages([
                         "translations.{$locale}.{$key}" => __('validation.url', ['attribute' => $key]),
@@ -266,19 +275,17 @@ class LocaleService
                 }
             }
         }
-        collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
+        collect($translations)->map(function ($array, $locale) use ($item, $keys) {
             $translations = collect($array)->filter(function ($key, $array) {
                 return $key != null;
             })->toArray();
-            $model = $model::find($model_id);
-            $keys = $model->translatableKeys();
             foreach ($translations as $key => $value) {
                 // "editor" fields are rendered as HTML, like the base value they override:
                 // clean them the same way the model's own form does.
                 if (($keys[$key] ?? null) === 'editor') {
                     $value = app(SafeHtml::class)->sanitize($value);
                 }
-                $model->saveTranslation($key, $locale, $value);
+                $item->saveTranslation($key, $locale, $value);
             }
         });
     }
@@ -292,7 +299,8 @@ class LocaleService
                     continue;
                 }
                 $model = Setting::where('name', $key)->first();
-                if (! $model) {
+                // The database ignores the letter case, the list of settings to clean does not.
+                if ($model?->name !== $key) {
                     continue;
                 }
                 if (in_array($key, self::RAW_HTML_SETTINGS, true)) {

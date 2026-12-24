@@ -32,7 +32,7 @@ class TranslationController extends Controller
     {
         staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
         $validated = $request->validate([
-            'translations' => 'required|array',
+            ...$this->translationRules(),
             // The class name comes from the request: only accept translatable models.
             'model' => ['required', 'string', function ($attribute, $value, $fail) {
                 if (! class_exists($value) || ! is_subclass_of($value, Model::class) || ! in_array(Translatable::class, class_uses_recursive($value), true)) {
@@ -49,11 +49,19 @@ class TranslationController extends Controller
     public function storeSettingsTranslations(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
-        $validated = $request->validate([
-            'translations' => 'required|array',
-        ]);
+        $validated = $request->validate($this->translationRules());
         LocaleService::storeSettingsTranslations($validated['translations']);
 
         return back()->with('success', __('admin.locales.translations_saved'));
+    }
+
+    // [locale => [key => text]], known locales only.
+    private function translationRules(): array
+    {
+        return [
+            'translations' => ['required', 'array:'.implode(',', array_keys(LocaleService::getLocalesNames(false)))],
+            'translations.*' => ['array'],
+            'translations.*.*' => ['nullable', 'string'],
+        ];
     }
 }
