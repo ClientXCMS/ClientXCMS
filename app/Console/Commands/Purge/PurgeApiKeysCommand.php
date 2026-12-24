@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Purge;
 
+use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use Illuminate\Console\Command;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -19,11 +20,15 @@ class PurgeApiKeysCommand extends Command
 
     public function handle(): int
     {
+        $limit = (int) config('sanctum.expiration');
         $deleted = 0;
         do {
-            $batch = PersonalAccessToken::where('expires_at', '<=', now())
+            $batch = PersonalAccessToken::where(fn ($query) => $query->where('expires_at', '<=', now())
                 ->where(fn ($query) => $query->where('tokenable_type', '!=', (new Admin)->getMorphClass())
-                    ->orWhere('expires_at', '<=', now()->subDays(self::TEAM_KEY_DAYS)))
+                    ->orWhere('expires_at', '<=', now()->subDays(self::TEAM_KEY_DAYS))))
+                ->when($limit > 0, fn ($query) => $query->orWhere(fn ($query) => $query->whereNull('expires_at')
+                    ->where('tokenable_type', (new Customer)->getMorphClass())
+                    ->where('created_at', '<=', now()->subMinutes($limit))))
                 ->limit(self::BATCH)
                 ->delete();
             $deleted += $batch;

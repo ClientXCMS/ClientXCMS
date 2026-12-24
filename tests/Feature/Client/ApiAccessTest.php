@@ -42,6 +42,23 @@ class ApiAccessTest extends TestCase
             ->assertDontSee('Access of someone else');
     }
 
+    public function test_the_end_of_an_access_without_a_written_one_follows_the_limit_in_force(): void
+    {
+        $this->customer->createToken('Phone', ['client-api']);
+        $this->customer->createToken('Reseller', ['client-api'], now()->addDays(90));
+        $this->travel(2)->days();
+
+        config(['sanctum.expiration' => 60 * 24 * 3]);
+        $this->get(route('front.profile.index'))->assertSeeInOrder(['Reseller', '10/04/2027 12:00', 'Phone', '13/01/2027 12:00']);
+
+        config(['sanctum.expiration' => 60 * 24]);
+        $this->get(route('front.profile.index'))->assertSee('Reseller')->assertDontSee('Phone');
+
+        config(['sanctum.expiration' => null]);
+        $this->travel(80)->days();
+        $this->actingAs($this->customer, 'web')->get(route('front.profile.index'))->assertSee('Phone')->assertDontSee('13/01/2027');
+    }
+
     public function test_the_profile_has_no_section_without_an_access(): void
     {
         $this->get(route('front.profile.index'))->assertOk()->assertDontSee('api-accesses-heading');

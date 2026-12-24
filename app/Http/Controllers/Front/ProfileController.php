@@ -34,6 +34,7 @@ use App\Services\Account\GdprExportService;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\PersonalAccessToken;
 use PragmaRX\Google2FAQRCode\Google2FA;
@@ -76,9 +77,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             'providers' => $providers,
             'passkeysEnabled' => (bool) setting('passkeys_enabled', false),
             'passkeys' => setting('passkeys_enabled', false) ? $user->passkeys()->latest()->get() : collect(),
-            // A key that waits for the second factor opens nothing yet.
-            'apiAccesses' => $user->tokens()->whereJsonDoesntContain('abilities', '2fa:pending')
-                ->where(fn ($query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()))->latest('id')->get(),
+            'apiAccesses' => $this->apiAccesses($user),
             'qrcode' => $qrcode,
             'code' => $request->session()->get('2fa_secret'),
             'ownedAccountAccesses' => $user->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get(),
@@ -160,6 +159,17 @@ class ProfileController extends \App\Http\Controllers\Controller
         $request->user('web')->revokeAllTwoFactorTrust();
 
         return redirect()->route('front.profile.index')->with('success', __('client.profile.2fa.trusted_devices_revoked_all'));
+    }
+
+    private function apiAccesses(Customer $customer): Collection
+    {
+        $limit = (int) config('sanctum.expiration');
+
+        // A key that waits for the second factor opens nothing yet.
+        return $customer->tokens()->whereJsonDoesntContain('abilities', '2fa:pending')->latest('id')->get()
+            // Shown only, never saved: a key without a written end follows the limit in force.
+            ->each(fn (PersonalAccessToken $token) => $token->expires_at ??= $limit > 0 ? $token->created_at->addMinutes($limit) : null)
+            ->reject(fn (PersonalAccessToken $token) => $token->expires_at?->isPast());
     }
 
     public function revokeApiAccess(Request $request, int $access): RedirectResponse

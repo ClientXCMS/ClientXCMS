@@ -19,7 +19,6 @@
 
 namespace App\Providers;
 
-use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
@@ -46,19 +45,8 @@ class AuthServiceProvider extends ServiceProvider
         ResetPassword::createUrlUsing(function (object $notifiable, string $token) {
             return config('app.frontend_url')."/password-reset/$token?email={$notifiable->getEmailForPasswordReset()}";
         });
-        // The configured limit is for the keys of customers: a team key follows the end chosen for it, and has none without one.
+        // The end written on a key decides. Without one, the configured limit applies to a customer key and a team key has no end.
         Sanctum::authenticateAccessTokensUsing(fn (PersonalAccessToken $token, bool $isValid) => $isValid
-            || ($token->tokenable instanceof Admin && ($token->expires_at === null || $token->expires_at->isFuture())));
-        PersonalAccessToken::creating(function (PersonalAccessToken $token) {
-            $minutes = (int) config('sanctum.expiration');
-            if ($minutes <= 0 || $token->tokenable_type !== (new Customer)->getMorphClass()) {
-                return;
-            }
-            $limit = now()->addMinutes($minutes);
-            // Written on the key so that its page and the daily purge read the same end.
-            if ($token->expires_at === null || $token->expires_at->isAfter($limit)) {
-                $token->expires_at = $limit;
-            }
-        });
+            || ($token->expires_at?->isFuture() ?? $token->tokenable instanceof Admin));
     }
 }
