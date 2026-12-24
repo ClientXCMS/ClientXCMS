@@ -251,13 +251,27 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     }
 
     /**
-     * @throws WrongPaymentException when another invoice still holds the next renewal of the service
+     * @throws WrongPaymentException when the service belongs to another customer or the invoice is closed
+     */
+    public function ensureAcceptsService(Service $service): void
+    {
+        if ((int) $service->customer_id !== (int) $this->customer_id) {
+            throw new WrongPaymentException(__('admin.invoices.draft.other_customer'));
+        }
+        if (! $this->isDraft() && ! $this->canPay()) {
+            throw new WrongPaymentException(__('admin.invoices.draft.closed'));
+        }
+    }
+
+    /**
+     * @throws WrongPaymentException when the invoice cannot take the service or another one still holds its next renewal
      */
     public function addService(Service $service)
     {
         if ($this->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
+        $this->ensureAcceptsService($service);
         DB::transaction(function () use ($service) {
             Service::whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();

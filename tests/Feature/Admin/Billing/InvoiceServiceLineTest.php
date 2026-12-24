@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class InvoiceServiceLineTest extends TestCase
@@ -139,6 +140,75 @@ class InvoiceServiceLineTest extends TestCase
         $this->addServiceTo($this->draft, ['admin.show_invoices'])->assertForbidden();
 
         $this->assertServiceHeldBy($previous);
+    }
+
+    public function test_the_service_of_another_customer_is_refused_and_nothing_changes(): void
+    {
+        $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $foreign = InvoiceService::createFreshInvoice(Customer::factory()->create()->id, 'USD', 'Draft');
+        Event::fake([InvoiceCancelled::class]);
+
+        $this->addServiceTo($foreign)->assertSessionHas('error', __('admin.invoices.draft.other_customer'));
+
+        Event::assertNotDispatched(InvoiceCancelled::class);
+        $this->assertSame(Invoice::STATUS_PENDING, $previous->fresh()->status);
+        $this->assertServiceHeldBy($previous);
+        $this->assertSame(0, $foreign->items()->count());
+    }
+
+    #[DataProvider('closedStatuses')]
+    public function test_a_closed_invoice_takes_no_service(string $status): void
+    {
+        $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        Invoice::whereKey($this->draft->id)->update(['status' => $status]);
+
+        $this->addServiceTo($this->draft)->assertSessionHas('error', __('admin.invoices.draft.closed'));
+
+        $this->assertServiceHeldBy($previous);
+        $this->assertSame(0, $this->draft->items()->count());
+    }
+
+    public static function closedStatuses(): array
+    {
+        return ['paid' => [Invoice::STATUS_PAID], 'cancelled' => [Invoice::STATUS_CANCELLED], 'refunded' => [Invoice::STATUS_REFUNDED]];
+    }
+
+    public function test_a_renewal_is_added_only_to_an_invoice_of_the_customer(): void
+    {
+        $foreign = $this->pendingInvoiceOf(Customer::factory()->create()->id);
+        $own = $this->pendingInvoiceOf($this->service->customer_id);
+
+        $this->renewOn($foreign->id)->assertSessionHas('error', __('admin.invoices.draft.other_customer'));
+        $this->assertNull($this->service->fresh()->invoice_id);
+        $this->assertSame(0, $foreign->items()->count());
+
+        $this->renewOn($own->id)->assertSessionMissing('error');
+        $this->assertServiceHeldBy($own);
+    }
+
+    public function test_a_renewal_on_an_unknown_invoice_leaves_the_waiting_renewal_in_place(): void
+    {
+        $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->service->fresh()->update(['invoice_id' => null]);
+        Event::fake([InvoiceCancelled::class]);
+
+        $this->renewOn(999999, 'quarterly')->assertSessionHas('error', __('provisioning.admin.services.invoice_not_found'));
+
+        Event::assertNotDispatched(InvoiceCancelled::class);
+        $this->assertSame(Invoice::STATUS_PENDING, $previous->fresh()->status);
+    }
+
+    private function pendingInvoiceOf(int $customer): Invoice
+    {
+        $invoice = InvoiceService::createFreshInvoice($customer, 'USD', 'Waiting');
+        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PENDING]);
+
+        return $invoice->fresh();
+    }
+
+    private function renewOn(int $invoice, string $billing = 'monthly'): TestResponse
+    {
+        return $this->performAdminAction('POST', route('admin.services.renew', $this->service), ['invoice_id' => $invoice, 'billing' => $billing], ['admin.create_invoices', 'admin.manage_services', 'admin.show_services']);
     }
 
     private function addServiceTo(Invoice $invoice, array $permissions = ['admin.manage_invoices']): TestResponse

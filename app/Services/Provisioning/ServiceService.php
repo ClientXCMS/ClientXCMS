@@ -103,6 +103,13 @@ class ServiceService
                 throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
             }
 
+            // Checked first: what follows may cancel the renewal already waiting.
+            $target = null;
+            if ($mode === InvoiceService::APPEND_SERVICE) {
+                $target = Invoice::find($invoice_id) ?? throw new WrongPaymentException(__('provisioning.admin.services.invoice_not_found'));
+                $target->ensureAcceptsService($service);
+            }
+
             $existingInvoice = self::findReusablePendingInvoice($service, $billing);
             if ($existingInvoice !== null) {
                 if ($service->invoice_id !== $existingInvoice->id) {
@@ -117,21 +124,16 @@ class ServiceService
             // null and we still must clean up.
             self::cancelStalePendingRenewals($service, $billing);
 
-            if ($mode === InvoiceService::CREATE_INVOICE) {
+            if ($target === null) {
                 $invoice = InvoiceService::createInvoiceFromService($service, $billing);
                 $service->update(['invoice_id' => $invoice->id]);
 
                 return $invoice;
             }
 
-            // APPEND_SERVICE
-            $invoice = Invoice::find($invoice_id);
-            if ($invoice === null) {
-                throw new WrongPaymentException('Invoice not found');
-            }
-            InvoiceService::appendServiceOnExistingInvoice($service, $invoice, $billing);
+            InvoiceService::appendServiceOnExistingInvoice($service, $target, $billing);
 
-            return $invoice;
+            return $target;
         });
     }
 
