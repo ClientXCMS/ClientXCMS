@@ -394,10 +394,10 @@ class InvoiceController extends Controller
                 'name' => $item->name,
                 'description' => $item->description,
                 'quantity' => $item->quantity,
-                'unit_price' => $item->unit_price,
-                'total' => $item->total,
-                'formatted_unit_price' => formatted_price($item->unit_price, $invoice->currency),
-                'formatted_total' => formatted_price($item->total, $invoice->currency),
+                'unit_price' => $item->unit_price_ht,
+                'total' => $item->price() - $item->discountTotal(),
+                'formatted_unit_price' => formatted_price($item->unit_price_ht, $invoice->currency),
+                'formatted_total' => formatted_price($item->price() - $item->discountTotal(), $invoice->currency),
             ]);
 
             $data['billing_address'] = $invoice->billing_address;

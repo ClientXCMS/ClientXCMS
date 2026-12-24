@@ -98,6 +98,31 @@ class InvoiceControllerTest extends TestCase
             ->assertJsonCount(0, 'data');
     }
 
+    public function test_the_lines_of_an_invoice_carry_the_amounts_of_the_invoice(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $invoice = $this->createInvoice($customer);
+        $invoice->items()->delete();
+        $line = ['type' => 'custom_item', 'related_id' => 0, 'data' => []];
+        $invoice->items()->create($line + [
+            'name' => 'Hosting', 'description' => 'Two months', 'quantity' => 2,
+            'unit_price_ht' => 10, 'unit_price_ttc' => 12, 'unit_setup_ht' => 5, 'unit_setup_ttc' => 6,
+        ]);
+        $invoice->items()->create($line + [
+            'name' => 'Backup', 'description' => 'Backup', 'quantity' => 1, 'unit_price_ht' => 8, 'unit_price_ttc' => 9.6, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0,
+            'discount' => ['code' => 'WELCOME', 'value_price' => 25, 'value_setup' => 0, 'type' => 'percent', 'applied_month' => 0, 'free_setup' => 0, 'sub_price' => 2, 'sub_setup' => 0],
+        ]);
+        $invoice->unsetRelation('items')->recalculate();
+
+        $data = $this->withHeaders($this->authHeaders($token))->getJson('/api/client/invoices/'.$invoice->id)->assertOk()->json('data');
+
+        $this->assertSame(['id', 'name', 'description', 'quantity', 'unit_price', 'total', 'formatted_unit_price', 'formatted_total'], array_keys($data['items'][0]));
+        $this->assertEquals([[2, 10, 30], [1, 8, 6]], array_map(fn ($item) => [$item['quantity'], $item['unit_price'], $item['total']], $data['items']));
+        $this->assertSame(formatted_price(30, $invoice->currency), $data['items'][0]['formatted_total']);
+        $this->assertEquals($invoice->fresh()->subtotal, array_sum(array_column($data['items'], 'total')));
+        $this->assertEquals(36, $data['subtotal']);
+    }
+
     public function test_customer_can_view_invoice_details(): void
     {
         [$customer, $token] = $this->authenticatedCustomer();
