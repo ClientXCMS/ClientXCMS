@@ -351,8 +351,8 @@ class Coupon extends Model
             'id' => $this->id,
             'applied_month' => $this->applied_month,
             'free_setup' => $this->free_setup,
-            'sub_price' => number_format($unit_price_ht - $this->applyAmount($unit_price_ht, $billing, BasketRow::PRICE), 2),
-            'sub_setup' => number_format($unit_setup_ht - $this->applyAmount($unit_setup_ht, $billing, BasketRow::SETUP_FEES), 2),
+            'sub_price' => number_format($unit_price_ht - $this->applyAmount($unit_price_ht, $billing, BasketRow::PRICE), 2, '.', ''),
+            'sub_setup' => number_format($unit_setup_ht - $this->applyAmount($unit_setup_ht, $billing, BasketRow::SETUP_FEES), 2, '.', ''),
             'value_price' => (float) $this->getPricingRecurring($billing, BasketRow::PRICE) ?? 0,
             'value_setup' => (float) $this->getPricingRecurring($billing, BasketRow::SETUP_FEES) ?? 0,
         ];

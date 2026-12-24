@@ -491,7 +491,10 @@ class InvoiceItem extends Model
             return 0;
         }
 
-        return $discount->sub_price + $discount->sub_setup;
+        // Older lines may hold "1,000.00".
+        $amount = fn ($value) => (float) str_replace(',', '', (string) $value);
+
+        return $amount($discount->sub_price) + $amount($discount->sub_setup);
     }
 
     public function couponId()

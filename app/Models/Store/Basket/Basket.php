@@ -403,17 +403,17 @@ class Basket extends Model
     {
         if ($type == BasketRow::PRICE) {
             $initial = $this->rows->reduce(function ($total, BasketRow $row) {
-                return $total + $row->recurringPaymentWithoutCoupon();
+                return $total + $row->recurringPaymentWithoutCouponWithoutOptions() + $row->onetimePaymentWithoutCouponWithoutOptions();
             }, 0);
             $discount = $this->rows->reduce(function ($total, BasketRow $row) {
-                return $total + $row->recurringPayment();
+                return $total + $row->recurringPayment() + $row->onetimePayment();
             }, 0);
 
             return $initial - $discount;
         }
         if ($type == BasketRow::SETUP_FEES) {
             $initial = $this->rows->reduce(function ($total, BasketRow $row) {
-                return $total + $row->setupWithoutCoupon();
+                return $total + $row->setupWithoutCouponWithoutOptions();
             }, 0);
             $discount = $this->rows->reduce(function ($total, BasketRow $row) {
                 return $total + $row->setup();
