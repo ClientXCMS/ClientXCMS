@@ -123,6 +123,7 @@ class ServiceController extends Controller
 
     private function formatService(Service $service, bool $detailed = false): array
     {
+        $price = $service->displayedPrice();
         $data = [
             'id' => $service->id,
             'name' => $service->name,
@@ -131,8 +132,8 @@ class ServiceController extends Controller
             'status_label' => __('provisioning.services.status.'.$service->status),
             'currency' => $service->currency,
             'billing_cycle' => $service->billing,
-            'price_ht' => $service->getBillingPrice()->priceHT(),
-            'price_ttc' => $service->getBillingPrice()->priceTTC(),
+            'price_ht' => $price?->priceHT(),
+            'price_ttc' => $price?->priceTTC(),
             'expires_at' => $service->expires_at?->toIso8601String(),
             'suspended_at' => $service->suspended_at?->toIso8601String(),
             'cancelled_at' => $service->cancelled_at?->toIso8601String(),

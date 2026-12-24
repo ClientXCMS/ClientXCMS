@@ -103,6 +103,7 @@ return [
     'show' => 'Détails du service',
     'upgradeservice' => 'Améliorer le service',
     'renewbtn' => 'Renouveler le service',
+    'price_unavailable' => 'Prix non disponible',
     'managebtn' => 'Gérer le service',
     'manageoptions' => 'Options du service',
     'expire_date' => 'Date d\'expiration',

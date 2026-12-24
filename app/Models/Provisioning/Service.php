@@ -27,6 +27,7 @@ use App\Contracts\Store\ProductTypeInterface;
 use App\Core\NoneProductType;
 use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductPriceDTO;
+use App\Exceptions\WrongPaymentException;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
@@ -541,7 +542,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             fn (ProductPriceDTO $price) => $price->recurring === $billing
         );
         if ($price === null) {
-            throw new \App\Exceptions\WrongPaymentException('Domain renewal price is not configured for this TLD, currency and billing period');
+            throw new WrongPaymentException('Domain renewal price is not configured for this TLD, currency and billing period');
         }
 
         return $price;
@@ -603,6 +604,23 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         }
 
         return $pricing;
+    }
+
+    /** Price to display: null when a domain has no renewal price for its currency and billing period. */
+    public function displayedPrice(): ?ProductPriceDTO
+    {
+        try {
+            return $this->getBillingPrice();
+        } catch (WrongPaymentException) {
+            return null;
+        }
+    }
+
+    public function displayedPriceLabel(): string
+    {
+        $price = $this->displayedPrice();
+
+        return $price === null ? __('client.services.price_unavailable') : formatted_price($price->displayPrice(), $this->currency);
     }
 
     public function getPricing(): Pricing
@@ -868,7 +886,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public function isFree()
     {
-        return $this->getBillingPrice()->price == 0;
+        $price = $this->displayedPrice();
+
+        return $price !== null && $price->price == 0;
     }
 
     public function canManage()
