@@ -234,7 +234,8 @@ class ConfigOptionDTO
 
     public function quantity()
     {
-        return $this->option->type == 'slider' ? (int) $this->value : 1;
+        // Rounded up: the whole value is delivered, a fraction of a unit is not a gift.
+        return $this->option->type == 'slider' ? (int) ceil((float) $this->value) : 1;
     }
 
     public function formattedName(bool $short = true)
@@ -330,6 +331,17 @@ class ConfigOptionDTO
                 $rules[] = 'max:'.$this->option->max_value;
             }
         }
+        if ($this->option->type === ConfigOption::TYPE_SLIDER) {
+            // What the browser offers: from the minimum (zero without one), one step after the other.
+            if ($this->option->min_value === null) {
+                $rules[] = 'min:0';
+            }
+            $rules[] = function ($attribute, $value, $fail) {
+                if (is_numeric($value) && ! $this->isOnStep((float) $value)) {
+                    $fail(__('validation.multiple_of', ['attribute' => $this->option->name, 'value' => (float) $this->option->step]));
+                }
+            };
+        }
         if ($this->option->type === ConfigOption::TYPE_RADIO || $this->option->type === ConfigOption::TYPE_DROPDOWN) {
             $values = $this->option->options->pluck('value')->all();
             if (! $this->option->required) {
@@ -340,6 +352,19 @@ class ConfigOptionDTO
         }
 
         return $rules;
+    }
+
+    private function isOnStep(float $value): bool
+    {
+        $step = (float) $this->option->step;
+        // Without a minimum, a browser counts the steps from the value first shown.
+        $origins = $this->option->min_value !== null ? [(float) $this->option->min_value] : [0.0, (float) $this->option->default_value];
+
+        return $step <= 0 || collect($origins)->contains(function (float $origin) use ($value, $step) {
+            $steps = ($value - $origin) / $step;
+
+            return abs($steps - round($steps)) < 0.0001;
+        });
     }
 
     public function total(string $currency, string $billing)
