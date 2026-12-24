@@ -21,7 +21,7 @@ namespace App\Http\Controllers\Api\Client;
 
 use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Helpdesk\ReplyTicketRequest;
+use App\Http\Requests\Helpdesk\ReplyOwnTicketRequest;
 use App\Http\Requests\Helpdesk\SubmitTicketRequest;
 use App\Models\Helpdesk\SupportDepartment;
 use App\Models\Helpdesk\SupportTicket;
@@ -222,9 +222,7 @@ class TicketController extends Controller
      */
     public function show(Request $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
+        $this->authorize('own', $ticket);
 
         $ticket->readMessages();
 
@@ -267,12 +265,8 @@ class TicketController extends Controller
      *     @OA\Response(response=429, description="Too many messages, or sent less than 10 seconds after the previous one, see Retry-After")
      * )
      */
-    public function reply(ReplyTicketRequest $request, SupportTicket $ticket): JsonResponse
+    public function reply(ReplyOwnTicketRequest $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
-
         if ($ticket->isClosed()) {
             return response()->json(['error' => __('helpdesk.support.ticket_closed_reply')], 400);
         }
@@ -320,9 +314,7 @@ class TicketController extends Controller
      */
     public function close(Request $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
+        $this->authorize('own', $ticket);
 
         if (! $ticket->close('customer', $request->user()->id)) {
             return response()->json(['error' => __('helpdesk.support.ticket_already_closed')], 409);
@@ -364,9 +356,7 @@ class TicketController extends Controller
      */
     public function reopen(Request $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
+        $this->authorize('own', $ticket);
 
         $days = setting('support_ticket_reopen_days', 7);
         if ($ticket->closed_at && $ticket->closed_at->diffInDays(now()) > $days && $days > 0) {
@@ -415,14 +405,10 @@ class TicketController extends Controller
      */
     public function downloadAttachment(Request $request, SupportTicket $ticket, $attachment): BinaryFileResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            abort(404);
-        }
+        $this->authorize('own', $ticket);
 
         $attachment = $ticket->attachments()->where('id', $attachment)->first();
-        if (! $attachment || $attachment->ticket_id !== $ticket->id) {
-            abort(404);
-        }
+        abort_if(! $attachment, 404);
 
         return response()->download(storage_path('app/'.$attachment->path), $attachment->name);
     }

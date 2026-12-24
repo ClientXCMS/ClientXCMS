@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Architecture;
 
+use App\Http\Middleware\ThrottleRequests;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
+use App\Models\Helpdesk\SupportMessage;
+use App\Models\Helpdesk\SupportTicket;
 use App\Models\Provisioning\Service;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
@@ -26,15 +29,13 @@ class CustomerResourceAccessTest extends TestCase
 
     private const CONTROLLERS = ['App\Http\Controllers\Front\\', 'App\Http\Controllers\Api\Client\\'];
 
-    /** Controllers whose resource has no policy yet. */
-    private const REMAINING = ['Helpdesk/SupportController.php', 'TicketController.php'];
-
     /** @return array<string, array{string, int}> the route parameter, and the least number of routes that use it */
     public static function resources(): array
     {
         return [
             'invoice' => ['invoice', 13],
             'service' => ['service', 16],
+            'ticket' => ['ticket', 12],
         ];
     }
 
@@ -65,6 +66,7 @@ class CustomerResourceAccessTest extends TestCase
     #[DataProvider('resources')]
     public function test_a_missing_resource_answers_the_same_as_the_one_of_another_customer(string $parameter): void
     {
+        $this->withoutMiddleware(ThrottleRequests::class);
         $resource = $this->resourceOf($this->createCustomerModel()->id, $parameter);
         $visitor = $this->createCustomerModel();
         $token = $visitor->createToken('test', ['*'])->plainTextToken;
@@ -83,7 +85,7 @@ class CustomerResourceAccessTest extends TestCase
     public function test_the_controllers_leave_the_owner_to_the_policies(): void
     {
         $lines = [];
-        foreach (Finder::create()->files()->name('*.php')->notPath(self::REMAINING)->in([app_path('Http/Controllers/Front'), app_path('Http/Controllers/Api/Client')]) as $file) {
+        foreach (Finder::create()->files()->name('*.php')->in([app_path('Http/Controllers/Front'), app_path('Http/Controllers/Api/Client')]) as $file) {
             foreach (file($file->getPathname()) as $number => $line) {
                 if (preg_match('/->(?:owner_|sub_)?customer_id\s*[!=]==?/', $line)) {
                     $lines[] = $file->getRelativePathname().':'.($number + 1);
@@ -117,6 +119,7 @@ class CustomerResourceAccessTest extends TestCase
             $parameter => $key,
             'product' => $this->createProductModel()->id,
             'gateway' => 'balance',
+            'message' => SupportMessage::first()?->id,
         ];
 
         return '/'.preg_replace_callback('/\{(\w+)(?::\w+)?\??\}/', fn (array $match) => (string) ($values[$match[1]] ?? '1'), $route->uri());
@@ -127,6 +130,7 @@ class CustomerResourceAccessTest extends TestCase
         return match ($parameter) {
             'invoice' => Invoice::factory()->create(['customer_id' => $customerId, 'status' => Invoice::STATUS_PENDING]),
             'service' => Service::find($this->createServiceModel($customerId)->id),
+            'ticket' => tap(SupportTicket::factory()->create(['customer_id' => $customerId]), fn (SupportTicket $ticket) => $ticket->addMessage('Hello', $customerId)),
         };
     }
 }

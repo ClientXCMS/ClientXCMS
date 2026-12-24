@@ -16,6 +16,8 @@ public function show(Service $service)
 | `Service` | `own` | the owner alone |
 | `Invoice` | `access`, with a permission of `CustomerAccountAccess::INVOICE_PERMISSIONS` | the owner, and a sub-user who was given this permission |
 | `Invoice` | `own` | the owner alone |
+| `SupportTicket` | `own` | the owner alone, a ticket is never shared |
+| `SupportMessage` | `update`, with the ticket | the author of the message |
 
 A hidden service and a draft invoice are available to nobody.
 

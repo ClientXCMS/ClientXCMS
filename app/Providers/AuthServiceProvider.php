@@ -23,11 +23,15 @@ use App\Models\Account\CustomerAccountAccess;
 use App\Models\Account\CustomerAccountInvitation;
 use App\Models\Admin\Admin;
 use App\Models\Billing\Invoice;
+use App\Models\Helpdesk\SupportMessage;
+use App\Models\Helpdesk\SupportTicket;
 use App\Models\Provisioning\Service;
 use App\Policies\CustomerAccountAccessPolicy;
 use App\Policies\CustomerAccountInvitationPolicy;
 use App\Policies\InvoicePolicy;
 use App\Policies\ServicePolicy;
+use App\Policies\SupportMessagePolicy;
+use App\Policies\SupportTicketPolicy;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvider;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -45,6 +49,8 @@ class AuthServiceProvider extends ServiceProvider
         CustomerAccountInvitation::class => CustomerAccountInvitationPolicy::class,
         Invoice::class => InvoicePolicy::class,
         Service::class => ServicePolicy::class,
+        SupportMessage::class => SupportMessagePolicy::class,
+        SupportTicket::class => SupportTicketPolicy::class,
     ];
 
     /**

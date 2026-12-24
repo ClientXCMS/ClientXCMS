@@ -36,6 +36,7 @@ class Handler extends ExceptionHandler
     private const CLIENT_API_NOT_FOUND = [
         'invoice' => 'client.invoices.not_found',
         'service' => 'provisioning.services.not_found',
+        'ticket' => 'helpdesk.support.not_found',
     ];
 
     /**
