@@ -171,7 +171,7 @@ class ProfileController extends Controller
             'city' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'zipcode' => ['sometimes', 'nullable', 'string', 'max:20'],
             'region' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
-            'country' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(Countries::names()))],
+            'country' => ['sometimes', 'required', 'string', Rule::in(array_keys(Countries::names()))],
             'phone' => ['sometimes', 'string', ...AccountEditService::phoneRules()],
             'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'company_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],

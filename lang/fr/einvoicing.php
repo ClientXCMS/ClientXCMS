@@ -19,6 +19,7 @@ return [
     'vat_number_validated' => 'Confirmé par VIES le :date.',
     'vat_number_unvalidated' => 'Non confirmé par VIES : le numéro ne détermine pas le pays de l’entreprise.',
     'vat_number_invalid' => 'Ce numéro de TVA intracommunautaire n’est pas reconnu par le service VIES de la Commission européenne. Vérifiez-le ou laissez le champ vide.',
+    'vat_number_throttled' => 'Trop de numéros de TVA vérifiés. Réessayez dans :minutes minute(s), ou laissez le champ vide.',
     'tax_registration_number' => 'Identifiant fiscal local',
     'company_country' => 'Pays de l’entreprise',
     'company_country_help' => 'Pays dont la TVA s’applique lorsque ce mode est activé. Renseigné automatiquement depuis le numéro de TVA confirmé par VIES ; choisissez un pays pour le forcer, ou laissez vide pour utiliser le pays du numéro confirmé, à défaut celui du compte.',

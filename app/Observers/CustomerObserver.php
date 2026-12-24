@@ -25,13 +25,28 @@ use App\Models\Store\Basket\Basket;
 
 class CustomerObserver
 {
+    private const DELETED = 'Deleted';
+
     public function updated(Customer $customer)
     {
+        $this->recordTaxCountry($customer);
         if ($customer->isDirty('balance') && $staff = current_staff()) {
             $old = $customer->getOriginal('balance');
             $reason = strtolower(__('global.by')).' '.$staff->username;
             ActionLog::log(ActionLog::BALANCE_CHANGED, Customer::class, $customer->id, $staff->id, $customer->id, ['old' => formatted_price($old), 'new' => formatted_price($customer->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $customer->balance]);
         }
+    }
+
+    private function recordTaxCountry(Customer $customer): void
+    {
+        $changes = array_intersect_key($customer->getChanges(), array_flip(['country', 'company_country']));
+        // A deleted account keeps no trace of where its owner lived.
+        if ($changes === [] || $customer->country === self::DELETED) {
+            return;
+        }
+        $staff = current_staff();
+        $author = $staff === null && auth()->user() instanceof Customer ? auth()->id() : null;
+        ActionLog::log(ActionLog::RESOURCE_UPDATED, Customer::class, $customer->id, $staff?->id, $author, [], array_intersect_key($customer->getOriginal(), $changes), $changes);
     }
 
     public function deleting(Customer $customer)
@@ -55,7 +70,7 @@ class CustomerObserver
             'city' => 'Deleted',
             'state' => 'Deleted',
             'zipcode' => '00000',
-            'country' => 'Deleted',
+            'country' => self::DELETED,
             'notes' => 'Deleted',
             'password' => 'deleted',
             'locale' => 'en',

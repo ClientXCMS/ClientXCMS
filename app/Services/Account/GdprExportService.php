@@ -26,6 +26,7 @@ use App\Models\Billing\Upgrade;
 use App\Models\Metadata;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\CouponUsage;
+use App\Services\Billing\FiscalProfileService;
 use Illuminate\Support\Facades\Storage;
 use ZipArchive;
 
@@ -168,6 +169,21 @@ class GdprExportService
             'last_login',
             'last_ip',
         ]);
+        $row['fiscal_profile'] = $c->only([
+            'customer_type',
+            'tax_subject_status',
+            'legal_name',
+            'siren',
+            'siret',
+            'vat_number',
+            'vat_number_validated_at',
+            'tax_registration_number',
+            'company_country',
+            'rna_number',
+            'is_public_entity',
+            'chorus_service_code',
+            'chorus_commitment_number',
+        ]) + ['evidence' => app(FiscalProfileService::class)->evidence($c)];
         $row['has_two_factor'] = $c->twoFactorEnabled();
         $row['history'] = $c->getLogsAction()->get()->map(fn ($h) => [
             'action' => $h->action,

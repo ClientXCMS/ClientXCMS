@@ -176,6 +176,22 @@ class GdprExportCompletenessTest extends TestCase
         }
     }
 
+    public function test_the_fiscal_profile_is_exported(): void
+    {
+        $fiscal = [
+            'customer_type' => 'business', 'tax_subject_status' => 'vat_liable', 'legal_name' => 'Example SARL', 'siren' => '123456789', 'siret' => '12345678900011',
+            'vat_number' => 'FR32123456789', 'tax_registration_number' => 'TAX-1', 'company_country' => 'BE', 'rna_number' => 'W123456789',
+            'is_public_entity' => true, 'chorus_service_code' => 'SERVICE-1', 'chorus_commitment_number' => 'ENG-1',
+        ];
+        $this->customer->forceFill($fiscal + ['vat_number_validated_at' => '2026-01-02 03:04:05'])->saveQuietly();
+
+        $exported = json_decode($this->entry('profile.json'), true)['fiscal_profile'];
+
+        $this->assertEquals($fiscal, array_intersect_key($exported, $fiscal));
+        $this->assertStringStartsWith('2026-01-02', $exported['vat_number_validated_at']);
+        $this->assertArrayHasKey('evidence', $exported);
+    }
+
     private function entry(string $name): string
     {
         $path = app(GdprExportService::class)->buildArchive($this->customer->fresh());

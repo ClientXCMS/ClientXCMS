@@ -91,7 +91,7 @@ class VatNumberValidator
                 ->post(self::ENDPOINT, ['countryCode' => $countryCode, 'vatNumber' => $number]);
         } catch (\Throwable $exception) {
             Log::warning('VIES is unreachable, the VAT number is accepted without validation.', [
-                'vat_number' => $countryCode.$number,
+                'vat_number' => $countryCode.substr($number, 0, 2).'…',
                 'error' => $exception->getMessage(),
             ]);
 
@@ -101,9 +101,9 @@ class VatNumberValidator
         // VIES answers 200 with errorWrappers (e.g. MS_UNAVAILABLE) when a member state's register is down.
         if (! $response->successful() || ! is_bool($response->json('valid')) || filled($response->json('errorWrappers'))) {
             Log::warning('VIES did not give a definitive answer, the VAT number is accepted without validation.', [
-                'vat_number' => $countryCode.$number,
+                'vat_number' => $countryCode.substr($number, 0, 2).'…',
                 'status' => $response->status(),
-                'body' => mb_substr($response->body(), 0, 500),
+                'errors' => $response->json('errorWrappers.*.error'),
             ]);
 
             return new VatNumberCheck(self::UNAVAILABLE);
