@@ -21,6 +21,7 @@ namespace App\Models\Helpdesk;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
+use App\Services\Content\MarkdownWithoutImages;
 use App\Services\Content\SafeHtml;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -108,7 +109,8 @@ class SupportMessage extends Model
 
     public function formattedMessage()
     {
-        $parser = new \Parsedown;
+        // The images of a customer are links: nothing is loaded until the reader opens one.
+        $parser = $this->isStaff() ? new \Parsedown : new MarkdownWithoutImages;
         $parser->setSafeMode(true);
 
         // Safe mode is the converter's own guard; the sanitizer is what this
