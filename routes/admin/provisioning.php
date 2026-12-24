@@ -42,6 +42,7 @@ Route::get('/testservers', [ServerController::class, 'test'])->name('servers.tes
 Route::resource('/services', ServiceController::class)->names('services')->except('edit');
 Route::post('/services/mass-action', [ServiceController::class, 'massAction'])->name('services.mass_action');
 Route::post('/services/{service}/renew', [ServiceController::class, 'renew'])->name('services.renew');
+Route::post('/services/{service}/retry-renewal', [ServiceController::class, 'retryServerRenewal'])->name('services.retry_renewal');
 Route::post('/services/{service}/delivery', [ServiceController::class, 'delivery'])->name('services.delivery');
 Route::post('/services/{service}/subscription', [ServiceController::class, 'subscription'])->name('services.subscription');
 Route::post('/services/{service}/reinstall', [ServiceController::class, 'reinstall'])->name('services.reinstall');

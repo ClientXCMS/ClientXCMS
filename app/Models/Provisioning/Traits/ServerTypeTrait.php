@@ -39,6 +39,8 @@ use Carbon\Carbon;
 
 trait ServerTypeTrait
 {
+    use ServerRenewalTrait;
+
     /** Billing cycle of the paid renewal renew() is applying, null otherwise. Not stored. */
     public ?string $renewingBilling = null;
 
@@ -98,6 +100,10 @@ trait ServerTypeTrait
     public function renew(?string $billing = null)
     {
         $billing = $billing ?? $this->billing;
+        // Settled first, while the counter still designates the renewal that the server refused.
+        if ($this->refusedServerRenewal() !== null) {
+            $this->retryServerRenewal();
+        }
         // While set, onRenew() is called here only, not by ServiceObserver.
         $this->renewingBilling = $billing;
         try {
@@ -113,22 +119,21 @@ trait ServerTypeTrait
             $this->save();
 
             event(new ServiceRenewed($this));
-            $server = $this->productType()->server();
-
-            if ($server != null) {
-                $server->onRenew($this);
+            $result = $this->renewOnServer($billing);
+            if (! $result->success) {
+                $this->keepRefusedRenewal($billing, $result->message);
             }
         } catch (ExternalApiException|\Exception $e) {
-            $this->delivery_errors = $e->getMessage();
+            // Raised before the server was called: the renewal is applied here and still owed there.
             $this->save();
+            $this->keepRefusedRenewal($billing, $e->getMessage());
         } catch (\Error $e) {
             // Raised again only while the renewal is not stored: the caller then retries it without renewing twice.
             if (static::whereKey($this->id)->value('renewals') < $this->renewals) {
                 throw $e;
             }
             report($e);
-            $this->delivery_errors = $e->getMessage();
-            $this->saveQuietly();
+            $this->keepRefusedRenewal($billing, $e->getMessage());
         } finally {
             $this->renewingBilling = null;
         }
