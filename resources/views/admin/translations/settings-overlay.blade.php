@@ -18,6 +18,7 @@
 ?>
 
 @php($locales = \App\Services\Core\LocaleService::getLocales(true, true))
+@php($declared = \App\Services\Core\TranslatableSettings::declare(array_keys($keys)))
 @foreach ($keys as $key => $value)
     <div id="translations-overlay-{{ $key }}" class="overflow-x-hidden overflow-y-auto hs-overlay hs-overlay-open:translate-x-0 translate-x-full fixed top-0 end-0 transition-all duration-300 transform h-full max-w-lg w-full w-full z-[80] bg-white border-s dark:bg-gray-800 dark:border-gray-700 hidden" tabindex="-1">
         <div class="flex justify-between items-center py-3 px-4 border-b dark:border-gray-700">
@@ -31,6 +32,7 @@
         </div>
         <form method="POST" action="{{ route('admin.translations.settings') }}" class="p-4">
             @csrf
+            <input type="hidden" name="declared" value="{{ $declared }}">
             @foreach ($locales as $_key => $locale)
                 <h2 class="font-bold text-gray-800 dark:text-white mt-2">
                     {{ $locale['name'] }}

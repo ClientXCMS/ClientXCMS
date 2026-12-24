@@ -26,6 +26,7 @@ use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Services\Billing\InvoiceService;
+use App\Services\Core\TranslatableSettings;
 use App\Services\Store\CurrencyService;
 use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
@@ -44,7 +45,7 @@ class SettingsBillingController extends Controller
         $options = [TaxesService::PRICE_TTC => __('billing.admin.settings.fields.display_product_price.included'), TaxesService::PRICE_HT => __('billing.admin.settings.fields.display_product_price.excluded')];
         $options2 = [TaxesService::PRICE_TTC => __('billing.admin.settings.fields.store_mode_tax.included'), TaxesService::PRICE_HT => __('billing.admin.settings.fields.store_mode_tax.excluded')];
         $keys = [
-            'checkout_toslink' => 'input',
+            'checkout_toslink' => 'text',
             'app_address' => 'textarea',
             'invoice_terms' => 'textarea',
         ];
@@ -70,12 +71,12 @@ class SettingsBillingController extends Controller
         $validated = $this->validate($request, [
             'store_mode_tax' => 'in:tax_included,tax_excluded',
             'checkout_customermustbeconfirmed' => 'in:true,false',
-            'checkout_toslink' => 'nullable|string|url',
+            'checkout_toslink' => 'nullable|'.TranslatableSettings::rules('checkout_toslink'),
             'store_checkout_webhook_url' => ['nullable', 'string', 'url', new \App\Rules\PublicHttpUrl],
             'store_vat_enabled' => 'in:true,false',
             'store_currency' => ['required'],
-            'invoice_terms' => 'string|max:1000',
-            'app_address' => ['required', 'string', 'max:1000'],
+            'invoice_terms' => TranslatableSettings::rules('invoice_terms'),
+            'app_address' => 'required|'.TranslatableSettings::rules('app_address'),
             'billing_invoice_prefix' => 'required|string|max:10',
             'billing_mode' => 'required|in:invoice,proforma',
             'remove_pending_invoice' => 'required|integer|min:0',

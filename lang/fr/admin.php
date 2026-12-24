@@ -11,6 +11,7 @@ return [
   ],
   'locales' => [
     'translations_saved' => 'Les traductions ont été enregistrées avec succès.',
+    'setting_not_translatable' => 'Le réglage « :setting » ne se traduit pas.',
     'subheading' => 'Traduction',
     'title' => 'Langues',
     'changedefaulthelp' => 'Vous pouvez changer la langue par défaut dans les paramètres globaux.',
