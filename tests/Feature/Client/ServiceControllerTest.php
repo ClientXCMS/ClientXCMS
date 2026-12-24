@@ -385,4 +385,23 @@ class ServiceControllerTest extends TestCase
         Invoice::truncate();
         DB::statement('SET FOREIGN_KEY_CHECKS=1;');
     }
+
+    public function test_a_hidden_service_is_absent_from_the_client_area(): void
+    {
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id, 'hidden');
+        $visible = $this->createServiceModel($customer->id);
+        $this->actingAs($customer);
+
+        foreach (['show', 'options', 'renewal', 'status'] as $page) {
+            $this->get(route('front.services.'.$page, $service))->assertNotFound();
+        }
+        $this->post(route('front.services.name', $service), ['name' => 'Renamed'])->assertNotFound();
+        $this->assertSame('Test Service', $service->fresh()->name);
+
+        $listed = $this->get(route('front.services.index', ['filter' => 'all']))->assertOk()->viewData('services');
+        $this->assertSame([$visible->id], $listed->pluck('id')->all());
+        $this->get(route('front.services.index', ['filter' => 'hidden']))->assertRedirect(route('front.services.index'));
+        $this->get(route('front.services.show', $visible))->assertOk();
+    }
 }

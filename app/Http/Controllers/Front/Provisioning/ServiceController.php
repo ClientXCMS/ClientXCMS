@@ -36,6 +36,7 @@ use App\Services\Store\RecurringService;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 class ServiceController extends Controller
 {
@@ -45,13 +46,14 @@ class ServiceController extends Controller
     {
         $user = auth('web')->user();
         $filter = $request->get('filter');
+        $visible = Service::accessibleBy($user)->where('status', '!=', Service::STATUS_HIDDEN);
 
         if ($filter) {
             if (! in_array($filter, array_keys($this->getFilters()))) {
                 return redirect()->route('front.services.index');
             }
             if (in_array($filter, Service::FILTERS)) {
-                $services = Service::accessibleBy($user)
+                $services = $visible
                     ->when($filter !== 'all', function ($query) use ($filter) {
                         $query->where('status', $filter);
                     })
@@ -68,16 +70,14 @@ class ServiceController extends Controller
                         $products = $products->merge($subgroup->products->pluck('id'));
                     }
                 }
-                $services = Service::accessibleBy($user)
+                $services = $visible
                     ->whereIn('product_id', $products)
-                    ->where('status', '!=', 'hidden')
                     ->orderBy('created_at', 'desc')
                     ->paginate(10);
             }
         } else {
             $filter = null;
-            $services = Service::accessibleBy($user)
-                ->where('status', '!=', 'hidden')
+            $services = $visible
                 ->orderBy('created_at', 'desc')
                 ->paginate(10);
         }
@@ -427,6 +427,6 @@ class ServiceController extends Controller
 
     public function getFilters()
     {
-        return Service::FILTERS + Group::getAvailable()->whereNull('parent_id')->pluck('name', 'slug')->toArray();
+        return Arr::except(Service::FILTERS, Service::STATUS_HIDDEN) + Group::getAvailable()->whereNull('parent_id')->pluck('name', 'slug')->toArray();
     }
 }

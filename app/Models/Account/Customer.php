@@ -525,6 +525,9 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public function hasServicePermission(Service $service, string $permission)
     {
+        if ($service->status === Service::STATUS_HIDDEN) {
+            return false;
+        }
         if ($service->customer_id == $this->id) {
             return true;
         }
