@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Contracts\Provisioning\ServerTypeInterface;
 use App\Core\NoneProductType;
+use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\Account\CustomerAccountAccess;
 use App\Models\Admin\Setting;
@@ -20,8 +21,11 @@ use Database\Seeders\ServerSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Fixtures\RecordingProductType;
+use Tests\Fixtures\RecordingServerType;
 use Tests\TestCase;
 
 /**
@@ -188,6 +192,27 @@ class StaffSuspensionTest extends TestCase
         $service->update(['type' => 'without_server']);
 
         $this->assertTrue($service->fresh()->suspend(self::STAFF_REASON, false)->success);
+
+        $this->assertSame([Service::STATUS_SUSPENDED, self::STAFF_REASON], [$service->fresh()->status, $service->fresh()->suspend_reason]);
+
+        $this->assertTrue($service->fresh()->unsuspend()->success);
+
+        $this->assertSame([Service::STATUS_ACTIVE, null, null], [$service->fresh()->status, $service->fresh()->suspended_at, $service->fresh()->suspend_reason]);
+    }
+
+    public function test_a_reactivation_the_server_refuses_keeps_the_reason(): void
+    {
+        $driver = new class extends RecordingServerType
+        {
+            public function unsuspendAccount(Service $service): ServiceStateChangeDTO
+            {
+                return new ServiceStateChangeDTO($service, false, 'Panel is unreachable');
+            }
+        };
+        app('extension')->addProductType(new RecordingProductType($driver));
+        $service = $this->suspendedByStaff($this->createCustomerModel(), ['type' => RecordingServerType::UUID]);
+
+        $this->assertFalse($service->unsuspend()->success);
 
         $this->assertSame([Service::STATUS_SUSPENDED, self::STAFF_REASON], [$service->fresh()->status, $service->fresh()->suspend_reason]);
     }
@@ -499,7 +524,7 @@ class StaffSuspensionTest extends TestCase
         $customer = $this->createCustomerModel();
         $service = $this->suspendedByStaff($customer, ['expires_at' => now()->addDays(3)]);
         $this->assertTrue($service->unsuspend()->success);
-        $this->assertSame(self::STAFF_REASON, $service->fresh()->suspend_reason);
+        $this->assertNull($service->fresh()->suspend_reason);
         $this->cancelFromTheServicesPage($customer, $service->fresh(), 'now');
 
         $this->artisan('services:expire');
@@ -535,5 +560,50 @@ class StaffSuspensionTest extends TestCase
         $service->refresh();
         $this->assertSame(Service::STATUS_ACTIVE, $service->status);
         $this->assertNull($service->suspended_at);
+    }
+
+    public function test_a_service_suspended_again_by_staff_after_an_expiry_stays_suspended_once_paid(): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id);
+        $service->update(['billing' => 'monthly', 'expires_at' => now()->subDay()]);
+        $this->assertTrue($service->fresh()->suspendForExpiry()->success);
+        $this->assertSame(Service::SUSPEND_REASON_EXPIRED, $service->fresh()->suspend_reason);
+
+        $this->performAdminAction('POST', route('admin.services.action', ['service' => $service, 'action' => 'unsuspend']))->assertSessionHas('success');
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+        $this->actingAs($customer, 'web')->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']));
+        $invoice = InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->firstOrFail()->invoice;
+
+        // Staff send the form as the page shows it.
+        $this->performAdminAction('POST', route('admin.services.action', ['service' => $service, 'action' => 'suspend']), ['reason' => $this->shownReason($service)])->assertSessionHas('success');
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+        // The admin requests above changed the default guard.
+        Auth::shouldUse('web');
+        $this->payWithBalance($customer, $invoice);
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $this->assertSame(Service::STATUS_SUSPENDED, $service->fresh()->status);
+    }
+
+    public function test_the_suspension_form_does_not_start_from_the_reason_of_a_past_suspension(): void
+    {
+        $customer = $this->createCustomerModel();
+        $active = $this->createServiceModel($customer->id);
+        $active->update(['suspend_reason' => self::STAFF_REASON]);
+
+        $this->assertSame('', $this->shownReason($active));
+        $this->assertSame(self::STAFF_REASON, $this->shownReason($this->suspendedByStaff($customer)));
+    }
+
+    private function shownReason(Service $service): string
+    {
+        $html = $this->performAdminAction('GET', route('admin.services.show', $service))->assertOk()->getContent();
+        $action = $service->fresh()->isActivated() ? 'suspend' : 'unsuspend';
+        $form = explode('</form>', explode('action="'.route('admin.services.action', ['service' => $service, 'action' => $action]).'"', $html)[1])[0];
+        $this->assertSame(1, preg_match('/<textarea[^>]*name="reason"[^>]*>(.*?)<\/textarea>/s', $form, $match));
+
+        return html_entity_decode(trim($match[1]), ENT_QUOTES);
     }
 }
