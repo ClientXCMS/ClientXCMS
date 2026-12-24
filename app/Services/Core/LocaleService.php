@@ -20,11 +20,13 @@
 namespace App\Services\Core;
 
 use App\Models\Admin\Setting;
+use App\Rules\MaxBytes;
 use App\Rules\SafeUrl;
 use App\Services\Content\SafeHtml;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Validation\ValidationException;
 
@@ -266,7 +268,7 @@ class LocaleService
                 }
             }
         }
-        collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
+        DB::transaction(fn () => collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
             $translations = collect($array)->filter(function ($key, $array) {
                 return $key != null;
             })->toArray();
@@ -278,32 +280,44 @@ class LocaleService
                 if (($keys[$key] ?? null) === 'editor') {
                     $value = app(SafeHtml::class)->sanitize($value);
                 }
+                self::refuseOversized($locale, $key, $value);
                 $model->saveTranslation($key, $locale, $value);
             }
-        });
+        }));
+    }
+
+    private static function refuseOversized(string $locale, string $key, string $value): void
+    {
+        if (strlen($value) > MaxBytes::TEXT_COLUMN) {
+            throw ValidationException::withMessages([
+                "translations.{$locale}.{$key}" => __('validation.max_bytes', ['attribute' => $key, 'max' => MaxBytes::TEXT_COLUMN]),
+            ]);
+        }
     }
 
     public static function storeSettingsTranslations(array $translations)
     {
         $settings = new Setting;
-        foreach ($translations as $locale => $values) {
-            foreach ($values as $key => $value) {
-                if ($value == null) {
-                    continue;
+        DB::transaction(function () use ($translations, $settings) {
+            foreach ($translations as $locale => $values) {
+                foreach ($values as $key => $value) {
+                    if ($value == null) {
+                        continue;
+                    }
+                    $model = Setting::where('name', $key)->first();
+                    if (! $model) {
+                        continue;
+                    }
+                    if (in_array($key, self::RAW_HTML_SETTINGS, true)) {
+                        $value = app(SafeHtml::class)->sanitize($value);
+                    }
+                    self::refuseOversized($locale, $key, $value);
+                    $settings->id = $model->id;
+                    $settings->saveTranslation($key, $locale, $value);
+                    \Cache::forget('translations_setting_'.$key);
                 }
-                $model = Setting::where('name', $key)->first();
-                if (! $model) {
-                    continue;
-                }
-                if (in_array($key, self::RAW_HTML_SETTINGS, true)) {
-                    $value = app(SafeHtml::class)->sanitize($value);
-                }
-                $settings->id = $model->id;
-                $settings->saveTranslation($key, $locale, $value);
-                \Cache::forget('translations_setting_'.$key);
             }
-        }
-
+        });
     }
 
     private static function getLocalesFromLocal()

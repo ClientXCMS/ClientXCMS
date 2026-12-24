@@ -44,7 +44,9 @@ class SafeHtml
                 ->allowSafeElements()
                 ->allowLinkSchemes(['https', 'http', 'mailto', 'tel'])
                 ->allowRelativeLinks()
-                ->allowRelativeMedias(),
+                ->allowRelativeMedias()
+                // The default cuts a longer content without a word: its size is for the caller to check.
+                ->withMaxInputLength(-1),
         );
     }
 

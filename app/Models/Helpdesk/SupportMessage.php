@@ -99,6 +99,8 @@ class SupportMessage extends Model
         'edited_at',
     ];
 
+    private const MAX_FORMATTED_BYTES = 100_000;
+
     protected $casts = [
         'read_at' => 'datetime',
         'edited_at' => 'datetime',
@@ -113,7 +115,13 @@ class SupportMessage extends Model
 
         // Safe mode is the converter's own guard; the sanitizer is what this
         // project relies on, since that converter has been unmaintained since 2019.
-        return app(SafeHtml::class)->sanitize(nl2br($parser->parse($this->message)));
+        $html = nl2br($parser->parse($this->message));
+        // Deeply nested quotes are costly to clean: past this size the text is shown whole, without formatting.
+        if (strlen($html) > self::MAX_FORMATTED_BYTES) {
+            return nl2br(e($this->message));
+        }
+
+        return app(SafeHtml::class)->sanitize($html);
     }
 
     public function containerClasses(string $view = 'customer')

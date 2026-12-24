@@ -84,6 +84,7 @@ return [
     'numeric' => 'La valeur de :attribute ne peut pas être supérieure à :max.',
     'string' => 'Le texte de :attribute ne peut pas contenir plus de :max caractères.',
   ],
+  'max_bytes' => 'Le texte de :attribute est trop long : il ne peut pas dépasser :max octets, mise en forme comprise.',
   'max_digits' => 'Le champ :attribute ne doit pas avoir plus de :max chiffres.',
   'mimes' => 'Le champ :attribute doit être un fichier de type : :values.',
   'mimetypes' => 'Le champ :attribute doit être un fichier de type : :values.',

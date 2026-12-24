@@ -214,7 +214,7 @@ class SupportController extends Controller
             return back()->with('error', __('helpdesk.support.ticket_message_cannot_edit'));
         }
         $validated = $request->validate([
-            'content' => 'required|string',
+            'content' => 'required|string|max:10000',
         ]);
         $message->update(['message' => $validated['content'], 'edited_at' => Carbon::now()]);
 
