@@ -20,6 +20,7 @@
 namespace App\Models\Store;
 
 use App\DTO\Store\ProductPriceDTO;
+use App\Models\Admin\Permission;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Models\Traits\ModelStatutTrait;
@@ -185,6 +186,11 @@ class Group extends Model
     ];
 
     protected $with = ['groups', 'products'];
+
+    public static function translationPermission(): string
+    {
+        return Permission::MANAGE_GROUPS;
+    }
 
     public static function boot()
     {

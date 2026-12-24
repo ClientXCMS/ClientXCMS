@@ -21,6 +21,7 @@ namespace App\Models\Store;
 
 use App\Contracts\Store\ProductTypeInterface;
 use App\Core\NoneProductType;
+use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\ConfigOptionsProduct;
 use App\Models\Billing\InvoiceItem;
@@ -200,6 +201,11 @@ class Product extends Model
     ];
 
     protected $with = ['metadata'];
+
+    public static function translationPermission(): string
+    {
+        return Permission::MANAGE_PRODUCTS;
+    }
 
     public static function boot()
     {

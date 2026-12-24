@@ -33,12 +33,13 @@ class TranslationController extends Controller
 {
     public function storeTranslations(Request $request)
     {
-        staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
+        $model = $request->input('model');
+        staff_aborts_permission($this->isTranslatable($model) ? $model::translationPermission() : Permission::MANAGE_PERSONALIZATION);
         $validated = $request->validate([
             'translations' => 'required|array',
             // The class name comes from the request: only accept translatable models. Settings have their own route, with their own rules.
-            'model' => ['required', 'string', function ($attribute, $value, $fail) {
-                if (! class_exists($value) || ! is_subclass_of($value, Model::class) || ! in_array(Translatable::class, class_uses_recursive($value), true) || is_a($value, Setting::class, true)) {
+            'model' => ['required', function ($attribute, $value, $fail) {
+                if (! $this->isTranslatable($value)) {
                     $fail(__('validation.in', ['attribute' => $attribute]));
                 }
             }],
@@ -65,5 +66,11 @@ class TranslationController extends Controller
         LocaleService::storeSettingsTranslations($validated['translations']);
 
         return back()->with('success', __('admin.locales.translations_saved'));
+    }
+
+    private function isTranslatable(mixed $class): bool
+    {
+        return is_string($class) && class_exists($class) && is_subclass_of($class, Model::class)
+            && in_array(Translatable::class, class_uses_recursive($class), true) && ! is_a($class, Setting::class, true);
     }
 }

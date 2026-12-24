@@ -248,7 +248,7 @@ class LongContentTest extends TestCase
     {
         return $this->performAdminAction('POST', route('admin.translations.index'), [
             'model' => Product::class, 'model_id' => $product->id, 'translations' => $translations,
-        ], [Permission::MANAGE_PERSONALIZATION]);
+        ], [Permission::MANAGE_PRODUCTS]);
     }
 
     private function saveSettingTranslations(array $values)
