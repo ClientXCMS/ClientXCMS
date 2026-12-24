@@ -67,10 +67,7 @@
     }' class="hidden" name="department_id">
                                                 <option value="">Choose</option>
                                                 @foreach($departments as $department)
-                                                    <option value="{{ $department->id }}" {{ old('department_id', $currentdepartment) == $department->id ? 'selected' : '' }} data-hs-select-option='{
-        "description": "{{ $department->trans('description') }}",
-        "icon": "<i class=\"{{$department->icon}}\"></i>"
-        }'>{{ $department->trans('name') }}</option>
+                                                    <option value="{{ $department->id }}" {{ old('department_id', $currentdepartment) == $department->id ? 'selected' : '' }} data-hs-select-option="{{ json_encode(['description' => $department->trans('description'), 'icon' => '<i class="'.e($department->icon).'"></i>']) }}">{{ $department->trans('name') }}</option>
                                                 @endforeach
                                             </select>
 
