@@ -80,7 +80,7 @@ abstract class BaseModuleServiceProvider extends ServiceProvider
     }
 
     /**
-     * The permission, or the permissions, every administration route registered while this provider boots requires.
+     * The permission every administration route registered while this provider boots requires. With several, holding one is enough.
      * A route that declares its own with the "permission" middleware keeps it. Null: each route declares its own.
      *
      * @return string|array<int, string>|null
@@ -99,7 +99,7 @@ abstract class BaseModuleServiceProvider extends ServiceProvider
         foreach (array_slice($this->router->getRoutes()->getRoutes(), $this->routesBeforeBoot) as $route) {
             $middleware = $this->router->resolveMiddleware($route->middleware(), $route->excludedMiddleware());
             if (in_array(isAdminMiddleware::class, $middleware, true) && ! RequirePermission::declaredIn($middleware)) {
-                $route->middleware('permission:'.implode(',', $permissions));
+                $route->middleware('permission:'.implode('|', $permissions));
             }
         }
     }

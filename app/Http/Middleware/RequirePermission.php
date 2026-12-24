@@ -27,13 +27,13 @@ use Symfony\Component\HttpFoundation\Response;
 class RequirePermission
 {
     /**
-     * Refuses a staff member who does not hold every permission the route declares.
+     * Refuses a staff member who does not hold every permission the route declares; "a|b" asks for one of the two.
      */
     public function handle(Request $request, Closure $next, string ...$permissions): Response
     {
         abort_if($permissions === [], 403);
         foreach ($permissions as $permission) {
-            staff_aborts_permission($permission);
+            abort_unless(collect(explode('|', $permission))->contains(fn (string $name) => staff_has_permission($name)), 403);
         }
 
         return $next($request);

@@ -72,6 +72,15 @@ class ExtensionAdminRoutePermissionTest extends TestCase
         $this->assertSame([], $this->reported);
     }
 
+    public function test_a_route_may_ask_for_one_permission_among_several(): void
+    {
+        $this->registerExtensionRoutes();
+
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_ROLES]), 'admin')->get(admin_prefix('architecture/extension/either'))->assertForbidden();
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF_PROFILE]), 'admin')->get(admin_prefix('architecture/extension/either'))->assertNoContent();
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF]), 'admin')->get(admin_prefix('architecture/extension/either'))->assertNoContent();
+    }
+
     public function test_a_declaration_that_names_no_permission_refuses(): void
     {
         $this->registerExtensionRoutes();
@@ -151,6 +160,7 @@ class ExtensionAdminRoutePermissionTest extends TestCase
             'GET /docs/api-docs.json',
             'GET architecture/extension/declared',
             'GET architecture/extension/two',
+            'GET architecture/extension/either',
             'GET architecture/extension/unnamed',
             'GET architecture/extension/open',
             'GET architecture/extension/controller',
@@ -196,7 +206,7 @@ class ExtensionAdminRoutePermissionTest extends TestCase
         $this->get('/architecture/provider/public')->assertNoContent();
     }
 
-    public function test_an_extension_that_declares_several_permissions_asks_for_them_all(): void
+    public function test_an_extension_that_declares_several_permissions_asks_for_one_of_them(): void
     {
         $this->app->register(new class($this->app) extends BaseModuleServiceProvider
         {
@@ -211,8 +221,11 @@ class ExtensionAdminRoutePermissionTest extends TestCase
             }
         });
 
-        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF]), 'admin')->get(admin_prefix('architecture/provider/several'))->assertForbidden();
-        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF, Permission::MANAGE_STAFF_PROFILE]), 'admin')->get(admin_prefix('architecture/provider/several'))->assertNoContent();
+        $staff = $this->staffWithoutPermission();
+        $this->assertNull($this->refusalDefect($staff, 'GET architecture/provider/several', $this->extensionAdminRoutes(self::VERBS)['GET architecture/provider/several']));
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_ROLES]), 'admin')->get(admin_prefix('architecture/provider/several'))->assertForbidden();
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF]), 'admin')->get(admin_prefix('architecture/provider/several'))->assertNoContent();
+        $this->be($this->createAdminWithPermissions([Permission::MANAGE_STAFF_PROFILE]), 'admin')->get(admin_prefix('architecture/provider/several'))->assertNoContent();
     }
 
     public function test_an_extension_that_declares_nothing_keeps_its_routes_as_they_are(): void
@@ -237,6 +250,7 @@ class ExtensionAdminRoutePermissionTest extends TestCase
         });
         Router::middleware(['web', 'admin'])->prefix(admin_prefix('architecture/extension'))->group(function () {
             Router::get('/two', fn () => response()->noContent())->middleware('permission:'.Permission::MANAGE_STAFF.','.Permission::MANAGE_STAFF_PROFILE);
+            Router::get('/either', fn () => response()->noContent())->middleware('permission:'.Permission::MANAGE_STAFF.'|'.Permission::MANAGE_STAFF_PROFILE);
             Router::get('/unnamed', fn () => response()->noContent())->middleware('permission');
             Router::get('/open', fn () => response()->noContent())->middleware('permission:'.Permission::ALLOWED);
             Router::get('/controller', [PermissionDeclaringController::class, 'index']);

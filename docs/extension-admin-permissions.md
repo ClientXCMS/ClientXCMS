@@ -27,7 +27,7 @@ class ExampleServiceProvider extends BaseAddonServiceProvider
 Every route registered behind the `admin` middleware while the provider boots then requires that permission. A staff member whose role does not hold it gets a 403 before the controller runs. A role marked as administrator holds every permission.
 
 - The permission is one your extension lists in its `permissions.json`, or one of the core.
-- Return an array to require several permissions: the role must hold them all.
+- Return an array when several permissions open the extension: holding one of them is enough. A page that needs a precise one checks it itself, as below or in its controller.
 - A page every staff member may open says so: `admin.allowed`.
 - A core that does not know the method ignores it: the same extension still loads there, without the check.
 
@@ -42,7 +42,7 @@ Route::delete('/{example}', [ExampleController::class, 'destroy'])
     ->middleware('permission:admin.delete_example');
 ```
 
-Several permissions are separated by commas. A controller that extends the core `Controller` may declare it in its constructor instead of the route file: `$this->middleware('permission:admin.manage_example');`.
+Permissions separated by commas are all required; separated by `|`, one of them is enough. A controller that extends the core `Controller` may declare it in its constructor instead of the route file: `$this->middleware('permission:admin.manage_example');`.
 
 The `permission` middleware exists from version 2.18 of the core: on an earlier version the route fails. Prefer the method of the provider when the extension supports earlier versions.
 
