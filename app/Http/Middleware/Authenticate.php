@@ -48,7 +48,8 @@ class Authenticate extends Middleware
         }
         foreach ($guards as $guard) {
             if ($this->auth->guard($guard)->check()) {
-                if ($this->auth->guard($guard)->user() instanceof MustVerifyEmail &&
+                // A route declared outside of a session group has no page to show the message on.
+                if ($request->hasSession() && $this->auth->guard($guard)->user() instanceof MustVerifyEmail &&
                     ! $this->auth->guard($guard)->user()->hasVerifiedEmail()) {
                     $request->session()->flash('warning', __('client.alerts.email_not_verified', ['url' => route('verification.send')]));
                 }
