@@ -80,7 +80,7 @@ class RouteServiceProvider extends ServiceProvider
                 $event->route->middleware($check);
             }
         });
-        Route::middleware(['api', 'auth:sanctum', \App\Http\Middleware\AuthorizeApplicationApi::class])
+        Route::middleware(['api', 'auth:sanctum', \App\Http\Middleware\AuthorizeApplicationApi::class, \App\Http\Middleware\WithoutCredentials::class])
             ->prefix('api/application')
             ->name('api.application.')
             ->group(base_path('routes/api-application.php'));
