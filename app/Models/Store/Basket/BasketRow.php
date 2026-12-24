@@ -27,6 +27,7 @@ use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
 use App\Models\Traits\EncryptsTransferCode;
+use App\Models\Traits\HidesSecretData;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\TaxesService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -68,6 +69,7 @@ class BasketRow extends Model
     use BasketRowOptionsTrait;
     use EncryptsTransferCode;
     use HasFactory;
+    use HidesSecretData;
 
     const PRICE = 'price';
 

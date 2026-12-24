@@ -19,6 +19,7 @@
 
 namespace App\Exceptions;
 
+use App\Http\Middleware\WithoutCredentials;
 use Sentry\Event;
 use Sentry\EventHint;
 
@@ -63,7 +64,24 @@ class SentryEventScrubber
             $request['query_string'] = self::scrubQuery($request['query_string']);
         }
 
+        if (isset($request['data']) && is_array($request['data'])) {
+            $request['data'] = self::scrubFields($request['data']);
+        }
+
         return $request;
+    }
+
+    private static function scrubFields(array $fields): array
+    {
+        foreach ($fields as $name => $value) {
+            if (self::isSensitive((string) $name)) {
+                $fields[$name] = self::FILTERED;
+            } elseif (is_array($value)) {
+                $fields[$name] = self::scrubFields($value);
+            }
+        }
+
+        return $fields;
     }
 
     private static function scrubUrl(string $url, array $routeParameters): string
@@ -96,7 +114,7 @@ class SentryEventScrubber
 
     private static function isSensitive(string $name): bool
     {
-        return in_array(strtolower($name), self::SENSITIVE_NAMES, true);
+        return in_array(strtolower($name), self::SENSITIVE_NAMES, true) || WithoutCredentials::namesCredential($name);
     }
 
     private static function currentRouteParameters(): array

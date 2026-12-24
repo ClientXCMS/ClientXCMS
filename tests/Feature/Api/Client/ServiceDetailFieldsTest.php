@@ -10,6 +10,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\Sanctum;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class ServiceDetailFieldsTest extends TestCase
@@ -33,6 +34,15 @@ class ServiceDetailFieldsTest extends TestCase
         $this->detail($delegate, $service)->assertNotFound()->assertDontSee('EPP-CODE-7f3c');
 
         $this->assertSame(['domain' => 'my-shop.example', 'operation' => 'transfer'], app(ClientServiceFields::class)->for($service->fresh(), $delegate));
+    }
+
+    #[TestWith([['transfer_submitted' => true]])]
+    #[TestWith([['registrar_id' => 'transfer-42']])]
+    public function test_the_owner_no_longer_receives_the_code_of_a_submitted_transfer(array $submitted): void
+    {
+        [$owner, $service] = $this->service(self::TRANSFER + $submitted);
+
+        $this->detail($owner, $service)->assertOk()->assertJsonPath('data.data', ['domain' => 'my-shop.example', 'operation' => 'transfer'] + $submitted);
     }
 
     public function test_the_stored_form_of_the_code_is_never_returned(): void

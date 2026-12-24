@@ -37,7 +37,7 @@ class ClientServiceFields
         $data = (array) ($service->data ?? []);
         unset($data['auth_code_encrypted']);
         // The owner typed the code and needs it until the transfer is submitted, nobody else does.
-        if ($service->customer_id !== $viewer->id) {
+        if ($service->customer_id !== $viewer->id || ! empty($data['transfer_submitted']) || ! empty($data['registrar_id'])) {
             unset($data['auth_code']);
         }
         // The stored texts are the registrar's replies, meant for the staff.

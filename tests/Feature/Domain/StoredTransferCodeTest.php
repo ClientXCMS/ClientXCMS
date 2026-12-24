@@ -3,16 +3,20 @@
 namespace Tests\Feature\Domain;
 
 use App\Core\Domain\FakeDomainRegistrar;
+use App\Models\ActionLog;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
+use App\Services\Account\GdprExportService;
 use App\Services\Domain\StoredTransferCodes;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
+use ZipArchive;
 
 class StoredTransferCodeTest extends TestCase
 {
@@ -91,6 +95,68 @@ class StoredTransferCodeTest extends TestCase
         $model->data = null;
         $model->save();
         $this->assertNull($model->fresh()->data);
+    }
+
+    #[DataProvider('carriers')]
+    public function test_the_serialized_form_leaves_the_code_out(string $table): void
+    {
+        $model = $this->carrier($table);
+        $model->update(['data' => self::DATA]);
+
+        $serialized = $model->fresh()->toJson();
+
+        $this->assertStringContainsString('example-transfer.com', $serialized);
+        $this->assertStringNotContainsString(self::CODE, $serialized);
+        $this->assertStringNotContainsString('auth_code', $serialized);
+    }
+
+    public function test_the_personal_data_export_leaves_the_code_out(): void
+    {
+        $service = $this->carrier('services');
+        $service->update(['data' => self::DATA]);
+        $basket = Basket::create(['uuid' => 'basket-under-test', 'user_id' => (string) $service->customer_id]);
+        BasketRow::create(['basket_id' => $basket->id, 'product_id' => $this->createProductModel()->id, 'data' => self::DATA]);
+
+        $path = storage_path('app/'.app(GdprExportService::class)->buildArchive($service->customer->fresh()));
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($path));
+        $archive = '';
+        for ($file = 0; $file < $zip->numFiles; $file++) {
+            $archive .= $zip->getFromIndex($file);
+        }
+        $zip->close();
+        File::deleteDirectory(dirname($path));
+
+        $this->assertStringContainsString('basket-under-test', $archive);
+        $this->assertStringContainsString($service->uuid, $archive);
+        $this->assertStringNotContainsString(self::CODE, $archive);
+        $this->assertStringNotContainsString('auth_code', $archive);
+    }
+
+    public function test_the_action_log_leaves_the_code_out(): void
+    {
+        $service = $this->carrier('services');
+        DB::table('services')->where('id', $service->id)->update(['data' => null]);
+
+        $this->performAdminAction('POST', route('admin.services.update_data', ['service' => $service]), ['data' => json_encode(self::DATA)])->assertRedirect();
+
+        $this->assertSame(self::CODE, $service->fresh()->data['auth_code']);
+        $log = ActionLog::query()->where('model', Service::class)->where('model_id', $service->id)->with('entries')->get();
+        $this->assertNotEmpty($log);
+        $this->assertStringNotContainsString(self::CODE, $log->toJson());
+        $this->assertStringNotContainsString('auth_code', $log->toJson());
+    }
+
+    public function test_the_variables_of_a_message_leave_the_code_out(): void
+    {
+        $service = $this->carrier('services');
+        $service->update(['data' => self::DATA]);
+
+        $variables = json_encode([$service->fresh()->getNotificationVariables(), $service->fresh()->toMailData()]);
+
+        $this->assertStringContainsString($service->name, $variables);
+        $this->assertStringNotContainsString(self::CODE, $variables);
+        $this->assertStringNotContainsString('auth_code', $variables);
     }
 
     public function test_data_changed_meanwhile_is_not_overwritten(): void

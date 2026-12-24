@@ -51,6 +51,19 @@ class SentryEventScrubberTest extends TestCase
         $this->assertSame('page=2&sort=price', $request['query_string']);
     }
 
+    public function test_a_credential_typed_in_a_form_is_filtered_at_any_depth(): void
+    {
+        $event = Event::createEvent()->setRequest(['url' => 'https://shop.test/basket/config', 'method' => 'POST', 'data' => [
+            'domain' => 'example.com', 'auth_code' => 'EPP-CODE-7f3c', 'password' => ['typed-password'],
+            'items' => [['operation' => 'transfer', 'auth_code' => 'EPP-CODE-7f3c']],
+        ]]);
+
+        $this->assertSame([
+            'domain' => 'example.com', 'auth_code' => '[Filtered]', 'password' => '[Filtered]',
+            'items' => [['operation' => 'transfer', 'auth_code' => '[Filtered]']],
+        ], SentryEventScrubber::handle($event)->getRequest()['data']);
+    }
+
     public function test_an_event_without_a_request_is_left_alone(): void
     {
         $event = Event::createEvent();
