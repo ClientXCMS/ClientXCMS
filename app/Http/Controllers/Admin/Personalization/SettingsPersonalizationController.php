@@ -255,9 +255,6 @@ class SettingsPersonalizationController extends Controller
             '900' => '#362f78',
         ];
         file_put_contents($file, json_encode($theme));
-        Setting::updateSettings([
-            'theme_switch_mode' => $request->get('theme_switch_mode'),
-        ]);
 
         // No Tailwind rebuild needed: colors resolve at request time via shared.theme-color-vars.
         return redirect()->back()->with('success', __('personalization.config.success'));

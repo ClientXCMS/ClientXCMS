@@ -61,8 +61,7 @@ class SettingNamesTest extends TestCase
             }
         }
 
-        // The colors page also writes a file, these two names are the fields of its form.
-        return array_values(array_unique(array_diff($saved, ['theme_primary', 'theme_secondary'])));
+        return array_values(array_unique($saved));
     }
 
     /** Source of each method that saves settings, followed by the rules of its form request and of the providers it offers. */
