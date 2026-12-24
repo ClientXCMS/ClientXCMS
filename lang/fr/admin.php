@@ -739,6 +739,7 @@ return [
         'title' => 'Paramètres de sécurité',
         'description' => 'Configurez les options de sécurité, y compris les politiques de mot de passe, les restrictions d’accès et les options d’inscription',
         'auth' => 'Authentification',
+        'registration' => 'Inscription',
         'password_levels' => [
           'compatibility' => 'Compatibilité — 8 caractères minimum',
           'standard' => 'Standard — 12 caractères, majuscules, minuscules et chiffres',
@@ -783,6 +784,7 @@ return [
           'gdpr_purge_inactive_days' => 'Nombre de jours avant suppression des clients inactifs',
           'register_toslink' => 'Lien des conditions générales d\'utilisation à l\'inscription',
           'register_toslink_help' => 'Si renseigné, une case à cocher obligatoire avec ce lien s\'affiche sur le formulaire d\'inscription.',
+          'register_toslink_other' => 'Le lien des conditions générales de vente, affiché au paiement, se règle dans la page :',
           'allow_registration' => 'Autoriser l\'inscription',
           'allow_api_registration' => 'Autoriser l\'inscription par l\'API client',
           'allow_api_registration_help' => 'Sans effet tant que l\'API client est désactivée dans les réglages de l\'API.',

@@ -29,6 +29,7 @@ return [
         'store_vat_enabled' => 'Activer la TVA',
         'customermustbeconfirmed' => 'Le client doit être confirmé pour commander',
         'toslink' => 'Lien des conditions générales de vente',
+        'toslink_other' => 'Le lien des conditions générales d\'utilisation, affiché à l\'inscription, se règle dans la page :',
         'invoice_prefix' => 'Préfixe des factures',
         'billing_mode' => 'Mode de facturation',
         'billing_modes' => [

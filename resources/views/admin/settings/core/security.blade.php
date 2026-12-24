@@ -105,13 +105,6 @@
             ])
 
             @include('admin/shared/input', [
-                    'label' => __('admin.settings.core.security.fields.register_toslink'),
-                    'name' => 'register_toslink',
-                    'value' => setting('register_toslink'),
-                    'help' => __('admin.settings.core.security.fields.register_toslink_help'),
-            ])
-
-            @include('admin/shared/input', [
                     'label' => __('admin.settings.core.security.fields.gdpr_purge_inactive_days'),
                     'name' => 'gdpr_purge_inactive_days',
                     'value' => setting('gdpr_purge_inactive_days', 0),
@@ -119,6 +112,44 @@
                     'min' => 0,
                     'help' => __('admin.settings.core.security.fields.gdpr_purge_inactive_days_help')
             ])
+            <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 my-2">{{ __('admin.settings.core.security.registration') }}</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.allow_registration'),
+                'name' => 'allow_registration',
+                'checked' => setting('allow_registration'),
+            ])
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.allow_api_registration'),
+                'name' => 'allow_api_registration',
+                'checked' => setting('allow_api_registration'),
+                'help' => __('admin.settings.core.security.fields.allow_api_registration_help'),
+            ])
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.allow_plus_in_email'),
+                'name' => 'allow_plus_in_email',
+                'checked' => setting('allow_plus_in_email', true),
+            ])
+            </div>
+            @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.security.fields.banned_emails'),
+                    'name' => 'banned_emails',
+                    'value' => setting('banned_emails'),
+                    'help' => __('admin.settings.core.security.fields.banned_emails_help')
+            ])
+            @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.security.fields.register_toslink'),
+                    'name' => 'register_toslink',
+                    'value' => setting('register_toslink'),
+                    'help' => __('admin.settings.core.security.fields.register_toslink_help'),
+                    'attributes' => ['aria-describedby' => 'register_toslink_other'],
+            ])
+            <p id="register_toslink_other" class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                {{ __('admin.settings.core.security.fields.register_toslink_other') }}
+                <a class="underline" href="{{ route('admin.settings.show', ['card' => 'billing', 'uuid' => 'billing']) }}">{{ __('billing.admin.settings.title') }}</a>
+            </p>
+
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mt-2">{{ __('admin.settings.core.security.captcha.title') }}</h3>
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -245,25 +276,7 @@
                     'value' => setting('password_timeout', config('auth.password_timeout')),
                     'help' => __('admin.settings.core.security.fields.password_timeout_help')
                     ])
-            @include('admin/shared/input', [
-                    'label' => __('admin.settings.core.security.fields.banned_emails'),
-                    'name' => 'banned_emails',
-                    'value' => setting('banned_emails'),
-                    'help' => __('admin.settings.core.security.fields.banned_emails_help')
-            ])
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-
-            @include('admin/shared/checkbox', [
-                'label' => __('admin.settings.core.security.fields.allow_registration'),
-                'name' => 'allow_registration',
-                'checked' => setting('allow_registration'),
-            ])
-            @include('admin/shared/checkbox', [
-                'label' => __('admin.settings.core.security.fields.allow_api_registration'),
-                'name' => 'allow_api_registration',
-                'checked' => setting('allow_api_registration'),
-                'help' => __('admin.settings.core.security.fields.allow_api_registration_help'),
-            ])
             @include('admin/shared/checkbox', [
                 'label' => __('admin.settings.core.security.fields.force_login_client'),
                 'name' => 'force_login_client',
@@ -288,11 +301,6 @@
                 'label' => __('admin.settings.core.security.fields.allow_reset_password'),
                 'name' => 'allow_reset_password',
                 'checked' => setting('allow_reset_password'),
-            ])
-            @include('admin/shared/checkbox', [
-                'label' => __('admin.settings.core.security.fields.allow_plus_in_email'),
-                'name' => 'allow_plus_in_email',
-                'checked' => setting('allow_plus_in_email', true),
             ])
             </div>
             @method('PUT')
