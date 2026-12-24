@@ -79,11 +79,12 @@ abstract class AbstractCrudController extends Controller
         try {
             $items = $this->queryIndex();
         } catch (\Exception $e) {
+            $message = report_failure($e) ?? __('global.unexpected_error');
             if ($request->ajax()) {
-                return response()->json(['error' => $e->getMessage()], 500);
+                return response()->json(['error' => $message], 500);
             }
 
-            return redirect()->back()->with('error', $e->getMessage());
+            return redirect()->back()->with('error', $message);
         }
         if ($items->currentPage() > $items->lastPage()) {
             return redirect()->route($this->routePath.'.index', array_merge(request()->query(), ['page' => $items->lastPage()]));

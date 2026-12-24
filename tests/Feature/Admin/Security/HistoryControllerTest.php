@@ -38,7 +38,7 @@ class HistoryControllerTest extends TestCase
     {
         $response = $this->performAdminAction('GET', route('admin.history.index'), ['f' => 'invalid']);
 
-        $response->assertSessionHas('error', 'The payload is invalid.');
+        $response->assertSessionHas('error', __('global.unexpected_error'));
     }
 
     public function test_file_link_holding_an_object_rebuilds_nothing(): void
@@ -166,7 +166,7 @@ class HistoryControllerTest extends TestCase
     {
         $this->withLogTree(function (string $folder) {
             $this->performAdminAction('GET', route('admin.history.index', ['l' => $folder.'/inner.log']), [], ['admin.show_logs'])
-                ->assertSessionHas('error', 'The payload is invalid.');
+                ->assertSessionHas('error', __('global.unexpected_error'));
             $this->get(route('admin.history.download', ['dl' => $folder.'/inner.log']))->assertStatus(400);
         });
     }

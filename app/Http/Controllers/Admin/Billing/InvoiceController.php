@@ -184,7 +184,7 @@ class InvoiceController extends AbstractCrudController
 
             return back()->with('success', __('admin.invoices.deliveredsuccess'));
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
     }
 
@@ -454,9 +454,17 @@ class InvoiceController extends AbstractCrudController
         $validatedData = $request->validate([
             'source' => 'required|string|max:255',
         ]);
-        $source = $validatedData['source'];
+        if (! $invoice->canPay()) {
+            return back()->with('error', __('client.invoices.invoice_not_payable'));
+        }
         try {
-            $source = $invoice->customer->getSourceById($source);
+            $source = $invoice->customer->getSourceById($validatedData['source']);
+        } catch (WrongPaymentException) {
+            return back()->with('error', __('store.checkout.payment_method_not_found'));
+        } catch (\Exception $e) {
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
+        }
+        try {
             $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
             if ($result->success) {
                 $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
@@ -466,7 +474,7 @@ class InvoiceController extends AbstractCrudController
                 return back()->with('error', $result->message);
             }
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
     }
 

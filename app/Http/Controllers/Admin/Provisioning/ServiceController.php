@@ -26,6 +26,7 @@ use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
 use App\Exceptions\ProductConfigNotFoundException;
+use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
@@ -261,7 +262,7 @@ class ServiceController extends AbstractCrudController
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
         } catch (ExternalApiException $e) {
-            return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->getMessage());
+            return redirect()->route('admin.services.show', ['service' => $service])->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
     }
 
@@ -430,8 +431,11 @@ class ServiceController extends AbstractCrudController
                 $invoice = ServiceService::createRenewalInvoice($service, $request->get('billing'), $mode, $invoice_id);
                 $service->invoice_id = $invoice->id;
                 $service->save();
-            } catch (\Exception $e) {
+            } catch (WrongPaymentException $e) {
+                // The reason is a business rule that the staff member can act on.
                 return back()->with('error', $e->getMessage());
+            } catch (\Exception $e) {
+                return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
             }
         }
 
@@ -476,7 +480,7 @@ class ServiceController extends AbstractCrudController
             $service->fill($request->validated());
             $service->save();
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         if ($request->validated('resync') && $service->product_id != null) {
             Pricing::where('related_id', $service->id)->where('related_type', 'service')->delete();
@@ -506,7 +510,7 @@ class ServiceController extends AbstractCrudController
                     return back()->with('error', $result->message);
                 }
             } catch (\Exception $e) {
-                return back()->with('error', $e->getMessage());
+                return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
             }
         }
 
@@ -524,7 +528,7 @@ class ServiceController extends AbstractCrudController
 
                 return $result === null || $result->success ? $redirect : $redirect->with('error', $result->message);
             } catch (\Exception $e) {
-                return back()->with('error', $e->getMessage());
+                return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
             }
         }
 
