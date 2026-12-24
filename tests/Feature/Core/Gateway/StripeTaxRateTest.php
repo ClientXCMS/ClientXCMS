@@ -4,6 +4,7 @@ namespace Tests\Feature\Core\Gateway;
 
 use App\Core\Environment\RuntimeEnvironment;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -48,7 +49,7 @@ class StripeTaxRateTest extends TestCase
     #[TestWith([TaxesService::MODE_TAX_INCLUDED])]
     public function test_the_rate_sent_is_the_one_of_the_lines_and_not_of_the_customer_of_today(string $mode): void
     {
-        app(SettingsService::class)->set('store_mode_tax', $mode);
+        Setting::updateSettings(['store_mode_tax' => $mode]);
         $invoice = $this->issued(['100' => 19], 'DE');
         $invoice->customer->update(['country' => 'BE']);
 
@@ -101,7 +102,7 @@ class StripeTaxRateTest extends TestCase
     #[TestWith([TaxesService::MODE_TAX_INCLUDED])]
     public function test_a_rate_already_known_by_stripe_is_used_again(string $mode): void
     {
-        app(SettingsService::class)->set('store_mode_tax', $mode);
+        Setting::updateSettings(['store_mode_tax' => $mode]);
         $this->fakeStripe([
             ['id' => 'txr_exclusive', 'object' => 'tax_rate', 'country' => 'DE', 'percentage' => 19, 'active' => true, 'inclusive' => false],
             ['id' => 'txr_known', 'object' => 'tax_rate', 'country' => 'DE', 'percentage' => 19, 'active' => true, 'inclusive' => true],
