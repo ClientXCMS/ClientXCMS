@@ -66,22 +66,11 @@ class StripeType extends AbstractGatewayType
     {
         $this->initStripe();
         try {
-            $rate = $invoice->tax != 0 ? [$this->getStripeRate($invoice->customer)] : null;
             $customer = $this->getCustomerStripe($invoice->customer);
             $session = \Stripe\Checkout\Session::create([
                 'customer' => $customer->id,
                 'payment_method_types' => $this->getPaymentMethodTypes(),
-                'line_items' => [[
-                    'quantity' => 1,
-                    'tax_rates' => $rate,
-                    'price_data' => [
-                        'currency' => $invoice->currency,
-                        'unit_amount' => $invoice->amountInMinorUnits(),
-                        'product_data' => [
-                            'name' => __('global.invoice').' #'.$invoice->id,
-                        ],
-                    ],
-                ]],
+                'line_items' => $this->lineItems($invoice),
                 'mode' => 'payment',
                 'metadata' => [
                     'invoice_id' => $invoice->id,
@@ -276,31 +265,77 @@ class StripeType extends AbstractGatewayType
         return explode(',', runtime_env('STRIPE_PAYMENT_TYPES', 'card'));
     }
 
-    private function getStripeRate(Customer $customer): ?string
+    /**
+     * One line per tax rate of the invoice, adding up to what is still due.
+     */
+    private function lineItems(Invoice $invoice): array
     {
+        $due = $invoice->amountInMinorUnits();
+        $taxes = $invoice->lineTaxes();
+        $shares = [];
+        foreach ($invoice->items as $item) {
+            $rate = (string) (float) ($item->vat_rate ?? TaxesService::getVatPercent(null, $invoice->customer));
+            $shares[$rate] = ($shares[$rate] ?? 0) + $item->netAmount() + $taxes[$item->id];
+        }
+        $shares = array_filter($shares, fn (float $share) => round($share, 2) != 0);
+        // Rates that do not explain the recorded amounts would show a wrong tax on the receipt.
+        if ($shares === [] || min($shares) < 0 || round(abs(array_sum($taxes) - (float) $invoice->tax), 2) > 0.01) {
+            return [$this->lineItem($invoice, $due)];
+        }
+        $lines = [];
+        $total = array_sum($shares);
+        $shared = 0.0;
+        foreach ($shares as $rate => $share) {
+            $before = (int) round($due * $shared / $total);
+            $shared += $share;
+            $amount = (int) round($due * $shared / $total) - $before;
+            if ($amount > 0) {
+                $lines[] = $this->lineItem($invoice, $amount, (float) $rate);
+            }
+        }
+
+        return $lines;
+    }
+
+    private function lineItem(Invoice $invoice, int $amount, float $percentage = 0): array
+    {
+        $rate = $percentage > 0 ? $this->getStripeRate($invoice, $percentage) : null;
+
+        return array_filter(['tax_rates' => $rate === null ? null : [$rate]]) + [
+            'quantity' => 1,
+            'price_data' => [
+                'currency' => $invoice->currency,
+                'unit_amount' => $amount,
+                'product_data' => [
+                    'name' => __('global.invoice').' #'.$invoice->id,
+                ],
+            ],
+        ];
+    }
+
+    private function getStripeRate(Invoice $invoice, float $percentage): ?string
+    {
+        $country = strtoupper(data_get($invoice->billing_snapshot, 'tax.country') ?: TaxesService::resolveVatCountry($invoice->customer));
         try {
-            $this->initStripe();
-            $rates = $this->stripe->taxRates->all();
-        } catch (WrongPaymentException|ApiErrorException $e) {
+            // The amount sent is the one due, tax included: an exclusive rate would be added on top of it.
+            foreach ($this->stripe->taxRates->all(['active' => true, 'inclusive' => true, 'limit' => 100]) as $rate) {
+                if ($rate->country === $country && (float) $rate->percentage === $percentage && $rate->active && $rate->inclusive) {
+                    return $rate->id;
+                }
+            }
+
+            return $this->stripe->taxRates->create([
+                'display_name' => 'TVA',
+                'description' => 'VAT '.$country.' Included',
+                'country' => $country,
+                'percentage' => $percentage,
+                'inclusive' => true,
+            ])->id;
+        } catch (ApiErrorException $e) {
             $this->logProviderError('getStripeRate', $e);
 
             return null;
         }
-        $country = TaxesService::resolveVatCountry($customer);
-        $percentage = TaxesService::getVatPercent(null, $customer);
-        foreach ($rates as $rate) {
-            if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive == is_tax_included()) {
-                return $rate->id;
-            }
-        }
-
-        return $this->stripe->taxRates->create([
-            'display_name' => 'TVA',
-            'description' => 'VAT '.$country.' '.(is_tax_excluded() ? 'Excluded' : 'Included'),
-            'country' => $country,
-            'percentage' => $percentage,
-            'inclusive' => ! is_tax_excluded(),
-        ])->id;
     }
 
     public function sourceForm(): string
