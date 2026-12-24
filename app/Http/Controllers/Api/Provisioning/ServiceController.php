@@ -19,10 +19,12 @@
 
 namespace App\Http\Controllers\Api\Provisioning;
 
+use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Http\Controllers\Api\AbstractApiController;
 use App\Http\Resources\Provisioning\ServiceCollection;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ServiceController extends AbstractApiController
@@ -218,13 +220,17 @@ class ServiceController extends AbstractApiController
      *          response=404,
      *          description="service not found"
      *      ),
+     *      @OA\Response(
+     *          response=422,
+     *          description="The change was refused, error tells why"
+     *      ),
      * )
      */
     public function expire(Request $request, Service $service)
     {
-        $result = ServiceService::changeServiceStatus($request, $service, 'expired');
+        [$result] = ServiceService::changeServiceStatus($request, $service, 'expire');
 
-        return response()->json(['data' => $service, 'result' => $result]);
+        return $this->stateChangeResponse($service, $result, [$result, 'expired']);
     }
 
     /**
@@ -281,13 +287,18 @@ class ServiceController extends AbstractApiController
      *          response=404,
      *          description="service not found"
      *      ),
+     *      @OA\Response(
+     *          response=422,
+     *          description="The change was refused, error tells why"
+     *      ),
      * )
      */
     public function suspend(Request $request, Service $service)
     {
-        $result = ServiceService::changeServiceStatus($request, $service, 'suspended');
+        $request->validate(['reason' => 'nullable|string|max:255']);
+        [$result] = ServiceService::changeServiceStatus($request, $service, 'suspend');
 
-        return response()->json(['data' => $service, 'result' => $result]);
+        return $this->stateChangeResponse($service, $result, [$result, 'suspended']);
     }
 
     /**
@@ -324,6 +335,10 @@ class ServiceController extends AbstractApiController
      *          response=404,
      *          description="service not found"
      *      ),
+     *      @OA\Response(
+     *          response=422,
+     *          description="The change was refused, error tells why"
+     *      ),
      * )
      */
     public function unsuspend(string $id)
@@ -331,7 +346,14 @@ class ServiceController extends AbstractApiController
         $item = Service::findOrFail($id);
         $result = $item->unsuspend();
 
-        return response()->json(['data' => $item, 'result' => $result]);
+        return $this->stateChangeResponse($item, $result, $result);
+    }
+
+    private function stateChangeResponse(Service $service, ServiceStateChangeDTO $change, ServiceStateChangeDTO|array $result): JsonResponse
+    {
+        $body = ['data' => $service, 'result' => $result];
+
+        return $change->success ? response()->json($body) : response()->json(['error' => $change->message] + $body, 422);
     }
 
     /**

@@ -38,9 +38,9 @@ class ServiceService
         if ($status == 'unsuspend') {
             $result = $service->unsuspend();
         } elseif ($status == 'suspend') {
-            $result = $service->suspend(filled($request->get('reason')) ? $request->get('reason') : Service::SUSPEND_REASON_UNSPECIFIED, $request->has('notify'));
+            $result = $service->suspend(filled($request->get('reason')) ? $request->get('reason') : Service::SUSPEND_REASON_UNSPECIFIED, $request->boolean('notify'));
         } elseif ($status == 'expire') {
-            $result = $service->expire(true);
+            $result = $service->expire($request->boolean('force', true));
             $status = 'terminate';
         } elseif ($status == 'cancel_delivery') {
             $invoice = $service->serviceRenewals->first();
