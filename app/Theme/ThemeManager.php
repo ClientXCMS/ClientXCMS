@@ -55,6 +55,8 @@ class ThemeManager
 
     private const CACHE_KEY_PREFIX = 'theme_configuration';
 
+    private const SECTIONS_CACHE_KEY = 'themes_sections';
+
     public function __construct()
     {
         $this->themesPath = resource_path('themes/');
@@ -115,6 +117,7 @@ class ThemeManager
             Cache::forget(self::CACHE_KEY_PREFIX.'_'.$locale);
         }
         Cache::forget(self::CACHE_KEY_PREFIX);
+        Cache::forget(self::SECTIONS_CACHE_KEY);
     }
 
     private static function getEnabledLocales(): array
@@ -426,7 +429,7 @@ class ThemeManager
 
     public function getThemeSections(): array
     {
-        return (array) Cache::remember('themes_sections', 60 * 60 * 24 * 7, function () {
+        return (array) Cache::remember(self::SECTIONS_CACHE_KEY, 60 * 60 * 24 * 7, function () {
             return $this->fetchThemeSection($this->getTheme());
         });
     }
