@@ -16,6 +16,9 @@ class TestDatabaseIsolationTest extends TestCase
 
     private const WRITES = '/->(performAdminAction|performAction|create\w*Model|createAdminWithPermissions|createCoupon|createSubUser|createBasketForCustomer|seed|insert|insertGetId|firstOrCreate|updateOrCreate)\(|::(factory|updateSettings|insert|firstOrCreate|updateOrCreate)\(|\bRuntimeEnvironment::put\(|(?<![\w$\\\\])(?!\w*Request::|Schema::)[\w\\\\]+::create\(/';
 
+    // A request of a visitor is enough to open a basket. The methods allowed before the verb are those that prepare a request.
+    private const REQUESTS = '/\$this(?:\s*->\s*(?:with\w*|actingAs\w*|be|from\w*|followingRedirects|disableCookieEncryption|flushHeaders|flushSession)\s*(\((?:[^()]++|(?1))*+\)))*+\s*->\s*(?:(?:get|post|put|patch|delete|options)(?:Json)?|head|json|call)\s*\(/';
+
     /** Test classes that write without one of these traits, each with its reason. */
     private const EXCEPTIONS = [
         'Tests\Feature\Architecture\EnvironmentFileRestoreTest' => 'writes a key kept in the environment file, which belongs to the test',
@@ -59,6 +62,16 @@ class TestDatabaseIsolationTest extends TestCase
             'model with its namespace' => ['\App\Models\Admin\Role::create([]);', true],
             'settings' => ['Setting::updateSettings([]);', true],
             'settings read as environment values' => ['RuntimeEnvironment::put([]);', true],
+            'page' => ['$this->get("/");', true],
+            'page, once the request is prepared' => ['$this->actingAs($this->user(1), "web")->withSession(["key" => time()])
+                ->put("/", ["name" => trim("x")]);', true],
+            'page asked in JSON' => ['$response = $this->from("/")->deleteJson("/");', true],
+            'page of any verb' => ['$this->call("GET", "/");', true],
+            'session of the test' => ['$this->app["session.store"]->put("key", 1);', false],
+            'helper that is not a request' => ['$this->catalog()->call("row");', false],
+            'reader of another object' => ['$registry->get("local");', false],
+            'route of the test' => ['Route::get("/", fn () => null);', false],
+            'closure bound to an object' => ['(function () { return $this->name; })->call($manager);', false],
             'HTTP request object' => ['StoreProductRequest::create("/");', false],
             'table definition' => ['Schema::create("probe", fn () => null);', false],
             'name of a call in a text' => ['str_contains($source, "Setting::updateSettings(");', false],
@@ -73,6 +86,9 @@ class TestDatabaseIsolationTest extends TestCase
             $code .= $token->is([T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE, T_COMMENT, T_DOC_COMMENT]) ? "''" : $token->text;
         }
 
-        return preg_match(self::WRITES, $code) === 1;
+        $found = preg_match(self::WRITES, $code) ?: preg_match(self::REQUESTS, $code);
+        $this->assertNotFalse($found, preg_last_error_msg());
+
+        return $found === 1;
     }
 }
