@@ -71,6 +71,7 @@ return [
     'billing' => 'Facturation',
     'recurring_payment' => 'Paiement récurrent',
     'onetime_payment' => 'Paiement unique',
+    'password_kept' => 'Un mot de passe est déjà enregistré. Laissez le champ vide pour le garder.',
   ],
   'mustpopular' => 'Les plus populaires',
   'qty' => 'Quantité',

@@ -40,8 +40,10 @@ use App\Services\Billing\InvoiceService;
 use App\Services\InvoiceExporterService;
 use App\Services\Store\RecurringService;
 use App\Services\Store\ServiceNature;
+use App\Support\OrderForm;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Spatie\QueryBuilder\QueryBuilder;
 
 class InvoiceController extends AbstractCrudController
@@ -263,7 +265,7 @@ class InvoiceController extends AbstractCrudController
             }
         }
 
-        $validatedData = $request->validate($rules);
+        $validatedData = Validator::make(OrderForm::input($request, $invoiceItem->data ?? []), $rules)->validate();
         $nature = ServiceNature::chosen($validatedData);
         unset($validatedData[ServiceNature::KEY]);
 
