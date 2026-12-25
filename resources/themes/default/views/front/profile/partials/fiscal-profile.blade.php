@@ -57,8 +57,9 @@ $profileStatus = app(\App\Services\Billing\FiscalProfileService::class)->status(
                     @include('shared.input', ['name' => 'vat_number', 'label' => __('einvoicing.profile.vat_number'), 'value' => old('vat_number', $customer->vat_number), 'optional' => true])
                 </div>
                 @if(setting('store_vat_rate') === \App\Services\Store\TaxesService::VAT_RATE_BY_COMPANY_COUNTRY && filled($customer->company_country))
+                @php($vatCountry = \App\Services\Store\TaxesService::resolveVatCountry($customer))
                 <p id="front-fiscal-company-country" class="text-sm text-gray-600 dark:text-gray-400 md:col-span-2">
-                    {{ __('einvoicing.profile.vat_applied', ['country' => $countries[$customer->company_country] ?? $customer->company_country, 'rate' => \App\Services\Store\TaxesService::arrayVatPercents()[$customer->company_country] ?? 20]) }}
+                    {{ __('einvoicing.profile.vat_applied', ['country' => $countries[$vatCountry] ?? $vatCountry, 'rate' => \App\Services\Store\TaxesService::getVatPercent(null, $customer)]) }}
                 </p>
                 @endif
             </div>
