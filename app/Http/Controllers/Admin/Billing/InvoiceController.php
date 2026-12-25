@@ -310,7 +310,7 @@ class InvoiceController extends AbstractCrudController
             /** @var Coupon $coupon */
             $coupon = Coupon::find($validatedData['coupon_id']);
             if ($coupon != null) {
-                $validatedData['discount'] = $coupon->discountArray($validatedData['unit_price_ht'] * $validatedData['quantity'], $validatedData['unit_setup_ht'] * $validatedData['quantity'], $invoiceItem->billing());
+                $validatedData['discount'] = $coupon->discountArray($validatedData['unit_price_ht'] * $validatedData['quantity'], $validatedData['unit_setup_ht'] * $validatedData['quantity'], $validatedData['billing'] ?? $invoiceItem->billing());
             } else {
                 $validatedData['discount'] = [];
             }

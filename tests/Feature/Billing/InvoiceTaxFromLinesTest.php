@@ -169,6 +169,24 @@ class InvoiceTaxFromLinesTest extends TestCase
         $this->assertAmounts($subtotal, $subtotal * 0.19, $subtotal * 1.19, $invoice);
     }
 
+    public function test_the_coupon_of_a_line_follows_the_billing_period_chosen_by_staff(): void
+    {
+        $invoice = $this->draft();
+        $line = $this->line($invoice, 100, 119);
+        $coupon = $this->createCouponModel('percent', ['monthly' => 10, 'annually' => 25]);
+
+        $this->edit($invoice, $line, 100, 119, ['billing' => 'annually', 'coupon_id' => $coupon->id]);
+
+        $line->refresh();
+        $this->assertSame('annually', $line->billing());
+        $this->assertSame([25.0, 25.0], [(float) $line->getDiscount()->value_price, (float) $line->getDiscount()->sub_price]);
+        $this->assertAmounts(75, 14.25, 89.25, $invoice);
+
+        // A form sent without a period keeps the discount of the period of the line.
+        $this->edit($invoice, $line, 100, 119, ['coupon_id' => $coupon->id]);
+        $this->assertSame(25.0, (float) $line->fresh()->getDiscount()->sub_price);
+    }
+
     public function test_a_paid_invoice_never_changes_its_amounts(): void
     {
         $invoice = $this->draft();
