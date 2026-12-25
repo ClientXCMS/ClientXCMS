@@ -20,6 +20,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Account\Customer;
+use App\Services\Account\AvatarService;
 use Illuminate\Console\Command;
 
 class EraseFiscalProfilesCommand extends Command
@@ -30,9 +31,9 @@ class EraseFiscalProfilesCommand extends Command
                             {--dry-run : Count the accounts without writing anything}
                             {--chunk=100 : Accounts written at a time, 1000 at most}';
 
-    protected $description = 'Erase the company details still held by the accounts already deleted';
+    protected $description = 'Erase the personal and company details still held by the accounts already deleted';
 
-    public function handle(): int
+    public function handle(AvatarService $avatars): int
     {
         $chunk = filter_var($this->option('chunk'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => self::MAX_CHUNK]]);
         if ($chunk === false) {
@@ -41,17 +42,19 @@ class EraseFiscalProfilesCommand extends Command
             return self::INVALID;
         }
 
-        $accounts = Customer::onlyTrashed()->select('id')->where(function ($query) {
-            foreach (Customer::ERASED_FISCAL_PROFILE as $column => $value) {
+        $erased = Customer::ERASED_IDENTITY + Customer::ERASED_FISCAL_PROFILE;
+        $accounts = Customer::onlyTrashed()->select(['id', 'avatar_path'])->where(function ($query) use ($erased) {
+            foreach ($erased as $column => $value) {
                 $value === null ? $query->orWhereNotNull($column) : $query->orWhere($column, '<>', $value);
             }
         });
         $dryRun = (bool) $this->option('dry-run');
         $count = 0;
-        $accounts->chunkById($chunk, function ($accounts) use (&$count, $dryRun) {
+        $accounts->chunkById($chunk, function ($accounts) use (&$count, $dryRun, $erased, $avatars) {
             $count += $accounts->count();
             if (! $dryRun) {
-                Customer::onlyTrashed()->whereKey($accounts->modelKeys())->toBase()->update(Customer::ERASED_FISCAL_PROFILE);
+                Customer::onlyTrashed()->whereKey($accounts->modelKeys())->toBase()->update($erased);
+                $accounts->each(fn (Customer $account) => $avatars->purge($account));
             }
         });
         $this->line(sprintf('%d deleted account(s) %s.', $count, $dryRun ? 'would be cleaned' : 'cleaned'));

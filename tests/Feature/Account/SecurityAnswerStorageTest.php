@@ -88,6 +88,8 @@ class SecurityAnswerStorageTest extends TestCase
     {
         $old = [$this->accountWithOldAnswer(Customer::class, 'Blue-Customer'), $this->accountWithOldAnswer(Customer::class, 'Green-Customer'), $this->accountWithOldAnswer(Admin::class, 'Blue-Staff')];
         $old[1]->delete();
+        // An account deleted by an earlier version still holds its answer.
+        DB::table('customers')->where('id', $old[1]->id)->update(['security_answer' => 'Green-Customer']);
         $hashed = Customer::factory()->create();
         $hashed->setSecurityQuestion($this->question(), 'red');
         $before = $this->stored($hashed);

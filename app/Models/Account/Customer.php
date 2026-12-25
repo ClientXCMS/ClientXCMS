@@ -165,6 +165,18 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public const TAX_STATUS_VAT_LIABLE = 'vat_liable';
 
+    // What a deleted account keeps of its owner.
+    public const ERASED_IDENTITY = [
+        'firstname' => 'Deleted',
+        'lastname' => 'Deleted',
+        'avatar_path' => null,
+        'security_question_id' => null,
+        'security_answer' => null,
+        'remember_token' => null,
+        'confirmation_token' => null,
+        'totp_secret' => null,
+    ];
+
     // What a deleted account keeps of its fiscal profile; its issued invoices hold their own copy.
     public const ERASED_FISCAL_PROFILE = [
         'company_name' => null,

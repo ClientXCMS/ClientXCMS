@@ -22,6 +22,8 @@ namespace App\Observers;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Store\Basket\Basket;
+use App\Services\Account\AvatarService;
+use Illuminate\Support\Facades\DB;
 
 class CustomerObserver
 {
@@ -62,7 +64,9 @@ class CustomerObserver
         $customer->receivedAccountAccesses()->delete();
         $customer->accountInvitations()->delete();
         Basket::where('user_id', (string) $customer->id)->update(['user_id' => null, 'ip_address' => null]);
-        $customer->forceFill(Customer::ERASED_FISCAL_PROFILE)->update([
+        $avatarOwner = clone $customer;
+        DB::afterCommit(fn () => app(AvatarService::class)->purge($avatarOwner));
+        $customer->forceFill(Customer::ERASED_IDENTITY + Customer::ERASED_FISCAL_PROFILE)->update([
             'email' => 'deleted-'.$customer->id.'@clientxcms.com',
             'phone' => null,
             'address' => 'Deleted',
@@ -83,8 +87,6 @@ class CustomerObserver
             'balance' => 0,
             'billing_details' => null,
             'gdpr_compliment' => false,
-            'security_question_id' => null,
-            'security_question_answer' => null,
         ]);
         if ($customer->support_id) {
             $customer->update(['support_id' => null]);
