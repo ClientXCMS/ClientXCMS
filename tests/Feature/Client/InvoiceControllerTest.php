@@ -125,6 +125,18 @@ class InvoiceControllerTest extends TestCase
         $this->actingAs($user)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'balance']))->assertRedirect(route('front.invoices.show', ['invoice' => $invoice->uuid]));
     }
 
+    public function test_the_invoice_page_opens_with_its_document_and_ends_with_its_script(): void
+    {
+        $this->seed(StoreSeeder::class);
+        Customer::factory()->create();
+        $invoice = InvoiceItem::factory()->create()->invoice;
+
+        $page = $this->actingAs($invoice->customer)->get(route('front.invoices.show', $invoice))->assertOk();
+
+        $this->assertStringStartsWith('<!doctype html>', ltrim($page->getContent()));
+        $page->assertSeeInOrder(['<main', 'select[name="paymentmethod"]', '</html>'], false);
+    }
+
     public function test_invoices_cannot_show(): void
     {
         $this->seed(EmailTemplateSeeder::class);

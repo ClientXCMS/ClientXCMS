@@ -40,6 +40,7 @@
             }
         });
     </script>
+@endsection
 @section('content')
     <div class="max-w-[85rem] py-5 lg:py-7 mx-auto">
     <div class="sm:w-11/12 lg:w-3/4 mx-auto">
