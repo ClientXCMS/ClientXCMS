@@ -47,6 +47,8 @@ class TypedContentRenderingTest extends TestCase
         $pages = [
             'product' => view('admin.store.groups.products.product', ['product' => $product->fresh()])->render(),
             'pinned' => view('admin.store.groups.products.pinned', ['product' => $product->fresh(), 'item' => $product])->render(),
+            'shop product' => view('shared.products.product', ['product' => $product->fresh()])->render(),
+            'shop pinned' => view('shared.products.pinned', ['product' => $product->fresh()])->render(),
             'footer' => view('layouts.footer')->render(),
         ];
 

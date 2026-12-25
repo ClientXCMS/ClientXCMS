@@ -13,6 +13,7 @@ A view shows what a customer, a staff member or an import typed. Choose the outp
 - The type of the field decides, not the person who fills it: a staff member's content follows the same table.
 - `class` and `style` attributes are removed from formatted content. Style it from the element around it.
 - Formatted content is also cleaned when it is saved, with `app(\App\Services\Content\SafeHtml::class)->sanitize($html)`.
+- `php artisan products:audit-descriptions` lists the product descriptions saved by an earlier version whose display in the shop loses a class, a style or an element. It writes nothing.
 - Typed content is never compiled: do not pass it to `Blade::render()`.
 - Both functions are for the body of an element. In an attribute, write `{{ $value }}`; in a script, `{{ Js::from($value) }}`.
 
