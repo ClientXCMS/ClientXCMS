@@ -119,7 +119,7 @@ class IntelligentSearchDTO
         $query = Str::transliterate($this->query);
         foreach ($cards as $card) {
             foreach ($card->items as $item) {
-                if (Str::contains(Str::transliterate(__($item->name)), $query, ignoreCase: true)) {
+                if ($item->isActive() && Str::contains(Str::transliterate(__($item->name)), $query, ignoreCase: true)) {
                     $this->items->push([
                         'title' => __($item->name).' - '.__($card->name),
                         'link' => $item->url(),
