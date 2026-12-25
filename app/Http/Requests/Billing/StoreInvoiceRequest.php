@@ -58,7 +58,7 @@ class StoreInvoiceRequest extends FormRequest
     {
         return [
             'customer_id' => ['required', Rule::exists('customers', 'id')->withoutTrashed()],
-            'currency' => 'required|string|max:3',
+            'currency' => 'required|string|max:10',
         ];
     }
 }

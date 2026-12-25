@@ -126,7 +126,7 @@ class UpdateInvoiceRequest extends FormRequest
             'paymethod' => 'required_if:billing_address,null|string|max:255',
             'fees' => 'required_if:billing_address,null|numeric|min:0',
             'tax' => 'required_if:billing_address,null|numeric|min:0',
-            'currency' => 'required_if:billing_address,null|string|max:3',
+            'currency' => 'required_if:billing_address,null|string|max:10',
             'due_date' => 'required_if:billing_address,null|date',
             'paid_at' => 'nullable|date',
             'balance' => 'nullable|numeric|min:0|max:'.$this->invoice->total,
