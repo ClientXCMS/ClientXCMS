@@ -175,6 +175,9 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
         $data['ticket'] = $ticket;
         $data['item'] = $ticket;
         $data['related'] = $ticket->customer->supportRelatedItems();
+        if ($ticket->isValidRelated()) {
+            $data['related']->put($ticket->relatedValue(), $ticket->related->relatedName());
+        }
         $data['priorities'] = SupportTicket::getPriorities();
         $data['staffs'] = \App\Models\Admin\Admin::all()->filter(function ($staff) use ($ticket) {
             return $staff->can('admin.manage_tickets_department.'.$ticket->department_id);

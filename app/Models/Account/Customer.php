@@ -634,7 +634,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public function supportRelatedItems()
     {
-        return $this->invoices->merge($this->services)->mapWithKeys(function ($item) {
+        return $this->invoices->where('status', '!=', Invoice::STATUS_DRAFT)->concat($this->services)->mapWithKeys(function ($item) {
             return [$item->relatedType().'-'.$item->relatedId() => $item->relatedName()];
         })->put('none', __('helpdesk.support.create.relatednone'));
     }

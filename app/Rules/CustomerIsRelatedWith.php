@@ -20,6 +20,7 @@
 namespace App\Rules;
 
 use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
 use Illuminate\Contracts\Validation\Rule;
 
 class CustomerIsRelatedWith implements Rule
@@ -49,7 +50,7 @@ class CustomerIsRelatedWith implements Rule
 
         return match ($this->relatedType) {
             'service' => (bool) $customer?->services()->whereKey($this->relatedId)->exists(),
-            'invoice' => (bool) $customer?->invoices()->whereKey($this->relatedId)->exists(),
+            'invoice' => (bool) $customer?->invoices()->where('status', '!=', Invoice::STATUS_DRAFT)->whereKey($this->relatedId)->exists(),
             default => false,
         };
     }
