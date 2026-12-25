@@ -110,15 +110,19 @@ class UpgradeDTO
         }
         $billing = $this->service->billing;
         $price = $this->targetPrice($product);
-        if ($this->isPaidOnce() || ($billing == 'weekly' && $product->hasBilling('weekly'))) {
+        if ($this->isPaidOnce()) {
             return $this->withUpgradeSetup($price);
         }
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
         $diffInDays = self::remainingDays($this->service);
+        $periodDifference = $price->price_ht - $this->service->getBillingPrice()->price_ht;
+        if ($billing === 'weekly' && $price->recurring === 'weekly') {
+            return $this->withUpgradeSetup($price, round($diffInDays / 7 * $periodDifference, 2));
+        }
         // The price difference is per billing period: spread it over the months of that period.
         $periodMonths = max(1, (float) (app(RecurringService::class)->get($billing)['months'] ?? 1));
-        $priceDifference = ($price->price_ht - $this->service->getBillingPrice()->price_ht) / $periodMonths;
+        $priceDifference = $periodDifference / $periodMonths;
         if ($diff->invert || ($diff->y == 0 && $diff->m == 0)) {
             $prorata = round(($diffInDays / $datetime->format('t')) * $priceDifference, 2);
         } else {
