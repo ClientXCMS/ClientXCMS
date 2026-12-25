@@ -155,11 +155,11 @@ class UpgradeDTO
 
     public function getUpgradeName(Product $newProduct)
     {
-        if ($this->service->billing == 'onetime') {
+        if ($this->isPaidOnce()) {
             return __('client.services.upgrade.upgrade_to2', ['product' => $newProduct->name]);
         }
         $current = Carbon::now();
-        $expiresAt = $expiresAt ?? $this->service->expires_at;
+        $expiresAt = $this->service->expires_at;
 
         return __('client.services.upgrade.upgrade_to2', ['product' => $newProduct->name])." ({$current->format('d/m/y')} - {$expiresAt->format('d/m/y')})";
     }

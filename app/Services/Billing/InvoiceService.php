@@ -257,26 +257,30 @@ class InvoiceService
     public static function createInvoiceFromUpgrade(Service $service, Product $newProduct)
     {
         $dto = new UpgradeDTO($service);
-        $upgrade = $dto->createUpgrade($newProduct);
-        $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
-        $invoice = Invoice::create([
-            'customer_id' => $service->customer_id,
-            'due_date' => now()->addDays($days),
-            'currency' => $service->currency,
-            'status' => 'pending',
-            'invoice_number' => Invoice::generateInvoiceNumber(),
-            'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
-        ]);
-        if (UpgradeDTO::mustForceRenewal($service)) {
-            self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct));
-        }
-        $item = $invoice->items()->create([
-            'invoice_id' => $invoice->id,
-        ] + $dto->toInvoiceItem($newProduct, $upgrade));
-        $upgrade->update(['invoice_id' => $invoice->id]);
-        // The renewal line above loaded the items: reload them so the upgrade line is counted.
-        $invoice->unsetRelation('items');
-        $invoice->recalculate();
+        $invoice = DB::transaction(function () use ($service, $newProduct, $dto) {
+            $upgrade = $dto->createUpgrade($newProduct);
+            $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
+            $invoice = Invoice::create([
+                'customer_id' => $service->customer_id,
+                'due_date' => now()->addDays($days),
+                'currency' => $service->currency,
+                'status' => 'pending',
+                'invoice_number' => Invoice::generateInvoiceNumber(),
+                'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
+            ]);
+            if (UpgradeDTO::mustForceRenewal($service)) {
+                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct));
+            }
+            $item = $invoice->items()->create([
+                'invoice_id' => $invoice->id,
+            ] + $dto->toInvoiceItem($newProduct, $upgrade));
+            $upgrade->update(['invoice_id' => $invoice->id]);
+            // The renewal line above loaded the items: reload them so the upgrade line is counted.
+            $invoice->unsetRelation('items');
+            $invoice->recalculate();
+
+            return $invoice;
+        });
         event(new InvoiceCreated($invoice));
 
         return $invoice;
