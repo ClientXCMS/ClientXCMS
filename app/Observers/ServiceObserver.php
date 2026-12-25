@@ -118,7 +118,7 @@ class ServiceObserver
     {
         $model->releaseStockUnit();
         $invoice = $model->invoice;
-        if ($invoice != null) {
+        if ($invoice != null && ! $invoice->withdrawLinesOf($model)) {
             $active = setting('remove_pending_invoice_type', 'cancel');
             if ($active === 'delete') {
                 $invoice->items()->delete();
@@ -137,7 +137,7 @@ class ServiceObserver
         Invoice::where('customer_id', $service->customer_id)
             ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
             ->whereHas('items', fn ($items) => $items->where('type', 'renewal')->where('related_id', $service->id))
-            ->get()->each->cancel();
+            ->get()->each->withdrawService($service);
     }
 
     private function cancelSubscriptions(Service $service): void

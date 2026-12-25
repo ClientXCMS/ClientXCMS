@@ -29,9 +29,14 @@ use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
+use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
+use App\Services\Billing\InvoiceSequenceService;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 trait InvoiceStateTrait
 {
@@ -58,6 +63,62 @@ trait InvoiceStateTrait
             $this->generatePdf(true);
         }
         event(new InvoiceCancelled($this));
+    }
+
+    /**
+     * Takes the lines of a service that ends off this invoice. It closes as a whole when no other line is left,
+     * or when its amounts no longer change: issued, numbered for good or partly paid.
+     */
+    public function withdrawService(Service $service): void
+    {
+        if (! $this->withdrawLinesOf($service)) {
+            $this->cancel();
+        }
+    }
+
+    /** False when the invoice is left as it was, for the caller to close it. */
+    public function withdrawLinesOf(Service $service): bool
+    {
+        $withdrawn = DB::transaction(function () use ($service) {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored === null || ! $stored->canLoseLines()) {
+                return false;
+            }
+            $lines = $stored->linesOf($service);
+            if ($lines->isEmpty() || $stored->items->diff($lines)->isEmpty()) {
+                return false;
+            }
+            $lines->each->delete();
+            ServiceRenewals::cancelPendingForInvoice($stored->id, $service->id);
+            $stored->unsetRelation('items')->recalculate();
+
+            return true;
+        });
+        if (! $withdrawn) {
+            return false;
+        }
+        $this->refresh();
+        // Removing the line detached the stored service: the one in memory may be deleted next and must not close this invoice.
+        $service->setAttribute('invoice_id', null)->syncOriginalAttribute('invoice_id')->unsetRelation('invoice');
+        // The PDF saved for a pending invoice is served as is: the next one shows the lines left.
+        Storage::disk('local')->delete($this->getPdfPath());
+
+        return true;
+    }
+
+    private function canLoseLines(): bool
+    {
+        return ! $this->isElectronicallyLocked()
+            && (float) $this->balance <= 0
+            && ($this->isDraft() || ($this->canPay() && InvoiceSequenceService::isProforma((string) $this->invoice_number)));
+    }
+
+    private function linesOf(Service $service): Collection
+    {
+        $lines = $this->items->filter(fn (InvoiceItem $item) => ($item->type === 'renewal' && $item->related_id === $service->id)
+            || ($item->type === 'upgrade' && $item->relatedType()?->service_id === $service->id));
+
+        return $lines->merge($this->items->whereIn('parent_id', $lines->modelKeys()));
     }
 
     public function complete(bool $clearBasket = true, bool $allowClosed = false)

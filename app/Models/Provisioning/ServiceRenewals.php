@@ -140,9 +140,10 @@ class ServiceRenewals extends Model
      * Invoked from InvoiceObserver when an invoice is cancelled/refunded/failed
      * so the partial unique index never blocks a brand new renewal attempt.
      */
-    public static function cancelPendingForInvoice(int $invoiceId): int
+    public static function cancelPendingForInvoice(int $invoiceId, ?int $serviceId = null): int
     {
         $rows = self::where('invoice_id', $invoiceId)
+            ->when($serviceId !== null, fn ($query) => $query->where('service_id', $serviceId))
             ->whereNull('renewed_at')
             ->where('status', self::STATUS_PENDING)
             ->get();

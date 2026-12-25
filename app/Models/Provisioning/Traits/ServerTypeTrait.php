@@ -197,7 +197,7 @@ trait ServerTypeTrait
         $this->status = self::STATUS_EXPIRED;
         // A paid invoice is settled by the staff: only its renewal of this service is dropped, and its journal says so.
         if ($this->invoice?->canPay() || $this->invoice?->status === Invoice::STATUS_DRAFT) {
-            $this->invoice->cancel();
+            $this->invoice->withdrawService($this);
         } elseif ($this->invoice?->status === Invoice::STATUS_PAID) {
             $dropped = $this->invoice->items()->where('type', 'renewal')->where('related_id', $this->id)->whereNull(['delivered_at', 'cancelled_at'])->update(['cancelled_at' => now()]);
             if ($dropped > 0) {
@@ -373,7 +373,7 @@ trait ServerTypeTrait
             ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, current_staff()?->id, auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
         }
         if ($this->invoice != null) {
-            $this->invoice->cancel();
+            $this->invoice->withdrawService($this);
         }
         $this->save();
 
