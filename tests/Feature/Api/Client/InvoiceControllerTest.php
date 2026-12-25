@@ -5,9 +5,11 @@ namespace Tests\Feature\Api\Client;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use App\Services\Core\PaymentTypeService;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Tests\Fixtures\Gateway\InvoiceReturningGatewayType;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
@@ -231,5 +233,18 @@ class InvoiceControllerTest extends TestCase
         foreach (['', '/pdf', '/download'] as $path) {
             $this->withHeaders($this->authHeaders($token))->get($url.$path)->assertOk();
         }
+    }
+
+    public function test_a_payment_answers_with_the_documented_fields_only(): void
+    {
+        app(PaymentTypeService::class)->add(InvoiceReturningGatewayType::UUID, InvoiceReturningGatewayType::class);
+        $gateway = $this->createGatewayModel();
+        $gateway->update(['uuid' => InvoiceReturningGatewayType::UUID]);
+        [$customer, $token] = $this->authenticatedCustomer();
+        $invoice = $this->createInvoice($customer);
+
+        $this->withHeaders($this->authHeaders($token))->postJson('/api/client/invoices/'.$invoice->id.'/pay/'.InvoiceReturningGatewayType::UUID)
+            ->assertOk()
+            ->assertExactJson(['message' => __('client.invoices.payment_initiated')]);
     }
 }

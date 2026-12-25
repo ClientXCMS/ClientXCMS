@@ -279,7 +279,6 @@ class InvoiceController extends Controller
 
             return response()->json([
                 'message' => __('client.invoices.payment_initiated'),
-                'data' => $result,
             ]);
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
