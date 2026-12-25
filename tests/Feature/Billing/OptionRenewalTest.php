@@ -7,6 +7,7 @@ use App\Models\Billing\ConfigOptionsOption;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Pricing;
 use App\Services\Billing\InvoiceService;
@@ -315,6 +316,39 @@ class OptionRenewalTest extends TestCase
             $this->travelTo('2027-03-12 14:05:42');
             $this->assertEquals(110, $this->renewalOf($service)->subtotal);
         }
+    }
+
+    public static function quantities(): array
+    {
+        return [
+            'text' => ['text', 1, 'value', ['monthly' => 10], 220],
+            'text with a setup fee' => ['text', 1, 'value', ['monthly' => 10, 'setup_monthly' => 5], 230],
+            'one-time' => ['text', 1, 'value', ['onetime' => 25], 250],
+            'slider' => ['slider', 5, '20', ['monthly' => 2], 216],
+        ];
+    }
+
+    #[DataProvider('quantities')]
+    public function test_an_order_of_two_services_charges_the_option_of_each(string $type, int $step, string $value, array $prices, int $expected): void
+    {
+        $option = $this->createOptionModel($type, 'key', $prices);
+        $option->update(['step' => $step, 'max_value' => 100]);
+
+        $order = $this->order($option->fresh(), $value, 'monthly', 2);
+
+        $this->assertEquals($expected, $order->subtotal);
+        $basket = Basket::sole();
+        $this->assertEquals($expected, $basket->subtotal());
+        $this->assertEquals($expected / 2, $basket->recurringPayment(false) + $basket->onetimePayment(false) + $basket->setup(false));
+        $order->complete();
+        $this->assertSame([$value, $value], ConfigOptionService::pluck('value')->all());
+        $first = $prices['setup_monthly'] ?? $prices['onetime'] ?? 0;
+        $renewed = Service::all()->sum(function (Service $service) {
+            $this->travelTo('2027-04-07 14:05:42');
+
+            return $this->renewalOf($service)->subtotal;
+        });
+        $this->assertEquals($expected - 2 * $first, $renewed);
     }
 
     public function test_an_option_follows_a_service_renewed_after_its_end(): void

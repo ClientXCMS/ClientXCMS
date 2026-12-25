@@ -77,39 +77,35 @@ trait BasketRowOptionsTrait
         $this->update(['options' => json_encode($saved)]);
     }
 
-    public function optionRecurringPayment(): float
+    // Each service of the row is delivered with its options, and pays for them.
+    private function optionsSum(callable $amount, bool $withQuantity): float
     {
-        return collect($this->options)->reduce(function (float $total, ConfigOptionDTO $DTO) {
-            return $total + $DTO->recurringPayment($this->currency, $this->billing);
-        }, 0);
+        return collect($this->options)->sum($amount) * ($withQuantity ? $this->quantity : 1);
     }
 
-    public function optionsAmountBillable(): float
+    public function optionRecurringPayment(bool $withQuantity = true): float
     {
-        return collect($this->options)->reduce(function (float $total, ConfigOptionDTO $DTO) {
-            return $total + $DTO->billableAmount($this->currency, $this->billing);
-        }, 0);
+        return $this->optionsSum(fn (ConfigOptionDTO $option) => $option->recurringPayment($this->currency, $this->billing), $withQuantity);
     }
 
-    public function optionSetup(): float
+    public function optionsAmountBillable(bool $withQuantity = true): float
     {
-        return collect($this->options)->reduce(function (float $total, ConfigOptionDTO $DTO) {
-            return $total + $DTO->setup($this->currency, $this->billing);
-        }, 0);
+        return $this->optionsSum(fn (ConfigOptionDTO $option) => $option->billableAmount($this->currency, $this->billing), $withQuantity);
     }
 
-    public function optionOnetimePayment(): float
+    public function optionSetup(bool $withQuantity = true): float
     {
-        return collect($this->options)->reduce(function (float $total, ConfigOptionDTO $DTO) {
-            return $total + $DTO->onetimePayment($this->currency, $this->billing);
-        }, 0);
+        return $this->optionsSum(fn (ConfigOptionDTO $option) => $option->setup($this->currency, $this->billing), $withQuantity);
     }
 
-    public function optionTax(): float
+    public function optionOnetimePayment(bool $withQuantity = true): float
     {
-        return collect($this->options)->reduce(function (float $total, ConfigOptionDTO $DTO) {
-            return $total + $DTO->tax($this->currency, $this->billing);
-        }, 0);
+        return $this->optionsSum(fn (ConfigOptionDTO $option) => $option->onetimePayment($this->currency, $this->billing), $withQuantity);
+    }
+
+    public function optionTax(bool $withQuantity = true): float
+    {
+        return $this->optionsSum(fn (ConfigOptionDTO $option) => $option->tax($this->currency, $this->billing), $withQuantity);
     }
 
     public function optionsFormattedName(bool $short = true)
@@ -164,7 +160,7 @@ trait BasketRowOptionsTrait
     public function onetimePaymentWithOptions(bool $withQuantity = true, ?string $billing = null): float
     {
         $onetimePayment = $this->onetimePaymentWithoutCouponWithoutOptions($withQuantity, $billing);
-        $onetimePayment += $this->optionOnetimePayment();
+        $onetimePayment += $this->optionOnetimePayment($withQuantity);
 
         return $onetimePayment;
     }
@@ -172,7 +168,7 @@ trait BasketRowOptionsTrait
     public function setupWithOptions(bool $withQuantity = true, ?string $billing = null): float
     {
         $setup = $this->setupWithoutCouponWithoutOptions($withQuantity, $billing);
-        $setup += $this->optionSetup();
+        $setup += $this->optionSetup($withQuantity);
 
         return $setup;
     }
@@ -180,7 +176,7 @@ trait BasketRowOptionsTrait
     public function recurringPaymentWithOptions(bool $withQuantity = true, ?string $billing = null): float
     {
         $recurringPayment = $this->recurringPaymentWithoutCouponWithoutOptions($withQuantity, $billing);
-        $recurringPayment += $this->optionRecurringPayment();
+        $recurringPayment += $this->optionRecurringPayment($withQuantity);
 
         return $recurringPayment;
     }

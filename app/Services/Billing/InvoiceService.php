@@ -518,7 +518,7 @@ class InvoiceService
             'invoice_id' => $invoiceItem->invoice->id,
             'name' => $option->getBillingName($currency, $billing),
             'description' => $option->getBillingDescription(),
-            'quantity' => $option->quantity(),
+            'quantity' => $option->quantity() * $invoiceItem->quantity,
             'unit_price_ht' => $price,
             'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoiceItem->invoice->customer),
             'unit_setup_ht' => $setup,
