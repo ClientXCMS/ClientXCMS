@@ -19,7 +19,8 @@
 
 @php
     $rand = rand(1, 999);
-    $__content = old(str_replace(['[', ']'], ['.', ''], $name), $value ?? '');
+    $__key = form_field_key($name);
+    $__content = form_field_value($name, $value ?? '');
 @endphp
 @if(isset($label))
 <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{!! $label !!}</label>
@@ -33,7 +34,7 @@
             <i class="bi bi-translate"></i>
         </button>
     @endif
-    @error($name)
+    @error($__key)
     <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>

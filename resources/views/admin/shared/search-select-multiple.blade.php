@@ -17,6 +17,11 @@
  */
 ?>
 
+@php
+    $__key = form_field_key($name);
+    $__sent = old($__key);
+    $__sent = $__sent === null ? null : array_map('strval', array_filter((array) $__sent, 'is_scalar'));
+@endphp
 <label for="{{ $name }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }} @if (isset($help))
 
         <div class="hs-tooltip inline-block">
@@ -44,10 +49,10 @@
       }' class="hidden" >
 
         @foreach($options as $_value => $option)
-            <option value="{{ $_value }}"{{ in_array($_value, $value) || old($name) == $_value ? ' selected' : '' }}>{{ $option }}</option>
+            <option value="{{ $_value }}"{{ ($__sent === null ? in_array($_value, $value) : in_array((string) $_value, $__sent, true)) ? ' selected' : '' }}>{{ $option }}</option>
         @endforeach
     </select>
-    @error(str_replace('[]', '', $name))
+    @error($__key)
     <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>

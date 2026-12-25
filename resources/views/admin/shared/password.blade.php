@@ -19,9 +19,11 @@
 
 @php
     $fieldId = form_field_id($name, $id ?? null);
-    $__errorKey = rtrim(str_replace(['[', ']'], ['.', ''], $name), '.');
-    $hasError = isset($errors) && $errors->has($__errorKey);
+    $__key = form_field_key($name);
+    $hasError = isset($errors) && $errors->has($__key);
     $masked = isset($savedSecret);
+    // A password in brackets is never written back in the page.
+    $__value = $__key !== $name ? ($value ?? '') : form_field_value($name, $value ?? '');
     $isSaved = $masked && $savedSecret;
     $describedBy = trim(($hasError ? $fieldId.'-error ' : '').($isSaved ? $fieldId.'-saved ' : '').(isset($help) ? $fieldId.'-help' : ''));
 @endphp
@@ -30,7 +32,7 @@
     <label class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2" for="{{ $fieldId }}">{{ $label }}@if(isset($optional)) ({{ __('global.optional') }}) @endif</label>
     @endif
     <div class="relative mt-2">
-        <input id="{{ $fieldId }}" name="{{ $name }}" type="password" class="input-text input-password @if($hasError) border-red-500 @endif" value="{{ $masked ? '' : old($name, $value ?? '') }}" @if($masked && ! isset($attributes['autocomplete'])) autocomplete="new-password" @endif @if($isSaved) placeholder="********" @endif @if($hasError) aria-invalid="true" @endif @if($describedBy !== '') aria-describedby="{{ $describedBy }}" @endif @foreach (is_array($attributes ?? null) ? $attributes : [] as $attributeName => $attributeValue) {{ $attributeName }}="{{ $attributeValue }}" @endforeach>
+        <input id="{{ $fieldId }}" name="{{ $name }}" type="password" class="input-text input-password @if($hasError) border-red-500 @endif" value="{{ $masked ? '' : $__value }}" @if($masked && ! isset($attributes['autocomplete'])) autocomplete="new-password" @endif @if($isSaved) placeholder="********" @endif @if($hasError) aria-invalid="true" @endif @if($describedBy !== '') aria-describedby="{{ $describedBy }}" @endif @foreach (is_array($attributes ?? null) ? $attributes : [] as $attributeName => $attributeValue) {{ $attributeName }}="{{ $attributeValue }}" @endforeach>
         <button type="button" data-hs-toggle-password='{
         "target": "#{{ $fieldId }}"
       }' class="absolute top-0 end-0 p-3.5 rounded-e-md" aria-label="{{ __('admin.toggle_password_visibility') }}" aria-controls="{{ $fieldId }}" aria-pressed="false">
@@ -46,7 +48,7 @@
     </div>
 @if($hasError)
 <p id="{{ $fieldId }}-error" class="mt-2 text-sm text-red-700 dark:text-red-400">
-    {{ $errors->first($__errorKey) }}
+    {{ $errors->first($__key) }}
 </p>
 @endif
 @if ($isSaved)

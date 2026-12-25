@@ -679,3 +679,21 @@ if (! function_exists('form_field_id')) {
         return $id;
     }
 }
+
+if (! function_exists('form_field_key')) {
+    /** Dotted key under which Laravel keeps the error and the sent value of a field. */
+    function form_field_key(string $name): string
+    {
+        return rtrim(str_replace(['[', ']'], ['.', ''], $name), '.');
+    }
+}
+
+if (! function_exists('form_field_value')) {
+    /** What was sent for a field of one value, or else its saved value. */
+    function form_field_value(string $name, mixed $saved = null): mixed
+    {
+        $sent = old(form_field_key($name), $saved);
+
+        return is_array($sent) ? $saved : $sent;
+    }
+}

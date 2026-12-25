@@ -19,7 +19,8 @@
 
 @php
     $rand = rand(1, 999);
-    $__value = old(str_replace(['[', ']'], ['.', ''], $name), $value ?? '');
+    $__key = form_field_key($name);
+    $__value = form_field_value($name, $value ?? '');
 @endphp
 @if(isset($label))
 <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}
@@ -44,13 +45,13 @@
         id="{{ $name }}{{ $rand }}"
         value="{{ $__value }}"
         placeholder="bi-star"
-        class="input-text flex-1 @error($name) border-red-500 @enderror"
+        class="input-text flex-1 @error($__key) border-red-500 @enderror"
         oninput="document.getElementById('{{ $name }}_preview{{ $rand }}').innerHTML = '<i class=\'' + this.value + '\'></i>'"
         @foreach ($attributes ?? [] as $key=> $attrValue){{ $key }}="{{ $attrValue }}" @endforeach>
 </div>
 <p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
     {{ __('personalization.icon_help', ['url' => 'https://icons.getbootstrap.com/']) }}
 </p>
-@error($name)
+@error($__key)
 <span class="mt-2 text-sm text-red-500">{{ $message }}</span>
 @enderror

@@ -35,9 +35,8 @@
 @endif
 <div class="mt-2">
     @php
-        $__key = str_replace(['[', ']'], ['.', ''], $name);
-        $__errorKey = rtrim($__key, '.');
-        $__selected = old($__key, $value ?? null);
+        $__key = form_field_key($name);
+        $__selected = form_field_value($name, $value ?? null);
         if (! is_scalar($__selected) || ! collect($options)->has($__selected)) {
             $__selected = $value ?? null;
         }
@@ -47,7 +46,7 @@
             <option value="{{ $_value }}"{{ is_scalar($__selected) && (string) $__selected === (string) $_value ? ' selected' : '' }} @foreach($options_attributes[$_value] ?? [] as $k => $v) {{ $k }}="{{ $v }}"@endforeach >{{ $option }}</option>
         @endforeach
     </select>
-    @error($__errorKey)
+    @error($__key)
     <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>
