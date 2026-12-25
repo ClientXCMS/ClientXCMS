@@ -30,6 +30,7 @@ use App\Mail\Helpdesk\NotifySubscriberEmail;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Admin\Admin;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -340,12 +341,9 @@ class SupportTicket extends Model implements ProvidesMailData
         $firstMessage = $this->messages()->count() == 0;
         $this->messages()->save($message);
         if ($customerId != null) {
-            $subscribers = $this->department->staff_subscribers ?? [];
-            $subscribers = array_merge($subscribers, $this->staff_subscribers ?? []);
-            $subscribers = array_unique($subscribers);
-            foreach ($subscribers as $subscriber) {
-                $this->notifySubscriber($subscriber, $message, $firstMessage);
-            }
+            Admin::findMany([...$this->department->staff_subscribers ?? [], ...$this->staff_subscribers ?? []])
+                ->filter(fn (Admin $subscriber) => $subscriber->isActive() && $subscriber->can(Permission::MANAGE_TICKETS))
+                ->each(fn (Admin $subscriber) => $this->notifySubscriber($subscriber, $message, $firstMessage));
         } else {
             $this->notifyCustomer($message);
         }
