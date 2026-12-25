@@ -388,7 +388,7 @@ class InvoiceItem extends Model
                 return null;
             }
 
-            return $this->discount;
+            return $this->readableDiscount($this->discount);
         }
         $decoded = json_decode($this->discount);
         if ($decoded == null) {
@@ -399,7 +399,7 @@ class InvoiceItem extends Model
             return null;
         }
         if (property_exists($decoded, 'value_price')) {
-            return $decoded;
+            return $this->readableDiscount($decoded);
         }
         if ($force) {
             return $default;
@@ -432,8 +432,18 @@ class InvoiceItem extends Model
             return 0;
         }
 
-        // Discounts recorded before this version write a thousands separator.
-        return (float) str_replace(',', '', $discount->sub_price) + (float) str_replace(',', '', $discount->sub_setup);
+        return $discount->sub_price + $discount->sub_setup;
+    }
+
+    // Discounts recorded before 2.18 write a thousands separator. The copy leaves the recorded line as it is.
+    private function readableDiscount(\stdClass $discount): \stdClass
+    {
+        $readable = clone $discount;
+        foreach (['sub_price', 'sub_setup'] as $amount) {
+            $readable->$amount = (float) str_replace(',', '', (string) ($discount->$amount ?? 0));
+        }
+
+        return $readable;
     }
 
     public function couponId()

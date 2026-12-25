@@ -9,9 +9,11 @@ use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Services\Billing\InvoiceService;
+use App\Services\Core\LocaleService;
 use App\Services\SettingsService;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
@@ -115,6 +117,29 @@ class InvoiceTaxFromLinesTest extends TestCase
         Invoice::find($invoice->id)->recalculate();
 
         $this->assertAmounts(11110.5, 2111, 13221.5, $invoice);
+    }
+
+    public function test_a_large_discount_is_shown_in_full_however_it_was_recorded(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+        $invoice = $this->draft();
+        $discount = ['code' => 'OLD', 'type' => 'percent', 'sub_price' => '1,234.50', 'sub_setup' => '1,500.00', 'value_price' => 10, 'value_setup' => 10];
+        $line = $this->line($invoice, 12345, 12345 * 1.19, 15000);
+        $line->update(['discount' => $discount]);
+        Invoice::find($invoice->id)->recalculate();
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $amounts = array_map(fn (float $amount) => '-'.formatted_price($amount, $invoice->currency), [1234.5, 1500, 2734.5]);
+
+        $this->actingAs($invoice->customer)->get(route('front.invoices.show', $invoice))->assertOk()->assertSeeInOrder($amounts);
+        $this->performAdminAction('GET', route('admin.invoices.show', $invoice))->assertOk()->assertSeeInOrder($amounts);
+        $this->view('front.billing.invoices.pdf', ['invoice' => $invoice->fresh(), 'customer' => $invoice->customer, 'address' => $invoice->fresh()->billing_address, 'fiscalParties' => $invoice->fresh()->fiscalPartiesForPdf(), 'logoSrc' => '', 'color' => '#fff', 'primaryColor' => '#000'])
+            ->assertSeeInOrder($amounts);
+
+        $line = $line->fresh();
+        $line->getDiscount();
+        $line->update(['name' => 'Renamed']);
+        $this->assertSame($discount, json_decode($line->fresh()->getRawOriginal('discount'), true));
     }
 
     public function test_an_order_checked_out_again_keeps_the_credit_already_applied(): void
@@ -230,12 +255,12 @@ class InvoiceTaxFromLinesTest extends TestCase
         return $invoice->fresh();
     }
 
-    private function line(Invoice $invoice, float $ht, float $ttc): InvoiceItem
+    private function line(Invoice $invoice, float $ht, float $ttc, float $setup = 0): InvoiceItem
     {
         return Invoice::find($invoice->id)->items()->create([
             'name' => 'Line', 'description' => 'Line', 'quantity' => 1, 'type' => 'renewal', 'data' => [],
             'related_id' => $this->createServiceModel($invoice->customer_id)->id,
-            'unit_price_ht' => $ht, 'unit_price_ttc' => $ttc, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0,
+            'unit_price_ht' => $ht, 'unit_price_ttc' => $ttc, 'unit_setup_ht' => $setup, 'unit_setup_ttc' => $setup * 1.19,
         ]);
     }
 
