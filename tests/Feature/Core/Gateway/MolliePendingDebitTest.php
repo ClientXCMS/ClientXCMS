@@ -139,4 +139,17 @@ class MolliePendingDebitTest extends TestCase
         $this->assertFalse(app(MollieType::class)->payInvoice($other, $source)->success);
         $this->assertSame(1, $this->createdPayments());
     }
+
+    public function test_a_direct_debit_mandate_is_listed_and_can_be_charged(): void
+    {
+        $this->mollie->routes['GET /customers/cst_owner/mandates']['_embedded']['mandates'][] = [
+            'resource' => 'mandate', 'id' => 'mdt_sepa', 'status' => 'valid', 'method' => 'directdebit',
+            'details' => ['consumerName' => 'Owner', 'consumerAccount' => 'BE68539007547034', 'consumerBic' => 'GKCCBEBB'],
+        ];
+
+        $this->actingAs($this->customer)->get(route('front.payment-methods.index'))->assertOk()->assertSee('•••• 4242')->assertSee('12/30')->assertSee('•••• 7034')->assertSee('-/-');
+        $invoice = $this->createInvoice([], $this->customer);
+        $this->post(route('front.payment-methods.pay', $invoice), ['paymentmethod' => 'mdt_sepa'])->assertSessionHas('success', __('client.invoices.payment_pending'));
+        $this->assertSame('mdt_sepa', $this->mollie->bodiesSentTo('POST', '/payments')[0]['mandateId']);
+    }
 }

@@ -315,13 +315,14 @@ class MollieType extends AbstractGatewayType
         $sources = [];
         foreach ($mandates as $mandate) {
             if ($mandate->status === 'valid') {
-                [$year, $month] = explode('-', $mandate->details->cardExpiryDate);
+                // Only a card has an expiry date and a card number: a direct debit mandate has a bank account.
+                [$year, $month] = explode('-', $mandate->details->cardExpiryDate ?? '') + ['', ''];
                 $sources[] = new PaymentMethodSourceDTO(
                     $mandate->id,
                     $mandate->method ?? 'SEPA',
-                    $mandate->details->cardNumber ?? '****',
-                    substr($year, -2),
-                    $month,
+                    substr($mandate->details->cardNumber ?? $mandate->details->consumerAccount ?? '****', -4),
+                    $month ?: '-',
+                    substr($year, -2) ?: '-',
                     $customer->id,
                     self::UUID,
                     $mandate->details->consumerName ?? null
