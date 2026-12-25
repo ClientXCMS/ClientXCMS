@@ -381,9 +381,8 @@ class InvoiceService
             ?? $service->discountedPrice($billing)
             ?? $service->getBillingPrice($billing ?? $service->billing)->price_ht;
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
-        $current = $service->expires_at->format('d/m/y');
-        $expiresAt = app(RecurringService::class)->addFrom($service->expires_at, $billing ?? $service->billing);
-        $nextBilling = app(RecurringService::class)->addFrom($expiresAt, $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));
+        $expiresAt = app(RecurringService::class)->addFrom($service->expires_at->copy(), $billing ?? $service->billing);
+        $nextBilling = app(RecurringService::class)->addFrom($expiresAt->copy(), $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));
         $months_label = "{$months} ".__('recurring.month');
         if ($months == 0.5) {
             $months_label = '1 '.__('recurring.week');
@@ -413,7 +412,7 @@ class InvoiceService
         ServiceRenewals::insert([
             'service_id' => $service->id,
             'invoice_id' => $invoice->id,
-            'start_date' => $current,
+            'start_date' => $service->expires_at,
             'end_date' => $expiresAt,
             'period' => $service->getAttribute('renewals') + 1,
             'next_billing_on' => $nextBilling,

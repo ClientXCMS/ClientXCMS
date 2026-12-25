@@ -22,6 +22,7 @@ namespace App\Models\Provisioning;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use Database\Factories\Provisioning\ServiceRenewalFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -113,6 +114,26 @@ class ServiceRenewals extends Model
         'renewed_at' => 'datetime',
         'next_billing_on' => 'datetime',
     ];
+
+    /**
+     * Periods were written day first and stored year first (05/01/27 as 2005-01-27): such a row is read as it was meant,
+     * and told apart by the day it was created, which is close to the start of its period.
+     */
+    protected function startDate(): Attribute
+    {
+        return Attribute::get(function (?string $value) {
+            if ($value === null) {
+                return null;
+            }
+            $stored = $this->asDateTime($value);
+            if (! $stored->isStartOfDay() || ! checkdate($stored->month, $stored->year % 100, 2000 + $stored->day)) {
+                return $stored;
+            }
+            $meant = $stored->copy()->setDate(2000 + $stored->day, $stored->month, $stored->year % 100);
+
+            return $meant->diffInSeconds($this->created_at, true) < $stored->diffInSeconds($this->created_at, true) ? $meant : $stored;
+        });
+    }
 
     /**
      * Soft-cancel any pending renewal row attached to the given invoice.
