@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Api\Client;
 
+use App\Abstracts\AbstractProductData;
+use App\Core\NoneProductType;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Product;
 use App\Services\Provisioning\ClientServiceFields;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
@@ -65,17 +68,13 @@ class ServiceDetailFieldsTest extends TestCase
     public function test_undeclared_fields_are_still_returned_and_named_once_a_day_in_the_log(): void
     {
         $reports = [];
-        Log::listen(function (MessageLogged $event) use (&$reports) {
-            if ($event->message === ClientServiceFields::UNDECLARED) {
-                $reports[] = $event->context;
-            }
-        });
-        [$owner, $service] = $this->service(['domain' => 'my-shop.example', 'domain_server_id' => 7, 'password' => 'typed-by-the-owner'], 'domain');
+        $this->collectReports(ClientServiceFields::UNDECLARED, $reports);
+        [$owner, $service] = $this->service(['domain' => 'my-shop.example', 'domain_server_id' => 7, 'note' => 'typed by the owner'], 'domain');
 
         foreach ([1, 2] as $time) {
-            $this->assertSame(['domain' => 'my-shop.example', 'domain_server_id' => 7, 'password' => 'typed-by-the-owner'], app(ClientServiceFields::class)->for($service->fresh(), $owner));
+            $this->assertSame(['domain' => 'my-shop.example', 'domain_server_id' => 7, 'note' => 'typed by the owner'], app(ClientServiceFields::class)->for($service->fresh(), $owner));
         }
-        $this->assertSame([['type' => 'domain', 'fields' => ['domain_server_id', 'password']]], $reports);
+        $this->assertSame([['type' => 'domain', 'fields' => ['domain_server_id', 'note']]], $reports);
 
         $this->travel(25)->hours();
         app(ClientServiceFields::class)->for($service->fresh(), $owner);
@@ -84,6 +83,87 @@ class ServiceDetailFieldsTest extends TestCase
         [$other, $declared] = $this->service(self::TRANSFER + ['nameservers' => ['ns1.example.net'], 'registrar_status' => 'active'], 'domain');
         app(ClientServiceFields::class)->for($declared->fresh(), $other);
         $this->assertCount(2, $reports);
+    }
+
+    public function test_the_credentials_of_a_service_stay_out_of_the_answer_at_any_depth(): void
+    {
+        [$owner, $service] = $this->service([
+            'hostname' => 'vm-12',
+            'password' => 'root-Pa55',
+            'network' => ['ip' => '192.0.2.10', 'console' => ['port' => 5900, 'access_token' => 'console-Pa55']],
+            'pack_slots' => ['shop' => ['product_id' => 3, 'data' => self::TRANSFER]],
+        ]);
+
+        $this->detail($owner, $service)->assertOk()->assertJsonPath('data.data', [
+            'hostname' => 'vm-12',
+            'network' => ['ip' => '192.0.2.10', 'console' => ['port' => 5900]],
+            'pack_slots' => ['shop' => ['product_id' => 3, 'data' => ['domain' => 'my-shop.example', 'operation' => 'transfer']]],
+        ]);
+
+        $this->assertSame('root-Pa55', $service->fresh()->data['password']);
+    }
+
+    public function test_a_credential_declared_by_its_product_type_stays_out_of_the_answer(): void
+    {
+        $service = new class extends Service
+        {
+            public function productType(): NoneProductType
+            {
+                return new class extends NoneProductType
+                {
+                    public function data(?Product $product = null): AbstractProductData
+                    {
+                        return new class extends AbstractProductData
+                        {
+                            public function clientFields(): array
+                            {
+                                return ['hostname', 'password'];
+                            }
+                        };
+                    }
+                };
+            }
+        };
+        $service->forceFill(['type' => 'none', 'data' => ['hostname' => 'vm-12', 'password' => 'root-Pa55']]);
+
+        $this->assertSame(['hostname' => 'vm-12'], app(ClientServiceFields::class)->for($service, $this->createCustomerModel()));
+    }
+
+    public function test_a_withheld_credential_is_named_once_a_day_in_the_log_without_its_value(): void
+    {
+        $reports = $messages = [];
+        $this->collectReports(ClientServiceFields::WITHHELD, $reports);
+        Log::listen(function (MessageLogged $event) use (&$messages) {
+            $messages[] = $event->message.json_encode($event->context);
+        });
+        [$owner, $service] = $this->service(['password' => 'root-Pa55', 'console' => ['access_token' => 'console-Pa55', 'password' => 'other-Pa55']]);
+
+        foreach ([1, 2] as $time) {
+            app(ClientServiceFields::class)->for($service->fresh(), $owner);
+        }
+        $this->assertSame([['type' => 'none', 'fields' => ['access_token', 'password']]], $reports);
+        $this->assertStringNotContainsString('Pa55', implode('', $messages));
+
+        $this->travel(25)->hours();
+        app(ClientServiceFields::class)->for($service->fresh(), $owner);
+        $this->assertCount(2, $reports);
+    }
+
+    public function test_the_list_of_services_carries_no_data(): void
+    {
+        [$owner] = $this->service(['hostname' => 'vm-12', 'password' => 'root-Pa55']);
+        Sanctum::actingAs($owner, ['client-api']);
+
+        $this->getJson('/api/client/services')->assertOk()->assertJsonCount(1, 'data')->assertJsonMissingPath('data.0.data')->assertDontSee('vm-12')->assertDontSee('root-Pa55');
+    }
+
+    private function collectReports(string $message, array &$reports): void
+    {
+        Log::listen(function (MessageLogged $event) use ($message, &$reports) {
+            if ($event->message === $message) {
+                $reports[] = $event->context;
+            }
+        });
     }
 
     /** @return array{0: Customer, 1: Service} */
