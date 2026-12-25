@@ -24,12 +24,16 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
+use App\Exceptions\PaymentConfigException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use PayPalCheckoutSdk\Core\PayPalEnvironment;
 use PayPalCheckoutSdk\Core\ProductionEnvironment;
 use PayPalCheckoutSdk\Core\SandboxEnvironment;
 use PayPalCheckoutSdk\Orders\OrdersCaptureRequest;
@@ -158,9 +162,9 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     public function validate(): array
     {
         return [
-            'client_id' => 'required',
-            'client_secret' => 'required',
-            'sandbox' => 'required',
+            'client_id' => 'required|string',
+            'client_secret' => 'required|string',
+            'sandbox' => 'required|in:sandbox,live',
         ];
     }
 
@@ -171,24 +175,34 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
     public function saveConfig(array $data)
     {
-        try {
-            $clientId = $data['client_id'];
-            $clientSecret = $data['client_secret'];
-            $live = ! ($data['sandbox'] == 'sandbox');
-            if ($live) {
-                $client = new HttpClient(new SandboxEnvironment($clientId, $clientSecret));
-            } else {
-                $client = new HttpClient(new ProductionEnvironment($clientId, $clientSecret));
-            }
-            $response = $client->execute(new OrdersCreateRequest);
-        } catch (\Exception $e) {
-            // throw new PaymentConfigException($e->getMessage());
-        }
+        $sandbox = $data['sandbox'] === 'sandbox';
+        $this->checkCredentials($this->environment($data['client_id'], $data['client_secret'], $sandbox), $data['sandbox']);
         RuntimeEnvironment::put([
             'PAYPAL_CLIENT_ID' => $data['client_id'],
             'PAYPAL_CLIENT_SECRET' => $data['client_secret'],
-            'PAYPAL_SANDBOX' => ! $live ? 'true' : 'false',
+            'PAYPAL_SANDBOX' => $sandbox ? 'true' : 'false',
         ]);
+    }
+
+    /** @throws PaymentConfigException when PayPal refuses the credentials or cannot check them */
+    private function checkCredentials(PayPalEnvironment $environment, string $mode): void
+    {
+        try {
+            $response = Http::asForm()->connectTimeout(5)->timeout(10)
+                ->withHeaders(['Authorization' => 'Basic '.$environment->authorizationString()])
+                ->post($environment->baseUrl().'/v1/oauth2/token', ['grant_type' => 'client_credentials']);
+        } catch (ConnectionException $e) {
+            $this->logProviderError('saveConfig', $e);
+            throw new PaymentConfigException(__('admin.settings.store.gateways.paypal.unavailable'));
+        }
+        if (! $response->successful()) {
+            throw new PaymentConfigException(__('admin.settings.store.gateways.paypal.'.($response->unauthorized() ? 'refused_'.$mode : 'unavailable')));
+        }
+    }
+
+    private function environment(string $clientId, string $clientSecret, bool $sandbox): PayPalEnvironment
+    {
+        return $sandbox ? new SandboxEnvironment($clientId, $clientSecret) : new ProductionEnvironment($clientId, $clientSecret);
     }
 
     public function configForm(array $context = [])
@@ -200,18 +214,12 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $clientId = runtime_env('PAYPAL_CLIENT_ID');
         $clientSecret = runtime_env('PAYPAL_CLIENT_SECRET');
-        $sandbox = RuntimeEnvironment::flag('PAYPAL_SANDBOX');
-
-        $mode = $sandbox ? 'sandbox' : 'live';
 
         if ($clientId === null || $clientSecret === null) {
             throw new WrongPaymentException('PayPal client id or secret is not set.');
         }
-        if ($mode == 'sandbox') {
-            return new HttpClient(new SandboxEnvironment($clientId, $clientSecret));
-        }
 
-        return new HttpClient(new ProductionEnvironment($clientId, $clientSecret));
+        return new HttpClient($this->environment($clientId, $clientSecret, RuntimeEnvironment::flag('PAYPAL_SANDBOX')));
     }
 
     public function sourceForm(): string

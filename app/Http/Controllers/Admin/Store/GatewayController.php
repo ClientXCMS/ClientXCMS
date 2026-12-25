@@ -52,7 +52,6 @@ class GatewayController extends Controller
         staff_aborts_permission(Permission::MANAGE_GATEWAYS);
         $paymentType = $gateway->paymentType();
         $this->validate($request, ['status' => 'required', 'name' => 'required|max:255', 'minimal_amount' => 'nullable|numeric|min:0']);
-        $gateway->update($request->only(['status', 'name', 'minimal_amount']));
         if ($request->status !== 'hidden') {
             // A gateway that implements the contract without the base class may not declare its secrets.
             $secrets = method_exists($paymentType, 'savedSecrets') ? $paymentType->savedSecrets() : [];
@@ -60,9 +59,10 @@ class GatewayController extends Controller
             try {
                 $paymentType->saveConfig($validated);
             } catch (PaymentConfigException $e) {
-                return redirect()->back()->with('error', $e->getMessage());
+                return redirect()->back()->withInput($request->except(['_token', '_method', SecretInput::CLEAR, ...array_keys($secrets)]))->with('error', $e->getMessage());
             }
         }
+        $gateway->update($request->only(['status', 'name', 'minimal_amount']));
         GatewayService::forgotAvailable();
 
         return redirect()->back()->with('success', __('admin.settings.store.gateways.success'));

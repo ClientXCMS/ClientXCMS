@@ -839,6 +839,11 @@ return [
           'location_help' => 'ID de localisation Square (trouvez-le dans le Developer Dashboard)',
           'webhook_help' => 'Signature pour valider les webhooks (optionnel)',
         ],
+        'paypal' => [
+          'refused_sandbox' => 'PayPal refuse ces identifiants en mode sandbox. Rien n\'a été enregistré : vérifiez l\'ID client, le secret et le mode choisi.',
+          'refused_live' => 'PayPal refuse ces identifiants en mode réel. Rien n\'a été enregistré : vérifiez l\'ID client, le secret et le mode choisi.',
+          'unavailable' => 'PayPal n\'a pas pu vérifier ces identifiants. Rien n\'a été enregistré : réessayez dans quelques minutes.',
+        ],
         'success' => 'La configuration de la passerelle a été enregistrée avec succès.',
       ],
     ],
