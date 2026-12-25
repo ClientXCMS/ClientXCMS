@@ -20,9 +20,10 @@ class EReportingInvoiceTest extends TestCase
         $this->mock(ElectronicProviderResolver::class)->shouldReceive('forReporting')->andReturn('test');
         $invoice = Invoice::factory()->create([
             'customer_id' => Customer::factory()->create()->id, 'currency' => 'EUR',
-            'subtotal' => 1500, 'tax' => 300, 'total' => 1800, 'balance' => 600, 'issued_at' => now(),
+            'subtotal' => 1500, 'tax' => 300, 'total' => 1800, 'balance' => 600,
         ]);
         InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'quantity' => 1, 'unit_price_ht' => 1500, 'unit_price_ttc' => 1800, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'vat_rate' => 20]);
+        $invoice->forceFill(['issued_at' => now()])->saveQuietly();
 
         app(EReportingService::class)->recordInvoice($invoice->fresh());
 
@@ -33,8 +34,9 @@ class EReportingInvoiceTest extends TestCase
     public function test_the_reported_tax_of_the_lines_adds_up_to_the_tax_of_the_invoice(): void
     {
         $this->mock(ElectronicProviderResolver::class)->shouldReceive('forReporting')->andReturn('test');
-        $invoice = Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'currency' => 'EUR', 'subtotal' => 3.3, 'tax' => 0.66, 'total' => 3.96, 'issued_at' => now()]);
+        $invoice = Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'currency' => 'EUR', 'subtotal' => 3.3, 'tax' => 0.66, 'total' => 3.96]);
         InvoiceItem::factory()->count(10)->create(['invoice_id' => $invoice->id, 'unit_price_ht' => 0.33, 'unit_price_ttc' => 0.396, 'vat_rate' => 20]);
+        $invoice->forceFill(['issued_at' => now()])->saveQuietly();
 
         app(EReportingService::class)->recordInvoice($invoice->fresh());
 

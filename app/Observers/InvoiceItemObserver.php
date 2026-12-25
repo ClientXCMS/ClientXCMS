@@ -35,6 +35,9 @@ class InvoiceItemObserver
 
     public function creating(InvoiceItem $model): void
     {
+        if ($model->invoice?->isElectronicallyLocked()) {
+            throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
+        }
         if (blank($model->operation_category)) {
             $model->operation_category = setting('billing_operation_category', 'services');
         }

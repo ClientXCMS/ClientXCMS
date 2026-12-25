@@ -601,23 +601,25 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addCustomProduct(array $validatedData)
     {
-        $id = CustomItem::create([
-            'name' => $validatedData['name'],
-            'description' => $validatedData['description'],
-        ])->id;
-        InvoiceItem::create([
-            'name' => $validatedData['name'],
-            'description' => $validatedData['description'],
-            'quantity' => $validatedData['quantity'],
-            'unit_price_ttc' => $validatedData['unit_price_ttc'],
-            'unit_setup_ttc' => $validatedData['unit_setup_ttc'],
-            'invoice_id' => $this->id,
-            'type' => 'custom_item',
-            'related_id' => $id,
-            'data' => [],
-            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
-            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
-        ]);
+        DB::transaction(function () use ($validatedData) {
+            $id = CustomItem::create([
+                'name' => $validatedData['name'],
+                'description' => $validatedData['description'],
+            ])->id;
+            InvoiceItem::create([
+                'name' => $validatedData['name'],
+                'description' => $validatedData['description'],
+                'quantity' => $validatedData['quantity'],
+                'unit_price_ttc' => $validatedData['unit_price_ttc'],
+                'unit_setup_ttc' => $validatedData['unit_setup_ttc'],
+                'invoice_id' => $this->id,
+                'type' => 'custom_item',
+                'related_id' => $id,
+                'data' => [],
+                'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
+                'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
+            ]);
+        });
     }
 
     protected static function newFactory()
