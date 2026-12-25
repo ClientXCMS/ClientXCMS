@@ -60,6 +60,7 @@ class ThemeController extends Controller
             'theme_switch_mode' => 'required|in:light,dark,both',
             'theme_header_logo' => 'in:true,false',
         ]);
+        $data['theme_header_logo'] = $data['theme_header_logo'] ?? 'false';
         if ($request->hasFile('theme_home_image')) {
             $currentFile = \setting('theme_home_image');
             $this->deleteSettingUpload($currentFile);
