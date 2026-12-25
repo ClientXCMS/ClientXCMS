@@ -20,7 +20,9 @@
 namespace App\Models\Admin;
 
 use App\Contracts\Notifications\NotifiablePlaceholderInterface;
+use App\Mail\Account\EmailAddressNotifiable;
 use App\Mail\Auth\ResetPasswordEmail;
+use App\Mail\Auth\StaffEmailChangedEmail;
 use App\Mail\MailTested;
 use App\Models\Account\Customer;
 use App\Models\Traits\CanUse2FA;
@@ -33,6 +35,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -130,6 +133,13 @@ class Admin extends Authenticatable implements NotifiablePlaceholderInterface
     {
         static::deleting(function (self $admin) {
             $admin->tokens()->delete();
+        });
+        static::updated(function (self $admin) {
+            $former = (string) $admin->getOriginal('email');
+            if ($admin->wasChanged('email') && $former !== '' && strcasecmp($former, (string) $admin->email) !== 0) {
+                $recipient = new EmailAddressNotifiable($former, $admin->firstname, $admin->lastname, $admin->locale);
+                rescue(fn () => Notification::route('mail', $former)->notify(new StaffEmailChangedEmail($recipient)));
+            }
         });
         static::forceDeleted(fn (self $admin) => app(\App\Services\Account\AvatarService::class)->purge($admin));
     }
