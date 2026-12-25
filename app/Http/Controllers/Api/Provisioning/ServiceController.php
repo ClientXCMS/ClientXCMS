@@ -404,7 +404,7 @@ class ServiceController extends AbstractApiController
      *      ),
      *      @OA\Response(
      *          response=409,
-     *          description="Service deleted here, but its provider refused to end it: message tells why",
+     *          description="Service kept, its provider refused to end it: message tells why. A service already ended is deleted in any case",
      *
      *          @OA\JsonContent(
      *
@@ -419,8 +419,8 @@ class ServiceController extends AbstractApiController
         $item = Service::findOrFail($id);
         $result = ServiceService::terminateAndDelete($item);
         $item = $item->withoutRelations();
-        if (! $result->success) {
-            return response()->json(['message' => __('provisioning.admin.services.delete_failed', ['error' => $result->message]), 'data' => $item], 409);
+        if (! $item->trashed()) {
+            return response()->json(['message' => $result->message, 'data' => $item], 409);
         }
 
         return response()->json($item);

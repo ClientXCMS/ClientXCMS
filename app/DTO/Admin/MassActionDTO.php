@@ -64,7 +64,7 @@ class MassActionDTO
                 }
             } catch (HttpExceptionInterface $e) {
                 $errors[$item->id] = $this->reason($e->getMessage());
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $errors[$item->id] = report_failure($e) ?? __('global.unexpected_error');
             }
         }

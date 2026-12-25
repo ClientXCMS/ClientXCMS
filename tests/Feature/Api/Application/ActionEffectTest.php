@@ -53,10 +53,13 @@ class ActionEffectTest extends TestCase
 
         $this->performAction('DELETE', "/api/application/services/{$service->id}", ['services:delete'])
             ->assertConflict()
-            ->assertJsonPath('message', __('provisioning.admin.services.delete_failed', ['error' => 'Account not found']))
+            ->assertJsonPath('message', __('provisioning.admin.services.delete_refused', ['error' => 'Account not found']))
             ->assertJsonPath('data.id', $service->id);
+        $this->assertNotSoftDeleted($service);
 
-        // Same end as in the administration: removed here, and the message names what is left to do.
+        // Same end as in the administration: a service already ended here no longer depends on its server.
+        $service->expire(true);
+        $this->performAction('DELETE', "/api/application/services/{$service->id}", ['services:delete'])->assertOk();
         $this->assertSoftDeleted($service);
     }
 

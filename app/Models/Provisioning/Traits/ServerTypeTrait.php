@@ -203,7 +203,9 @@ trait ServerTypeTrait
             $this->save();
             $result = new ServiceStateChangeDTO($this, false, $e->getMessage());
         }
-        if ($this->getSubscription()->isActive()) {
+        // A service that its server did not end goes on until its end date, and so does its subscription.
+        $goesOn = $this->status !== self::STATUS_EXPIRED && $this->cancelled_at === null && $this->expires_at?->isFuture();
+        if (! $goesOn && $this->getSubscription()->isActive()) {
             $this->getSubscription()->cancel();
         }
 

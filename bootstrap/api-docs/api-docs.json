@@ -4100,7 +4100,7 @@
                         "description": "service not found"
                     },
                     "409": {
-                        "description": "Service deleted here, but its provider refused to end it: message tells why",
+                        "description": "Service kept, its provider refused to end it: message tells why. A service already ended is deleted in any case",
                         "content": {
                             "application/json": {
                                 "schema": {

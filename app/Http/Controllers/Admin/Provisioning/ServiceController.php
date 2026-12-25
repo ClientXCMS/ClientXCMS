@@ -25,6 +25,7 @@ use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Events\Resources\ResourceCreatedEvent;
+use App\Events\Resources\ResourceDeletedEvent;
 use App\Exceptions\ExternalApiException;
 use App\Exceptions\ProductConfigNotFoundException;
 use App\Exceptions\WrongPaymentException;
@@ -89,6 +90,9 @@ class ServiceController extends AbstractCrudController
 
     use ServiceControllerTrait;
 
+    /** @var list<string> */
+    private array $deletionWarnings = [];
+
     public function getIndexFilters()
     {
         return collect(Service::FILTERS)->mapWithKeys(function ($k, $v) {
@@ -138,7 +142,12 @@ class ServiceController extends AbstractCrudController
                 return $service->detachMetadata('disable_expiration');
             }),
             new MassActionDTO('delete', __('global.delete'), function (Service $service) {
-                return $service->delete();
+                $result = $this->terminateAndDelete($service);
+                if ($service->trashed()) {
+                    event(new ResourceDeletedEvent($service));
+                }
+
+                return $result;
             }),
 
         ];
@@ -580,18 +589,30 @@ class ServiceController extends AbstractCrudController
         $this->checkPermission('delete', $service);
         $request->validate(['cancel_invoice_item_delivery' => ['sometimes', 'boolean']]);
 
+        $result = $this->terminateAndDelete($service);
+        if (! $result->success) {
+            return back()->with('error', $result->message);
+        }
+
         if ($request->boolean('cancel_invoice_item_delivery')) {
             foreach ($service->pendingInvoiceItems()->get() as $invoiceItem) {
                 $invoiceItem->cancel();
             }
         }
 
-        $result = ServiceService::terminateAndDelete($service);
-        if (! $result->success) {
-            \Session::flash('error', __('provisioning.admin.services.delete_failed', ['error' => $result->message]));
-        }
-
         return $this->deleteRedirect($service);
+    }
+
+    private function terminateAndDelete(Service $service): ServiceStateChangeDTO
+    {
+        $result = ServiceService::terminateAndDelete($service);
+        if ($result->success || ! $service->trashed()) {
+            return $result;
+        }
+        $this->deletionWarnings[] = '#'.$service->id.' : '.__('provisioning.admin.services.delete_failed', ['error' => $result->message]);
+        \Session::flash('warning', implode('<br>', $this->deletionWarnings));
+
+        return new ServiceStateChangeDTO($service, true, $result->message);
     }
 
     private function import(Request $request, Service $service)

@@ -69,6 +69,22 @@ class ServiceService
     }
 
     /**
+     * Ends the service on its server, then deletes it. A service that its server refuses to end is kept.
+     * One already ended here is deleted in any case, a server that is gone must not hold it forever: the result still says what was refused.
+     */
+    public static function terminateAndDelete(Service $service): ServiceStateChangeDTO
+    {
+        $alreadyEnded = $service->status === Service::STATUS_EXPIRED;
+        $result = $service->expire();
+        if (! $result->success && ! $alreadyEnded) {
+            return new ServiceStateChangeDTO($service, false, __('provisioning.admin.services.delete_refused', ['error' => $result->message]));
+        }
+        $service->delete();
+
+        return $result;
+    }
+
+    /**
      * @param  Service  $service  - service to create invoice for
      * @param  string  $billing  - billing type
      * @param  string  $mode  - InvoiceService::CREATE_INVOICE or InvoiceService::APPEND_SERVICE
@@ -76,14 +92,6 @@ class ServiceService
      *
      * @throws \WrongPaymentException
      */
-    public static function terminateAndDelete(Service $service): ServiceStateChangeDTO
-    {
-        $result = $service->expire();
-        $service->delete();
-
-        return $result;
-    }
-
     public static function createRenewalInvoice(Service $service, string $billing, string $mode = InvoiceService::CREATE_INVOICE, ?int $invoice_id = null): Invoice
     {
         if ($service->billing == 'onetime') {
