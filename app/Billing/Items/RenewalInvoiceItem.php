@@ -5,6 +5,7 @@ namespace App\Billing\Items;
 use App\Contracts\Billing\InvoiceItemInterface;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 
 class RenewalInvoiceItem implements InvoiceItemInterface
 {
@@ -32,7 +33,7 @@ class RenewalInvoiceItem implements InvoiceItemInterface
         $item->renewService($service);
         $item->delivered_at = now();
         $item->save();
-        \App\Models\Provisioning\ServiceRenewals::where('invoice_id', $item->invoice_id)->update(['renewed_at' => now()]);
+        ServiceRenewals::markRenewed($item);
 
         return true;
     }

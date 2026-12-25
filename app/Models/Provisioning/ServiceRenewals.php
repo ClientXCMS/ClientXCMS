@@ -156,6 +156,20 @@ class ServiceRenewals extends Model
         return $rows->count();
     }
 
+    /** Shared by the payment and by the scheduled delivery: the period paid by this renewal line is over and done. */
+    public static function markRenewed(InvoiceItem $item): void
+    {
+        self::where('invoice_id', $item->invoice_id)->where('service_id', $item->related_id)
+            ->update(['renewed_at' => now(), 'status' => self::STATUS_PAID]);
+    }
+
+    /** Periods renewed by a version that left them waiting: they no longer block the next renewal invoice. */
+    public static function settleRenewedFor(Service $service): void
+    {
+        self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->whereNotNull('renewed_at')
+            ->update(['status' => self::STATUS_PAID]);
+    }
+
     /**
      * Close the pending rows that no invoice line waits for any more, and return the invoice still holding a renewal, if any.
      */

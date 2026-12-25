@@ -413,6 +413,7 @@ class InvoiceService
                 self::createConfigOptionItem($configoption, $item, $billing ?? $service->billing, $service->currency);
             }
         }
+        ServiceRenewals::settleRenewedFor($service);
         ServiceRenewals::insert([
             'service_id' => $service->id,
             'invoice_id' => $invoice->id,
