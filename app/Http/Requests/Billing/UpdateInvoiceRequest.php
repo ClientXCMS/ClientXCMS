@@ -177,7 +177,7 @@ class UpdateInvoiceRequest extends FormRequest
     private function refuseLockedFields(Invoice $invoice, string $status): void
     {
         // The balance is part of the total, which the issue has fixed.
-        $editable = array_diff(InvoiceObserver::EDITABLE_ONCE_ISSUED, ['balance']);
+        $editable = array_diff(InvoiceObserver::EDITABLE_ONCE_ISSUED, ['balance', 'paid_from_balance', 'balance_returned_at']);
         $locked = array_diff(array_keys($invoice->getDirty()), $editable);
         if ($status === Invoice::STATUS_DRAFT && ! $invoice->isDraft()) {
             $locked[] = 'status';

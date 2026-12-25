@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Storage;
 
 class InvoiceObserver
 {
-    public const EDITABLE_ONCE_ISSUED = ['status', 'paid_at', 'paymethod', 'payment_method_id', 'external_id', 'fees', 'balance', 'updated_at'];
+    public const EDITABLE_ONCE_ISSUED = ['status', 'paid_at', 'paymethod', 'payment_method_id', 'external_id', 'fees', 'balance', 'paid_from_balance', 'balance_returned_at', 'updated_at'];
 
     public function updated(Invoice $invoice)
     {
@@ -85,6 +85,10 @@ class InvoiceObserver
     {
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice cannot be deleted.');
+        }
+        // An invoice cancelled before this version is only credited by the command, once the team has read the list.
+        if ($invoice->status !== Invoice::STATUS_CANCELLED) {
+            $invoice->returnInstalments();
         }
     }
 

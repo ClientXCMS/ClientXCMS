@@ -594,6 +594,7 @@ return [
           'send_invoice' => 'Facture envoyée',
           'paid_invoice' => 'Paiement confirmé',
           'extra_payment' => 'Paiement reçu en plus, à rembourser',
+          'balance_returned' => 'Acompte rendu sur le crédit du client',
           'partial_payment' => 'Paiement partiel reçu, le reste est encore dû',
           'failed_invoice' => 'Paiement échoué',
           'pending_invoice' => 'Paiement en attente',

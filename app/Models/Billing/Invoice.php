@@ -164,6 +164,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     const STATUS_CANCELLED = 'cancelled';
 
+    // Read again in the journal of the customer: a change would hide the instalments already paid.
+    public const INSTALMENT_REASON = 'Invoice payment for ';
+
     const STATUS_REFUNDED = 'refunded';
 
     const STATUS_FAILED = 'failed';
@@ -209,6 +212,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         'billing_address' => 'array',
         'billing_snapshot' => 'array',
         'issued_at' => 'datetime',
+        'balance_returned_at' => 'datetime',
     ];
 
     protected $attributes = [
@@ -737,12 +741,14 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $this->refresh();
             $remaining = $this->amountDue();
             $amount = min($amount, $remaining);
-            if (! $this->canPay() || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
+            $paidBefore = $this->balance_returned_at === null ? $this->paidFromBalance() : 0;
+            if (! $this->canPay() || ! $this->customer->tryDeductBalance($amount, self::INSTALMENT_REASON.$this->id)) {
                 return null;
             }
             if ($amount >= $remaining) {
                 return true;
             }
+            $this->paid_from_balance = round($paidBefore + $amount, 2);
             $this->addInstalment($amount);
 
             return false;
@@ -754,6 +760,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     private function addInstalment(float $amount): void
     {
         $this->balance = round((float) $this->balance + $amount, 2);
+        $this->balance_returned_at = null;
         $this->save();
         if ($this->issued_at === null) {
             $this->recalculate();

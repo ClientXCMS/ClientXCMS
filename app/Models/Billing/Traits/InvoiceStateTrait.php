@@ -24,6 +24,7 @@ use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Events\Core\Invoice\InvoiceFailed;
 use App\Events\Core\Invoice\InvoiceRefunded;
+use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -43,8 +44,11 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_CANCELLED) {
             return;
         }
-        $this->status = self::STATUS_CANCELLED;
-        $this->save();
+        DB::transaction(function () {
+            $this->returnInstalments();
+            $this->status = self::STATUS_CANCELLED;
+            $this->save();
+        });
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
@@ -194,10 +198,87 @@ trait InvoiceStateTrait
                 return false;
             }
             $this->addInstalment($amount);
-            InvoiceLog::log($this, InvoiceLog::PARTIAL_PAYMENT, ['gateway' => $gateway, 'external_id' => $reference, 'amount' => number_format($amount, 2, '.', '').' '.$this->currency]);
+            InvoiceLog::log($this, InvoiceLog::PARTIAL_PAYMENT, ['gateway' => $gateway, 'external_id' => $reference, 'amount' => $this->journalAmount($amount)]);
 
             return true;
         });
+    }
+
+    /**
+     * Gives back, once, what was paid on an invoice that closes unpaid: the balance of the customer is credited, and the
+     * team is told about the payments it has to give back at the gateway. A paid invoice is given back by a credit note.
+     *
+     * @return float the amount credited to the customer
+     */
+    public function returnInstalments(): float
+    {
+        return DB::transaction(function () {
+            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
+            if ($stored === null || $stored->balance_returned_at !== null || (float) $stored->balance <= 0 || in_array($stored->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)) {
+                return 0.0;
+            }
+            $customer = Customer::whereKey($stored->customer_id)->lockForUpdate()->first();
+            $amount = $customer === null ? 0.0 : $stored->instalmentToReturn();
+            $reported = $stored->reportPaymentsToGiveBack();
+            if ($amount <= 0 && ! $reported) {
+                return 0.0;
+            }
+            $this->forceFill([
+                'balance' => round((float) $stored->balance - $amount, 2),
+                'paid_from_balance' => $amount,
+                'balance_returned_at' => now(),
+            ] + ($stored->issued_at === null ? ['total' => round((float) $stored->total + $amount, 2)] : []))->save();
+            if ($amount > 0) {
+                $customer->addFund($amount, __('client.invoices.balance.returned', ['number' => $stored->identifier()]));
+                InvoiceLog::log($this, InvoiceLog::BALANCE_RETURNED, ['amount' => $this->journalAmount($amount)]);
+            }
+
+            return $amount;
+        });
+    }
+
+    // Staff can lower the balance of an invoice after giving money back by hand, or raise it for a payment made elsewhere.
+    public function instalmentToReturn(): float
+    {
+        $received = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::PARTIAL_PAYMENT)->get()->sum(fn (InvoiceLog $log) => (float) $log->context['amount']);
+
+        return max(0.0, round(min($this->paidFromBalance(), (float) $this->balance - $received), 2));
+    }
+
+    // Recorded on the invoice since this version; the journal of the customer tells it for the instalments made before.
+    public function paidFromBalance(): float
+    {
+        if ($this->paid_from_balance !== null || (float) $this->balance <= 0) {
+            return (float) $this->paid_from_balance;
+        }
+
+        return round(ActionLog::where('action', ActionLog::BALANCE_CHANGED)
+            ->where('model', Customer::class)
+            ->where('model_id', $this->customer_id)
+            ->where('payload->reason', 'like', '% '.self::INSTALMENT_REASON.$this->id)
+            ->with('entries')
+            ->get()
+            ->flatMap->entries
+            ->where('attribute', 'balance')
+            ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value), 2);
+    }
+
+    private function reportPaymentsToGiveBack(): bool
+    {
+        $logs = InvoiceLog::where('invoice_id', $this->id)->whereIn('status', [InvoiceLog::PARTIAL_PAYMENT, InvoiceLog::EXTRA_PAYMENT])->get()->groupBy('status');
+        $known = $logs->get(InvoiceLog::EXTRA_PAYMENT, collect())->pluck('context.external_id');
+        $payments = $logs->get(InvoiceLog::PARTIAL_PAYMENT, collect())->pluck('context')->reject(fn (array $payment) => $known->contains($payment['external_id']));
+        foreach ($payments as $payment) {
+            InvoiceLog::log($this, InvoiceLog::EXTRA_PAYMENT, $payment);
+            logger()->warning('A payment has to be given back on a cancelled invoice', ['invoice_id' => $this->id] + $payment);
+        }
+
+        return $payments->isNotEmpty();
+    }
+
+    private function journalAmount(float $amount): string
+    {
+        return number_format($amount, 2, '.', '').' '.$this->currency;
     }
 
     public function hasPartialPayment(string $reference): bool

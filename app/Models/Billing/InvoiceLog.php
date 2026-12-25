@@ -74,6 +74,8 @@ class InvoiceLog extends Model
 
     const PARTIAL_PAYMENT = 'partial_payment';
 
+    const BALANCE_RETURNED = 'balance_returned';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';
