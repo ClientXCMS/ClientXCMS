@@ -236,6 +236,8 @@ class AccountDeletionLeftoversTest extends TestCase
         ]);
 
         $this->artisan('purge:inactive-accounts')->assertSuccessful();
+        $this->travel(30)->days();
+        $this->artisan('purge:inactive-accounts')->assertSuccessful();
 
         $logs = ActionLog::where('action', ActionLog::ACCOUNT_DELETED)->get();
         $this->assertCount(1, $logs, 'The purge used to write its own entry on top of the one the service writes');

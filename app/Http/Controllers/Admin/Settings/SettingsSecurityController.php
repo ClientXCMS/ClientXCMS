@@ -90,6 +90,7 @@ class SettingsSecurityController
             'gdrp_cookies_privacy_link' => ['nullable', 'string', 'url'],
             'register_toslink' => ['nullable', 'string', 'page_link'],
             'gdpr_purge_inactive_days' => ['nullable', 'integer', 'min:0'],
+            'gdpr_purge_scheduled' => 'nullable|string|in:true,false',
             'mfa_sms_driver' => 'required|string',
         ];
 
@@ -109,6 +110,7 @@ class SettingsSecurityController
         $data['force_2fa_admin'] = $data['force_2fa_admin'] ?? 'false';
         $data['passkeys_enabled'] = $data['passkeys_enabled'] ?? 'false';
         $data['allow_plus_in_email'] = $data['allow_plus_in_email'] ?? 'false';
+        $data['gdpr_purge_scheduled'] = $data['gdpr_purge_scheduled'] ?? 'false';
         Setting::updateSettings($data);
 
         return redirect()->back()

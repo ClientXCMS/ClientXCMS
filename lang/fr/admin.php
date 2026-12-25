@@ -801,6 +801,8 @@ return [
           'banned_emails_help' => 'Séparés par des virgules (exemple : mailinator.com, yopmail.com, exemple@example.com)',
           'hash_driver_help' => '/!\\ Les anciens mots de passe ne seront pas compatibles avec le nouveau driver. Vous devez réinitialiser les mots de passe des utilisateurs.',
           'gdpr_purge_inactive_days_help' => 'Nombre de jours d\'inactivité avant la purge des données clients (RGPD).',
+          'gdpr_purge_scheduled' => 'Supprimer chaque nuit les comptes clients inactifs',
+          'gdpr_purge_scheduled_help' => 'Chaque client est prévenu par courriel 30, 7 et 1 jours avant, et une connexion annule la suppression. Un compte avec une facture payée, une facture en attente ou un service en cours est conservé.',
         ],
         'success' => 'Les paramètres de sécurité ont été enregistrés avec succès.',
       ],

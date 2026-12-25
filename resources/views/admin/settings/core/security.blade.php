@@ -112,6 +112,13 @@
                     'min' => 0,
                     'help' => __('admin.settings.core.security.fields.gdpr_purge_inactive_days_help')
             ])
+            {{-- Ticked for a first use only: a number of days saved before the task existed waits for the staff. --}}
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.gdpr_purge_scheduled'),
+                'name' => 'gdpr_purge_scheduled',
+                'checked' => setting('gdpr_purge_scheduled', (int) setting('gdpr_purge_inactive_days', 0) === 0),
+                'help' => __('admin.settings.core.security.fields.gdpr_purge_scheduled_help'),
+            ])
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 my-2">{{ __('admin.settings.core.security.registration') }}</h3>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
