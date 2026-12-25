@@ -21,7 +21,9 @@ namespace App\Models\Traits;
 
 use App\Mail\Auth\TwoFactorCodeEmail;
 use App\Services\Auth\MfaConfig;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
@@ -517,7 +519,17 @@ trait CanUse2FA
         if (RateLimiter::hit($lockKey, MfaConfig::deviceFactorLockMinutes() * 60) > MfaConfig::deviceFactorMaxAttempts()) {
             return false;
         }
-        if (! $check()) {
+        try {
+            // One check at a time, on fresh data: two requests sent together must not both use the same code.
+            $accepted = Cache::lock($lockKey.'|check', 10)->block(5, function () use ($check) {
+                $this->updateMetadataCache();
+
+                return $check();
+            });
+        } catch (LockTimeoutException) {
+            return false;
+        }
+        if (! $accepted) {
             return false;
         }
         RateLimiter::clear($lockKey);

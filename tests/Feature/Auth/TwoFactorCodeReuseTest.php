@@ -93,4 +93,24 @@ class TwoFactorCodeReuseTest extends TestCase
 
         return $this->withHeaders(['Authorization' => 'Bearer '.$token])->postJson('/api/client/auth/2fa/verify', ['code' => $code]);
     }
+
+    // Two requests sent together each load the account before the other one stores the code.
+    public function test_two_requests_loaded_together_cannot_both_use_one_code(): void
+    {
+        $customer = $this->customer();
+        $first = Customer::find($customer->id);
+        $second = Customer::find($customer->id);
+        $first->getMetadata('2fa_totp_last_step');
+        $second->getMetadata('2fa_totp_last_step');
+        $code = (new Google2FA)->getCurrentOtp($this->secret);
+
+        $this->assertTrue($first->verifyDeviceFactor($code));
+        $this->assertFalse($second->verifyDeviceFactor($code));
+
+        $recovery = Customer::find($customer->id)->twoFactorRecoveryCodes()[0];
+        $third = Customer::find($customer->id);
+        $third->twoFactorRecoveryCodes();
+        $this->assertTrue(Customer::find($customer->id)->verifyDeviceFactor($recovery));
+        $this->assertFalse($third->verifyDeviceFactor($recovery));
+    }
 }
