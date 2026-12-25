@@ -272,11 +272,15 @@ class InvoiceController extends AbstractCrudController
         ];
 
         $product = null;
+        // What the form does not ask stays on the line: the period of a renewal, the end date of an option.
+        $kept = $invoiceItem->data ?? [];
         if ($invoiceItem->relatedType() instanceof Product) {
             $product = $invoiceItem->relatedType();
             $productType = $product->productType();
             if ($productType->data($product) !== null) {
-                $rules = array_merge($rules, $productType->data($product)->validate());
+                $productRules = $productType->data($product)->validate();
+                $rules = array_merge($rules, $productRules);
+                $kept = array_diff_key($kept, $productRules);
             }
             $configOptions = $product->configoptions()->orderBy('sort_order')->get();
             foreach ($configOptions as $configOption) {
@@ -285,6 +289,9 @@ class InvoiceController extends AbstractCrudController
         }
 
         $validatedData = $request->validate($rules);
+        if (($validatedData['billing'] ?? null) === null) {
+            unset($validatedData['billing']);
+        }
 
         if ($product !== null) {
             if ($product->productType()->data($product) != null) {
@@ -296,10 +303,12 @@ class InvoiceController extends AbstractCrudController
             if (array_key_exists('error', $data)) {
                 return back()->with('error', $data['error']);
             }
-            $data['options'] = $this->processConfigOptions($product, $validatedData['options'] ?? []);
-            $validatedData['data'] = $data;
+            if (array_key_exists('options', $validatedData)) {
+                $data['options'] = $this->processConfigOptions($product, $validatedData['options']);
+            }
+            $validatedData['data'] = $data + $kept;
         } else {
-            $validatedData['data'] = [];
+            $validatedData['data'] = $kept;
         }
 
         if (array_key_exists('billing', $validatedData)) {
