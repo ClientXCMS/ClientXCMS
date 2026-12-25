@@ -7,6 +7,7 @@ use App\Core\Domain\DomainTransferStatus;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Events\Core\Service\ServiceDeliveryFailed;
 use App\Models\Provisioning\Service;
+use App\Support\ServerMessage;
 use Illuminate\Support\Collection;
 
 /** Moves submitted domain transfers out of the pending state once their registrar reports an outcome. */
@@ -55,6 +56,7 @@ class DomainTransferMonitor
     /** The service stays pending so an admin can retry with a new auth code: createAccount() resubmits it. */
     private function fail(Service $service, string $message): void
     {
+        $message = ServerMessage::clean($message);
         $data = $service->data ?? [];
         $data['registrar_status'] = 'transfer_failed';
         $data['transfer_error'] = $message;

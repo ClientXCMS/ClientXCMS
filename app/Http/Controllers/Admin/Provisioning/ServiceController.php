@@ -49,6 +49,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
+use App\Support\ServerMessage;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
@@ -272,7 +273,7 @@ class ServiceController extends AbstractCrudController
         } catch (ExternalApiException $e) {
             report($e);
 
-            return redirect()->route('admin.services.show', ['service' => $service])->with('error', __($this->translatePrefix.'.upgrade.failed', ['error' => $e->getMessage()]));
+            return redirect()->route('admin.services.show', ['service' => $service])->with('error', __($this->translatePrefix.'.upgrade.failed', ['error' => ServerMessage::of($e)]));
         }
     }
 
@@ -658,7 +659,8 @@ class ServiceController extends AbstractCrudController
                     $service->save();
                 }
             } catch (\Exception $e) {
-                $failure = $e->getMessage();
+                // deliver() already keeps the refusal of a server: only an internal failure comes here.
+                $failure = report_failure($e) ?? __('global.unexpected_error');
                 $service->delivery_errors = $failure;
                 $service->status = Service::STATUS_PENDING;
                 $service->save();

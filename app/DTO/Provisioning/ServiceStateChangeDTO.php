@@ -20,6 +20,7 @@
 namespace App\DTO\Provisioning;
 
 use App\Models\Provisioning\Service;
+use App\Support\ServerMessage;
 use Carbon\Carbon;
 
 class ServiceStateChangeDTO
@@ -38,7 +39,7 @@ class ServiceStateChangeDTO
     {
         $this->service = $service;
         $this->success = $success;
-        $this->message = $message;
+        $this->message = $success ? $message : ServerMessage::clean($message);
         $this->created_at = Carbon::now();
         $this->data = $data;
     }

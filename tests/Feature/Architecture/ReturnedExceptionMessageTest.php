@@ -23,8 +23,8 @@ class ReturnedExceptionMessageTest extends TestCase
         'Http/Controllers/Admin/Security/LicenseController.php' => 2,
         'Http/Controllers/Admin/Security/UpdateController.php' => 1,
         'DTO/Admin/MassActionDTO.php' => 1,
-        // Two reasons shown, one failure kept on the service for the staff.
-        'Http/Controllers/Admin/Provisioning/ServiceController.php' => 3,
+        // Two reasons written for the staff: a missing configuration and a renewal rule.
+        'Http/Controllers/Admin/Provisioning/ServiceController.php' => 2,
         // One reason, and the result of a connection test the staff asked for.
         'Http/Controllers/Admin/Provisioning/ServerController.php' => 2,
         'Http/Controllers/Api/Provisioning/ServerController.php' => 2,

@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning\Traits;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Support\ServerMessage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -144,6 +145,7 @@ trait ServerRenewalTrait
 
     private function keepRefusedRenewal(string $billing, string $message): void
     {
+        $message = ServerMessage::clean($message);
         logger()->error('Paid renewal refused by the server.', ['service_id' => $this->id, 'type' => $this->type, 'reason' => $message]);
         $refusal = $this->refusedServerRenewal();
         $this->storeRefusedRenewals([...($refusal['billings'] ?? []), $billing], $refusal['end_date'] ?? false, $message, now()->toDateTimeString());

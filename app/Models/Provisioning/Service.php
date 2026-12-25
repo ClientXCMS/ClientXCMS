@@ -46,6 +46,7 @@ use App\Models\Traits\Loggable;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
+use App\Support\ServerMessage;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -385,6 +386,12 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     {
         parent::boot();
         self::observe(\App\Observers\ServiceObserver::class);
+    }
+
+    /** Every write path, extensions included, keeps the reason of the server and nothing that opens it. */
+    public function setDeliveryErrorsAttribute(?string $message): void
+    {
+        $this->attributes['delivery_errors'] = $message === null ? null : ServerMessage::clean($message);
     }
 
     public static function getStatuses()

@@ -34,6 +34,7 @@ use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\InvoiceItem;
 use App\Services\Store\RecurringService;
+use App\Support\ServerMessage;
 use Carbon\Carbon;
 
 trait ServerTypeTrait
@@ -195,7 +196,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_expiration');
                 $this->status = self::STATUS_EXPIRED;
                 $this->save();
-                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => $e->getMessage()]);
+                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => ServerMessage::clean($e->getMessage())]);
                 event(new ServiceExpired($this));
             }
             $this->delivery_errors = $e->getMessage();

@@ -37,6 +37,15 @@ class RefusedActionMessageTest extends TestCase
         $this->assertFalse($service->upgrades()->sole()->upgraded);
     }
 
+    public function test_the_reason_of_a_refused_upgrade_is_read_without_the_query_of_an_address(): void
+    {
+        app('extension')->addProductType(new RecordingProductType(new RefusingDeliveryServerType('Quota reached at https://panel.example.com/api?key=x7Kq2')));
+        [$service, $new] = $this->upgradableService(RecordingServerType::UUID);
+
+        $this->upgrade($service, $new->id)
+            ->assertSessionHas('error', __('provisioning.admin.services.upgrade.failed', ['error' => 'Quota reached at https://panel.example.com/api']));
+    }
+
     public function test_an_upgrade_accepted_by_the_server_is_announced_as_done(): void
     {
         [$service, $new] = $this->upgradableService('none');
