@@ -179,14 +179,7 @@ class ServiceController extends Controller
             $tabUuid = $request->query('tab');
 
             if (is_string($tabUuid) && $tabUuid !== '') {
-                $panel = $service->productType()->panel();
-                $currentTab = $panel?->getTab($service, $tabUuid);
-
-                if ($currentTab === null) {
-                    abort(404);
-                }
-
-                $data['panel_html'] = (string) $currentTab->renderTab($service);
+                $data['panel_html'] = (string) $this->allowedTab($service, $tabUuid)->renderTab($service);
             } else {
                 $data['panel_html'] = (string) ProvisioningTabDTO::renderPanel($service);
             }
@@ -222,23 +215,23 @@ class ServiceController extends Controller
     public function tab(Service $service, string $tab)
     {
         $this->authorize('access', [$service, 'service.show']);
+        $current_tab = $this->allowedTab($service, $tab);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
-        $panel = $service->productType()->panel();
-        if ($panel == null) {
-            return redirect()->route('front.services.show', ['service' => $service->uuid]);
-        }
-        $current_tab = $panel->getTab($service, $tab);
-
-        if (! $current_tab) {
-            return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('provisioning.admin.services.tab_not_found'));
-        }
         $panel_html = $current_tab->renderTab($service);
         if ($panel_html instanceof \Illuminate\Http\Response || $panel_html instanceof \Illuminate\Http\RedirectResponse) {
             return $panel_html;
         }
 
         return view('front.provisioning.services.show', compact('current_tab', 'panel_html', 'service', 'customer', 'gateways'));
+    }
+
+    private function allowedTab(Service $service, string $uuid): ProvisioningTabDTO
+    {
+        $tab = $service->productType()->panel()?->getTab($service, $uuid);
+        abort_unless($tab?->isAllowedFor(auth('web')->user(), $service) ?? false, 404);
+
+        return $tab;
     }
 
     public function renewal(Service $service)
