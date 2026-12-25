@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin\Views;
 
 use App\Models\Admin\Role;
+use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -68,6 +69,7 @@ class FieldBorderContrastTest extends TestCase
     public function test_select_all_boxes_of_an_existing_role_have_a_visible_border(): void
     {
         $role = Role::create(['name' => 'Support', 'level' => 10]);
+        $this->seed(PermissionSeeder::class);
 
         $html = $this->performAdminAction('GET', route('admin.roles.show', $role))->assertOk()->getContent();
 
@@ -76,6 +78,8 @@ class FieldBorderContrastTest extends TestCase
 
     public function test_select_all_boxes_of_a_new_role_have_a_visible_border(): void
     {
+        $this->seed(PermissionSeeder::class);
+
         $html = $this->performAdminAction('GET', route('admin.roles.create'))->assertOk()->getContent();
 
         $this->assertSelectAllBoxesHaveVisibleBorders($html);
