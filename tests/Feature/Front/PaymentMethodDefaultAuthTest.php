@@ -2,10 +2,14 @@
 
 namespace Tests\Feature\Front;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class PaymentMethodDefaultAuthTest extends TestCase
 {
+    // A request of a visitor opens a basket: without this, it stays for the tests that follow in the same process.
+    use RefreshDatabase;
+
     public function test_anonymous_request_cannot_change_default_payment_method(): void
     {
         $response = $this->withSession(['_token' => 'fake-token'])
