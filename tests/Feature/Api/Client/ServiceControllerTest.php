@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api\Client;
 
 use App\Models\Account\Customer;
+use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
@@ -26,6 +27,16 @@ class ServiceControllerTest extends TestCase
             'Authorization' => 'Bearer '.$token,
             'Accept' => 'application/json',
         ];
+    }
+
+    public function test_services_created_at_the_same_moment_are_listed_newest_first(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $ids = collect(range(1, 3))->map(fn () => $this->createServiceModel($customer->id)->id);
+        Service::query()->toBase()->update(['created_at' => '2026-01-01 00:00:00']);
+
+        $this->withHeaders($this->authHeaders($token))->getJson('/api/client/services')
+            ->assertOk()->assertJsonPath('data.*.id', $ids->reverse()->values()->all());
     }
 
     public function test_customer_can_list_services(): void

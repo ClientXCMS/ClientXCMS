@@ -74,7 +74,7 @@ class InvoiceController extends Controller
     {
         $query = Invoice::where('customer_id', $request->user()->id)
             ->where('status', '!=', Invoice::STATUS_DRAFT)
-            ->orderBy('created_at', 'desc');
+            ->orderBy('created_at', 'desc')->orderBy('id', 'desc');
 
         if ($request->has('filter') && in_array($request->filter, array_keys(Invoice::FILTERS))) {
             $query->where('status', $request->filter);

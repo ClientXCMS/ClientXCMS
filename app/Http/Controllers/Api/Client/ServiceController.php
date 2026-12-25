@@ -71,7 +71,7 @@ class ServiceController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = $request->user()->services()
-            ->orderBy('created_at', 'desc');
+            ->orderBy('created_at', 'desc')->orderBy('id', 'desc');
 
         if ($request->has('status')) {
             $query->where('status', $request->status);

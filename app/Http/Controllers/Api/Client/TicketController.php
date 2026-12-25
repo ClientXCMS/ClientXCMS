@@ -75,7 +75,7 @@ class TicketController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = SupportTicket::where('customer_id', $request->user()->id)
-            ->orderBy('created_at', 'desc');
+            ->orderBy('created_at', 'desc')->orderBy('id', 'desc');
 
         if ($request->has('filter') && in_array($request->filter, array_keys(SupportTicket::FILTERS))) {
             $query->where('status', $request->filter);
