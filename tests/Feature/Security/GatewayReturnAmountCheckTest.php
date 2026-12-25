@@ -19,10 +19,12 @@ class GatewayReturnAmountCheckTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const GATEWAY_KEYS = ['SUMUP_API_KEY' => 'sup_test_key', 'SUMUP_MERCHANT_CODE' => 'MC_TEST', 'SQUARE_ACCESS_TOKEN' => 'sq_test_token', 'SQUARE_LOCATION_ID' => 'LOC_TEST'];
+
     protected function setUp(): void
     {
         parent::setUp();
-        foreach (['SUMUP_API_KEY' => 'sup_test_key', 'SUMUP_MERCHANT_CODE' => 'MC_TEST', 'SQUARE_ACCESS_TOKEN' => 'sq_test_token', 'SQUARE_LOCATION_ID' => 'LOC_TEST'] as $key => $value) {
+        foreach (self::GATEWAY_KEYS as $key => $value) {
             putenv($key.'='.$value);
             $_ENV[$key] = $value;
         }
@@ -30,6 +32,16 @@ class GatewayReturnAmountCheckTest extends TestCase
         $this->seed(EmailTemplateSeeder::class);
         Gateway::whereIn('uuid', ['sumup', 'square'])->update(['status' => 'active']);
         Cache::forget('gateways');
+    }
+
+    // The keys belong to this class: the tests that follow in the same process read the settings without them.
+    protected function tearDown(): void
+    {
+        foreach (array_keys(self::GATEWAY_KEYS) as $key) {
+            putenv($key);
+            unset($_ENV[$key], $_SERVER[$key]);
+        }
+        parent::tearDown();
     }
 
     private function invoice(string $paymethod, string $externalId): array
