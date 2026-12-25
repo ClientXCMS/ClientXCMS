@@ -19,12 +19,10 @@
 
 namespace App\Http\Requests\Concerns;
 
-use App\Services\Auth\DummyPasswordHash;
-use App\Services\Auth\MfaConfig;
+use App\Services\Auth\KnownDevice;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -34,8 +32,6 @@ trait LimitsFailedSignIns
     private const ACCOUNT_MAX_ATTEMPTS = 10;
 
     private const ACCOUNT_DECAY_SECONDS = 600;
-
-    private string|false|null $knownDevice = null;
 
     private Authenticatable|false|null $signInAccount = null;
 
@@ -91,10 +87,10 @@ trait LimitsFailedSignIns
     public function recordSuccessfulAttempt(): void
     {
         $this->clearFailedAttempts();
-        // Read again: signing in may have stored a new hash of the password, and the cookie is signed with it.
-        $this->signInAccount = null;
-        $nonce = Str::random(40);
-        Cookie::queue($this->deviceCookieName(), $nonce.'|'.$this->deviceSignature($nonce), MfaConfig::trustedDeviceLifetimeDays() * 24 * 60);
+        // The account of the guard: signing in may have stored a new hash of the password, and the cookie is signed with it.
+        if (($account = Auth::guard(static::signInGuard())->user()) !== null) {
+            KnownDevice::remember($account);
+        }
     }
 
     /**
@@ -144,30 +140,9 @@ trait LimitsFailedSignIns
 
     private function knownDeviceKey(): ?string
     {
-        $this->knownDevice ??= $this->readDeviceCookie() ?? false;
+        $account = $this->signInAccount();
+        $nonce = $account !== null ? KnownDevice::nonce($this, $account) : null;
 
-        return $this->knownDevice ?: null;
-    }
-
-    private function readDeviceCookie(): ?string
-    {
-        $cookie = $this->cookie($this->deviceCookieName());
-        if (! is_string($cookie) || substr_count($cookie, '|') !== 1) {
-            return null;
-        }
-        [$nonce, $signature] = explode('|', $cookie);
-
-        return hash_equals($this->deviceSignature($nonce), $signature) ? $this->accountKey().'|'.$nonce : null;
-    }
-
-    // Signed with the current password hash, so a new password forgets every device known before it.
-    private function deviceSignature(string $nonce): string
-    {
-        return hash_hmac('sha256', $this->accountKey().'|'.$nonce.'|'.($this->signInAccount()?->getAuthPassword() ?? DummyPasswordHash::get()), (string) config('app.key'));
-    }
-
-    private function deviceCookieName(): string
-    {
-        return static::accountThrottlePrefix().'-device';
+        return $nonce !== null ? $this->accountKey().'|'.$nonce : null;
     }
 }

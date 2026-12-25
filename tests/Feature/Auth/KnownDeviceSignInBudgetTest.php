@@ -295,6 +295,76 @@ class KnownDeviceSignInBudgetTest extends TestCase
         $this->assertGuest('admin');
     }
 
+    public function test_a_customer_device_already_signed_in_becomes_known(): void
+    {
+        $device = $this->openPage(self::CUSTOMER_COOKIE, $this->customer, 'web');
+        $this->failCustomer(11);
+
+        $this->customerLogin('192.0.2.200', self::PASSWORD, $device)->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($this->customer, 'web');
+    }
+
+    public function test_a_staff_device_already_signed_in_becomes_known(): void
+    {
+        $device = $this->openPage(self::STAFF_COOKIE, $this->admin, 'admin');
+        $this->failStaff(11);
+
+        $this->staffLogin('192.0.2.200', self::PASSWORD, $device)->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($this->admin, 'admin');
+    }
+
+    public function test_a_known_device_gets_no_new_cookie_at_every_page(): void
+    {
+        $device = $this->openPage(self::CUSTOMER_COOKIE, $this->customer, 'web');
+        $this->app['cookie']->flushQueuedCookies();
+        $this->defaultCookies = $device;
+
+        $this->actingAs($this->customer, 'web')->get(route('front.profile.index'))->assertOk()->assertCookieMissing(self::CUSTOMER_COOKIE);
+    }
+
+    public function test_a_guest_gets_no_device_cookie(): void
+    {
+        $this->get('/login')->assertOk()->assertCookieMissing(self::CUSTOMER_COOKIE)->assertCookieMissing(self::STAFF_COOKIE);
+    }
+
+    public function test_the_device_of_a_staff_member_signed_in_as_the_customer_does_not_become_known(): void
+    {
+        $this->actingAs($this->admin, 'admin')->actingAs($this->customer, 'web')->withSession(['autologin' => true, 'autologin_customer' => $this->customer->id])
+            ->get(route('front.profile.index'))->assertCookieMissing(self::CUSTOMER_COOKIE)->assertCookie(self::STAFF_COOKIE);
+    }
+
+    public function test_a_customer_signs_in_after_a_password_reset_while_others_go_on_failing(): void
+    {
+        $this->failCustomer(11);
+        $cookie = $this->post(route('password.store'), $this->resetData(Password::broker()->createToken($this->customer)))
+            ->assertRedirect(route('login'))->getCookie(self::CUSTOMER_COOKIE);
+        $this->failCustomer(11);
+
+        $this->customerLogin('192.0.2.200', self::NEW_PASSWORD, [self::CUSTOMER_COOKIE => $cookie?->getValue()])->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($this->customer, 'web');
+    }
+
+    public function test_a_staff_member_signs_in_after_a_password_reset_while_others_go_on_failing(): void
+    {
+        $this->failStaff(11);
+        $cookie = $this->post(route('admin.password.store'), $this->resetData(Password::broker('admins')->createToken($this->admin)))
+            ->assertRedirect(route('admin.login'))->getCookie(self::STAFF_COOKIE);
+        $this->failStaff(11);
+
+        $this->staffLogin('192.0.2.200', self::NEW_PASSWORD, [self::STAFF_COOKIE => $cookie?->getValue()])->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($this->admin, 'admin');
+    }
+
+    // A session opened before the device cookie existed, or whose cookie has expired.
+    private function openPage(string $cookieName, Customer|Admin $account, string $guard): array
+    {
+        $cookie = $this->actingAs($account, $guard)->get(route($guard === 'admin' ? 'admin.staffs.profile' : 'front.profile.index'))->assertOk()->getCookie($cookieName);
+        $this->assertNotNull($cookie);
+        $this->signOut();
+
+        return [$cookieName => $cookie->getValue()];
+    }
+
     private function resetData(string $token): array
     {
         return ['token' => $token, 'email' => 'jane@example.com', 'password' => self::NEW_PASSWORD, 'password_confirmation' => self::NEW_PASSWORD];
