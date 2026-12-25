@@ -31,7 +31,8 @@ class AlertSanitizer
 {
     public static function clean(mixed $message): string
     {
-        $text = e(is_scalar($message) || $message instanceof \Stringable ? (string) $message : '');
+        // What is already encoded (a hard space of a translation, a name passed through e()) is not encoded twice.
+        $text = e(is_scalar($message) || $message instanceof \Stringable ? (string) $message : '', false);
         $text = preg_replace('#&lt;br\s*/?&gt;#i', '<br>', $text) ?? $text;
         $text = preg_replace('#&lt;(/?)(b|strong|i|em|u|code|span|small|p|ul|li)&gt;#i', '<$1$2>', $text) ?? $text;
         $base = preg_quote(e(rtrim((string) config('app.url'), '/')), '#');
