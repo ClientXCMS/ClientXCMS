@@ -206,7 +206,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return redirect()->route('front.index')
+            return redirect()->route('login')
                 ->with('success', __('client.profile.delete.success'));
         } catch (AccountDeletionException $e) {
             $message = $e->getMessage();
