@@ -92,7 +92,8 @@ class SettingsVatRatesTest extends TestCase
         foreach ($rows as $row) {
             $texts[] = trim(preg_replace('/\s+/', ' ', $row->textContent));
         }
-        $this->assertCount(30, $texts);
+        $this->assertCount(count(TaxesService::arrayVatPercents()), $texts);
+        $this->assertNotEmpty(preg_grep('/\(RE\) 8[.,]5 % 01\/01\/2014/', $texts));
         $this->assertNotEmpty(preg_grep('/^.*\(FI\) 25[.,]5 % 01\/09\/2024/', $texts));
         $this->assertNotEmpty(preg_grep('/\(CH\) 8[.,]1 % 01\/01\/2024 <b>Law<\/b>$/', $texts));
         $this->assertSame('0', $page->query('//input[@name="store_vat_rate_unlisted"]')->item(0)->getAttribute('value'));

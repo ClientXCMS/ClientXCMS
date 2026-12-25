@@ -18,11 +18,11 @@ class VatRateTableTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** Standard rates answered by the TEDB service of the European Commission for 2026-12-24, and by gov.uk for GB. */
+    /** Standard rates answered by the TEDB service of the European Commission for 2026-12-24, by gov.uk for GB, by the French tax code for GF, GP, MQ, RE and YT. */
     private const OFFICIAL = [
         'AT' => 20, 'BE' => 21, 'BG' => 20, 'CY' => 19, 'CZ' => 21, 'DE' => 19, 'DK' => 25, 'EE' => 24, 'ES' => 21, 'FI' => 25.5,
-        'FR' => 20, 'GB' => 20, 'GR' => 24, 'HR' => 25, 'HU' => 27, 'IE' => 23, 'IT' => 22, 'LT' => 21, 'LU' => 17, 'LV' => 21, 'MC' => 20,
-        'MT' => 18, 'NL' => 21, 'PL' => 23, 'PT' => 23, 'RO' => 21, 'SE' => 25, 'SI' => 22, 'SK' => 23,
+        'FR' => 20, 'GB' => 20, 'GF' => 0, 'GP' => 8.5, 'GR' => 24, 'HR' => 25, 'HU' => 27, 'IE' => 23, 'IT' => 22, 'LT' => 21, 'LU' => 17, 'LV' => 21, 'MC' => 20,
+        'MQ' => 8.5, 'MT' => 18, 'NL' => 21, 'PL' => 23, 'PT' => 23, 'RE' => 8.5, 'RO' => 21, 'SE' => 25, 'SI' => 22, 'SK' => 23, 'YT' => 0,
     ];
 
     protected function setUp(): void
@@ -50,6 +50,39 @@ class VatRateTableTest extends TestCase
             $this->assertArrayHasKey($line['country'], Countries::allNames());
             $this->assertSame($line['from'], Carbon::createFromFormat('!Y-m-d', $line['from'])->toDateString());
             $this->assertStringStartsWith('https://', $line['source']);
+        }
+    }
+
+    public function test_the_other_french_territories_follow_the_rate_of_the_countries_out_of_the_table(): void
+    {
+        Setting::updateSettings(['store_vat_rate_unlisted' => '7.7']);
+
+        $this->assertEquals(array_fill(0, 7, 7.7), $this->rates('MF', 'BL', 'PM', 'WF', 'PF', 'NC', 'TF'));
+    }
+
+    public function test_a_store_keeps_its_own_rate_for_a_french_territory_until_it_removes_its_correction(): void
+    {
+        $this->correct(['country' => 'RE', 'rate' => 20, 'from' => '2026-12-24']);
+        $customer = Customer::factory()->create(['country' => 'RE']);
+        $corrected = InvoiceService::createInvoiceFromService($this->createServiceModel($customer->id, 'active', ['monthly' => 100]));
+        $stored = $this->stored($corrected);
+        Carbon::setTestNow('2027-01-02 12:00:00');
+        $this->assertEquals([20, 8.5], $this->rates('RE', 'MQ'));
+
+        Setting::updateSettings(['store_vat_rate_corrections' => null]);
+        $delivered = InvoiceService::createInvoiceFromService($this->createServiceModel($customer->id, 'active', ['monthly' => 100]));
+
+        $this->assertSame([100.0, 20.0, 120.0, 120.0, 20.0], $this->amounts($corrected));
+        $this->assertSame([100.0, 8.5, 108.5, 108.5, 8.5], $this->amounts($delivered));
+        $this->assertSame($stored, $this->stored($corrected));
+    }
+
+    public function test_an_invoice_for_a_territory_without_vat_has_no_tax(): void
+    {
+        foreach (['GF', 'YT'] as $country) {
+            $invoice = InvoiceService::createInvoiceFromService($this->createServiceModel(Customer::factory()->create(['country' => $country])->id, 'active', ['monthly' => 100]));
+
+            $this->assertSame([100.0, 0.0, 100.0, 100.0, 0.0], $this->amounts($invoice), $country);
         }
     }
 
