@@ -270,6 +270,27 @@ trait ServerTypeTrait
         return $this->isSuspendedForExpiry();
     }
 
+    /** A state chosen in the edit form records its suspension like the matching action. Called before the service is saved. */
+    public function recordSuspensionOfChosenStatus(): void
+    {
+        if (! $this->isDirty('status')) {
+            return;
+        }
+        if ($this->status === self::STATUS_ACTIVE) {
+            $this->suspended_at = null;
+            $this->suspend_reason = null;
+        } elseif ($this->status === self::STATUS_SUSPENDED && ! $this->wasCancelledWhileSuspendedByStaff()) {
+            $this->suspended_at = now();
+            $this->suspend_reason = self::SUSPEND_REASON_UNSPECIFIED;
+        }
+    }
+
+    private function wasCancelledWhileSuspendedByStaff(): bool
+    {
+        return $this->getOriginal('status') === self::STATUS_CANCELLED && $this->suspended_at !== null
+            && filled($this->suspend_reason) && ! $this->isSuspendedForExpiry();
+    }
+
     /** Used by services:expire: a cancelled service still suspended by staff keeps its reason, without a second notice. */
     public function suspendForExpiry(): ServiceStateChangeDTO
     {

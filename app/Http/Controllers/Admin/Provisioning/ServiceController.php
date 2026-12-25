@@ -512,6 +512,7 @@ class ServiceController extends AbstractCrudController
         $this->checkPermission('update', $service);
         try {
             $service->fill($request->validated());
+            $service->recordSuspensionOfChosenStatus();
             $service->save();
         } catch (\Exception $e) {
             return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
