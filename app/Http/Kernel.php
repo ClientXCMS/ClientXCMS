@@ -104,7 +104,7 @@ class Kernel extends HttpKernel
             \App\Http\Middleware\LimitFailedAuthentications::class,
             \Illuminate\Session\Middleware\StartSession::class,
             \App\Http\Middleware\AuthenticateGuardSessions::class,
-            \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+            \App\Http\Middleware\KeyBeforeSession::class,
             ApiJsonMiddleware::class,
             ThrottleRequests::class.':api',
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
