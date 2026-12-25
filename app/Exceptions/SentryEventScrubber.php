@@ -41,6 +41,8 @@ class SentryEventScrubber
         'password_confirmation',
         'current_password',
         'email',
+        'security_answer',
+        '2fa',
     ];
 
     public static function handle(Event $event, ?EventHint $hint = null): Event
@@ -64,11 +66,19 @@ class SentryEventScrubber
             $request['query_string'] = self::scrubQuery($request['query_string']);
         }
 
-        if (isset($request['data']) && is_array($request['data'])) {
-            $request['data'] = self::scrubFields($request['data']);
+        if (isset($request['data'])) {
+            $request['data'] = self::scrubBody($request['data']);
         }
 
         return $request;
+    }
+
+    // A body left as text by the SDK has no field to tell apart unless it reads as JSON.
+    private static function scrubBody(mixed $body): array|string
+    {
+        $fields = is_string($body) ? json_decode($body, true) : $body;
+
+        return is_array($fields) ? self::scrubFields($fields) : self::FILTERED;
     }
 
     private static function scrubFields(array $fields): array
