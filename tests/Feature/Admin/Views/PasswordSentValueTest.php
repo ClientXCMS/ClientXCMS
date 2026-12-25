@@ -45,6 +45,15 @@ class PasswordSentValueTest extends TestCase
         $this->assertSame('', $this->valueOf($name, Arr::undot([$key => 'typed']), $identifier + ['savedSecret' => true]));
     }
 
+    #[DataProvider('names')]
+    public function test_an_input_of_type_password_is_filled_with_the_given_value_and_not_with_what_was_sent(string $name, string $key): void
+    {
+        foreach (['admin.shared.input', 'shared.input'] as $view) {
+            $this->assertSame('given', $this->valueOf($name, Arr::undot([$key => 'typed']), ['type' => 'password', 'value' => 'given'], $view), $view);
+            $this->assertSame('', $this->valueOf($name, Arr::undot([$key => 'typed']), ['type' => 'password'], $view), $view);
+        }
+    }
+
     public function test_only_the_public_identifiers_of_the_core_show_what_was_sent(): void
     {
         $fields = $kept = $sent = [];
@@ -74,12 +83,12 @@ class PasswordSentValueTest extends TestCase
         $this->assertSame([], $sent);
     }
 
-    private function valueOf(string $name, array $sent, array $data = []): string
+    private function valueOf(string $name, array $sent, array $data = [], string $view = 'admin.shared.password'): string
     {
         $session = $this->app['session.store'];
         $session->put('_old_input', $sent);
         $this->app['request']->setLaravelSession($session);
-        $html = (string) $this->withViewErrors([])->view('admin.shared.password', ['name' => $name, 'label' => 'Field'] + $data);
+        $html = (string) $this->withViewErrors([])->view($view, ['name' => $name, 'label' => 'Field'] + $data);
         $this->assertSame(1, preg_match('/<input[^>]*type="password"[^>]*\svalue="([^"]*)"/', $html, $input));
 
         return $input[1];

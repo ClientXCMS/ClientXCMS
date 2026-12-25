@@ -20,8 +20,8 @@
 @php
     $rand = rand(1, 999);
     $__key = form_field_key($name);
-    // A password in brackets is never written back in the page.
-    $__value = ($type ?? 'text') === 'password' && $__key !== $name ? ($value ?? '') : form_field_value($name, $value ?? '');
+    // A password is never written back in the page.
+    $__value = ($type ?? 'text') === 'password' ? ($value ?? '') : form_field_value($name, $value ?? '');
 @endphp
 @if(isset($label))
 <div class="flex items-center gap-1 mt-2">
