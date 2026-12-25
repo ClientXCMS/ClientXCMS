@@ -56,9 +56,9 @@ class InvoiceService
 
     const CREATE_INVOICE = 'create_invoice';
 
-    public static function createInvoiceFromBasket(Basket $basket, Gateway $gateway): Invoice
+    public static function createInvoiceFromBasket(Basket $basket, Gateway $gateway, ?string $acceptedTerms = null): Invoice
     {
-        [$invoice, $created] = DB::transaction(function () use ($basket, $gateway) {
+        [$invoice, $created] = DB::transaction(function () use ($basket, $gateway, $acceptedTerms) {
             // The coupon lock must be the first read: InnoDB freezes the transaction snapshot at its first consistent read.
             $coupon = $basket->coupon_id !== null ? Coupon::whereKey($basket->coupon_id)->lockForUpdate()->first() : null;
             if ($basket->coupon_id !== null && ($coupon === null || ! $coupon->isValid($basket, false))) {
@@ -67,7 +67,7 @@ class InvoiceService
             }
             $basket->refresh();
 
-            return TaxesService::withCustomer(Customer::find($basket->user_id), fn () => self::saveInvoiceFromBasket($basket, $gateway));
+            return TaxesService::withCustomer(Customer::find($basket->user_id), fn () => self::saveInvoiceFromBasket($basket, $gateway, $acceptedTerms));
         });
         if ($created) {
             event(new InvoiceCreated($invoice));
@@ -76,8 +76,9 @@ class InvoiceService
         return $invoice;
     }
 
-    private static function saveInvoiceFromBasket(Basket $basket, Gateway $gateway): array
+    private static function saveInvoiceFromBasket(Basket $basket, Gateway $gateway, ?string $acceptedTerms): array
     {
+        $acceptance = ['terms_accepted_at' => $acceptedTerms === null ? null : now(), 'terms_accepted_link' => $acceptedTerms];
         $currency = $basket->items->first()->currency;
         if ($basket->getMetadata('invoice') != null) {
             $invoice = Invoice::find($basket->getMetadata('invoice'));
@@ -87,7 +88,7 @@ class InvoiceService
 
                     return [$invoice, false];
                 }
-                $invoice->update([
+                $invoice->forceFill($acceptance)->update([
                     'customer_id' => $basket->user_id,
                     'due_date' => now()->addDays(7),
                     'currency' => $currency,
@@ -104,7 +105,7 @@ class InvoiceService
             }
         }
         $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
-        $invoice = Invoice::create([
+        $invoice = (new Invoice([
             'customer_id' => $basket->user_id,
             'due_date' => now()->addDays($days),
             'currency' => $currency,
@@ -112,7 +113,8 @@ class InvoiceService
             'notes' => "Created from basket #{$basket->id}",
             'paymethod' => $gateway->uuid,
             'invoice_number' => Invoice::generateInvoiceNumber(),
-        ]);
+        ]))->forceFill($acceptance);
+        $invoice->save();
         self::createInvoiceItemsFromBasket($basket, $invoice);
         $basket->attachMetadata('invoice', $invoice->id);
         $invoice->attachMetadata('basket', $basket->id);

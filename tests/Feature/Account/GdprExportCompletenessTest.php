@@ -4,6 +4,7 @@ namespace Tests\Feature\Account;
 
 use App\Models\Account\Customer;
 use App\Models\Account\CustomerNote;
+use App\Models\Billing\Invoice;
 use App\Models\Store\Basket\Basket;
 use App\Services\Account\GdprExportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -200,6 +201,17 @@ class GdprExportCompletenessTest extends TestCase
 
         $this->assertStringStartsWith('2026-12-01', (string) ($profile['terms_accepted_at'] ?? ''));
         $this->assertSame('https://example.com/terms', $profile['terms_accepted_link'] ?? null);
+    }
+
+    public function test_the_sale_terms_accepted_with_an_invoice_are_exported(): void
+    {
+        Invoice::factory()->create(['customer_id' => $this->customer->id])
+            ->forceFill(['terms_accepted_at' => '2026-12-01 10:00:00', 'terms_accepted_link' => 'https://example.com/sale-terms'])->saveQuietly();
+
+        $invoice = json_decode($this->entry('invoices.json'), true)[0];
+
+        $this->assertStringStartsWith('2026-12-01', (string) ($invoice['terms_accepted_at'] ?? ''));
+        $this->assertSame('https://example.com/sale-terms', $invoice['terms_accepted_link'] ?? null);
     }
 
     private function entry(string $name): string

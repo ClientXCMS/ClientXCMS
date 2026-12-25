@@ -107,6 +107,8 @@ use Symfony\Component\HttpFoundation\Response;
  * @property string $paymethod
  * @property float $fees
  * @property string|null $invoice_number
+ * @property \Illuminate\Support\Carbon|null $terms_accepted_at
+ * @property string|null $terms_accepted_link
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
  * @property \Illuminate\Support\Carbon|null $deleted_at
@@ -204,6 +206,11 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         'pdf_sha256',
     ];
 
+    protected $hidden = [
+        'terms_accepted_at',
+        'terms_accepted_link',
+    ];
+
     protected $casts = [
         'discount' => 'array',
         'due_date' => 'datetime',
@@ -213,6 +220,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         'billing_snapshot' => 'array',
         'issued_at' => 'datetime',
         'balance_returned_at' => 'datetime',
+        'terms_accepted_at' => 'datetime',
     ];
 
     protected $attributes = [

@@ -210,6 +210,8 @@ class GdprExportService
             // Gateway identifier only; never expose the provider's payment-method token.
             'payment_gateway' => $i->paymethod,
             'paid_at' => $i->paid_at,
+            'terms_accepted_at' => $i->terms_accepted_at,
+            'terms_accepted_link' => $i->terms_accepted_link,
             'created_at' => $i->created_at,
             'items' => $i->items()->get()->map(fn ($item) => [
                 'id' => $item->id,

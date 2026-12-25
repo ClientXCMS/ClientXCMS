@@ -277,7 +277,7 @@ class BasketController extends \App\Http\Controllers\Controller
         }
         AccountEditService::saveCurrentCustomer($request->validated());
         $hadCoupon = $basket->coupon_id !== null;
-        $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway);
+        $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway, setting('checkout_toslink') ?: null);
         if ($hadCoupon && $basket->coupon_id === null) {
             return redirect()->route('front.invoices.show', $invoice)->with('warning', __('coupon.discount_removed_at_checkout'));
         }
