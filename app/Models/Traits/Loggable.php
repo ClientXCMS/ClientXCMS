@@ -84,19 +84,20 @@ trait Loggable
             || is_string($value) || is_numeric($value);
     }
 
+    // The journal keeps identifiers as text: compared with a number, they are read without their index.
     public function getLogsAction($actions = null): mixed
     {
         if (is_string($actions)) {
             $actions = [$actions];
         }
         if ($actions === null) {
-            return ActionLog::where('model_id', $this->id)
+            return ActionLog::where('model_id', (string) $this->id)
                 ->orderBy('created_at', 'desc')
                 ->where('model', get_class($this));
         }
         $model = $this;
 
-        return ActionLog::where('model_id', $model->id)
+        return ActionLog::where('model_id', (string) $model->id)
             ->orderBy('created_at', 'desc')
             ->where('model', get_class($model))
             ->whereIn('action', $actions);

@@ -373,7 +373,7 @@ trait InvoiceStateTrait
 
         return round(ActionLog::where('action', ActionLog::BALANCE_CHANGED)
             ->where('model', Customer::class)
-            ->where('model_id', $this->customer_id)
+            ->where('model_id', (string) $this->customer_id)
             ->where('payload->reason', 'like', '% '.self::INSTALMENT_REASON.$this->id)
             ->with('entries')
             ->get()

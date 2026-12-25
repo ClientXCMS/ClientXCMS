@@ -49,7 +49,7 @@ class StockAuditCommand extends Command
      *
      * @var string
      */
-    protected $help = 'Reads the whole action_logs table once, because it has no index on the model: on a large history, run it outside busy hours.';
+    protected $help = 'Reads every expiration of a service in action_logs once: on a large history, run it outside busy hours.';
 
     /**
      * Execute the console command.
