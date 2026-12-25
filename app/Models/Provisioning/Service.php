@@ -444,6 +444,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->leftJoin('subscriptions', 'services.id', '=', 'subscriptions.service_id')
             ->whereNotNull('subscriptions.id')
             ->whereNull('subscriptions.cancelled_at')
+            ->whereNull('services.cancelled_at')
             ->whereNotNull('invoice_id')
             ->where('subscriptions.state', 'active')
             ->whereRaw('subscriptions.billing_day = DAY(CURDATE())')
@@ -756,7 +757,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        return true;
+        return $this->cancelled_at === null || $this->cancelled_at->isFuture();
     }
 
     public function excerptName(int $length = 24)
@@ -856,7 +857,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public function canRenew()
     {
-        if ($this->pack_id !== null) {
+        if ($this->pack_id !== null || $this->cancelled_at !== null) {
             return false;
         }
         if ($this->expires_at == null) {

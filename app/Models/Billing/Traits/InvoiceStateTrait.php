@@ -71,6 +71,7 @@ trait InvoiceStateTrait
             $this->reportExtraPayment($this->external_id, $this->paymethod);
         } else {
             $this->logIgnoredPayment();
+            $this->reportPaymentOfCancelledInvoice($this->external_id, $this->paymethod);
         }
     }
 
@@ -194,6 +195,9 @@ trait InvoiceStateTrait
         return DB::transaction(function () use ($reference, $amount, $gateway) {
             static::whereKey($this->id)->lockForUpdate()->first();
             $this->refresh();
+            if ($amount > 0) {
+                $this->reportPaymentOfCancelledInvoice($reference, $gateway, ['amount' => $this->journalAmount($amount)]);
+            }
             if (! $this->canPay() || $amount <= 0 || $amount >= $this->amountDue() || $this->hasPartialPayment($reference)) {
                 return false;
             }
@@ -289,6 +293,19 @@ trait InvoiceStateTrait
     private function logIgnoredPayment(): void
     {
         logger()->warning('Payment ignored on a closed invoice', ['invoice_id' => $this->id]);
+    }
+
+    // The customer was still on the page of the gateway when the invoice was cancelled.
+    private function reportPaymentOfCancelledInvoice(?string $reference, ?string $gateway, array $context = []): void
+    {
+        if (blank($reference) || static::whereKey($this->id)->value('status') !== self::STATUS_CANCELLED) {
+            return;
+        }
+        $known = InvoiceLog::where('invoice_id', $this->id)->whereIn('status', [InvoiceLog::PAID_INVOICE, InvoiceLog::EXTRA_PAYMENT])->get()->pluck('context.external_id');
+        if ($known->contains($reference)) {
+            return;
+        }
+        InvoiceLog::log($this, InvoiceLog::EXTRA_PAYMENT, ['gateway' => $gateway, 'external_id' => $reference] + $context);
     }
 
     private function clearBasket(bool $clearBasket = true)

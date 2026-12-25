@@ -19,6 +19,7 @@
 
 namespace App\Observers;
 
+use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
 
@@ -104,6 +105,9 @@ class ServiceObserver
             $model->save();
             $this->cancelSubscriptions($model);
         }
+        if ($model->wasChanged('cancelled_at') && $model->cancelled_at !== null) {
+            $this->cancelUnpaidRenewals($model);
+        }
         if ($model->wasChanged('billing') && $model->billing == 'onetime' && $model->expires_at != null) {
             $model->expires_at = null;
             $model->save();
@@ -126,6 +130,14 @@ class ServiceObserver
         $model->configoptions()->delete();
         $model->serviceRenewals()->delete();
         $this->cancelSubscriptions($model);
+    }
+
+    private function cancelUnpaidRenewals(Service $service): void
+    {
+        Invoice::where('customer_id', $service->customer_id)
+            ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
+            ->whereHas('items', fn ($items) => $items->where('type', 'renewal')->where('related_id', $service->id))
+            ->get()->each->cancel();
     }
 
     private function cancelSubscriptions(Service $service): void

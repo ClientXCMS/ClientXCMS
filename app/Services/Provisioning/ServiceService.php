@@ -108,6 +108,9 @@ class ServiceService
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
             $service->refresh();
+            if ($service->cancelled_at !== null) {
+                throw new WrongPaymentException(__('provisioning.admin.services.renewals.cancelled'));
+            }
             if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN && ! $service->hasBilling($billing)) {
                 throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
             }

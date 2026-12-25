@@ -441,6 +441,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'btn2' => 'Émettre la facture',
         'remove' => 'Retirer la facture',
         'removed' => 'La facture a été retirée avec succès',
+        'cancelled' => 'Ce service est annulé ou va l\'être. Rétablissez-le avant de facturer son renouvellement.',
         'fromexistinginvoice' => 'Ajouter sur une facture existante en attente',
         'refused' => [
           'title' => 'Renouvellement refusé par le serveur',

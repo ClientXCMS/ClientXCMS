@@ -264,6 +264,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ((int) $service->customer_id !== (int) $this->customer_id) {
             throw new WrongPaymentException(__('admin.invoices.draft.other_customer'));
         }
+        if ($service->cancelled_at !== null) {
+            throw new WrongPaymentException(__('provisioning.admin.services.renewals.cancelled'));
+        }
         if (! $this->isDraft() && ! $this->canPay()) {
             throw new WrongPaymentException(__('admin.invoices.draft.closed'));
         }

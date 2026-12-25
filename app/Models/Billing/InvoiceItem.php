@@ -468,6 +468,16 @@ class InvoiceItem extends Model
         return false;
     }
 
+    /** Renews the service of this line. The renewal of a cancelled service does not restore it: the staff is told to give the payment back or to restore the service. */
+    public function renewService(Service $service): void
+    {
+        $service->renew($this->data['billing'] ?? null);
+        if ($service->cancelled_at !== null) {
+            InvoiceLog::log($this->invoice, InvoiceLog::CANCELLED_SERVICE_RENEWED, ['service_id' => $service->id, 'service' => $service->name]);
+            logger()->warning('A renewal was paid for a cancelled service', ['invoice_id' => $this->invoice_id, 'service_id' => $service->id]);
+        }
+    }
+
     public function childrens()
     {
         return $this->hasMany(InvoiceItem::class, 'parent_id');

@@ -257,9 +257,13 @@ trait ServerTypeTrait
      * A renewal only lifts a suspension caused by the expiry of the service. A suspension
      * decided by staff (abuse, fraud, blocked customer...) stays until staff lifts it.
      * Suspensions without a stored reason keep the previous behaviour.
+     * A cancelled service stays cancelled until its cancellation is undone.
      */
     public function canBeUnsuspendedByRenewal(): bool
     {
+        if ($this->cancelled_at !== null) {
+            return false;
+        }
         if ($this->status !== self::STATUS_SUSPENDED && $this->suspended_at === null) {
             return true;
         }
@@ -291,14 +295,13 @@ trait ServerTypeTrait
             && filled($this->suspend_reason) && ! $this->isSuspendedForExpiry();
     }
 
-    /** Used by services:expire: a cancelled service still suspended by staff keeps its reason, without a second notice. */
+    /** Used by services:expire: a cancelled service already suspended is not announced twice, and keeps the reason given by staff. */
     public function suspendForExpiry(): ServiceStateChangeDTO
     {
-        if ($this->status === self::STATUS_CANCELLED && $this->suspended_at !== null && ! $this->isSuspendedForExpiry()) {
-            return $this->suspend($this->suspend_reason, false);
-        }
+        $alreadySuspended = $this->status === self::STATUS_CANCELLED && $this->suspended_at !== null;
+        $decidedByStaff = $alreadySuspended && ! $this->isSuspendedForExpiry();
 
-        return $this->suspend(self::SUSPEND_REASON_EXPIRED);
+        return $this->suspend($decidedByStaff ? $this->suspend_reason : self::SUSPEND_REASON_EXPIRED, ! $alreadySuspended);
     }
 
     public function unsuspend(): ServiceStateChangeDTO

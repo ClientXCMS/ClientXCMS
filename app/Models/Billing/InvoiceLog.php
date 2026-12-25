@@ -76,6 +76,8 @@ class InvoiceLog extends Model
 
     const BALANCE_RETURNED = 'balance_returned';
 
+    const CANCELLED_SERVICE_RENEWED = 'cancelled_service_renewed';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';

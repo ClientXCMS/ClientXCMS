@@ -430,7 +430,8 @@ class ServiceSuspensionBypassTest extends TestCase
         $service->refresh();
         $this->assertSame(Service::STATUS_SUSPENDED, $service->status);
         $this->assertSame(Service::SUSPEND_REASON_EXPIRED, $service->suspend_reason);
-        Notification::assertSentTo($customer, ServiceSuspendedEmail::class);
+        // Already announced when the service was suspended.
+        Notification::assertNotSentTo($customer, ServiceSuspendedEmail::class);
     }
 
     public function test_a_service_restored_by_staff_then_cancelled_is_suspended_for_expiry(): void

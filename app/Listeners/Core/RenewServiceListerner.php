@@ -32,7 +32,7 @@ class RenewServiceListerner
                 $item->whileReservedForDelivery(function () use ($item, $invoice) {
                     $service = $item->relatedType();
                     if ($service) {
-                        $service->renew($item->data['billing'] ?? null);
+                        $item->renewService($service);
                     }
                     $item->delivered_at = now();
                     $item->save();

@@ -29,7 +29,7 @@ class RenewalInvoiceItem implements InvoiceItemInterface
         if ($service == null) {
             throw new \Exception("Service not found for invoice item {$item->id}");
         }
-        $service->renew($item->data['billing'] ?? null);
+        $item->renewService($service);
         $item->delivered_at = now();
         $item->save();
         \App\Models\Provisioning\ServiceRenewals::where('invoice_id', $item->invoice_id)->update(['renewed_at' => now()]);
