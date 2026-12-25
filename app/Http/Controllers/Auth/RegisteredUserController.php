@@ -62,10 +62,10 @@ class RegisteredUserController extends Controller
         $validator = AccountEditService::registrationValidator($data, $rules);
         if ($validator->fails()) {
             if ($request->has('redirect') && $request->get('redirect') != null) {
-                return secure_redirect($request->get('redirect'))->withErrors($validator)->withInput();
+                return secure_redirect($request->get('redirect'))->withErrors($validator)->withInput($request->except(['password', 'password_confirmation']));
             }
 
-            return back()->withErrors($validator)->withInput();
+            return back()->withErrors($validator)->withInput($request->except(['password', 'password_confirmation']));
         }
 
         if (AccountEditService::isBannedEmail($request->email)) {

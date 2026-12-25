@@ -17,13 +17,16 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__key = form_field_key($name);
+@endphp
     @if(isset($label))
 
     <label class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2" for="{{ $name }}{{ $rand }}">{{ $label }}@if(isset($optional)) ({{ __('global.optional') }}) @endif</label>
     @endif
     <div class="relative mt-2">
-        <input id="{{ $name }}{{ $rand }}" name="{{ $name }}" type="password" class="input-text input-password @error($name) border-red-500 @enderror" value="{{ $value ?? old($name) }}" @foreach ($attributes ?? [] as $key => $value){{$key}}="{{$value}}" @endforeach>
+        <input id="{{ $name }}{{ $rand }}" name="{{ $name }}" type="password" class="input-text input-password @error($__key) border-red-500 @enderror" value="{{ $value ?? '' }}" @foreach ($attributes ?? [] as $key => $value){{$key}}="{{$value}}" @endforeach>
         <button type="button" data-hs-toggle-password='{
         "target": "#{{ $name }}{{ $rand }}"
       }' class="absolute top-0 end-0 p-3.5 rounded-e-md" aria-label="{{ __('admin.toggle_password_visibility') }}" aria-controls="{{ $name }}{{ $rand }}" aria-pressed="false">
@@ -37,7 +40,7 @@
             </svg>
         </button>
     </div>
-@error($name)
+@error($__key)
 
 <span class="mt-2 text-sm text-red-500">
             {{ $message }}
