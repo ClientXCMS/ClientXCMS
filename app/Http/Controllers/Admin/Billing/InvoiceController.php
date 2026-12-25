@@ -184,7 +184,7 @@ class InvoiceController extends AbstractCrudController
             }
 
             return back()->with('success', __('admin.invoices.deliveredsuccess'));
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
     }

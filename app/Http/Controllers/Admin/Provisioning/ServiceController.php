@@ -544,7 +544,7 @@ class ServiceController extends AbstractCrudController
                 } else {
                     return back()->with('error', $result->message);
                 }
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
             }
         }
@@ -680,7 +680,7 @@ class ServiceController extends AbstractCrudController
                     $service->status = Service::STATUS_ACTIVE;
                     $service->save();
                 }
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 // deliver() already keeps the refusal of a server: only an internal failure comes here.
                 $failure = report_failure($e) ?? __('global.unexpected_error');
                 $service->delivery_errors = $failure;

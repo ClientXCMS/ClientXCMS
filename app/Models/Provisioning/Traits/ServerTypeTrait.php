@@ -29,7 +29,6 @@ use App\Events\Core\Service\ServiceRenewed;
 use App\Events\Core\Service\ServiceSuspended;
 use App\Events\Core\Service\ServiceUnsuspended;
 use App\Exceptions\ExternalApiException;
-use App\Exceptions\ProductConfigNotFoundException;
 use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\InvoiceItem;
@@ -51,7 +50,7 @@ trait ServerTypeTrait
     public function deliver()
     {
         $success = false;
-        $message = '';
+        $error = null;
         try {
             $this->delivery_attempts++;
             $server = $this->productType()->server();
@@ -59,28 +58,32 @@ trait ServerTypeTrait
                 $message = sprintf('No server type %s found for service %d', $this->type, $this->id);
             } else {
                 $result = $server->createAccount($this);
+                $message = $result->message;
                 if ($result->success && $this->type === 'domain' && ($this->data['operation'] ?? 'register') === 'transfer' && ($this->data['registrar_status'] ?? null) === 'transfer_pending') {
                     $this->status = self::STATUS_PENDING;
                     $this->delivery_errors = null;
-                    $success = true;
-                    $message = $result->message ?? 'Domain transfer submitted';
+                    $message ??= 'Domain transfer submitted';
                 } elseif ($result->success) {
                     $this->markDelivered($result);
-                    $success = true;
-                    $message = $result->message ?? 'Service delivered';
-                } else {
-                    $this->delivery_errors = $result->message;
-                    $message = $result->message;
-                    event(new ServiceDeliveryFailed($this, $result));
+                    $message ??= 'Service delivered';
                 }
+                $success = $result->success;
             }
-        } catch (ExternalApiException|ProductConfigNotFoundException|\Exception $e) {
+        } catch (\Exception $e) {
             $message = $e->getMessage();
+        } catch (\Error $error) {
+            $message = config('app.debug') ? $error->getMessage() : __('global.unexpected_error');
+        }
+        if (! $success) {
             $this->delivery_errors = $message;
-            $result = new ServiceStateChangeDTO($this, false, $message);
-            event(new ServiceDeliveryFailed($this, $result));
+            $this->save();
+            rescue(fn () => event(new ServiceDeliveryFailed($this, new ServiceStateChangeDTO($this, false, $message))));
         }
         $this->save();
+        if ($error !== null) {
+            // Stored above, then raised again: the caller reports it as an error, not as a refusal of the server.
+            throw $error;
+        }
 
         return new ServiceStateChangeDTO($this, $success, $message);
 
@@ -94,13 +97,18 @@ trait ServerTypeTrait
     {
         $this->status = self::STATUS_ACTIVE;
         $this->delivery_errors = null;
-        // The manual creation flag asks the scheduler for one delivery: a later return to pending must not provision again.
-        if ($this->getMetadata('must_created_manually') === '1') {
-            $this->attachMetadata('must_created_manually', '0');
-        }
-        event(new ServiceDelivered($this, $result));
-        ActionLog::log(ActionLog::SERVICE_DELIVERED, get_class($this), $this->id, current_staff()?->id, null, ['message' => $result->message ?? 'Service delivered']);
-        $this->takeStockUnit();
+        // Before the save: the unit held is worked out from the status being left.
+        rescue(fn () => $this->takeStockUnit());
+        $this->save();
+        // The account exists and is recorded: an error in what follows is reported and never has it created again.
+        rescue(function () {
+            // The manual creation flag asks the scheduler for one delivery: a later return to pending must not provision again.
+            if ($this->getMetadata('must_created_manually') === '1') {
+                $this->attachMetadata('must_created_manually', '0');
+            }
+        });
+        rescue(fn () => ActionLog::log(ActionLog::SERVICE_DELIVERED, get_class($this), $this->id, current_staff()?->id, null, ['message' => $result->message ?? 'Service delivered']));
+        rescue(fn () => event(new ServiceDelivered($this, $result)));
     }
 
     public function renewConfigOption(InvoiceItem $invoiceItem)

@@ -14,11 +14,19 @@ class RefusingDeliveryServerType extends AbstractServerType
 
     protected string $uuid = RecordingServerType::UUID;
 
-    public function __construct(private readonly string $reason = self::REASON) {}
+    public int $created = 0;
+
+    /** @param  string|\Throwable|null  $reason  null delivers the service */
+    public function __construct(private readonly string|\Throwable|null $reason = self::REASON) {}
 
     public function createAccount(Service $service): ServiceStateChangeDTO
     {
-        throw new ExternalApiException($this->reason);
+        if ($this->reason !== null) {
+            throw $this->reason instanceof \Throwable ? $this->reason : new ExternalApiException($this->reason);
+        }
+        $this->created++;
+
+        return new ServiceStateChangeDTO($service, true, 'Account created');
     }
 
     public function upgradeService(Service $service, Product $product): ServiceStateChangeDTO
