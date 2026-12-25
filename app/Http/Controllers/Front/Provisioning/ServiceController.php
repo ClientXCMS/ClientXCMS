@@ -99,7 +99,7 @@ class ServiceController extends Controller
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
         $upgrade = new UpgradeDTO($service);
-        $products = $service->product->getUpgradeProducts()->each(fn (Product $product) => $product->showPrice($upgrade->targetPrice($product)));
+        $products = $service->upgradeProducts()->each(fn (Product $product) => $product->showPrice($upgrade->targetPrice($product)));
 
         return view('front.provisioning.services.upgrade', compact('service', 'customer', 'gateways', 'products'));
     }
@@ -120,7 +120,7 @@ class ServiceController extends Controller
         abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         abort_if(! $product->isValid(), 404);
-        if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
+        if (! $service->upgradeProducts()->contains('id', $product->id)) {
             return redirect()->route('front.services.upgrade', ['service' => $service->uuid])->with('error', __('client.alerts.service_upgrade_not_allowed'));
         }
         try {

@@ -56,6 +56,7 @@ use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -196,11 +197,7 @@ class ServiceController extends AbstractCrudController
         $params['paymentmethods'] = $service->customer ? $service->customer->getPaymentMethodsArray(currency: $service->currency) : collect();
         $params['pricing'] = $service->getPricing();
         $params['recurrings'] = app(RecurringService::class)->getRecurrings();
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeChoices($service);
         if ($service->delivery_errors != null && $service->status == Service::STATUS_PENDING) {
             // Remote error text is escaped when rendered by the admin alerts (AlertSanitizer): not escaped twice here.
             \Session::flash('warning', $service->delivery_errors);
@@ -272,7 +269,7 @@ class ServiceController extends AbstractCrudController
         $validated = $request->validated();
         abort_if(! $service->canUpgrade(), 404);
         $product = Product::find($validated['product_id']);
-        if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
+        if (! $service->upgradeProducts()->contains('id', $product->id)) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('client.alerts.service_upgrade_not_allowed'));
         }
         try {
@@ -443,13 +440,16 @@ class ServiceController extends AbstractCrudController
         })->put('none', __('global.none'));
         $params['intab'] = true;
 
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeChoices($service);
 
         return $this->showView($params);
+    }
+
+    private function upgradeChoices(Service $service): Collection
+    {
+        return $service->upgradeProducts()->mapWithKeys(fn (Product $product) => [
+            $product->id => $product->trans('name').' - '.(new UpgradeDTO($service))->generatePrice($product)->pricingMessage(),
+        ]);
     }
 
     public function updateData(Request $request, Service $service)

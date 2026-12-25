@@ -51,6 +51,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -1028,7 +1029,13 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        return $this->product->getUpgradeProducts()->count() != 0;
+        return $this->upgradeProducts()->isNotEmpty();
+    }
+
+    /** The products this service can move to: sold in its currency, never at the amount of another one. */
+    public function upgradeProducts(): Collection
+    {
+        return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => $product->hasPricesForCurrency($this->currency))->values();
     }
 
     public function getOptionValue(string $key, $default = null)

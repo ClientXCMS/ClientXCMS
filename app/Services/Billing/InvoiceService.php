@@ -27,6 +27,7 @@ use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductPriceDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Gateway;
@@ -257,6 +258,9 @@ class InvoiceService
     public static function createInvoiceFromUpgrade(Service $service, Product $newProduct)
     {
         $dto = new UpgradeDTO($service);
+        if ($dto->targetPrice($newProduct)->currency !== $service->currency) {
+            throw new WrongPaymentException(__('client.alerts.service_upgrade_not_allowed'));
+        }
         $invoice = DB::transaction(function () use ($service, $newProduct, $dto) {
             $upgrade = $dto->createUpgrade($newProduct);
             $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
@@ -319,8 +323,8 @@ class InvoiceService
         $price = $product->type === ProductTypeInterface::DOMAIN
             ? (! empty($data['tld']) ? app(\App\Services\Domain\DomainPricingService::class)->priceFor($data['tld'], $currency, $billing) : null)
             : $product->getPriceByCurrency($currency, $billing);
-        if ($price === null) {
-            throw new \UnexpectedValueException('No exact domain price is available for this invoice.');
+        if ($price === null || $price->currency !== $currency) {
+            throw new \UnexpectedValueException('No exact price is available for this invoice.');
         }
         $price = $price->forCustomer($customer);
         $invoice = Invoice::create([
