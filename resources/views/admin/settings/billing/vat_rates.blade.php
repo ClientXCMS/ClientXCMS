@@ -30,9 +30,9 @@
         @include('admin/shared/input', ['label' => __('billing.admin.settings.vat_rates.unlisted'), 'name' => 'store_vat_rate_unlisted', 'type' => 'number', 'step' => '0.01', 'min' => '0', 'value' => $vatTable->unlisted(), 'attributes' => ['aria-describedby' => 'vat_unlisted_help']])
         <p id="vat_unlisted_help" class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('billing.admin.settings.vat_rates.unlisted_help') }}</p>
     </div>
-    <details class="md:col-span-2">
+    <details class="min-w-0 md:col-span-2">
         <summary class="mt-2 cursor-pointer text-sm font-medium text-gray-900 dark:text-gray-400">{{ __('billing.admin.settings.vat_rates.in_force') }}</summary>
-        <div class="overflow-x-auto mt-2">
+        <div class="overflow-x-auto mt-2" tabindex="0" role="region" aria-label="{{ __('billing.admin.settings.vat_rates.in_force') }}">
             <table id="vat_rates" class="min-w-full text-sm text-start text-gray-800 dark:text-gray-200">
                 <thead>
                 <tr>
@@ -59,7 +59,7 @@
     <legend class="text-sm font-medium text-gray-900 dark:text-gray-400">{{ __('billing.admin.settings.vat_rates.corrections') }}</legend>
     <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('billing.admin.settings.vat_rates.corrections_help') }}</p>
     @error('store_vat_rate_corrections')
-        <p class="text-sm text-red-500 mt-1">{{ $message }}</p>
+        <p class="text-sm text-red-600 dark:text-red-400 mt-1">{{ $message }}</p>
     @enderror
     <datalist id="vat_countries">
         @foreach ($__names as $__code => $__name)
@@ -84,7 +84,7 @@
                         @endswitch
                         @if ($__error) aria-invalid="true" aria-describedby="vat_error_{{ $__index }}_{{ $__field }}" @endif>
                     @if ($__error)
-                        <p id="vat_error_{{ $__index }}_{{ $__field }}" class="text-sm text-red-500 mt-1">{{ $__error }}</p>
+                        <p id="vat_error_{{ $__index }}_{{ $__field }}" class="text-sm text-red-600 dark:text-red-400 mt-1">{{ $__error }}</p>
                     @endif
                 </div>
             @endforeach
