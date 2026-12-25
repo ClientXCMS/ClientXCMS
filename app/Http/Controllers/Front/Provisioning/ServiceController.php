@@ -20,6 +20,7 @@
 namespace App\Http\Controllers\Front\Provisioning;
 
 use App\DTO\Provisioning\ProvisioningTabDTO;
+use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
@@ -97,7 +98,8 @@ class ServiceController extends Controller
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
-        $products = $service->product->getUpgradeProducts();
+        $upgrade = new UpgradeDTO($service);
+        $products = $service->product->getUpgradeProducts()->each(fn (Product $product) => $product->showPrice($upgrade->targetPrice($product)));
 
         return view('front.provisioning.services.upgrade', compact('service', 'customer', 'gateways', 'products'));
     }

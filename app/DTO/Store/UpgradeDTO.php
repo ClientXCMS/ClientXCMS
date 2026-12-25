@@ -19,6 +19,7 @@
 
 namespace App\DTO\Store;
 
+use App\Events\Core\Service\ServiceUpgradePricing;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
@@ -29,6 +30,9 @@ use Carbon\Carbon;
 class UpgradeDTO
 {
     private Service $service;
+
+    /** @var array<int, ProductPriceDTO> */
+    private array $targetPrices = [];
 
     const MODE_NO_INVOICE = 'no_invoice';
 
@@ -67,10 +71,35 @@ class UpgradeDTO
 
     public function generatePrice(Product $product): ProductPriceDTO
     {
+        return $this->pricedForCustomer(fn () => $this->upgradePrice($product));
+    }
+
+    /**
+     * Price of the product the service is upgraded to, for the billing cycle the upgrade is charged on.
+     * Everything that shows or charges an upgrade reads it, so that both amounts agree.
+     */
+    public function targetPrice(Product $product): ProductPriceDTO
+    {
+        return $this->targetPrices[$product->id] ??= $this->pricedForCustomer(function () use ($product) {
+            $billing = $this->isPaidOnce() ? 'onetime' : $this->service->billing;
+            $pricing = new ServiceUpgradePricing($this->service, $product, $billing, $product->storePrice($this->service->currency, $billing));
+            event($pricing);
+
+            return $pricing->price();
+        });
+    }
+
+    private function isPaidOnce(): bool
+    {
+        return $this->service->billing == 'onetime' || $this->service->expires_at == null;
+    }
+
+    private function pricedForCustomer(callable $price): ProductPriceDTO
+    {
         // A soft-deleted customer still owns the invoice: the upgrade line follows the rate of its header.
         $customer = $this->service->customer ?? $this->service->customer()->withTrashed()->first();
 
-        return TaxesService::withCustomer($customer, fn () => $this->upgradePrice($product))->forCustomer($customer);
+        return TaxesService::withCustomer($customer, $price)->forCustomer($customer);
     }
 
     private function upgradePrice(Product $product): ProductPriceDTO
@@ -80,13 +109,10 @@ class UpgradeDTO
             return new ProductPriceDTO(0, 0, $this->service->currency, $this->service->billing, 0);
         }
         $billing = $this->service->billing;
-        if ($billing == 'onetime' || $this->service->expires_at == null) {
-            return $this->withUpgradeSetup($product->getPriceByCurrency($this->service->currency, 'onetime'));
+        $price = $this->targetPrice($product);
+        if ($this->isPaidOnce() || ($billing == 'weekly' && $product->hasBilling('weekly'))) {
+            return $this->withUpgradeSetup($price);
         }
-        if ($billing == 'weekly' && $product->hasBilling('weekly')) {
-            return $this->withUpgradeSetup($product->getPriceByCurrency($this->service->currency, 'weekly'));
-        }
-        $price = $product->getPriceByCurrency($this->service->currency, $billing);
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
         $diffInDays = self::remainingDays($this->service);

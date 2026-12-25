@@ -268,7 +268,7 @@ class InvoiceService
             'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
         ]);
         if (UpgradeDTO::mustForceRenewal($service)) {
-            self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $newProduct->getPriceByCurrency($service->currency, $service->billing));
+            self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct));
         }
         $item = $invoice->items()->create([
             'invoice_id' => $invoice->id,

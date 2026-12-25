@@ -21,6 +21,7 @@ namespace App\Models\Store;
 
 use App\Contracts\Store\ProductTypeInterface;
 use App\Core\NoneProductType;
+use App\DTO\Store\ProductPriceDTO;
 use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\ConfigOptionsProduct;
@@ -94,6 +95,8 @@ use Illuminate\Support\Str;
 class Product extends Model
 {
     protected string $pricing_key = 'product';
+
+    private ?ProductPriceDTO $shownPrice = null;
 
     use HasFactory;
     use HasMetadata;
@@ -360,8 +363,27 @@ class Product extends Model
         return $this->traitHasPricesForCurrency($currency);
     }
 
-    public function getPriceByCurrency(string $currency, ?string $recurring = null): \App\DTO\Store\ProductPriceDTO
+    /** Makes the product cards of every theme show this price, whatever currency and cycle they ask for. */
+    public function showPrice(ProductPriceDTO $price): void
     {
+        $this->shownPrice = $price;
+    }
+
+    /** Price of the store, even when showPrice() makes the cards show another one. */
+    public function storePrice(string $currency, ?string $recurring = null): ProductPriceDTO
+    {
+        // The search for a price calls getPriceByCurrency() again on its fallbacks: a copy without the shown price answers them all.
+        $product = clone $this;
+        $product->shownPrice = null;
+
+        return $product->getPriceByCurrency($currency, $recurring);
+    }
+
+    public function getPriceByCurrency(string $currency, ?string $recurring = null): ProductPriceDTO
+    {
+        if ($this->shownPrice !== null) {
+            return $this->shownPrice;
+        }
         if ($this->type === ProductTypeInterface::DOMAIN) {
             $tld = request('tld');
             if ($tld !== null && ! is_string($tld)) {
