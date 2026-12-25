@@ -155,6 +155,7 @@ class InvoiceController extends AbstractCrudController
             }),
             new MassActionDTO('fail', __('admin.invoices.mass.fail'), function (Invoice $invoice) {
                 $this->abortIfAlready($invoice, Invoice::STATUS_FAILED);
+                $this->abortIfCreditSpent($invoice);
                 $invoice->fail();
             }),
         ];

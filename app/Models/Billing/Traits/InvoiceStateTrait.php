@@ -256,8 +256,23 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_FAILED) {
             return;
         }
-        $this->status = self::STATUS_FAILED;
-        $this->save();
+        $failed = DB::transaction(function () {
+            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status');
+            // A failed attempt does not undo another payment confirmed meanwhile.
+            if ($stored === self::STATUS_FAILED || ($stored === self::STATUS_PAID && $this->status !== self::STATUS_PAID)) {
+                return false;
+            }
+            $this->status = self::STATUS_FAILED;
+            $this->save();
+            $this->takeBackCredit();
+
+            return true;
+        });
+        if (! $failed) {
+            $this->refresh();
+
+            return;
+        }
 
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();

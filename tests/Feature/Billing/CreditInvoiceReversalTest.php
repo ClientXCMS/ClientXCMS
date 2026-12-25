@@ -40,6 +40,7 @@ class CreditInvoiceReversalTest extends TestCase
 
     #[TestWith(['refund'])]
     #[TestWith(['cancel'])]
+    #[TestWith(['fail'])]
     public function test_closing_a_paid_credit_invoice_takes_its_credit_back_once(string $close): void
     {
         $this->pay();
@@ -64,7 +65,8 @@ class CreditInvoiceReversalTest extends TestCase
         $this->assertSame([60.0, 10.0], $movement->entries->map(fn ($entry) => [(float) $entry->old_value, (float) $entry->new_value])->first());
 
         $stale->$close();
-        $this->assertSame($close === 'refund' ? 1 : 0, InvoiceLog::where('invoice_id', $this->invoice->id)->where('status', InvoiceLog::REFUND_INVOICE)->count());
+        $closings = InvoiceLog::where('invoice_id', $this->invoice->id)->whereIn('status', [InvoiceLog::REFUND_INVOICE, InvoiceLog::FAILED_INVOICE])->pluck('status')->all();
+        $this->assertSame(['refund' => [InvoiceLog::REFUND_INVOICE], 'cancel' => [], 'fail' => [InvoiceLog::FAILED_INVOICE]][$close], $closings);
         $this->invoice->fresh()->cancel();
         $this->invoice->fresh()->refund();
         $this->artisan('invoices:delivery')->assertSuccessful();
@@ -82,7 +84,7 @@ class CreditInvoiceReversalTest extends TestCase
         $page->assertSee(__('admin.invoices.credit_already_spent', ['amount' => formatted_price(30, 'USD')]));
         $this->assertCustomerHas(20);
 
-        foreach (['refund', 'cancel'] as $action) {
+        foreach (['refund', 'cancel', 'fail'] as $action) {
             $this->performAdminAction('POST', route('admin.invoices.mass_action'), ['action' => $action, 'ids' => (string) $this->invoice->id], ['admin.manage_invoices'])
                 ->assertSessionHas('error', fn (string $error) => str_contains($error, __('admin.invoices.mass.credit_spent')));
         }
@@ -111,6 +113,7 @@ class CreditInvoiceReversalTest extends TestCase
 
     #[TestWith(['refund'])]
     #[TestWith(['cancel'])]
+    #[TestWith(['fail'])]
     public function test_an_invoice_paid_again_after_its_closing_gives_its_credit_again_once(string $close): void
     {
         $this->pay();
@@ -181,6 +184,18 @@ class CreditInvoiceReversalTest extends TestCase
         $this->artisan('invoices:delivery')->assertSuccessful();
         $this->artisan('invoices:delivery')->assertSuccessful();
         $this->assertCustomerHas(60);
+    }
+
+    public function test_a_failed_attempt_leaves_an_invoice_paid_meanwhile_and_its_credit(): void
+    {
+        $attempt = Invoice::find($this->invoice->id);
+        $this->pay();
+
+        $attempt->fail();
+
+        $this->assertSame([Invoice::STATUS_PAID, Invoice::STATUS_PAID], [$attempt->status, $this->invoice->fresh()->status]);
+        $this->assertCustomerHas(60);
+        $this->assertNull(InvoiceItem::sole()->cancelled_at);
     }
 
     private function pay(): void
