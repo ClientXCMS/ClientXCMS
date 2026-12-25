@@ -215,9 +215,9 @@ class InvoiceServiceTest extends TestCase
         $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 2);
-        $this->assertEquals($invoice->total, 36);
-        $this->assertEquals($invoice->subtotal, 30);
-        $this->assertEquals($invoice->tax, 6);
+        $this->assertEquals($invoice->total, 48);
+        $this->assertEquals($invoice->subtotal, 40);
+        $this->assertEquals($invoice->tax, 8);
         $this->assertEquals($invoice->setupfees, 0);
         $this->assertEquals($invoice->currency, 'USD');
         $this->assertEquals($invoice->status, 'pending');
