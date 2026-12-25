@@ -439,10 +439,13 @@ class ThemeManager
         $sections = $dto->getSections();
         $extensions = app('extension')->getAllExtensions();
         foreach ($extensions as $extension) {
-            $sections = array_merge($sections, $extension->getSections());
+            // Only the views of the current theme and of its parent can be shown.
+            if ($extension->type() !== 'themes' || in_array($extension->uuid, [$dto->uuid, $dto->getParentTheme()], true)) {
+                $sections = array_merge($sections, $extension->getSections());
+            }
         }
 
-        return $sections;
+        return collect($sections)->unique('uuid')->values()->all();
     }
 
     protected function createAssetsLink(string $theme): void

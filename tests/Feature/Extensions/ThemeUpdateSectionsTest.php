@@ -58,6 +58,29 @@ class ThemeUpdateSectionsTest extends TestCase
         $this->assertStringContainsString('Second version', $this->shownSection($section));
     }
 
+    public function test_disabling_a_theme_stops_listing_its_sections(): void
+    {
+        $this->assertSame(['banner_one'], $this->listedSections());
+
+        $this->performAdminAction('POST', route('admin.settings.extensions.disable', ['themes', self::THEME]), [], [Permission::MANAGE_EXTENSIONS])->assertOk();
+
+        $this->assertSame('default', app('theme')->getTheme()->uuid);
+        $this->assertSame([], $this->listedSections());
+    }
+
+    public function test_each_section_is_listed_once_whether_the_catalogue_knows_the_theme_or_not(): void
+    {
+        foreach ([app('extension'), new ExtensionManager] as $extensions) {
+            $this->app->instance('extension', $extensions);
+            ThemeManager::clearCache();
+            $uuids = collect(app('theme')->getThemeSections())->pluck('uuid')->all();
+
+            $this->assertContains('banner_one', $uuids);
+            $this->assertContains('store_groups', $uuids, 'The sections of the parent theme stay available.');
+            $this->assertSame(array_unique($uuids), $uuids);
+        }
+    }
+
     private function updateTheme()
     {
         return $this->performAdminAction('POST', route('admin.settings.extensions.update', ['themes', self::THEME]), [], [Permission::MANAGE_EXTENSIONS]);
@@ -65,7 +88,7 @@ class ThemeUpdateSectionsTest extends TestCase
 
     private function listedSections(): array
     {
-        return collect(app('theme')->getThemeSections())->pluck('uuid')->filter(fn (string $uuid) => str_starts_with($uuid, 'banner_'))->unique()->values()->all();
+        return collect(app('theme')->getThemeSections())->pluck('uuid')->filter(fn (string $uuid) => str_starts_with($uuid, 'banner_'))->values()->all();
     }
 
     private function shownSection(Section $section): string

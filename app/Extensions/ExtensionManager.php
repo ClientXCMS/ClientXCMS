@@ -473,6 +473,9 @@ class ExtensionManager extends ExtensionCollectionsManager
             self::writeExtensionJson($extensions);
         } catch (\Exception $e) {
         }
+        if ($type == 'themes') {
+            ThemeManager::clearCache();
+        }
     }
 
     public function checkPrerequisites(array $composerJson): array
