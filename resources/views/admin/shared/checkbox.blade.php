@@ -26,7 +26,7 @@
 @php
     if (session()->hasOldInput()) {
         $__oldName = str_ends_with($name, '[]') ? substr($name, 0, -2) : $name;
-        $__old = session()->getOldInput($__oldName);
+        $__old = session()->getOldInput(str_replace(['[', ']'], ['.', ''], $__oldName));
         $checked = is_array($__old)
             ? in_array((string) ($value ?? 'true'), array_map('strval', $__old), true)
             : $__old !== null && in_array((string) $__old, ['true', '1', 'on'], true);

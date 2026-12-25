@@ -19,14 +19,19 @@
 
 namespace App\Http\Requests\Provisioning;
 
+use App\Models\Billing\ConfigOption;
+use App\Models\Store\Product;
 use App\Services\Store\RecurringService;
 use App\Traits\PricingRequestTrait;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 
 class StoreServiceRequest extends FormRequest
 {
     use PricingRequestTrait;
+
+    private ?Collection $productOptions = null;
 
     public function authorize(): bool
     {
@@ -50,7 +55,18 @@ class StoreServiceRequest extends FormRequest
             'expires_at' => ['nullable', 'date', 'after:now'],
             'max_renewals' => ['nullable', 'integer', 'min:0'],
             'description' => ['nullable', 'string'],
-        ], $this->pricingRules());
+        ], $this->pricingRules(), $this->productOptions()->mapWithKeys(fn (ConfigOption $option) => ['options.'.$option->key => $option->validate()])->all());
+    }
+
+    public function attributes(): array
+    {
+        return $this->productOptions()->mapWithKeys(fn (ConfigOption $option) => ['options.'.$option->key => $option->name])->all();
+    }
+
+    /** @return Collection<int, ConfigOption> */
+    private function productOptions(): Collection
+    {
+        return $this->productOptions ??= Product::find($this->input('product_id'))?->configoptions()->get() ?? collect();
     }
 
     protected function prepareForValidation()

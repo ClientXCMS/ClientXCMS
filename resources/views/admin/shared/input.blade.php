@@ -34,7 +34,7 @@
 </label>
 @endif
 <div class="mt-2{{ isset($translatable) && $translatable ? ' flex' : '' }}">
-    <input type="{{ $type ?? 'text' }}" @if (isset($readonly)) readonly="" @endif @if (isset($disabled)) disabled="" @endif value="{{ old($name, $value ?? '') }}" name="{{ $name }}" id="{{ $id ?? $name . $rand }}" @if(isset($step)) step="{{ $step }}" @endif @if(isset($min)) min="{{ $min }}" @endif class="input-text @error($name) border-red-500 @enderror" @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach>
+    <input type="{{ $type ?? 'text' }}" @if (isset($readonly)) readonly="" @endif @if (isset($disabled)) disabled="" @endif value="{{ old(str_replace(['[', ']'], ['.', ''], $name), $value ?? '') }}" name="{{ $name }}" id="{{ $id ?? $name . $rand }}" @if(isset($step)) step="{{ $step }}" @endif @if(isset($min)) min="{{ $min }}" @endif class="input-text @error($name) border-red-500 @enderror" @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach>
     @if (isset($translatable) && $translatable)
     <button type="button" class="btn-addon" data-hs-overlay="#translations-overlay-{{ $translatableName ?? $name }}">
         <i class="bi bi-translate"></i>

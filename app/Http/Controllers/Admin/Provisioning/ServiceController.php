@@ -22,6 +22,7 @@ namespace App\Http\Controllers\Admin\Provisioning;
 use App\DTO\Admin\MassActionDTO;
 use App\DTO\Provisioning\ProvisioningTabDTO;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Events\Resources\ResourceCreatedEvent;
@@ -318,7 +319,8 @@ class ServiceController extends AbstractCrudController
                 return back()->with('error', __('provisioning.admin.services.invalid_customer'));
             }
             $params['step'] = 2;
-            $params['item'] = (new Service($data));
+            $typed = $request->old() ?? [];
+            $params['item'] = new Service(array_filter(Arr::only($typed, ['currency', 'billing', 'max_renewals']), 'is_string') + $data);
             $params['servers'] = $this->getServersList($data['type'] ?? 'none');
             $server = null;
             if ($product !== null) {
@@ -346,9 +348,7 @@ class ServiceController extends AbstractCrudController
             $params['recurrings'] = app(RecurringService::class)->getRecurrings();
             $params['pricing'] = $params['item']->getPricing();
             $params['options'] = $product ? $product->configoptions()->orderBy('sort_order')->get() : collect();
-            $params['options_html'] = collect($params['options'])->map(function ($product) {
-                return $product->render([]);
-            })->implode('');
+            $params['options_html'] = $params['options']->map(fn (ConfigOption $option) => (new ConfigOptionDTO($option, Arr::get($typed, 'options.'.$option->key, $option->default_value)))->render())->implode('');
             $params['options_prices'] = $params['options']->flatMap(fn (ConfigOption $option) => $option->getPriceLines($params['item']->customer));
             $params['customer_id'] = $request->get('customer_id');
             $params['item']->customer_id = $request->get('customer_id');
