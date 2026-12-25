@@ -343,12 +343,9 @@ class OptionRenewalTest extends TestCase
         $order->complete();
         $this->assertSame([$value, $value], ConfigOptionService::pluck('value')->all());
         $first = $prices['setup_monthly'] ?? $prices['onetime'] ?? 0;
-        $renewed = Service::all()->sum(function (Service $service) {
-            $this->travelTo('2027-04-07 14:05:42');
-
-            return $this->renewalOf($service)->subtotal;
-        });
-        $this->assertEquals($expected - 2 * $first, $renewed);
+        $this->travelTo('2027-04-07 14:05:42');
+        $renewed = Service::all()->map(fn (Service $service) => (float) $this->renewalOf($service)->subtotal)->all();
+        $this->assertSame([$expected / 2.0 - $first, $expected / 2.0 - $first], $renewed);
     }
 
     public function test_an_option_follows_a_service_renewed_after_its_end(): void

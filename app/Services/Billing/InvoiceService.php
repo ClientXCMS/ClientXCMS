@@ -207,7 +207,6 @@ class InvoiceService
                     'config_option_id' => $_item->related_id,
                     'key' => $_item->data['key'],
                     'value' => $_item->data['value'],
-                    'quantity' => $_item->quantity,
                     // A recurring option ends with its service as delivered, to be renewed and invoiced with it.
                     'expires_at' => $_item->data['expires_at'] != null ? ($trial_ends_at ?? $expiresAt ?? Carbon::createFromFormat('d-m-y H:i', $_item->data['expires_at'])) : null,
                 ]);
