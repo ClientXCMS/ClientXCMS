@@ -4,6 +4,8 @@ namespace Tests\Feature\Front;
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Vite;
+use Illuminate\Support\Js;
 use Tests\TestCase;
 
 class ThirdPartyLibrariesTest extends TestCase
@@ -28,12 +30,12 @@ class ThirdPartyLibrariesTest extends TestCase
         }
     }
 
-    public function test_the_default_theme_loads_no_third_party_script_without_a_hash(): void
+    public function test_the_core_pages_load_no_third_party_script_without_a_hash(): void
     {
         $unpinned = [];
-        foreach (File::allFiles(resource_path('themes/default/views')) as $view) {
-            // A captcha provider updates its script itself, so its hash cannot be known.
-            if ($view->getRelativePathname() === 'shared/captcha.blade.php') {
+        foreach ([...File::allFiles(resource_path('themes/default/views')), ...File::allFiles(resource_path('views'))] as $view) {
+            // A captcha or payment provider updates its script itself, so its hash cannot be known.
+            if (in_array($view->getRelativePathname(), ['shared/captcha.blade.php', 'admin/settings/store/gateways/stripe-source.blade.php'], true)) {
                 continue;
             }
             preg_match_all('/<(?:script|link)[^>]*(?:src|href)="https?:\/\/[^>]*>/', $view->getContents(), $tags);
@@ -43,6 +45,35 @@ class ThirdPartyLibrariesTest extends TestCase
         }
 
         $this->assertSame([], $unpinned);
+    }
+
+    public function test_the_code_editor_of_a_product_comes_from_the_site_with_its_own_style(): void
+    {
+        $product = $this->createProductModel();
+        $this->withSession(['_old_input' => ['description' => '<p>Fast</p>']]);
+
+        foreach ([route('admin.products.show', $product), route('admin.products.create')] as $url) {
+            $page = $this->performAdminAction('GET', $url)->assertOk()->getContent();
+
+            $this->assertStringContainsString(Vite::asset('resources/global/js/admin/product.js'), $page);
+            foreach ($this->stylesOf('resources/global/js/admin/product.js') as $style) {
+                $this->assertStringContainsString($style, $page, $url);
+            }
+            $this->assertStringNotContainsString('cdnjs', $page);
+            $this->assertStringNotContainsString('monaco-editor.main', $page);
+            $this->assertMatchesRegularExpression('/<button type="button" id="toggle-btn"[^>]*>HTML<\/button>/', $page);
+            $this->assertStringContainsString('value: '.Js::from('<p>Fast</p>')->toHtml(), $page);
+        }
+    }
+
+    /** @return list<string> */
+    private function stylesOf(string $entry): array
+    {
+        $manifest = json_decode(File::get(public_path('build/manifest.json')), true);
+        $styles = collect($manifest[$entry]['imports'])->flatMap(fn (string $chunk) => $manifest[$chunk]['css'] ?? [])->all();
+        $this->assertNotEmpty($styles);
+
+        return $styles;
     }
 
     public function test_the_ticket_editor_draws_its_buttons_with_the_icons_of_the_site(): void

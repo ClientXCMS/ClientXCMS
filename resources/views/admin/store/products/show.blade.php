@@ -21,55 +21,16 @@
 @section('title',  __($translatePrefix . '.show.title', ['name' => $item->name]))
 @section('styles')
     <link rel="stylesheet" href="{{ Vite::asset('resources/global/css/editor.scss') }}">
-    <link rel="stylesheet" href="{{ Vite::asset('resources/global/css/monaco-editor.main.css') }}">
 @endsection
 @section('scripts')
     <script src="{{ Vite::asset('resources/global/js/editor.js') }}" type="module"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.37.1/min/vs/loader.js"></script>
-
     <script src="{{ Vite::asset('resources/global/js/clipboard.js') }}" type="module"></script>
+    @vite('resources/global/js/admin/product.js')
     <script>
-        let editorMode = 'editor';
-        function toggleEditor() {
-            const editor = document.getElementById('monaco-editor');
-            const description = document.getElementsByClassName('editor-description')[0];
-            const toggleBtn = document.getElementById('toggle-btn');
-            if (editorMode === 'html') {
-                editorMode = 'editor';
-
-                editor.style.display = 'none';
-                description.style.display = 'block';
-
-                toggleBtn.innerHTML = 'HTML';
-            } else {
-                editorMode = 'html';
-
-                editor.style.display = 'block';
-                description.style.display = 'none';
-
-                toggleBtn.innerHTML = 'Editor';
-            }
+        window.product = {
+            value: @js(old('description', $item->description)),
+            theme: {!! is_darkmode(true) ? "'vs-dark'" : "'vs'" !!}
         }
-        require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.37.1/min/vs' }});
-        require(['vs/editor/editor.main'], function () {
-            const editor = monaco.editor.create(document.getElementById('monaco-editor'), {
-                value: @json(old('description', $item->description)),
-                language: 'html',
-                theme: {!! is_darkmode('admin') ? "'vs-dark'" : "'vs'" !!},
-                automaticLayout: true,
-                minimap: { enabled: false },
-                wordWrap: 'on',
-                lineNumbers: 'on'
-            });
-
-            document.getElementById("product-form").addEventListener("submit", function (event) {
-                if (editorMode === 'html') {
-                    document.querySelector("textarea[name='description']").innerHTML = editor.getValue();
-                } else {
-                    document.querySelector("textarea[name='description']").innerHTML = document.querySelector('#editor_value-description').innerHTML;
-                }
-            });
-        });
     </script>
     <script src="{{ Vite::asset('resources/global/js/admin/productshow.js') }}" type="module"></script>
     <script src="{{ Vite::asset('resources/global/js/admin/pricing.js') }}" type="module"></script>
@@ -143,7 +104,7 @@
 
                                     </div>
                                     <div class="col-span-2">
-                                            @include('admin/shared/editor', ['name' => 'description', 'label' => __('global.description') . '<a href="#" onclick="toggleEditor(); return false;" id="toggle-btn" class="ml-5 btn btn-outline-primary btn-sm mb-2">HTML</a><button type="button" data-hs-overlay="#product-description-overlay" class="ml-2 btn btn-outline-primary btn-sm mb-2">'.__('admin.products.short_description.button').'</button>', 'value' => old('description', $item->description), 'translatable' => true])
+                                            @include('admin/shared/editor', ['name' => 'description', 'label' => __('global.description') . '<button type="button" id="toggle-btn" class="ml-5 btn btn-outline-primary btn-sm mb-2">HTML</button><button type="button" data-hs-overlay="#product-description-overlay" class="ml-2 btn btn-outline-primary btn-sm mb-2">'.__('admin.products.short_description.button').'</button>', 'value' => old('description', $item->description), 'translatable' => true])
 
                                         <div id="monaco-editor" style="height: 400px;display:none;"></div>
                                     </div>
