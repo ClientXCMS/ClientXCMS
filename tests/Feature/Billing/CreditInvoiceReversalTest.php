@@ -137,6 +137,30 @@ class CreditInvoiceReversalTest extends TestCase
         $this->assertCustomerHas(10);
     }
 
+    public function test_a_credit_line_gives_its_total_and_gives_back_what_it_gave(): void
+    {
+        InvoiceItem::query()->update(['quantity' => 3, 'unit_price_ht' => 20]);
+        $this->pay();
+        $this->assertCustomerHas(70);
+        $this->assertSame([60.0, 0.0], $this->invoice->creditToTakeBack());
+
+        $this->invoice->refund();
+
+        $this->assertCustomerHas(10);
+        $this->assertSame([['amount' => '60.00 USD', 'missing' => '0.00 USD']], $this->journal());
+    }
+
+    public function test_a_credit_line_delivered_before_gives_back_its_unit_price_only(): void
+    {
+        InvoiceItem::query()->update(['quantity' => 3, 'unit_price_ht' => 20, 'delivered_at' => now()]);
+        Invoice::whereKey($this->invoice->id)->update(['status' => Invoice::STATUS_PAID]);
+        Customer::whereKey($this->customer->id)->update(['balance' => 90]);
+
+        $this->invoice->fresh()->refund();
+
+        $this->assertCustomerHas(70);
+    }
+
     private function pay(): void
     {
         $this->invoice = $this->invoice->fresh();

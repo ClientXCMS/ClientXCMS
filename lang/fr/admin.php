@@ -600,6 +600,7 @@ return [
           'paid_invoice' => 'Paiement confirmé',
           'extra_payment' => 'Paiement reçu alors que la facture est déjà payée, annulée ou sans objet : à rembourser ou à traiter à la main',
           'balance_returned' => 'Acompte rendu sur le crédit du client',
+          'credit_given' => 'Crédit de la facture ajouté au solde du client',
           'credit_taken_back' => 'Crédit de la facture repris sur le solde du client',
           'cancelled_service_renewed' => 'Renouvellement payé pour un service annulé : à rembourser, ou service à rétablir',
           'renewal_dropped' => 'Renouvellement payé mais non appliqué, le service est terminé : à rembourser',

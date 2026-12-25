@@ -330,7 +330,9 @@ trait InvoiceStateTrait
      */
     public function creditToTakeBack(?Customer $customer = null): array
     {
-        $given = round((float) $this->givenCreditLines()->sum('unit_price_ht'), 2);
+        // A line delivered before 2.18 gave its unit price, whatever its quantity.
+        $amounts = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::CREDIT_GIVEN)->orderBy('id')->get()->pluck('context.amount', 'context.line_id');
+        $given = round($this->givenCreditLines()->get()->sum(fn (InvoiceItem $line) => (float) ($amounts[$line->id] ?? $line->unit_price_ht)), 2);
         $taken = min($given, max(0.0, (float) ($customer ?? $this->customer)?->balance));
 
         return [$taken, round($given - $taken, 2)];

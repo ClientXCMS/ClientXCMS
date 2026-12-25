@@ -6,6 +6,7 @@ use App\Addons\Fund\DTO\AddFundDTO;
 use App\Contracts\Billing\InvoiceItemInterface;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use Illuminate\Support\Facades\DB;
 
 class AddFundInvoiceItem implements InvoiceItemInterface
@@ -38,7 +39,9 @@ class AddFundInvoiceItem implements InvoiceItemInterface
             if (! $line?->setRelation('invoice', $invoice)->isDeliverable()) {
                 return false;
             }
-            $invoice->customer->addFund($line->unit_price_ht, 'Add funds from invoice #'.$invoice->id);
+            $amount = round($line->unit_price_ht * $line->quantity, 2);
+            $invoice->customer->addFund($amount, 'Add funds from invoice #'.$invoice->id);
+            InvoiceLog::log($invoice, InvoiceLog::CREDIT_GIVEN, ['line_id' => $line->id, 'amount' => number_format($amount, 2, '.', '').' '.$invoice->currency]);
             $item->delivered_at = now();
             $item->save();
 
