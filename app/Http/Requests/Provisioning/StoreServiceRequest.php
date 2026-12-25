@@ -66,7 +66,17 @@ class StoreServiceRequest extends FormRequest
     /** @return Collection<int, ConfigOption> */
     private function productOptions(): Collection
     {
-        return $this->productOptions ??= Product::find($this->input('product_id'))?->configoptions()->get() ?? collect();
+        $productId = $this->input('product_id');
+
+        return $this->productOptions ??= (is_int($productId) ? Product::find($productId)?->configoptions()->get() : null) ?? collect();
+    }
+
+    /** A list is left as it is for the rules to refuse: cast to a number, it would name the first record. */
+    private function chosenId(string $field): mixed
+    {
+        $value = $this->input($field);
+
+        return $value == 'none' ? null : (is_array($value) ? $value : (int) $value);
     }
 
     protected function prepareForValidation()
@@ -76,8 +86,8 @@ class StoreServiceRequest extends FormRequest
         $convertedPricing = $this->prepareForPricing($pricing);
 
         $this->merge([
-            'server_id' => $this->server_id == 'none' ? null : (int) $this->server_id,
-            'product_id' => $this->product_id == 'none' ? null : (int) $this->product_id,
+            'server_id' => $this->chosenId('server_id'),
+            'product_id' => $this->chosenId('product_id'),
             'pricing' => $convertedPricing,
         ]);
         if ($billing === 'onetime') {

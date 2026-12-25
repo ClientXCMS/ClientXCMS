@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin\Provisioning;
 
 use App\Models\Billing\ConfigOption;
+use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,6 +49,44 @@ class ServiceCreationOptionsTest extends TestCase
             'value out of the list' => [['hostname' => 'vps', 'system' => 'other'], 'options.system', 'create'],
             'imported service' => [['hostname' => ''], 'options.hostname', 'import'],
         ];
+    }
+
+    #[DataProvider('malformedFields')]
+    public function test_a_field_sent_in_another_shape_is_refused_by_the_form(array $sent, string $field): void
+    {
+        // The first of each exists: a list must not be read as its number.
+        Product::whereKey(1)->exists() || $this->product->replicate()->forceFill(['id' => 1])->save();
+        Server::whereKey(1)->exists() || Server::factory()->create(['id' => 1]);
+
+        $this->performAdminAction('POST', route('admin.services.store'), $sent + [
+            'name' => 'New service', 'customer_id' => $this->customerId, 'type' => 'none', 'product_id' => 'none', 'currency' => 'USD',
+            'billing' => 'monthly', 'server_id' => 'none', 'create' => true, 'pricing' => ['monthly' => ['price' => 10, 'setup' => 0]],
+        ])->assertUnprocessable()->assertJsonValidationErrors($field);
+
+        $this->assertSame(0, Service::count());
+    }
+
+    public static function malformedFields(): array
+    {
+        return [
+            'list of products' => [['product_id' => ['1', '2']], 'product_id'],
+            'empty list of products' => [['product_id' => []], 'product_id'],
+            'list of servers' => [['server_id' => ['1']], 'server_id'],
+            'prices in a text' => [['pricing' => 'ten'], 'pricing'],
+        ];
+    }
+
+    #[DataProvider('malformedPages')]
+    public function test_the_creation_page_goes_back_when_its_address_names_nothing_that_exists(array $query): void
+    {
+        $response = $this->performAdminAction('GET', route('admin.services.create', $query + ['customer_id' => $this->customerId, 'type' => 'none', 'product_id' => $this->product->id]));
+
+        $response->assertRedirect()->assertSessionHas('error', __('provisioning.admin.services.invalid_customer'));
+    }
+
+    public static function malformedPages(): array
+    {
+        return ['products' => [['product_id' => ['1', '2']]], 'customers' => [['customer_id' => ['1', '2']]], 'types' => [['type' => ['none']]], 'unknown product' => [['product_id' => '999999']]];
     }
 
     public function test_a_service_is_created_with_the_options_that_follow_their_rules(): void

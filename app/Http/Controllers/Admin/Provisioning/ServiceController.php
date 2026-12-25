@@ -293,12 +293,15 @@ class ServiceController extends AbstractCrudController
         if ($request->query->has('customer_id') && $request->query->has('type') && $request->query->has('product_id')) {
             $types = app('extension')->getProductTypes()->keys()->merge(['none'])->toArray();
             $data = $request->only('customer_id', 'type', 'product_id');
-            $data['product_id'] = ($data['product_id'] ?? 'none') == 'none' ? null : (int) $data['product_id'];
+            $data['product_id'] = ($data['product_id'] ?? 'none') == 'none' ? null : $data['product_id'];
             $validator = \Validator::make($data, [
                 'customer_id' => ['nullable', 'required', 'integer', Rule::exists('customers', 'id')],
                 'type' => ['nullable', 'required', 'string', 'max:255', Rule::in($types)],
                 'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')],
             ]);
+            if ($validator->fails()) {
+                return back()->with('error', __('provisioning.admin.services.invalid_customer'));
+            }
             $product = null;
             if ($data['product_id'] != null) {
                 $product = Product::find($data['product_id']);
@@ -314,9 +317,6 @@ class ServiceController extends AbstractCrudController
                 $data['currency'] = currency();
                 $data['billing'] = 'monthly';
                 $data['expires_at'] = now()->addMonth();
-            }
-            if ($validator->fails()) {
-                return back()->with('error', __('provisioning.admin.services.invalid_customer'));
             }
             $params['step'] = 2;
             $typed = $request->old() ?? [];
