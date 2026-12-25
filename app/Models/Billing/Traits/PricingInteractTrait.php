@@ -153,7 +153,7 @@ trait PricingInteractTrait
             }
         }
 
-        return new ProductPriceDTO($price, $setup, $currency, $recurring);
+        return new ProductPriceDTO(max(0, $price), $setup, $currency, $recurring);
     }
 
     public function getAllPricing(int $related_id): Collection

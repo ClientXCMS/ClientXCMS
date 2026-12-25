@@ -21,7 +21,7 @@ namespace App\Models\Billing;
 
 use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Account\Customer;
-use App\Models\Billing\Traits\PricingInteractTrait;
+use App\Models\Billing\Traits\OptionPricingTrait;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Services\Store\PricingService;
@@ -85,7 +85,7 @@ use Str;
 class ConfigOption extends Model
 {
     use HasFactory;
-    use PricingInteractTrait;
+    use OptionPricingTrait;
     use softDeletes;
 
     protected string $pricing_key = 'config_option';

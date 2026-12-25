@@ -500,8 +500,7 @@ class InvoiceService
         if ($option instanceof ConfigOptionService) {
             $type = 'config_option_service';
             $typeId = $option->id;
-            // An option without any price reads as -1: it renews at no charge.
-            $price = max(0, $option->getPriceByCurrency($currency, $billing)->price);
+            $price = $option->getPriceByCurrency($currency, $billing)->price;
             if ($option->option->type === ConfigOption::TYPE_SLIDER) {
                 // A slider is priced per step, as when it was ordered.
                 $price = store_round($price, 2) / $option->option->step;

@@ -21,7 +21,7 @@ namespace App\Models\Provisioning;
 
 use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Billing\ConfigOption;
-use App\Models\Billing\Traits\PricingInteractTrait;
+use App\Models\Billing\Traits\OptionPricingTrait;
 use Carbon\Carbon;
 
 /**
@@ -52,7 +52,7 @@ use Carbon\Carbon;
  */
 class ConfigOptionService extends \Illuminate\Database\Eloquent\Model
 {
-    use PricingInteractTrait;
+    use OptionPricingTrait;
 
     protected string $pricing_key = 'config_options_service';
 
