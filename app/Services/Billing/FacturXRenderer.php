@@ -4,6 +4,7 @@ namespace App\Services\Billing;
 
 use App\Contracts\Billing\ElectronicInvoiceRendererInterface;
 use App\DTO\Billing\Electronic\GeneratedElectronicInvoice;
+use App\Models\Account\Customer;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use DOMDocument;
@@ -26,6 +27,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
         $buyerAddress = ($buyer['address'] ?? []) ?: app(FiscalProfileService::class)->billingAddress($invoice);
         $this->assertParty($seller, $sellerAddress, 'vendeur');
+        $buyer['legal_name'] = $this->buyerName($buyer, $invoice);
         $this->assertParty($buyer, $buyerAddress, 'acheteur');
 
         $builder = ZugferdQuickDescriptor::doCreateNew();
@@ -40,7 +42,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         $buyerReference = ($buyer['is_public_entity'] ?? false) ? ($buyer['chorus_service_code'] ?? null) : null;
         $buyerId = $buyer['siret'] ?? $invoice->customer->uuid ?? null;
         $builder->doSetSeller((string) $seller['legal_name'], (string) $sellerAddress['zipcode'], (string) $sellerAddress['city'], $this->street($sellerAddress), strtoupper((string) $sellerAddress['country']), $seller['siret'] ?? $seller['siren'] ?? null)
-            ->doSetBuyer((string) ($buyer['legal_name'] ?: trim($invoice->customer->firstname.' '.$invoice->customer->lastname)), (string) $buyerAddress['zipcode'], (string) $buyerAddress['city'], $this->street($buyerAddress), strtoupper((string) $buyerAddress['country']), $buyerReference, $buyerId);
+            ->doSetBuyer((string) $buyer['legal_name'], (string) $buyerAddress['zipcode'], (string) $buyerAddress['city'], $this->street($buyerAddress), strtoupper((string) $buyerAddress['country']), $buyerReference, $buyerId);
         if (filled($buyer['chorus_commitment_number'] ?? null)) {
             $builder->setDocumentBuyerOrderReferencedDocument((string) $buyer['chorus_commitment_number']);
         }
@@ -111,6 +113,17 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             'xml_sha256' => hash('sha256', $xml), 'pdf_sha256' => $sha,
             'original_invoice' => $credit ? $invoice->identifier() : null,
         ]);
+    }
+
+    /** An individual has no legal name: the invoice is made out to the name recorded on it. */
+    private function buyerName(array $buyer, Invoice $invoice): ?string
+    {
+        if (filled($buyer['legal_name'] ?? null) || ($buyer['type'] ?? $invoice->customer->customer_type) !== Customer::TYPE_INDIVIDUAL) {
+            return $buyer['legal_name'] ?? null;
+        }
+        $recorded = app(FiscalProfileService::class)->billingAddress($invoice);
+
+        return trim(($recorded['firstname'] ?? '').' '.($recorded['lastname'] ?? ''));
     }
 
     private function assertParty(array $party, array $address, string $label): void

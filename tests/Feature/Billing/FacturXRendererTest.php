@@ -10,6 +10,7 @@ use App\Services\Billing\FacturXRenderer;
 use App\Services\Billing\InvoiceService;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Smalot\PdfParser\Parser;
 use Tests\TestCase;
 
@@ -17,9 +18,9 @@ class FacturXRendererTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function issuedInvoice(): Invoice
+    private function issuedInvoice(?Customer $customer = null, array $buyer = []): Invoice
     {
-        $customer = Customer::factory()->create();
+        $customer ??= Customer::factory()->create();
         $address = ['address' => '1 rue du Test', 'zipcode' => '69001', 'city' => 'Lyon', 'country' => 'FR'];
         $invoice = Invoice::factory()->create([
             'customer_id' => $customer->id,
@@ -30,7 +31,7 @@ class FacturXRendererTest extends TestCase
             'total' => 1800,
             'billing_snapshot' => [
                 'seller' => ['legal_name' => 'Hébergeur SAS', 'vat_number' => 'FR32123456789', 'address' => $address],
-                'buyer' => ['legal_name' => 'Client SARL', 'address' => $address],
+                'buyer' => $buyer + ['legal_name' => 'Client SARL', 'address' => $address],
             ],
         ]);
         InvoiceItem::factory()->create([
@@ -91,6 +92,30 @@ class FacturXRendererTest extends TestCase
                 $this->assertSame([$number], array_map('strval', $xml->xpath('//ram:'.$party.'TradeParty/ram:SpecifiedTaxRegistration/ram:ID[@schemeID="VA"]')));
             }
         }
+    }
+
+    public function test_the_invoice_of_a_private_customer_carries_the_name_recorded_on_it(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->forceFill(['customer_type' => Customer::TYPE_INDIVIDUAL, 'legal_name' => null, 'company_name' => null, 'firstname' => 'Zoé', 'lastname' => "D'Arc"])->save();
+        $invoice = $this->issuedInvoice($customer, ['type' => Customer::TYPE_INDIVIDUAL, 'legal_name' => null]);
+        $invoice->forceFill(['billing_address' => $customer->generateBillingAddress()])->saveQuietly();
+        $customer->forceFill(['firstname' => 'Renamed', 'lastname' => 'Later'])->save();
+
+        $xml = simplexml_load_string((new FacturXRenderer)->render($invoice->fresh())->xml);
+
+        $this->assertSame("Zoé D'Arc", (string) $xml->xpath('//ram:BuyerTradeParty/ram:Name')[0]);
+    }
+
+    #[TestWith([Customer::TYPE_BUSINESS])]
+    #[TestWith([Customer::TYPE_ASSOCIATION])]
+    public function test_the_invoice_of_an_organisation_still_requires_its_legal_name(string $type): void
+    {
+        $invoice = $this->issuedInvoice(null, ['type' => $type, 'legal_name' => null]);
+
+        $this->expectExceptionMessage('Le nom légal acheteur est requis.');
+
+        (new FacturXRenderer)->render($invoice);
     }
 
     public function test_the_credit_applied_to_an_invoice_is_shown_as_already_paid(): void
