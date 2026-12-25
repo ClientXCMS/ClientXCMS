@@ -17,6 +17,7 @@
  */
 ?>
 
+@php $__errorKey = rtrim(str_replace(['[', ']'], ['.', ''], $name), '.'); @endphp
 @if(isset($label))
     <label for="{{ $name }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400">{{ $label }}</label>
 @endif
@@ -27,7 +28,7 @@
     help="{{ __('global.drop-file.help', ['extensions' => $extensions ?? 'jpg,png, jpeg']) }}"
     name="{{ $name }}"
     is="drop-files"
-/>    @error($name)
+/>    @error($__errorKey)
 <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>

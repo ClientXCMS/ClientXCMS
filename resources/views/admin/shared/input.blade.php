@@ -17,7 +17,13 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__key = str_replace(['[', ']'], ['.', ''], $name);
+    $__errorKey = rtrim($__key, '.');
+    // A password in brackets is never written back in the page.
+    $__oldKey = ($type ?? 'text') === 'password' ? $name : $__key;
+@endphp
 @if(isset($label))
 <label for="{{ $id ?? $name . $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}@if(isset($optional)) ({{ __('global.optional') }}) @endif
     @if (isset($help))
@@ -34,13 +40,13 @@
 </label>
 @endif
 <div class="mt-2{{ isset($translatable) && $translatable ? ' flex' : '' }}">
-    <input type="{{ $type ?? 'text' }}" @if (isset($readonly)) readonly="" @endif @if (isset($disabled)) disabled="" @endif value="{{ old(str_replace(['[', ']'], ['.', ''], $name), $value ?? '') }}" name="{{ $name }}" id="{{ $id ?? $name . $rand }}" @if(isset($step)) step="{{ $step }}" @endif @if(isset($min)) min="{{ $min }}" @endif class="input-text @error($name) border-red-500 @enderror" @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach>
+    <input type="{{ $type ?? 'text' }}" @if (isset($readonly)) readonly="" @endif @if (isset($disabled)) disabled="" @endif value="{{ old($__oldKey, $value ?? '') }}" name="{{ $name }}" id="{{ $id ?? $name . $rand }}" @if(isset($step)) step="{{ $step }}" @endif @if(isset($min)) min="{{ $min }}" @endif class="input-text @error($__errorKey) border-red-500 @enderror" @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach>
     @if (isset($translatable) && $translatable)
     <button type="button" class="btn-addon" data-hs-overlay="#translations-overlay-{{ $translatableName ?? $name }}">
         <i class="bi bi-translate"></i>
     </button>
     @endif
-    @error($name)
+    @error($__errorKey)
     <span class="mt-2 text-sm text-red-500">
         {{ $message }}
     </span>
