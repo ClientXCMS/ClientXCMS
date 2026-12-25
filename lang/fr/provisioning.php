@@ -60,6 +60,7 @@ return [
   'www_root' => 'Répertoire racine du site web',
   'ip_addresses' => 'Adresses IP',
   'unlimited' => 'Illimité',
+  'no_end_date' => 'Sans date de fin',
   'traffic' => 'Trafic',
   'active_services' => 'Services actifs',
   'domains' => 'Domaines',

@@ -190,6 +190,14 @@ class ServiceRenewals extends Model
         return null;
     }
 
+    /** The dates of the period, for a table: a service without an end date has no end to its renewals either. */
+    public function periodText(): string
+    {
+        $end = $this->end_date?->format('d/m/y') ?? __('provisioning.no_end_date');
+
+        return $this->start_date === null ? $end : $this->start_date->format('d/m/y').' - '.$end;
+    }
+
     public function service()
     {
         return $this->belongsTo(Service::class);

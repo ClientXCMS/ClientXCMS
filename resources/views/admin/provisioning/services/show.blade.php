@@ -311,7 +311,7 @@
                                                 </td>
                                                 <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->start_date->format('d/m/y') }} - {{ $renewal->end_date ? $renewal->end_date->format('d/m/y') : 'Undefined' }}</span>
+                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->periodText() }}</span>
                     </span>
                                                 </td>
                                                 <td class="h-px w-px whitespace-nowrap">
