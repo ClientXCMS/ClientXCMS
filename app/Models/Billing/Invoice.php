@@ -741,16 +741,21 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             if ($amount >= $remaining) {
                 return true;
             }
-            $this->balance = round((float) $this->balance + $amount, 2);
-            $this->save();
-            if ($this->issued_at === null) {
-                $this->recalculate();
-            }
+            $this->addInstalment($amount);
 
             return false;
         });
 
         return $settles === true ? $this->completeFromBalance($amount) : $settles === false;
+    }
+
+    private function addInstalment(float $amount): void
+    {
+        $this->balance = round((float) $this->balance + $amount, 2);
+        $this->save();
+        if ($this->issued_at === null) {
+            $this->recalculate();
+        }
     }
 
     // Completing delivers the services, so it stays out of the transaction: the debit is given back unless it is the payment that settled the invoice.

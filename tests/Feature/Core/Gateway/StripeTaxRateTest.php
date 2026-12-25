@@ -129,15 +129,25 @@ class StripeTaxRateTest extends TestCase
         $this->assertSame([['amount' => 12000, 'rates' => []]], $this->pay($this->issued(['100' => 20])));
     }
 
-    private function fakeStripe(array $rates = [], int $rateStatus = 200): void
+    #[TestWith(['exempt', []])]
+    #[TestWith(['reverse', []])]
+    #[TestWith(['none', ['txr_created']])]
+    public function test_a_customer_stripe_does_not_tax_still_pays_the_amount_of_the_invoice(string $exemption, array $rates): void
     {
-        $this->stripe = new class($rates, $rateStatus) extends FakeStripeHttpClient
+        $this->fakeStripe([], 200, $exemption);
+
+        $this->assertSame([['amount' => 12000, 'rates' => $rates]], $this->pay($this->issued(['100' => 20])));
+    }
+
+    private function fakeStripe(array $rates = [], int $rateStatus = 200, ?string $exemption = null): void
+    {
+        $this->stripe = new class($rates, $rateStatus, array_filter(['tax_exempt' => $exemption])) extends FakeStripeHttpClient
         {
-            public function __construct(private array $rates, int $rateStatus)
+            public function __construct(private array $rates, int $rateStatus, array $customer)
             {
                 parent::__construct(['object' => 'list', 'data' => []], [
                     '/v1/customers/search' => ['object' => 'search_result', 'url' => '/v1/customers/search', 'has_more' => false, 'data' => []],
-                    '/v1/customers' => ['id' => 'cus_rate', 'object' => 'customer', 'metadata' => []],
+                    '/v1/customers' => ['id' => 'cus_rate', 'object' => 'customer', 'metadata' => []] + $customer,
                     '/v1/checkout/sessions' => ['id' => 'cs_rate', 'object' => 'checkout.session', 'url' => 'https://checkout.example.com/cs_rate'],
                     '/v1/tax_rates' => ['id' => 'txr_created', 'object' => 'tax_rate', 'error' => ['message' => 'refused']],
                 ], 200, ['/v1/tax_rates' => $rateStatus]);

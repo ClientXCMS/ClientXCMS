@@ -171,7 +171,7 @@ trait InvoiceStateTrait
         $settled = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::PAID_INVOICE)->latest('id')->first();
         // An invoice paid before its reference went to the journal only has its own.
         $settledBy = $settled ? ($settled->context['external_id'] ?? null) : ($this->wasChanged('external_id') ? $this->getPrevious()['external_id'] : $this->external_id);
-        $known = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::EXTRA_PAYMENT)->get()->pluck('context.external_id')->push($settledBy);
+        $known = InvoiceLog::where('invoice_id', $this->id)->whereIn('status', [InvoiceLog::EXTRA_PAYMENT, InvoiceLog::PARTIAL_PAYMENT])->get()->pluck('context.external_id')->push($settledBy);
         if ($known->contains($reference)) {
             return;
         }
@@ -180,6 +180,29 @@ trait InvoiceStateTrait
         if (filled($settledBy)) {
             static::whereKey($this->id)->update(['external_id' => $settledBy]);
         }
+    }
+
+    /**
+     * Records a payment lower than the amount due: the invoice stays open for the rest. False when this payment is not one, or is recorded already.
+     */
+    public function recordPartialPayment(string $reference, float $amount, string $gateway): bool
+    {
+        return DB::transaction(function () use ($reference, $amount, $gateway) {
+            static::whereKey($this->id)->lockForUpdate()->first();
+            $this->refresh();
+            if (! $this->canPay() || $amount <= 0 || $amount >= $this->amountDue() || $this->hasPartialPayment($reference)) {
+                return false;
+            }
+            $this->addInstalment($amount);
+            InvoiceLog::log($this, InvoiceLog::PARTIAL_PAYMENT, ['gateway' => $gateway, 'external_id' => $reference, 'amount' => number_format($amount, 2, '.', '').' '.$this->currency]);
+
+            return true;
+        });
+    }
+
+    public function hasPartialPayment(string $reference): bool
+    {
+        return InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::PARTIAL_PAYMENT)->get()->pluck('context.external_id')->contains($reference);
     }
 
     private function logIgnoredPayment(): void

@@ -3,8 +3,11 @@
 namespace Tests\Feature\Core\Gateway;
 
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\TestCase;
 
@@ -111,6 +114,64 @@ class StripeNotificationTest extends TestCase
         $this->postStripeEvent($this->checkoutSession($invoice, ['amount_subtotal' => 12000, 'amount_total' => 14400]))->assertOk();
 
         $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+    }
+
+    private function taxedInvoice(bool $issued): Invoice
+    {
+        $invoice = $this->pendingInvoice(['total' => 120, 'subtotal' => 100, 'tax' => 20]);
+        InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'quantity' => 1, 'unit_price_ht' => 100, 'unit_price_ttc' => 120, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'vat_rate' => 20]);
+        $invoice->forceFill(['issued_at' => $issued ? now() : null])->saveQuietly();
+
+        return $invoice;
+    }
+
+    private function partialPayments(Invoice $invoice): array
+    {
+        return InvoiceLog::where('invoice_id', $invoice->id)->where('status', 'partial_payment')->get()->pluck('context')->all();
+    }
+
+    #[TestWith([12000, true])]
+    #[TestWith([12000, false])]
+    #[TestWith([10000, true])]
+    public function test_a_session_paid_without_the_tax_leaves_the_rest_of_the_invoice_due(int $subtotal, bool $issued): void
+    {
+        $invoice = $this->taxedInvoice($issued);
+        $session = $this->checkoutSession($invoice, ['amount_subtotal' => $subtotal, 'amount_total' => 10000]);
+
+        $this->postStripeEvent($session)->assertOk();
+        // Stripe announces the same payment again when an answer gets lost.
+        $this->postStripeEvent($session)->assertOk();
+
+        $fresh = $invoice->fresh();
+        $this->assertSame([Invoice::STATUS_PENDING, 100.0, 20.0], [$fresh->status, (float) $fresh->balance, $fresh->amountDue()]);
+        $this->assertSame([['gateway' => 'stripe', 'external_id' => 'pi_test_proof', 'amount' => '100.00 EUR']], $this->partialPayments($invoice));
+    }
+
+    public function test_the_rest_of_an_invoice_is_settled_by_another_payment_and_never_by_the_first_one(): void
+    {
+        $invoice = $this->taxedInvoice(true);
+        $half = $this->checkoutSession($invoice, ['amount_subtotal' => 6000, 'amount_total' => 6000, 'payment_intent' => 'pi_first']);
+
+        $this->postStripeEvent($half)->assertOk();
+        $this->postStripeEvent($half)->assertOk();
+        $this->assertSame([Invoice::STATUS_PENDING, 60.0], [$invoice->fresh()->status, $invoice->fresh()->amountDue()]);
+
+        $this->postStripeEvent(['payment_intent' => 'pi_test_proof'] + $half)->assertOk();
+        $this->assertSame([Invoice::STATUS_PAID, 'pi_test_proof'], [$invoice->fresh()->status, $invoice->fresh()->external_id]);
+
+        $this->postStripeEvent($half)->assertOk();
+        $this->assertSame(0, InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::EXTRA_PAYMENT)->count());
+    }
+
+    #[DataProvider('closedStatuses')]
+    public function test_a_lower_payment_does_not_change_a_closed_invoice(string $status): void
+    {
+        $invoice = $this->pendingInvoice(['status' => $status]);
+
+        $this->postStripeEvent($this->checkoutSession($invoice, ['amount_total' => 8000]))->assertOk();
+
+        $this->assertSame([$status, 0.0], [$invoice->fresh()->status, (float) $invoice->fresh()->balance]);
+        $this->assertSame([], $this->partialPayments($invoice));
     }
 
     public function test_decimal_total_is_rounded_not_truncated(): void

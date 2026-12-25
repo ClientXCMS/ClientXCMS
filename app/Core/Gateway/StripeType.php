@@ -70,7 +70,7 @@ class StripeType extends AbstractGatewayType
             $session = \Stripe\Checkout\Session::create([
                 'customer' => $customer->id,
                 'payment_method_types' => $this->getPaymentMethodTypes(),
-                'line_items' => $this->lineItems($invoice),
+                'line_items' => $this->lineItems($invoice, ($customer->tax_exempt ?? 'none') === 'none'),
                 'mode' => 'payment',
                 'metadata' => [
                     'invoice_id' => $invoice->id,
@@ -135,6 +135,13 @@ class StripeType extends AbstractGatewayType
 
                     return response()->json(['success' => 'Invoice failed']);
                 }
+                $received = (int) ($object->amount_total ?? $object->amount_subtotal);
+                if ($object->payment_status === 'paid' && $this->isPartialPayment($invoice, $object, $received)) {
+                    $recorded = $invoice->recordPartialPayment((string) $object->payment_intent, $received / 100, self::UUID);
+                    logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'external_id' => $object->payment_intent, 'recorded' => $recorded]);
+
+                    return response()->json(['success' => false, 'message' => 'Invoice left pending']);
+                }
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation.
                 if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency)) {
                     logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type]);
@@ -153,6 +160,14 @@ class StripeType extends AbstractGatewayType
 
             return response()->json(['error' => 'Invalid webhook'], 400);
         }
+    }
+
+    // A payment recorded once stays a part, even when the rest due has become the same amount.
+    private function isPartialPayment(Invoice $invoice, object $session, int $received): bool
+    {
+        return filled($session->payment_intent ?? null)
+            && strcasecmp((string) $session->currency, (string) $invoice->currency) === 0
+            && ($received < $invoice->amountInMinorUnits() || $invoice->hasPartialPayment($session->payment_intent));
     }
 
     public static function hasWebhookSecret(): bool
@@ -272,9 +287,13 @@ class StripeType extends AbstractGatewayType
     /**
      * One line per tax rate of the invoice, adding up to what is still due.
      */
-    private function lineItems(Invoice $invoice): array
+    private function lineItems(Invoice $invoice, bool $taxed): array
     {
         $due = $invoice->amountInMinorUnits();
+        // Stripe takes an included tax off the price of a customer it does not tax, while the invoice is due in full.
+        if (! $taxed) {
+            return [$this->lineItem($invoice, $due)];
+        }
         $taxes = $invoice->lineTaxes();
         $shares = [];
         foreach ($invoice->items as $item) {
