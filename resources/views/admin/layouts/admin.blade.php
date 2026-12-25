@@ -48,7 +48,7 @@
     class="flex-none text-base font-semibold sm:text-xl dark:text-white dark:focus:outline-none dark:focus:ring-1 dark:focus:ring-gray-600"
   >
     CLIENTXCMS
-    <span class="bg-gray-100 text-xs text-gray-500 font-semibold rounded-full py-1 px-2 dark:bg-gray-700 dark:text-gray-300 hs-tooltip-toggle hs-tooltip hidden sm:inline-block relative">
+    <span class="bg-gray-100 text-xs text-gray-600 font-semibold rounded-full py-1 px-2 dark:bg-gray-700 dark:text-gray-300 hs-tooltip-toggle hs-tooltip hidden sm:inline-block relative">
       v{{ ctx_version() }}
         @if ($appIsGit)
     <span
