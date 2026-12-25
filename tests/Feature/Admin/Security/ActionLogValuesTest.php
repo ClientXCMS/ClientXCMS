@@ -16,8 +16,7 @@ class ActionLogValuesTest extends TestCase
 
     public function test_a_change_made_by_the_staff_keeps_the_value_before_and_the_value_after(): void
     {
-        $service = $this->service(['data' => ['domain' => 'before.example']]);
-        $service->update(['name' => 'Before']);
+        $service = $this->service(['data' => ['domain' => 'before.example'], 'name' => 'Before']);
 
         $service->update(['name' => 'After']);
         event(new ResourceUpdatedEvent($service));
@@ -35,6 +34,43 @@ class ActionLogValuesTest extends TestCase
         $this->assertEqualsCanonicalizing([
             ['notes', 'Call back', null], ['description', null, 'Main server'], ['trial_ends_at', '2026-12-24 10:00:00', null],
         ], $this->entries($service));
+    }
+
+    public function test_a_date_replaced_or_set_keeps_the_value_before_and_the_value_after(): void
+    {
+        $service = $this->service(['expires_at' => '2026-12-24 10:00:00', 'trial_ends_at' => null]);
+
+        $service->update(['expires_at' => '2027-01-24 10:00:00', 'trial_ends_at' => '2026-12-31 10:00:00']);
+        event(new ResourceUpdatedEvent($service));
+
+        $this->assertEqualsCanonicalizing([
+            ['expires_at', '2026-12-24 10:00:00', '2027-01-24 10:00:00'], ['trial_ends_at', null, '2026-12-31 10:00:00'],
+        ], $this->entries($service));
+    }
+
+    public function test_an_update_saved_in_several_steps_keeps_every_change_once(): void
+    {
+        $service = $this->service(['name' => 'Before', 'notes' => 'Call back', 'description' => 'Main server']);
+
+        $service->update(['name' => 'Between', 'notes' => 'Called', 'description' => 'Other server']);
+        $service->update(['name' => 'After', 'description' => 'Main server']);
+        event(new ResourceUpdatedEvent($service));
+        $service->update(['notes' => 'Closed']);
+        event(new ResourceUpdatedEvent($service));
+
+        $this->assertSame([
+            ['name', 'Before', 'After'], ['notes', 'Call back', 'Called'], ['notes', 'Called', 'Closed'],
+        ], $this->entries($service));
+    }
+
+    public function test_a_value_that_was_not_loaded_is_logged_as_empty_before(): void
+    {
+        $service = Service::select('id', 'name')->findOrFail($this->service([])->id);
+
+        $service->update(['notes' => 'Call back']);
+        event(new ResourceUpdatedEvent($service));
+
+        $this->assertSame([['notes', null, 'Call back']], $this->entries($service));
     }
 
     public function test_a_structured_value_is_left_out_whether_it_is_changed_or_removed(): void

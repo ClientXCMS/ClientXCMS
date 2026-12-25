@@ -24,6 +24,18 @@ use App\Models\ActionLog;
 
 trait Loggable
 {
+    /** Values before the first save of each attribute changed since the last log. */
+    private array $unloggedPrevious = [];
+
+    // One request may save the model several times and log it once.
+    public function syncChanges()
+    {
+        parent::syncChanges();
+        $this->unloggedPrevious += $this->getPrevious() + array_fill_keys(array_keys($this->getChanges()), null);
+
+        return $this;
+    }
+
     public function getLogData(string $event): array
     {
         return [];
@@ -49,19 +61,17 @@ trait Loggable
             return;
         }
 
-        // The model is already saved: its original values are the new ones.
-        $previous = $this->getPrevious();
-        $before = (new static)->setRawAttributes($previous + $this->getAttributes(), true);
+        $previous = $this->unloggedPrevious;
+        $this->unloggedPrevious = [];
+        $logged = (new static)->setRawAttributes($previous + $this->getAttributes(), true)->setRawAttributes($this->getAttributes());
 
-        foreach ($this->getChanges() as $attribute => $value) {
-            $old = $before->getOriginal($attribute);
-
+        foreach ($logged->getDirty() as $attribute => $value) {
             // The raw values are written, the cast ones tell a structured value, which is left out.
-            if ($this->shouldLogAttribute($attribute) && ($old instanceof \DateTimeInterface || $this->isValidLogType($old)) && $this->isValidLogType($this->getOriginal($attribute))) {
+            if ($this->shouldLogAttribute($attribute) && $this->isValidLogType($logged->getOriginal($attribute)) && $this->isValidLogType($this->getOriginal($attribute))) {
                 $masked = WithoutCredentials::namesCredential($attribute);
                 $log->entries()->create([
                     'attribute' => $attribute,
-                    'old_value' => $masked ? 'Encrypted' : $previous[$attribute] ?? null,
+                    'old_value' => $masked ? 'Encrypted' : $previous[$attribute],
                     'new_value' => $masked ? 'Encrypted' : $value,
                 ]);
             }
@@ -70,7 +80,7 @@ trait Loggable
 
     public function isValidLogType($value): bool
     {
-        return $value === null || is_bool($value)
+        return $value === null || $value instanceof \DateTimeInterface || is_bool($value)
             || is_string($value) || is_numeric($value);
     }
 
