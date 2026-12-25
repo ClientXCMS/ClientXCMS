@@ -8,13 +8,11 @@ use App\Services\SettingsService;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
-use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
 class RegistrationTest extends TestCase
 {
     use RefreshDatabase;
-    use RefreshExtensionDatabase;
 
     protected function setUp(): void
     {
@@ -46,7 +44,6 @@ class RegistrationTest extends TestCase
 
     public function test_show_register_form(): void
     {
-        // $this->migrateExtension('socialauth');
         $response = $this->get('/register');
         $response->assertOk();
     }
