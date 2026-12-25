@@ -332,6 +332,12 @@ class InvoiceItem extends Model
             && $this->invoice?->status === Invoice::STATUS_PAID;
     }
 
+    // The customer pays the whole invoice: before the payment, a line is removed from the draft or the invoice is cancelled.
+    public function isCancellable(): bool
+    {
+        return $this->cancelled_at === null && $this->invoice?->status === Invoice::STATUS_PAID;
+    }
+
     public function scopeNotBeingDelivered(Builder $query): void
     {
         $query->where(fn (Builder $query) => $query->whereNull('invoice_items.delivering_at')

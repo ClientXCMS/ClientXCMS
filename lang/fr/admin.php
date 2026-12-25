@@ -525,6 +525,7 @@ return [
     'deliveredsuccess' => 'Le produit a été livré avec succès',
     'deliveryqueued' => 'La livraison du produit a été mise en file d\'attente avec succès',
     'not_deliverable' => 'Seul un article d\'une facture payée, ni livré, ni annulé, ni remboursé, peut être livré',
+    'not_cancellable' => 'Seul un article d\'une facture payée peut être annulé. Avant le paiement, supprimez la ligne du brouillon, ou annulez la facture et refaites-la sans cet article',
     'not_delivered' => 'L\'article n\'a pas été livré : son type n\'est pris en charge par aucune extension, ou une autre livraison est déjà en cours',
     'notified' => 'Le client a été notifié',
     'regenerate_pdf' => 'Régénérer le PDF',

@@ -244,6 +244,9 @@ class InvoiceController extends AbstractCrudController
     {
         $this->checkPermission('update');
         $this->ensureItemOf($invoice, $invoiceItem);
+        if (! $invoiceItem->setRelation('invoice', $invoice)->isCancellable()) {
+            return back()->with('error', __('admin.invoices.not_cancellable'));
+        }
         $invoiceItem->cancel();
         if (! $invoice->isElectronicallyLocked()) {
             $invoice->recalculate();
