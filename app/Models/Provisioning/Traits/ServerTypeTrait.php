@@ -37,6 +37,7 @@ use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 trait ServerTypeTrait
 {
@@ -124,7 +125,11 @@ trait ServerTypeTrait
             $this->last_expires_at = $this->expires_at;
             $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
             if ($this->expires_at > now() && $this->canBeUnsuspendedByRenewal()) {
-                $this->unsuspend();
+                $result = $this->unsuspend();
+                if (! $result->success && $this->status === self::STATUS_SUSPENDED) {
+                    // Paid, but still closed: services:unsuspend-paid tries again until the module confirms.
+                    $this->attachMetadata(self::UNSUSPENSION_DUE, now()->format('Y-m-d H:i:s'));
+                }
             }
             $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
             ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, auth('admin')->id(), null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
@@ -159,7 +164,8 @@ trait ServerTypeTrait
             if ($server != null) {
                 $result = $server->expireAccount($this);
                 if ($result->success) {
-                    $this->detachMetadata('disable_expiration');
+                    $this->detachMetadatas(['disable_expiration', self::UNSUSPENSION_DUE]);
+                    $this->forgetFailure('expire');
                     $this->status = self::STATUS_EXPIRED;
                     if ($this->expires_at && $this->expires_at->isFuture()) {
                         $this->expires_at = now();
@@ -171,6 +177,8 @@ trait ServerTypeTrait
                     if ($this->product_id != null) {
                         Product::addStock($this->product_id);
                     }
+                } else {
+                    $this->announceFailure('expire', $result);
                 }
             } else {
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' expired');
@@ -194,9 +202,9 @@ trait ServerTypeTrait
                 ServiceService::closeInvoicesOfEndedService($this);
                 event(new ServiceExpired($this));
             }
-            $this->delivery_errors = $e->getMessage();
-            $this->save();
             $result = new ServiceStateChangeDTO($this, false, $e->getMessage());
+            $this->announceFailure('expire', $result);
+            $this->save();
         }
         if ($this->getSubscription()->isActive()) {
             $this->getSubscription()->cancel();
@@ -213,7 +221,8 @@ trait ServerTypeTrait
                 $result = $server->suspendAccount($this);
                 if ($result->success) {
                     $result = new ServiceStateChangeDTO($this, true, 'Server suspended');
-                    $this->detachMetadata('disable_suspension');
+                    $this->detachMetadatas(['disable_suspension', self::UNSUSPENSION_DUE]);
+                    $this->forgetFailure('suspend');
                     $this->status = self::STATUS_SUSPENDED;
                     $this->suspended_at = now();
                     $this->suspend_reason = $reason;
@@ -223,6 +232,8 @@ trait ServerTypeTrait
                     if ($notify) {
                         $this->customer->notify(new ServiceSuspendedEmail($this, $reason));
                     }
+                } else {
+                    $this->announceFailure('suspend', $result);
                 }
             } else {
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' suspended');
@@ -239,7 +250,7 @@ trait ServerTypeTrait
             }
         } catch (ExternalApiException|\Exception $e) {
             $result = new ServiceStateChangeDTO($this, false, $e->getMessage());
-            $this->delivery_errors = $e->getMessage();
+            $this->announceFailure('suspend', $result);
             $this->save();
         }
 
@@ -286,16 +297,33 @@ trait ServerTypeTrait
 
             return new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' unsuspended');
         }
+        $retried = $this->hasMetadata(self::UNSUSPENSION_DUE);
+        $wasClosed = $retried || $this->status === self::STATUS_SUSPENDED || $this->suspended_at !== null;
+        $alreadyOpened = $retried && $this->status === self::STATUS_ACTIVE;
         try {
             $server = $this->productType()->server();
             if ($server != null) {
                 $result = $server->unsuspendAccount($this);
                 if ($result->success) {
-                    ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
+                    $incomplete = $result->data['incomplete'] ?? null;
+                    if ($incomplete === null) {
+                        $this->forgetFailure('unsuspend');
+                        $this->detachMetadata(self::UNSUSPENSION_DUE);
+                    }
                     $this->status = self::STATUS_ACTIVE;
                     $this->suspended_at = null;
                     $this->save();
-                    event(new ServiceUnsuspended($this));
+                    if (! $alreadyOpened) {
+                        ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
+                        event(new ServiceUnsuspended($this));
+                    }
+                    if ($wasClosed && $incomplete !== null) {
+                        // The service is open again, but a part of it (one server of a box) is not: the same cron finishes the work.
+                        $this->attachMetadata(self::UNSUSPENSION_DUE, now()->format('Y-m-d H:i:s'));
+                        $this->announceFailure('unsuspend', new ServiceStateChangeDTO($this, false, $incomplete));
+                    }
+                } elseif ($wasClosed) {
+                    $this->announceFailure('unsuspend', $result);
                 }
             } else {
                 ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
@@ -306,12 +334,58 @@ trait ServerTypeTrait
                 event(new ServiceUnsuspended($this));
             }
         } catch (ExternalApiException|\Exception $e) {
-            $this->delivery_errors = $e->getMessage();
             $result = new ServiceStateChangeDTO($this, false, $e->getMessage());
-            event(new ServiceDeliveryFailed($this, $result));
+            $this->announceFailure('unsuspend', $result);
         }
 
         return $result;
+    }
+
+    /** Used by services:unsuspend-paid, for a service paid late whose module did not confirm the unsuspension. */
+    public function retryUnsuspension(): ?ServiceStateChangeDTO
+    {
+        $paid = $this->expires_at === null || $this->expires_at->isFuture();
+        $opens = $this->status === self::STATUS_ACTIVE || ($this->status === self::STATUS_SUSPENDED && $this->canBeUnsuspendedByRenewal());
+        if (! $paid || ! $opens) {
+            $this->detachMetadata(self::UNSUSPENSION_DUE);
+
+            return null;
+        }
+        if ($this->customer?->isBlocked()) {
+            // Kept for the day the customer is unblocked.
+            return null;
+        }
+
+        return $this->unsuspend();
+    }
+
+    /**
+     * The module did not do what was asked: the reason is kept on the service at every try, the staff is told once a day
+     * for each action, because the crons try again every few minutes.
+     */
+    private function announceFailure(string $action, ServiceStateChangeDTO $result): void
+    {
+        $key = 'service_'.$action.'_failed_'.$this->id;
+        // A module that writes the reason on the service has announced it itself.
+        $announced = $this->delivery_errors === $result->message && $this->isDirty('delivery_errors');
+        $this->delivery_errors = $result->message;
+        // Not save(): renew() calls this before the rest of the renewal is complete.
+        static::whereKey($this->id)->toBase()->update(['delivery_errors' => $result->message]);
+        Cache::put($key.'_reason', $result->message, now()->addDays(2));
+        if (Cache::add($key, true, now()->addDay()) && ! $announced) {
+            logger()->warning("Service #{$this->id} : {$action} not done : {$result->message}");
+            event(new ServiceDeliveryFailed($this, $result));
+        }
+    }
+
+    private function forgetFailure(string $action): void
+    {
+        $key = 'service_'.$action.'_failed_'.$this->id;
+        Cache::forget($key);
+        $reason = Cache::pull($key.'_reason');
+        if ($reason !== null && $reason === $this->delivery_errors) {
+            $this->delivery_errors = null;
+        }
     }
 
     public function canCancel(): bool
@@ -404,9 +478,12 @@ trait ServerTypeTrait
                     if ($this->product_id != null) {
                         Product::addStock($this->product_id);
                     }
+                } else {
+                    $this->announceFailure('expire', $result);
                 }
             }
         } catch (ExternalApiException|\Exception $e) {
+            $this->announceFailure('expire', new ServiceStateChangeDTO($this, false, $e->getMessage()));
         }
         event(new ServiceCancelled($this));
     }

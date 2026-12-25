@@ -168,7 +168,7 @@ class ServiceController extends AbstractCrudController
 
             return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
         }) : collect();
-        if ($service->delivery_errors != null && $service->status == Service::STATUS_PENDING) {
+        if ($service->delivery_errors != null && ($service->status == Service::STATUS_PENDING || $service->hasMetadata(Service::UNSUSPENSION_DUE))) {
             // Remote error text is escaped when rendered by the admin alerts (AlertSanitizer): not escaped twice here.
             \Session::flash('warning', $service->delivery_errors);
         }

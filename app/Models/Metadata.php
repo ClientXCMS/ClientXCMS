@@ -74,6 +74,7 @@ class Metadata extends Model
         Service::class => [
             'vmid', 'node', 'type', 'config', 'used_config', 'linked_servers', 'user_id', 'webspace_id', 'reseller_id', 'login', 'domain',
             'proxmox_reinstall', 'proxmox_need_reboot', 'proxmox_need_resize_disk', 'proxmox_backup_storage',
+            Service::UNSUSPENSION_DUE,
         ],
         Server::class => [
             'proxmox_url', 'network', 'storage_local', 'searchdomain', 'nameserver', 'proxmox_backup_storage',

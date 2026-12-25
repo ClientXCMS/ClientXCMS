@@ -152,6 +152,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     const STATUS_SUSPENDED = 'suspended';
 
+    /** Metadata: paid service that the module could not open again yet, see services:unsuspend-paid. */
+    const UNSUSPENSION_DUE = 'unsuspension_due';
+
     /** Suspension reason stored by services:expire (a translation key, translated on display). */
     const SUSPEND_REASON_EXPIRED = 'client.alerts.suspended_reason_expired';
 

@@ -62,6 +62,11 @@ class Kernel extends ConsoleKernel
             ->everyMinute()
             ->name('services:expire')
             ->sendOutputTo(storage_path('logs/services-expire.log'));
+        $schedule->command('services:unsuspend-paid')
+            ->everyFiveMinutes()
+            ->withoutOverlapping(30)
+            ->name('services:unsuspend-paid')
+            ->sendOutputTo(storage_path('logs/services-unsuspend-paid.log'));
         $schedule->command('services:renewals')
             ->everyThreeHours()->sentryMonitor()
             ->name('services:renewals')

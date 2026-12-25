@@ -26,6 +26,7 @@ class SchedulerDefinitionTest extends TestCase
             'clientxcms:scheduler-history-prune',
             'invoices:delivery',
             'services:expire',
+            'services:unsuspend-paid',
             'services:renewals',
             'clientxcms:helpdesk-close',
             'services:notify-expiration',
