@@ -23,7 +23,6 @@ use App\Abstracts\SupportRelateItemTrait;
 use App\Contracts\Helpdesk\SupportRelateItemInterface;
 use App\Contracts\Notifications\ProvidesMailData;
 use App\Core\Gateway\BalanceType;
-use App\Core\Gateway\NoneGatewayType;
 use App\DTO\Admin\Invoice\AddProductToInvoiceDTO;
 use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
@@ -247,7 +246,10 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function gateway()
     {
-        return $this->belongsTo(Gateway::class, 'paymethod', 'uuid')->withDefault(new NoneGatewayType);
+        return $this->belongsTo(Gateway::class, 'paymethod', 'uuid')->withDefault(
+            // The gateway of an extension that is gone: its invoices still name how they were paid.
+            fn (Gateway $gateway, Invoice $invoice) => $gateway->forceFill(['uuid' => (string) $invoice->paymethod, 'name' => __('client.invoices.paymethod_other')])
+        );
     }
 
     /**

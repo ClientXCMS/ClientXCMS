@@ -546,7 +546,7 @@ class InvoiceController extends AbstractCrudController
             return $gateway->uuid === $invoice->paymethod || GatewayService::accepts($gateway->paymentType(), $invoice->currency);
         })->pluck('name', 'uuid')->mapWithKeys(function ($name, $uuid) {
             return [$uuid => $name];
-        })->toArray();
+        })->put($invoice->paymethod, $invoice->gateway->name)->toArray();
     }
 
     private function coupons()

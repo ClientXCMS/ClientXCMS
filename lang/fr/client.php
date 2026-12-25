@@ -20,6 +20,7 @@ return [
     'details' => 'Détails de la facture',
     'index' => 'Mes factures',
     'paymethod' => 'Moyen de paiement',
+    'paymethod_other' => 'Autre moyen de paiement',
     'index_description' => 'Vous trouverez ci-dessous la liste de vos factures.',
     'identifier' => 'Identifiant de la facture',
     'filters' => [
