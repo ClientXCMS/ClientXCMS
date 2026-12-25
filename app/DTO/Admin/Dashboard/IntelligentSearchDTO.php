@@ -27,6 +27,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Group;
 use App\Models\Store\Product;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class IntelligentSearchDTO
 {
@@ -115,9 +116,10 @@ class IntelligentSearchDTO
     private function searchSettings()
     {
         $cards = app('settings')->getCards();
+        $query = Str::transliterate($this->query);
         foreach ($cards as $card) {
             foreach ($card->items as $item) {
-                if (str_contains(__($item->name), $this->query)) {
+                if (Str::contains(Str::transliterate(__($item->name)), $query, ignoreCase: true)) {
                     $this->items->push([
                         'title' => __($item->name).' - '.__($card->name),
                         'link' => $item->url(),
