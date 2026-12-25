@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin\Personalization;
 
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
@@ -61,6 +62,32 @@ class PrimaryColorsTest extends TestCase
     public static function modes(): array
     {
         return ['dark' => ['dark'], 'light' => ['light']];
+    }
+
+    #[DataProvider('contexts')]
+    public function test_a_theme_that_defines_no_color_receives_the_saved_ones_in_its_head(string $context, bool $extended): void
+    {
+        $this->saveColors();
+        if ($extended) {
+            app('seo')->addHead('<meta name="extension" content="1">', $context);
+        }
+
+        $head = Blade::render('<head>{!! app("seo")->head($context) !!}</head>', ['context' => $context]);
+
+        $this->assertMatchesRegularExpression('/<style>\s*:where\(:root\) \{[^}]*--color-primary-400: 68 85 102;[^}]*--color-primary-600: 17 34 51;[^}]*\}\s*<\/style>/', $head);
+        $this->assertSame($extended, str_contains($head, 'name="extension"'));
+    }
+
+    public static function contexts(): array
+    {
+        return ['shop' => ['front', false], 'client area' => ['client', false], 'sign-in' => ['auth', false], 'head extended by an extension' => ['front', true]];
+    }
+
+    public function test_a_theme_that_includes_the_colors_keeps_their_usual_weight(): void
+    {
+        $this->saveColors();
+
+        $this->assertStringStartsWith('<style>:root {', preg_replace('/\s+(?=:root)/', '', trim(view('shared.theme-color-vars')->render())));
     }
 
     public function test_the_colors_need_the_personalization_permission(): void
