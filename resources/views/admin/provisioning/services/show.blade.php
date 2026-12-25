@@ -36,7 +36,7 @@
                 <h2 class="font-semibold">{{ __('provisioning.admin.domain_tlds.tools.dns_status') }}</h2>
                 <p>{{ __('provisioning.admin.domain_tlds.tools.state_' . ($item->data['dns_initialization']['status'] ?? 'pending')) }}</p>
                 @if (!empty($item->data['dns_initialization']['error']))<p class="text-red-600">{{ $item->data['dns_initialization']['error'] }}</p>@endif
-                @if (auth('admin')->user()->can('admin.manage_domain_tlds') && ($item->data['dns_initialization']['status'] ?? '') !== 'completed' && !empty($item->data['registrar_id']))
+                @if (config('features.domain_management') && auth('admin')->user()->can('admin.manage_domain_tlds') && ($item->data['dns_initialization']['status'] ?? '') !== 'completed' && !empty($item->data['registrar_id']))
                     <form method="POST" action="{{ route('admin.domain_tlds.tools.retry-dns', $item) }}">@csrf<button class="btn btn-primary mt-3">{{ __('provisioning.admin.domain_tlds.tools.retry_dns') }}</button></form>
                 @endif
             </div>
