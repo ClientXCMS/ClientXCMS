@@ -56,7 +56,9 @@ use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Spatie\QueryBuilder\QueryBuilder;
 
 class ServiceController extends AbstractCrudController
@@ -371,17 +373,50 @@ class ServiceController extends AbstractCrudController
     {
         $this->checkPermission('create');
         // Importing marks an existing account as active: a delivery decision, checked before anything is created.
-        if (array_key_exists('import', $request->all())) {
+        $import = array_key_exists('import', $request->all());
+        if ($import) {
             staff_aborts_permission('admin.deliver_services');
         }
+        $fields = $this->validatedTypeFields($request, $import);
+        if ($import) {
+            return $this->import($request, $fields);
+        }
+        $service = $this->createFromForm($request);
+        if (array_key_exists('create', $request->all())) {
+            return $this->createNew($request, $service, $fields);
+        }
+    }
+
+    private function createFromForm(StoreServiceRequest $request): Service
+    {
         $service = Service::create($request->validated());
         $service->saveOptions($request->get('options', []) ?? []);
-        if (array_key_exists('import', $request->all())) {
-            return $this->import($request, $service);
+
+        return $service;
+    }
+
+    /** The fields added to the form by the type of the service, checked before anything is created. Null when it adds none. */
+    private function validatedTypeFields(StoreServiceRequest $request, bool $import): ?array
+    {
+        $service = new Service($request->validated());
+        $form = $import ? $service->productType()->server()?->importService() : $service->productType()->data($service->product);
+        if ($form === null) {
+            return null;
         }
-        if (array_key_exists('create', $request->all())) {
-            return $this->createNew($request, $service);
+        $validator = \Validator::make($request->all(), $form->validate());
+        if ($validator->fails()) {
+            $this->refuseForm($validator->errors()->messages());
         }
+
+        return $validator->validated();
+    }
+
+    /** @param  array<string, list<string>>  $messages  shown above the form, which keeps what was typed */
+    private function refuseForm(array $messages): never
+    {
+        \Session::flash('error', implode('<br>', Arr::flatten($messages)));
+
+        throw ValidationException::withMessages($messages);
     }
 
     public function tab(Service $service, string $tab)
@@ -616,17 +651,19 @@ class ServiceController extends AbstractCrudController
         return new ServiceStateChangeDTO($service, true, $result->message);
     }
 
-    private function import(Request $request, Service $service)
+    private function import(StoreServiceRequest $request, ?array $fields): \Illuminate\Http\RedirectResponse
     {
-        $this->checkPermission('create');
-        if ($service->productType()->server() != null && $service->productType()->server()->importService() != null) {
-            $validator = \Validator::make($request->all(), $service->productType()->server()->importService()->validate());
-            if ($validator->fails()) {
-                return back()->with('error', implode('<br>', $validator->errors()->all()));
-            }
-            /** @var ServiceStateChangeDTO $result */
-            $result = $service->productType()->server()->importService()->import($service, $validator->validated() + $request->validated());
-            if ($result->success) {
+        try {
+            // An import that the server refuses leaves nothing behind, so it can be tried again.
+            $service = DB::transaction(function () use ($request, $fields) {
+                $service = $this->createFromForm($request);
+                if ($fields === null) {
+                    return $service;
+                }
+                $result = $service->productType()->server()->importService()->import($service, $fields + $request->validated());
+                if (! $result->success) {
+                    throw new ExternalApiException($result->message);
+                }
                 $service->delivery_errors = null;
                 $service->status = Service::STATUS_ACTIVE;
                 $service->save();
@@ -635,18 +672,18 @@ class ServiceController extends AbstractCrudController
                 } else {
                     Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
                 }
-                PricingService::forgot();
 
-                return redirect()->route('admin.services.show', ['service' => $service])->with('success', __('provisioning.admin.services.imported'));
-            } else {
-                return back()->with('error', $result->message);
-            }
+                return $service;
+            });
+        } catch (ExternalApiException $e) {
+            $this->refuseForm(['import' => [ServerMessage::of($e)]]);
         }
+        PricingService::forgot();
 
         return redirect()->route('admin.services.show', ['service' => $service])->with('success', __('provisioning.admin.services.imported'));
     }
 
-    private function createNew(StoreServiceRequest $request, Service $service)
+    private function createNew(StoreServiceRequest $request, Service $service, ?array $fields)
     {
         $this->checkPermission('create');
         // Provisioning has its own permission, like the delivery route: without it the service stays pending.
@@ -663,12 +700,8 @@ class ServiceController extends AbstractCrudController
             Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
         }
         PricingService::forgot();
-        if ($service->productType()->data($service->product ?? null) != null) {
-            $validator = \Validator::make($request->all(), $service->productType()->data($service->product ?? null)->validate());
-            if ($validator->fails()) {
-                return back()->with('error', implode('<br>', $validator->errors()->all()));
-            }
-            $service->data = $service->productType()->data($service->product ?? null)->parameters(new ProductDataDTO($service->product ?? (new Product(['id' => -1])), $request->all() + ['in_admin' => true, 'service_creation' => true], $validator->validated()));
+        if ($fields !== null) {
+            $service->data = $service->productType()->data($service->product ?? null)->parameters(new ProductDataDTO($service->product ?? (new Product(['id' => -1])), $request->all() + ['in_admin' => true, 'service_creation' => true], $fields));
             $service->save();
 
             /** @var ServiceStateChangeDTO $result */
