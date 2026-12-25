@@ -6,7 +6,6 @@ use App\Models\Account\Customer;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class BasketTest extends TestCase
@@ -307,13 +306,5 @@ class BasketTest extends TestCase
         $this->assertEquals(1, Basket::getBasket()->quantity());
         Basket::getBasket()->clear(true);
         $this->assertEquals(0, Basket::getBasket()->quantity());
-    }
-
-    public function beforeRefreshingDatabase()
-    {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        BasketRow::truncate();
-        Basket::truncate();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
     }
 }

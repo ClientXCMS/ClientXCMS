@@ -16,7 +16,6 @@ use Database\Seeders\GatewaySeeder;
 use Database\Seeders\ServerSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
@@ -379,14 +378,6 @@ class ServiceControllerTest extends TestCase
         $total = number_format(TaxesService::getAmount($service->getBillingPrice()->price, tax_percent()) + $tax, 2);
         $this->assertEquals($total, $invoice->total);
         $this->assertEquals('pending', $invoice->status);
-    }
-
-    public function beforeRefreshingDatabase()
-    {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        InvoiceItem::truncate();
-        Invoice::truncate();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
     }
 
     public function test_a_hidden_service_is_absent_from_the_client_area(): void

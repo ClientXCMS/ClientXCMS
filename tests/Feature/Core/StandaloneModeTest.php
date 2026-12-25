@@ -25,6 +25,7 @@ class StandaloneModeTest extends TestCase
 
     public function test_install_continues_to_registration_without_oauth_once_settings_are_saved(): void
     {
+        Admin::query()->forceDelete();
         $middleware = new InstallationMiddleware;
         $this->assertSame('install/settings', $middleware->step());
 

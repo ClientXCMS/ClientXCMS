@@ -4,7 +4,6 @@ namespace Tests\Unit\Services;
 
 use App\Models\Account\Customer;
 use App\Models\Account\EmailMessage;
-use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\ConfigOptionService;
@@ -12,13 +11,10 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
-use App\Models\Store\Coupon;
 use App\Services\Billing\InvoiceService;
 use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class InvoiceServiceTest extends TestCase
@@ -833,23 +829,5 @@ class InvoiceServiceTest extends TestCase
             'status' => 'paid',
             'currency' => 'USD',
         ]);
-    }
-
-    public function beforeRefreshingDatabase()
-    {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        InvoiceItem::truncate();
-        EmailMessage::truncate();
-        ServiceRenewals::truncate();
-        Service::truncate();
-        Gateway::truncate();
-        if (Schema::hasTable('config_options_services')) {
-            ConfigOptionService::truncate();
-        }
-        BasketRow::truncate();
-        Basket::truncate();
-        Invoice::truncate();
-        Coupon::truncate();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
     }
 }

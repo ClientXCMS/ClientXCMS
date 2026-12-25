@@ -3,9 +3,7 @@
 namespace Tests\Unit\Services;
 
 use App\Models\Account\Customer;
-use App\Models\Account\EmailMessage;
 use App\Models\Billing\Invoice;
-use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
@@ -268,16 +266,5 @@ class ServiceServiceTest extends TestCase
             'period' => 2,
             'status' => ServiceRenewals::STATUS_PENDING,
         ]);
-    }
-
-    public function beforeRefreshingDatabase()
-    {
-        \DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        InvoiceItem::truncate();
-        EmailMessage::truncate();
-        Invoice::truncate();
-        ServiceRenewals::truncate();
-        Service::truncate();
-        \DB::statement('SET FOREIGN_KEY_CHECKS=1;');
     }
 }

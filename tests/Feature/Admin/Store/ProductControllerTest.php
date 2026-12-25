@@ -3,10 +3,8 @@
 namespace Tests\Feature\Admin\Store;
 
 use App\Models\Provisioning\Server;
-use App\Models\Store\Group;
 use App\Modules\Pterodactyl\Models\PterodactylConfig;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ProductControllerTest extends TestCase
@@ -317,14 +315,5 @@ class ProductControllerTest extends TestCase
             'stock' => $product->stock,
             'group_id' => $product->group_id,
         ]);
-    }
-
-    public function beforeRefreshingDatabase()
-    {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        Group::truncate();
-        \App\Models\Store\Product::truncate();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
-
     }
 }
