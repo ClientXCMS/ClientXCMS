@@ -347,6 +347,7 @@ class AuthController extends Controller
             'country' => $request->country,
             'password' => (string) $request->password,
             'locale' => LocaleService::fetchCurrentLocale(),
+            'terms_accepted_link' => setting('register_toslink'),
         ]);
 
         return response()->json([

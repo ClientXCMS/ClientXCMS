@@ -166,6 +166,8 @@ class GdprExportService
             'email_verified_at',
             'is_confirmed',
             'gdpr_compliment',
+            'terms_accepted_at',
+            'terms_accepted_link',
             'last_login',
             'last_ip',
         ]);

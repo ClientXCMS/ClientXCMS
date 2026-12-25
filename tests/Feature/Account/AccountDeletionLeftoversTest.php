@@ -149,6 +149,7 @@ class AccountDeletionLeftoversTest extends TestCase
             'firstname' => 'Jean', 'lastname' => 'Dupont', 'avatar_path' => 'avatars/customer/portrait.png',
             'security_question_id' => $question, 'security_answer' => 'stored-answer', 'remember_token' => 'remember',
             'confirmation_token' => 'b3f1c1de-0000-4000-8000-000000000001', 'totp_secret' => 'stored-secret',
+            'terms_accepted_at' => '2026-12-01 10:00:00', 'terms_accepted_link' => 'https://example.com/terms',
         ];
     }
 

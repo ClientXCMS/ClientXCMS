@@ -27,6 +27,7 @@ use App\Models\Account\PendingRegistration;
 use App\Models\ActionLog;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -43,6 +44,8 @@ class RegistrationService
         $data['email'] = strtolower((string) $data['email']);
         $data['password'] = Hash::make((string) $data['password']);
         unset($data['password_confirmation']);
+        // The terms are accepted in the form, not when the link is clicked.
+        $data['terms_accepted_at'] = empty($data['terms_accepted_link']) ? null : now()->toDateTimeString();
 
         if ($this->emailIsTaken($data['email'])) {
             Customer::where('email', $data['email'])->first()?->notify(new RegistrationAttemptEmail);
@@ -85,10 +88,11 @@ class RegistrationService
     private function createCustomer(array $data): RegistrationConfirmation
     {
         try {
-            $customer = Customer::create(array_intersect_key($data, array_flip(self::CUSTOMER_FIELDS)) + [
+            $customer = new Customer(array_intersect_key($data, array_flip(self::CUSTOMER_FIELDS)) + [
                 'phone' => $data['phone'] ?? null,
                 'password' => $data['password'],
             ]);
+            $customer->forceFill(array_filter(Arr::only($data, ['terms_accepted_at', 'terms_accepted_link'])))->save();
         } catch (UniqueConstraintViolationException) {
             return new RegistrationConfirmation(RegistrationConfirmation::EMAIL_TAKEN);
         }

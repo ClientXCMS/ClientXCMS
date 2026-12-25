@@ -142,6 +142,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property \Illuminate\Support\Carbon|null $vat_number_validated_at
  * @property string|null $billing_details
  * @property int $gdpr_compliment
+ * @property \Illuminate\Support\Carbon|null $terms_accepted_at
+ * @property string|null $terms_accepted_link
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereBillingDetails($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereCompanyName($value)
@@ -175,6 +177,8 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         'remember_token' => null,
         'confirmation_token' => null,
         'totp_secret' => null,
+        'terms_accepted_at' => null,
+        'terms_accepted_link' => null,
     ];
 
     // What a deleted account keeps of its fiscal profile; its issued invoices hold their own copy.
@@ -411,6 +415,8 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         'updated_at',
         'last_ip',
         'security_answer',
+        'terms_accepted_at',
+        'terms_accepted_link',
     ];
 
     /**
@@ -425,6 +431,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'last_login' => 'datetime',
+        'terms_accepted_at' => 'datetime',
         'phone' => CustomRawPhoneNumberCast::class.':FR',
         'balance' => 'decimal:2',
     ];

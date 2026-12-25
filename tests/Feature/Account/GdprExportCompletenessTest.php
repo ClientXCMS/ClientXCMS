@@ -192,6 +192,16 @@ class GdprExportCompletenessTest extends TestCase
         $this->assertArrayHasKey('evidence', $exported);
     }
 
+    public function test_the_accepted_terms_are_exported(): void
+    {
+        $this->customer->forceFill(['terms_accepted_at' => '2026-12-01 10:00:00', 'terms_accepted_link' => 'https://example.com/terms'])->save();
+
+        $profile = json_decode($this->entry('profile.json'), true);
+
+        $this->assertStringStartsWith('2026-12-01', (string) ($profile['terms_accepted_at'] ?? ''));
+        $this->assertSame('https://example.com/terms', $profile['terms_accepted_link'] ?? null);
+    }
+
     private function entry(string $name): string
     {
         $path = app(GdprExportService::class)->buildArchive($this->customer->fresh());
