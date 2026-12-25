@@ -38,7 +38,7 @@ class WithoutCredentials
         // A validation error is keyed by the refused field, a password included, and holds no stored value.
         if ($response instanceof JsonResponse && $response->getStatusCode() !== Response::HTTP_UNPROCESSABLE_ENTITY) {
             $content = $response->getData();
-            if ($this->strip($content)) {
+            if (self::strip($content) !== []) {
                 $response->setData($content);
             }
         }
@@ -46,24 +46,24 @@ class WithoutCredentials
         return $response;
     }
 
-    private function strip(mixed $node): bool
+    /** @return list<string> the names left out of this decoded content */
+    public static function strip(mixed $node): array
     {
         if (! is_array($node) && ! is_object($node)) {
-            return false;
+            return [];
         }
-        $names = is_object($node) ? $this->credentialsOf($node) : [];
+        $names = is_object($node) ? self::credentialsOf($node) : [];
         foreach ($names as $name) {
             unset($node->{$name});
         }
-        $stripped = $names !== [];
         foreach ($node as $value) {
-            $stripped = $this->strip($value) || $stripped;
+            array_push($names, ...self::strip($value));
         }
 
-        return $stripped;
+        return $names;
     }
 
-    private function credentialsOf(object $node): array
+    private static function credentialsOf(object $node): array
     {
         $values = get_object_vars($node);
         $names = array_filter(array_keys($values), fn ($name) => ! is_bool($values[$name]) && self::namesCredential($name));
@@ -71,7 +71,7 @@ class WithoutCredentials
         // A log entry or a key and value pair names the credential beside its value.
         return self::namesCredential($values['attribute'] ?? $values['key'] ?? null)
             ? [...$names, ...array_intersect(['value', 'old_value', 'new_value'], array_keys($values))]
-            : $names;
+            : array_values($names);
     }
 
     public static function namesCredential(mixed $name): bool
