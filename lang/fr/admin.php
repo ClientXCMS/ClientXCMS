@@ -803,6 +803,8 @@ return [
           'gdpr_purge_inactive_days_help' => 'Nombre de jours d\'inactivité avant la purge des données clients (RGPD).',
           'gdpr_purge_scheduled' => 'Supprimer chaque nuit les comptes clients inactifs',
           'gdpr_purge_scheduled_help' => 'Chaque client est prévenu par courriel 30, 7 et 1 jours avant, et une connexion annule la suppression. Un compte avec une facture payée, une facture en attente ou un service en cours est conservé.',
+          'purge_deleted_records' => 'Effacer définitivement les éléments supprimés arrivés à échéance',
+          'purge_deleted_records_help' => ':years ans après leur suppression, les tickets, leurs fichiers et les services sont effacés, et les anciens membres de l\'équipe perdent leur identité. Les factures sont toujours conservées.',
         ],
         'success' => 'Les paramètres de sécurité ont été enregistrés avec succès.',
       ],

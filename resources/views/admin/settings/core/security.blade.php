@@ -119,6 +119,12 @@
                 'checked' => setting('gdpr_purge_scheduled', (int) setting('gdpr_purge_inactive_days', 0) === 0),
                 'help' => __('admin.settings.core.security.fields.gdpr_purge_scheduled_help'),
             ])
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.purge_deleted_records'),
+                'name' => 'purge_deleted_records',
+                'checked' => setting('purge_deleted_records', false),
+                'help' => __('admin.settings.core.security.fields.purge_deleted_records_help', ['years' => \App\Services\Core\RetentionSchedule::CONTRACT_YEARS]),
+            ])
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 my-2">{{ __('admin.settings.core.security.registration') }}</h3>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">

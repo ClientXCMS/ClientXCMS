@@ -34,6 +34,7 @@ class SchedulerDefinitionTest extends TestCase
             'clientxcms:purge-basket',
             'clientxcms:purge-api-keys',
             'purge:inactive-accounts',
+            'purge:deleted-records',
             'clientxcms:telemetry',
         ] as $name) {
             $this->assertTrue($events->has($name), "Scheduled task [{$name}] is missing.");

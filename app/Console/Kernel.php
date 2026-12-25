@@ -19,6 +19,7 @@
 
 namespace App\Console;
 
+use App\Console\Commands\Purge\PurgeDeletedRecordsCommand;
 use App\Console\Commands\Purge\PurgeInactiveAccountsCommand;
 use App\Models\Account\PendingRegistration;
 use App\Models\Admin\Setting;
@@ -100,6 +101,11 @@ class Kernel extends ConsoleKernel
             ->when(fn () => PurgeInactiveAccountsCommand::isTurnedOn())
             ->name('purge:inactive-accounts')
             ->sendOutputTo(storage_path('logs/purge-inactive-accounts.log'));
+        $schedule->command('purge:deleted-records')
+            ->dailyAt('02:45')->withoutOverlapping()
+            ->when(fn () => PurgeDeletedRecordsCommand::isTurnedOn())
+            ->name('purge:deleted-records')
+            ->sendOutputTo(storage_path('logs/purge-deleted-records.log'));
         $schedule->command('clientxcms:telemetry')
             ->daily()->at('00:00')
             ->name('clientxcms:telemetry')
