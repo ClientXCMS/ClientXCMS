@@ -22,6 +22,7 @@ namespace App\Http\Requests\Concerns;
 use App\Services\Auth\DummyPasswordHash;
 use App\Services\Auth\MfaConfig;
 use Illuminate\Auth\Events\Lockout;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\RateLimiter;
@@ -36,6 +37,8 @@ trait LimitsFailedSignIns
 
     private string|false|null $knownDevice = null;
 
+    private Authenticatable|false|null $signInAccount = null;
+
     /**
      * Keeps the account budgets of different kinds of accounts apart.
      */
@@ -43,9 +46,9 @@ trait LimitsFailedSignIns
 
     abstract protected static function signInGuard(): string;
 
-    public static function forgetAccountFailures(string $email): void
+    public static function forgetAccountFailures(Authenticatable $account): void
     {
-        RateLimiter::clear(static::accountKeyFor($email));
+        RateLimiter::clear(static::accountKeyFor($account));
     }
 
     /**
@@ -88,6 +91,8 @@ trait LimitsFailedSignIns
     public function recordSuccessfulAttempt(): void
     {
         $this->clearFailedAttempts();
+        // Read again: signing in may have stored a new hash of the password, and the cookie is signed with it.
+        $this->signInAccount = null;
         $nonce = Str::random(40);
         Cookie::queue($this->deviceCookieName(), $nonce.'|'.$this->deviceSignature($nonce), MfaConfig::trustedDeviceLifetimeDays() * 24 * 60);
     }
@@ -97,13 +102,36 @@ trait LimitsFailedSignIns
      */
     public function throttleKey(): string
     {
-        return static::accountThrottlePrefix().'-ip|'.Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
+        return static::accountThrottlePrefix().'-ip|'.$this->accountKey().'|'.$this->ip();
     }
 
     // Whatever the IP, so rotating addresses does not reset an account's budget.
-    private static function accountKeyFor(string $email): string
+    private static function accountKeyFor(Authenticatable $account): string
     {
-        return static::accountThrottlePrefix().'|'.Str::transliterate(Str::lower($email));
+        return static::accountThrottlePrefix().'|#'.$account->getAuthIdentifier();
+    }
+
+    // The account found, not the text typed: the database ignores case, accents and invisible characters, so many spellings reach one account.
+    private function accountKey(): string
+    {
+        $account = $this->signInAccount();
+
+        return $account !== null ? static::accountKeyFor($account) : static::accountThrottlePrefix().'|'.self::plainSpelling((string) $this->input('email'));
+    }
+
+    private function signInAccount(): ?Authenticatable
+    {
+        $this->signInAccount ??= Auth::guard(static::signInGuard())->getProvider()->retrieveByCredentials(['email' => (string) $this->input('email')]) ?? false;
+
+        return $this->signInAccount ?: null;
+    }
+
+    // Unknown address: its spellings share one count as well, so a lock never tells whether an account exists.
+    private static function plainSpelling(string $email): string
+    {
+        $email = \Normalizer::normalize($email, \Normalizer::FORM_KD) ?: $email;
+
+        return Str::lower(Str::ascii(preg_replace('/[\p{M}\p{C}\s]+/u', '', $email) ?? $email));
     }
 
     // A device that signed in before keeps its own budget, so failures by others cannot lock its owner out.
@@ -111,7 +139,7 @@ trait LimitsFailedSignIns
     {
         $device = $this->knownDeviceKey();
 
-        return $device !== null && ! RateLimiter::tooManyAttempts($device, self::ACCOUNT_MAX_ATTEMPTS) ? $device : static::accountKeyFor((string) $this->input('email'));
+        return $device !== null && ! RateLimiter::tooManyAttempts($device, self::ACCOUNT_MAX_ATTEMPTS) ? $device : $this->accountKey();
     }
 
     private function knownDeviceKey(): ?string
@@ -129,16 +157,13 @@ trait LimitsFailedSignIns
         }
         [$nonce, $signature] = explode('|', $cookie);
 
-        return hash_equals($this->deviceSignature($nonce), $signature) ? static::accountKeyFor((string) $this->input('email')).'|'.$nonce : null;
+        return hash_equals($this->deviceSignature($nonce), $signature) ? $this->accountKey().'|'.$nonce : null;
     }
 
     // Signed with the current password hash, so a new password forgets every device known before it.
     private function deviceSignature(string $nonce): string
     {
-        $email = (string) $this->input('email');
-        $account = Auth::guard(static::signInGuard())->getProvider()->retrieveByCredentials(['email' => $email]);
-
-        return hash_hmac('sha256', static::accountKeyFor($email).'|'.$nonce.'|'.($account?->getAuthPassword() ?? DummyPasswordHash::get()), (string) config('app.key'));
+        return hash_hmac('sha256', $this->accountKey().'|'.$nonce.'|'.($this->signInAccount()?->getAuthPassword() ?? DummyPasswordHash::get()), (string) config('app.key'));
     }
 
     private function deviceCookieName(): string

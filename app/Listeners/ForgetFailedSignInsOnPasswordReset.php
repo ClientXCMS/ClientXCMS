@@ -35,7 +35,7 @@ class ForgetFailedSignInsOnPasswordReset
             default => null,
         };
         if ($request !== null) {
-            $request::forgetAccountFailures($event->user->getEmailForPasswordReset());
+            $request::forgetAccountFailures($event->user);
         }
     }
 }

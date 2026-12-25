@@ -188,6 +188,24 @@ class KnownDeviceSignInBudgetTest extends TestCase
         $this->assertSame(now()->addDays(12)->getTimestamp(), $first->getExpiresTime());
     }
 
+    public function test_a_device_stays_known_when_the_sign_in_renews_the_hash_of_the_password(): void
+    {
+        $oldHash = Hash::make(self::PASSWORD, ['rounds' => 5]);
+        Customer::whereKey($this->customer->id)->toBase()->update(['password' => $oldHash]);
+        Admin::whereKey($this->admin->id)->toBase()->update(['password' => $oldHash]);
+        $customerDevice = $this->customerDevice();
+        $staffDevice = $this->staffDevice();
+        $this->assertNotSame($oldHash, $this->customer->fresh()->password);
+        $this->assertNotSame($oldHash, $this->admin->fresh()->password);
+        $this->failCustomer(11);
+        $this->failStaff(11);
+
+        $this->customerLogin('192.0.2.200', self::PASSWORD, $customerDevice)->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($this->customer, 'web');
+        $this->staffLogin('192.0.2.200', self::PASSWORD, $staffDevice)->assertSessionHasNoErrors();
+        $this->assertAuthenticatedAs($this->admin, 'admin');
+    }
+
     public function test_a_banned_customer_gets_no_device_cookie(): void
     {
         $this->customer->attachMetadata('banned', 'true');
