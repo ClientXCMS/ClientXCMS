@@ -35,6 +35,7 @@ use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -60,8 +61,9 @@ trait InvoiceStateTrait
     }
 
     /**
-     * Returns true when this call marked the invoice as paid. A caller that gives the money back otherwise says so with
-     * $reversible: staff are only told about money that stays at the payment provider.
+     * Returns true when this call marked the invoice as paid. A gateway sets the reference and the fees of its payment on
+     * the invoice without saving them: they are stored when the payment is applied. A caller that gives the money back
+     * otherwise says so with $reversible: staff are only told about money that stays at the payment provider.
      */
     public function complete(bool $clearBasket = true, bool $allowClosed = false, bool $reversible = false): bool
     {
@@ -84,6 +86,8 @@ trait InvoiceStateTrait
             $date = $this->created_at->format('Y-m');
             $newInvoiceNumber = Invoice::generateInvoiceNumber($date, false);
         }
+        // Written with the status: a payment that is not applied does not replace the reference of the one that was.
+        $payment = array_filter(Arr::only($this->getDirty(), ['external_id', 'fees']), fn ($value) => $value !== null);
         $query = static::where('id', $this->id);
         if ($allowClosed) {
             $query->where('status', '!=', self::STATUS_PAID);
@@ -97,7 +101,7 @@ trait InvoiceStateTrait
             'status' => self::STATUS_PAID,
             'paid_at' => $paidAt,
             'invoice_number' => $newInvoiceNumber,
-        ]);
+        ] + $payment);
         if ($affected === 0) {
             if (! $allowClosed && ! $reversible) {
                 $this->recordUnappliedPayment($this->external_id);
@@ -296,7 +300,7 @@ trait InvoiceStateTrait
     }
 
     /**
-     * To call where a payment is found and not applied: the provider has the money, so staff must find
+     * To call by every gateway that finds a payment and does not apply it: the provider has the money, so staff must find
      * it in the history of the invoice, once per payment. Returns false when it is the payment that settled the invoice.
      */
     public function recordUnappliedPayment(?string $reference, ?float $paid = null, ?string $currency = null, ?string $gateway = null): bool

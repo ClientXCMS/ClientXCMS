@@ -142,6 +142,42 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
         return null;
     }
 
+    /**
+     * To define in a gateway that takes the money before the customer comes back and confirms it only then: what the
+     * provider was paid for the current reference of this invoice, null when nothing was.
+     *
+     * @return array{reference: string, amount: int, currency: string}|null amount in minor units
+     */
+    public function paymentTakenFor(Invoice $invoice): ?array
+    {
+        return null;
+    }
+
+    /** Applies what paymentTakenFor() found, or tells staff about it. */
+    protected function settleTakenPayment(Invoice $invoice, array $payment): RedirectResponse
+    {
+        // The payment may predate a change of the invoice total: only settle it for the exact amount.
+        if (! $invoice->matchesPayment($payment['amount'], $payment['currency'])) {
+            $invoice->recordUnappliedPayment($payment['reference'], $payment['amount'] / 100, $payment['currency']);
+
+            return $this->rejectUnsettledPayment($invoice, $this->name.' payment does not settle the invoice');
+        }
+        $invoice->external_id = $payment['reference'];
+        try {
+            $settled = $invoice->complete();
+        } catch (\Exception $e) {
+            // The invoice is paid, one of the effects of the payment failed: the page of the invoice says it.
+            report($e);
+
+            return redirect()->route('front.invoices.show', $invoice);
+        }
+        if (! $settled) {
+            return $this->rejectUnsettledPayment($invoice, $this->name.' payment not applied');
+        }
+
+        return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));
+    }
+
     protected function rejectUnsettledPayment(Invoice $invoice, string $logMessage, array $context = []): RedirectResponse
     {
         logger()->warning($logMessage, ['invoice_id' => $invoice->id] + $context);

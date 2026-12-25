@@ -123,19 +123,20 @@ class MollieType extends AbstractGatewayType
             $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
             if ($amountMinor === null || ! $invoice->matchesPayment($amountMinor, (string) ($payment->amount->currency ?? ''))) {
                 logger()->warning('Mollie payment does not settle the invoice', ['invoice_id' => $invoice->id]);
+                $invoice->recordUnappliedPayment($payment->id, $amountMinor === null ? null : $amountMinor / 100, $payment->amount->currency ?? null, self::UUID);
 
                 return response()->json(['success' => false, 'message' => 'Invoice left pending']);
             }
             // The reference of an invoice settled by another payment is needed for its refund or its dispute.
             if (! $invoice->canPay()) {
-                if ($invoice->external_id !== $payment->id) {
-                    logger()->warning('Mollie payment received for an invoice that is not payable', ['invoice_id' => $invoice->id, 'payment' => $payment->id]);
-                }
+                $invoice->recordUnappliedPayment($payment->id, $amountMinor / 100, $payment->amount->currency, self::UUID);
 
                 return response()->json(['success' => false, 'message' => 'Invoice not payable']);
             }
-            $invoice->update(['external_id' => $payment->id]);
-            $invoice->complete();
+            $invoice->external_id = $payment->id;
+            if (! $invoice->complete()) {
+                return response()->json(['success' => false, 'message' => 'Payment not applied']);
+            }
 
             return response()->json(['success' => true, 'message' => 'Payment completed']);
         }
@@ -390,16 +391,19 @@ class MollieType extends AbstractGatewayType
             ],
         ]);
 
-        $invoice->update(['external_id' => $payment->id]);
+        $invoice->external_id = $payment->id;
         $invoice->attachMetadata(self::DEBIT_KEY, $payment->id);
         $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
 
         if ($payment->isPaid()) {
-            $invoice->complete();
+            if (! $invoice->complete()) {
+                return new GatewayPayInvoiceResultDTO(false, 'Payment taken but not applied: '.$payment->id, $invoice, $sourceDTO);
+            }
 
             return new GatewayPayInvoiceResultDTO(true, 'Payment completed', $invoice, $sourceDTO);
         }
 
+        $invoice->save();
         $invoice->markPaymentInProgress($payment->id);
 
         return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$payment->status, $invoice, $sourceDTO, pending: true);

@@ -49,6 +49,7 @@ namespace Tests\Feature\Security {
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Models\Billing\InvoiceLog;
     use App\Services\Account\AccountDeletionService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Log\Events\MessageLogged;
@@ -123,6 +124,30 @@ namespace Tests\Feature\Security {
             $fresh = $invoice->fresh();
             $this->assertSame(Invoice::STATUS_PAID, $fresh->status);
             $this->assertSame('CAPTURE-1', $fresh->external_id);
+        }
+
+        public function test_a_capture_that_cannot_be_applied_is_in_the_history_of_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('12.00');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+
+            $this->assertStillPending($invoice);
+            $log = InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole();
+            $this->assertSame('CAPTURE-1', $log->context['external_id']);
+        }
+
+        public function test_a_capture_under_review_is_in_the_history_of_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00', captureStatus: 'PENDING');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+
+            $this->assertStillPending($invoice);
+            $this->assertTrue($invoice->fresh()->hasPaymentInProgress());
+            $this->assertSame(1, InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_UNCONFIRMED)->count());
         }
 
         public function test_order_for_a_smaller_amount_is_neither_captured_nor_settles_the_invoice(): void

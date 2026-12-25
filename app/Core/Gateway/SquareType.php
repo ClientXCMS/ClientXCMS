@@ -79,41 +79,40 @@ class SquareType extends AbstractGatewayType
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
-        // Check payment link status on return
-        if ($invoice->external_id) {
-            try {
-                $response = Http::withHeaders($this->getHeaders())
-                    ->get($this->getApiUrl().'/online-checkout/payment-links/'.$invoice->external_id);
+        $payment = $this->paymentTakenFor($invoice);
 
-                if ($response->successful()) {
-                    $paymentLink = $response->json('payment_link');
-                    $orderId = $paymentLink['order_id'] ?? null;
+        return $payment !== null ? $this->settleTakenPayment($invoice, $payment) : redirect()->route('front.invoices.show', $invoice);
+    }
 
-                    if ($orderId) {
-                        $orderResponse = Http::withHeaders($this->getHeaders())
-                            ->get($this->getApiUrl().'/orders/'.$orderId);
-
-                        if ($orderResponse->successful()) {
-                            $order = $orderResponse->json('order');
-                            if (($order['state'] ?? null) === 'COMPLETED') {
-                                // The payment link may predate a change of the invoice total: only settle it for the exact amount.
-                                $money = $order['total_money'] ?? [];
-                                if (! $invoice->matchesPayment((int) ($money['amount'] ?? -1), (string) ($money['currency'] ?? ''))) {
-                                    return $this->rejectUnsettledPayment($invoice, 'Square order does not settle the invoice');
-                                }
-                                $invoice->complete();
-
-                                return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));
-                            }
-                        }
-                    }
-                }
-            } catch (\Exception $e) {
-                logger()->error('Square processPayment error: '.$e->getMessage());
-            }
+    public function paymentTakenFor(Invoice $invoice): ?array
+    {
+        if (! $invoice->external_id) {
+            return null;
         }
+        try {
+            $response = Http::withHeaders($this->getHeaders())
+                ->get($this->getApiUrl().'/online-checkout/payment-links/'.$invoice->external_id);
+            $orderId = $response->successful() ? $response->json('payment_link.order_id') : null;
+            if (! $orderId) {
+                return null;
+            }
+            $orderResponse = Http::withHeaders($this->getHeaders())
+                ->get($this->getApiUrl().'/orders/'.$orderId);
+            $order = $orderResponse->successful() ? $orderResponse->json('order') : null;
+            if (($order['state'] ?? null) !== 'COMPLETED') {
+                return null;
+            }
 
-        return redirect()->route('front.invoices.show', $invoice);
+            return [
+                'reference' => (string) $invoice->external_id,
+                'amount' => (int) ($order['total_money']['amount'] ?? -1),
+                'currency' => (string) ($order['total_money']['currency'] ?? ''),
+            ];
+        } catch (\Exception $e) {
+            logger()->error('Square order check error: '.$e->getMessage());
+
+            return null;
+        }
     }
 
     public function validate(): array

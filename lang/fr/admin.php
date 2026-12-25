@@ -587,6 +587,7 @@ return [
           'outdated_invoice' => 'Facture sans objet : le service a été renouvelé, amélioré, refacturé ou résilié depuis. Si elle reste ouverte, refacturez ses autres lignes puis annulez-la',
           'payment_ignored' => 'Paiement reçu mais non appliqué (facture déjà payée, annulée ou sans objet) : à rembourser ou à traiter à la main',
           'payment_mismatch' => 'Paiement reçu mais non appliqué (montant ou devise différents de la facture, modifiée depuis) : à rembourser ou à traiter à la main',
+          'payment_unconfirmed' => 'Paiement retenu par la passerelle (vérification en cours) : à contrôler chez elle, puis à valider ou à annuler à la main',
           'delivery_refused' => 'Ligne payée non livrée : le service est terminé. Réactivez-le puis livrez la ligne, ou remboursez le client',
         ],
       ],

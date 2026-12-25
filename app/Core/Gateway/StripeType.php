@@ -124,6 +124,11 @@ class StripeType extends AbstractGatewayType
                 // Invoice::complete(), an early return here also avoids the
                 // wasteful PaymentIntent API call on every replay.
                 if ($invoice->status === Invoice::STATUS_PAID) {
+                    // The page of a former attempt can still be paid after the invoice was settled otherwise.
+                    if ($object->payment_status === 'paid') {
+                        $this->recordUnappliedSession($invoice, $object);
+                    }
+
                     return response()->json(['success' => 'Invoice already paid']);
                 }
                 if ($event->type === 'checkout.session.async_payment_failed') {
@@ -140,7 +145,9 @@ class StripeType extends AbstractGatewayType
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation.
                 if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency)) {
                     logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type]);
-                    if ($object->payment_status !== 'paid' && $invoice->isUnpaid()) {
+                    if ($object->payment_status === 'paid') {
+                        $this->recordUnappliedSession($invoice, $object);
+                    } elseif ($invoice->isUnpaid() && $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency)) {
                         // Direct debit, bank transfer...: async_payment_succeeded or async_payment_failed follows days later.
                         $invoice->markPaymentInProgress((string) $object->id);
                     }
@@ -149,14 +156,21 @@ class StripeType extends AbstractGatewayType
                 }
                 $intent = \Stripe\PaymentIntent::retrieve($object->payment_intent);
 
-                $invoice->update(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);
-                $invoice->complete();
+                $invoice->fill(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);
+                if (! $invoice->complete()) {
+                    return response()->json(['success' => false, 'message' => 'Payment not applied']);
+                }
 
                 return response()->json(['success' => 'Invoice paid', 'fees' => $intent->application_fee_amount / 100]);
             }
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
+    }
+
+    private function recordUnappliedSession(Invoice $invoice, object $session): void
+    {
+        $invoice->recordUnappliedPayment((string) $session->payment_intent, ($session->amount_total ?? $session->amount_subtotal) / 100, (string) $session->currency, self::UUID);
     }
 
     public function saveConfig(array $data)
@@ -416,9 +430,11 @@ class StripeType extends AbstractGatewayType
             return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
         }
         if ($intent->status == 'succeeded') {
-            $invoice->update(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);
+            $invoice->fill(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);
             $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-            $invoice->complete();
+            if (! $invoice->complete()) {
+                return new GatewayPayInvoiceResultDTO(false, 'Payment taken but not applied: '.$intent->id, $invoice, $sourceDTO);
+            }
         }
 
         return new GatewayPayInvoiceResultDTO($intent->status == 'succeeded', $intent->status, $invoice, $sourceDTO);
