@@ -149,5 +149,6 @@ return [
     'payment' => 'Encaissement',
     'refund' => 'Remboursement',
   ],
+  'currency_outside_report' => 'La devise :currency n’est pas une devise officielle (ISO 4217) : cette facture n’entre pas dans l’e-reporting. Déclarez-la avec votre comptable.',
   'reverse_charge' => 'Autoliquidation : TVA due par le preneur (articles 44 et 196 de la directive 2006/112/CE).',
 ];

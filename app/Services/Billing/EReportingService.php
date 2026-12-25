@@ -7,11 +7,20 @@ use App\Models\Billing\EReportingEntry;
 use App\Models\Billing\EReportingPeriod;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\PaymentTransaction;
+use horstoeko\zugferd\codelists\ZugferdCurrencyCodes;
 use Illuminate\Database\Eloquent\Model;
 
 class EReportingService
 {
     public function __construct(private EReportingScheduleInterface $schedule) {}
+
+    /**
+     * Only an ISO 4217 currency can be declared.
+     */
+    public function accepts(Invoice $invoice): bool
+    {
+        return in_array(strtoupper($invoice->currency), (new \ReflectionClass(ZugferdCurrencyCodes::class))->getConstants(), true);
+    }
 
     public function recordInvoice(Invoice $invoice): void
     {
@@ -43,6 +52,10 @@ class EReportingService
 
     private function record(Model $source, string $type, $date, float $ht, float $tax, array $taxData, string $fingerprintSeed): void
     {
+        $invoice = $source instanceof Invoice ? $source : $source->invoice;
+        if (! $this->accepts($invoice)) {
+            return;
+        }
         $regime = (string) setting('einvoicing_vat_regime', 'real_normal_monthly');
         $timezone = (string) setting('einvoicing_timezone', 'Europe/Paris');
         $provider = app(ElectronicProviderResolver::class)->forReporting();
@@ -53,7 +66,6 @@ class EReportingService
         $period = EReportingPeriod::firstOrCreate([
             'type' => $type, 'provider' => $provider, 'period_start' => $window['start'], 'period_end' => $window['end'],
         ], ['regime' => $regime, 'due_at' => $window['due_at'], 'status' => 'open', 'idempotency_key' => hash('sha256', implode('|', [$provider, $type, $window['start'], $window['end']]))]);
-        $invoice = $source instanceof Invoice ? $source : $source->invoice;
         $sign = $source instanceof PaymentTransaction && $source->type === 'refund' ? -1 : 1;
         EReportingEntry::firstOrCreate(['fingerprint' => hash('sha256', $fingerprintSeed)], [
             'period_id' => $period->id, 'source_type' => $source::class, 'source_id' => $source->getKey(), 'type' => $type,

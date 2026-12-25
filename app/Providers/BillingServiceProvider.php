@@ -141,7 +141,12 @@ class BillingServiceProvider extends ServiceProvider
                     $this->recordManualReview($invoice, 'Aucun provider compatible n’est configuré pour cette destination.');
                 }
             } elseif ($routing === \App\Services\Billing\FiscalProfileService::ROUTING_EREPORTING) {
-                app(\App\Services\Billing\EReportingService::class)->recordInvoice($invoice);
+                $reporting = app(\App\Services\Billing\EReportingService::class);
+                if ($reporting->accepts($invoice)) {
+                    $reporting->recordInvoice($invoice);
+                } else {
+                    $this->recordManualReview($invoice, __('einvoicing.currency_outside_report', ['currency' => strtoupper($invoice->currency)]));
+                }
             } else {
                 $this->recordManualReview($invoice, 'Le profil fiscal exige une revue manuelle avant transmission.');
             }
