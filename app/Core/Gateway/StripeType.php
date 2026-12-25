@@ -61,8 +61,9 @@ class StripeType extends AbstractGatewayType
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $this->initStripe();
-        $rate = $invoice->tax != 0 ? [$this->getStripeRate($invoice->customer)] : null;
         $customer = $this->getCustomerStripe($invoice->customer);
+        // Stripe takes an included tax off the price of a customer it does not tax, while the invoice is due in full.
+        $rate = $invoice->tax != 0 && ($customer->tax_exempt ?? 'none') === 'none' ? [$this->getStripeRate($invoice->customer)] : null;
         try {
             $session = \Stripe\Checkout\Session::create([
                 'customer' => $customer->id,
@@ -248,17 +249,18 @@ class StripeType extends AbstractGatewayType
         $country = TaxesService::resolveVatCountry($customer);
         $percentage = TaxesService::getVatPercent(null, $customer);
         foreach ($rates as $rate) {
-            if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive == is_tax_included()) {
+            if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive) {
                 return $rate->id;
             }
         }
 
         return $this->stripe->taxRates->create([
             'display_name' => 'TVA',
-            'description' => 'VAT '.$country.' '.(is_tax_excluded() ? 'Excluded' : 'Included'),
+            'description' => 'VAT '.$country.' Included',
             'country' => $country,
             'percentage' => $percentage,
-            'inclusive' => ! is_tax_excluded(),
+            // The amount sent is the total of the invoice: an exclusive rate would be added on top of it.
+            'inclusive' => true,
         ])->id;
     }
 
