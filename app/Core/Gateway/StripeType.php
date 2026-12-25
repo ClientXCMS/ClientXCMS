@@ -137,9 +137,9 @@ class StripeType extends AbstractGatewayType
 
                     return response()->json(['success' => 'Invoice failed']);
                 }
-                // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation.
-                if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency)) {
-                    logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type]);
+                // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation. A lower amount_total means that an included tax was taken off.
+                if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency) || (int) $object->amount_total < (int) $object->amount_subtotal) {
+                    logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type, 'amount_total' => $object->amount_total, 'payment_intent' => $object->payment_intent]);
 
                     return response()->json(['success' => false, 'message' => 'Invoice left pending']);
                 }
