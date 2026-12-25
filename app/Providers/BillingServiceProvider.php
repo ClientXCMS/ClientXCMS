@@ -138,17 +138,12 @@ class BillingServiceProvider extends ServiceProvider
                 if ($provider !== null) {
                     \App\Jobs\Billing\SubmitElectronicInvoice::dispatch($invoice, $provider);
                 } else {
-                    $this->recordManualReview($invoice, 'Aucun provider compatible n’est configuré pour cette destination.');
+                    \App\Models\Billing\ElectronicDocument::requestManualReview($invoice, 'Aucun provider compatible n’est configuré pour cette destination.');
                 }
             } elseif ($routing === \App\Services\Billing\FiscalProfileService::ROUTING_EREPORTING) {
-                $reporting = app(\App\Services\Billing\EReportingService::class);
-                if ($reporting->accepts($invoice)) {
-                    $reporting->recordInvoice($invoice);
-                } else {
-                    $this->recordManualReview($invoice, __('einvoicing.currency_outside_report', ['currency' => strtoupper($invoice->currency)]));
-                }
+                app(\App\Services\Billing\EReportingService::class)->recordInvoice($invoice);
             } else {
-                $this->recordManualReview($invoice, 'Le profil fiscal exige une revue manuelle avant transmission.');
+                \App\Models\Billing\ElectronicDocument::requestManualReview($invoice, 'Le profil fiscal exige une revue manuelle avant transmission.');
             }
         });
         Event::listen(\App\Events\Core\Invoice\InvoiceCompleted::class, function ($event) {
@@ -179,23 +174,10 @@ class BillingServiceProvider extends ServiceProvider
                 if ($provider !== null) {
                     \App\Jobs\Billing\SubmitElectronicInvoice::dispatch($creditNote, $provider);
                 } else {
-                    $this->recordManualReview($creditNote, 'Aucun provider compatible n’est configuré pour cette destination.');
+                    \App\Models\Billing\ElectronicDocument::requestManualReview($creditNote, 'Aucun provider compatible n’est configuré pour cette destination.');
                 }
             }
         });
-    }
-
-    private function recordManualReview($document, string $message): void
-    {
-        $invoice = $document instanceof \App\Models\Billing\CreditNote ? $document->invoice : $document;
-        $hash = hash('sha256', json_encode($invoice->billing_snapshot, JSON_THROW_ON_ERROR));
-        \App\Models\Billing\ElectronicDocument::firstOrCreate([
-            'idempotency_key' => \App\Models\Billing\ElectronicDocument::idempotencyKey($document, 'manual', $hash),
-        ], [
-            'documentable_type' => $document::class, 'documentable_id' => $document->id, 'provider' => 'manual',
-            'format' => 'manual-review', 'status' => \App\Models\Billing\ElectronicDocument::STATUS_FAILED,
-            'payload_sha256' => $hash, 'last_error_code' => 'manual_review', 'last_error_message' => $message,
-        ]);
     }
 
     private function electronicInvoicingApplies($date): bool

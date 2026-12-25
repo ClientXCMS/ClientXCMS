@@ -3,23 +3,37 @@
 namespace App\Services\Billing;
 
 use App\Contracts\Billing\EReportingScheduleInterface;
+use App\Models\Billing\ElectronicDocument;
 use App\Models\Billing\EReportingEntry;
 use App\Models\Billing\EReportingPeriod;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\PaymentTransaction;
-use horstoeko\zugferd\codelists\ZugferdCurrencyCodes;
 use Illuminate\Database\Eloquent\Model;
 
 class EReportingService
 {
     public function __construct(private EReportingScheduleInterface $schedule) {}
 
-    /**
-     * Only an ISO 4217 currency can be declared.
-     */
-    public function accepts(Invoice $invoice): bool
+    /** The only currency a report adds up. */
+    public function currency(): string
     {
-        return in_array(strtoupper($invoice->currency), (new \ReflectionClass(ZugferdCurrencyCodes::class))->getConstants(), true);
+        return strtoupper((string) setting('currency', 'EUR'));
+    }
+
+    /** Entries recorded in another currency by an earlier version. */
+    public function reviewOtherCurrencies(EReportingPeriod $period): void
+    {
+        $period->entries()->where('currency', '!=', $this->currency())->with('source')->eachById(function (EReportingEntry $entry) {
+            $invoice = $entry->source instanceof PaymentTransaction ? $entry->source->invoice : $entry->source;
+            if ($invoice !== null) {
+                $this->requestReview($invoice);
+            }
+        });
+    }
+
+    private function requestReview(Invoice $invoice): void
+    {
+        ElectronicDocument::requestManualReview($invoice, __('einvoicing.currency_outside_report', ['currency' => strtoupper($invoice->currency), 'report' => $this->currency()]));
     }
 
     public function recordInvoice(Invoice $invoice): void
@@ -53,7 +67,9 @@ class EReportingService
     private function record(Model $source, string $type, $date, float $ht, float $tax, array $taxData, string $fingerprintSeed): void
     {
         $invoice = $source instanceof Invoice ? $source : $source->invoice;
-        if (! $this->accepts($invoice)) {
+        if (strtoupper($invoice->currency) !== $this->currency()) {
+            $this->requestReview($invoice);
+
             return;
         }
         $regime = (string) setting('einvoicing_vat_regime', 'real_normal_monthly');
