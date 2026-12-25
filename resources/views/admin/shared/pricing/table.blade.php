@@ -41,7 +41,7 @@
             <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
             <tr>
                 <th scope="row" id="{{ $__pricingId }}-row-price" class="px-6 py-4 whitespace-nowrap text-start text-sm font-medium text-gray-800 dark:text-gray-200">
-                    {{ __('store.price') }}
+                    {{ $price_label ?? __('store.price') }}
                 </th>
                 @foreach ($recurrings as $k => $recurring)
 
@@ -58,7 +58,7 @@
                 @foreach ($recurrings as $k => $recurring)
 
                     <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-800 dark:text-gray-200 {{ $recurring['additional'] ?? false ? 'hidden' : '' }}">
-                        @include('admin.shared.input', ['name' => ($pricing_key ?? 'pricing') . '['. $k .'][setup]', 'step' => '0.01','min' => 0, 'value' => old('recurrings_' . $k . '_setup', $pricing->{"setup_". $k}), 'attributes' => ['data-months' => $recurring['months'], 'aria-labelledby' => $__pricingId . '-row-setup ' . $__pricingId . '-col-' . $k]])
+                        @include('admin.shared.input', ['name' => ($pricing_key ?? 'pricing') . '['. $k .'][setup]', 'type' => 'number', 'step' => '0.01','min' => 0, 'value' => old('recurrings_' . $k . '_setup', $pricing->{"setup_". $k}), 'attributes' => ['data-months' => $recurring['months'], 'aria-labelledby' => $__pricingId . '-row-setup ' . $__pricingId . '-col-' . $k]])
                     </td>
 
                 @endforeach

@@ -390,7 +390,7 @@
             <div class="p-4">
                 <form method="POST" action="{{ route('front.services.name', ['service' => $service]) }}">
                     @csrf
-                    @include('shared/input', ['name' => 'name', 'value' => $service->name, 'placeholder' => __('global.name')])
+                    @include('shared/input', ['name' => 'name', 'label' => __('global.name'), 'value' => $service->name])
                     <button type="submit" class="btn-primary w-full mt-2">{{ __('global.save') }}</button>
                 </form>
             </div>
