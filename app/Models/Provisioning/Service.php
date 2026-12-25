@@ -1074,15 +1074,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
                 'quantity' => $_item->quantity(),
                 'expires_at' => $_item->getExpiresAt($this->currency, $this->billing),
             ]);
-            $pricing = $_item->option->getPricing();
-            if ($pricing != null) {
-                $pricing->replicate([
-                    'related_id' => $created->id,
-                    'related_type' => 'config_options_service',
-                ])->save();
-                PricingService::forgot();
-            }
-
+            $created->keepPriceOf($_item->option, $this->currency);
             $description .= $_item->getBillingDescription().' | ';
         }
         $this->description = $description;

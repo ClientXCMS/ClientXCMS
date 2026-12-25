@@ -41,7 +41,6 @@ use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
-use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
@@ -211,15 +210,7 @@ class InvoiceService
                     'expires_at' => $_item->data['expires_at'] != null ? ($trial_ends_at ?? $expiresAt ?? Carbon::createFromFormat('d-m-y H:i', $_item->data['expires_at'])) : null,
                 ]);
                 $description .= $_item->description.' | ';
-                $priced = $_item->relatedType()->pricedBy($_item->data['value']);
-                $pricing = $priced->pricing()->where('currency', $invoice->currency)->first() ?? $priced->getPricing();
-                if ($pricing != null) {
-                    $pricing->replicate()->fill([
-                        'related_id' => $configOption->id,
-                        'related_type' => 'config_options_service',
-                    ])->save();
-                    DB::afterCommit(fn () => PricingService::forgot());
-                }
+                $configOption->keepPriceOf($_item->relatedType(), $invoice->currency);
             }
             if (! empty($description)) {
                 $service->description = $description;
