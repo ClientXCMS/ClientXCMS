@@ -31,6 +31,7 @@ use App\Events\Core\Service\ServiceUnsuspended;
 use App\Exceptions\ExternalApiException;
 use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Services\Store\RecurringService;
 use App\Support\ServerMessage;
@@ -165,47 +166,16 @@ trait ServerTypeTrait
     {
         try {
             $server = $this->productType()->server();
-            if ($server != null) {
-                $result = $server->expireAccount($this);
-                if ($result->success) {
-                    $this->detachMetadata('disable_expiration');
-                    $this->status = self::STATUS_EXPIRED;
-                    if ($this->invoice_id != null && $this->invoice) {
-                        $this->invoice->cancel();
-                    }
-                    if ($this->expires_at && $this->expires_at->isFuture()) {
-                        $this->expires_at = now();
-                    }
-                    $this->save();
-                    ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Service expired']);
-                    event(new ServiceExpired($this));
-                } elseif ($force) {
-                    // Handled below like a server that cannot be reached: a forced expiration always ends the service.
-                    throw new ExternalApiException($result->message);
-                }
-            } else {
-                $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' expired');
-                $this->detachMetadata('disable_expiration');
-                $this->status = self::STATUS_EXPIRED;
-
-                if ($this->invoice_id != null) {
-                    $this->invoice->cancel();
-                }
-                if ($this->expires_at && $this->expires_at->isFuture()) {
-                    $this->expires_at = now();
-                }
-                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Service expired']);
-                $this->save();
-                event(new ServiceExpired($this));
+            $result = $server?->expireAccount($this) ?? new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' expired');
+            if ($result->success) {
+                $this->endNow('Service expired');
+            } elseif ($force) {
+                // Handled below like a server that cannot be reached: a forced expiration always ends the service.
+                throw new ExternalApiException($result->message);
             }
         } catch (ExternalApiException|\Exception $e) {
-
             if ($force) {
-                $this->detachMetadata('disable_expiration');
-                $this->status = self::STATUS_EXPIRED;
-                $this->save();
-                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => ServerMessage::clean($e->getMessage())]);
-                event(new ServiceExpired($this));
+                $this->endNow(ServerMessage::clean($e->getMessage()));
             }
             $this->delivery_errors = $e->getMessage();
             $this->save();
@@ -218,6 +188,24 @@ trait ServerTypeTrait
         }
 
         return $result;
+    }
+
+    private function endNow(string $message): void
+    {
+        $this->detachMetadata('disable_expiration');
+        $this->status = self::STATUS_EXPIRED;
+        // An invoice already paid or refunded is settled by the staff: only its renewal of this service is dropped.
+        if ($this->invoice?->canPay() || $this->invoice?->status === Invoice::STATUS_DRAFT) {
+            $this->invoice->cancel();
+        } else {
+            $this->invoice?->items()->where('type', 'renewal')->where('related_id', $this->id)->whereNull(['delivered_at', 'cancelled_at'])->update(['cancelled_at' => now()]);
+        }
+        if ($this->expires_at?->isFuture()) {
+            $this->expires_at = now();
+        }
+        $this->save();
+        ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => $message]);
+        event(new ServiceExpired($this));
     }
 
     public function suspend($reason = null, bool $notify = true): ServiceStateChangeDTO

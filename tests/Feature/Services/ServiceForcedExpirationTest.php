@@ -6,7 +6,10 @@ use App\Events\Core\Service\ServiceExpired;
 use App\Exceptions\ExternalApiException;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
+use App\Services\Provisioning\ServiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -65,6 +68,95 @@ class ServiceForcedExpirationTest extends TestCase
         $this->assertSame(Service::STATUS_ACTIVE, $this->service->fresh()->status);
         $this->assertSame($throws ? 'Account not found' : null, $this->service->fresh()->delivery_errors);
         Event::assertNotDispatched(ServiceExpired::class);
+    }
+
+    #[DataProvider('failures')]
+    public function test_a_forced_expiration_leaves_no_renewal_to_pay_and_ends_the_service_today(bool $throws): void
+    {
+        $this->freezeSecond();
+        $this->failWith('Account not found', $throws);
+        $invoice = $this->serviceWithRenewalToPay();
+
+        $this->service->expire(true);
+
+        $stored = $this->service->fresh();
+        $this->assertSame([Invoice::STATUS_CANCELLED, null], [$invoice->fresh()->status, $stored->invoice_id]);
+        $this->assertTrue($stored->expires_at->equalTo(now()), (string) $stored->expires_at);
+        $this->assertSame(0, $stored->serviceRenewals()->where('status', ServiceRenewals::STATUS_PENDING)->count());
+    }
+
+    #[DataProvider('failures')]
+    public function test_an_expiration_refused_and_not_forced_keeps_the_renewal_to_pay_and_the_end_date(bool $throws): void
+    {
+        $this->failWith('Account not found', $throws);
+        $invoice = $this->serviceWithRenewalToPay();
+        $endDate = $this->service->fresh()->expires_at;
+
+        $this->service->expire();
+
+        $stored = $this->service->fresh();
+        $this->assertSame([Invoice::STATUS_PENDING, $invoice->id], [$invoice->fresh()->status, $stored->invoice_id]);
+        $this->assertTrue($stored->expires_at->equalTo($endDate));
+    }
+
+    #[DataProvider('invoices')]
+    public function test_an_expiration_cancels_only_an_invoice_that_is_still_open(string $status, string $expected, ?string $refusal): void
+    {
+        $this->driver->expireRefusal = $refusal;
+        $invoice = $this->serviceWithRenewalToPay();
+        $invoice->forceFill(['status' => $status])->saveQuietly();
+
+        $this->service->fresh()->expire(true);
+
+        $this->assertSame([$expected, Service::STATUS_EXPIRED], [$invoice->fresh()->status, $this->service->fresh()->status]);
+    }
+
+    public static function invoices(): array
+    {
+        return [
+            'paid' => [Invoice::STATUS_PAID, Invoice::STATUS_PAID, 'Account not found'],
+            'paid, ended by the server' => [Invoice::STATUS_PAID, Invoice::STATUS_PAID, null],
+            'refunded' => [Invoice::STATUS_REFUNDED, Invoice::STATUS_REFUNDED, 'Account not found'],
+            'failed' => [Invoice::STATUS_FAILED, Invoice::STATUS_CANCELLED, 'Account not found'],
+            'draft' => [Invoice::STATUS_DRAFT, Invoice::STATUS_CANCELLED, 'Account not found'],
+        ];
+    }
+
+    public function test_a_renewal_paid_before_the_end_does_not_put_the_service_back(): void
+    {
+        $this->failWith('Account not found', false);
+        $invoice = $this->serviceWithRenewalToPay();
+        $invoice->forceFill(['status' => Invoice::STATUS_PAID, 'paid_at' => now()->subHour()])->saveQuietly();
+        $other = $invoice->items()->sole()->replicate()->fill(['related_id' => $this->createServiceModel($invoice->customer_id)->id]);
+        $other->saveQuietly();
+
+        $this->service->expire(true);
+        $this->artisan('invoices:delivery');
+
+        $stored = $this->service->fresh();
+        $this->assertSame([Service::STATUS_EXPIRED, 0], [$stored->status, (int) $stored->renewals]);
+        $this->assertNotNull($other->fresh()->delivered_at, 'the other services of the invoice are renewed');
+        $this->assertNull($other->fresh()->cancelled_at);
+    }
+
+    public function test_a_forced_expiration_keeps_an_end_date_already_past(): void
+    {
+        $this->failWith('Account not found', false);
+        $endDate = now()->subDays(3)->startOfSecond();
+        $this->service->forceFill(['expires_at' => $endDate])->saveQuietly();
+
+        $this->service->fresh()->expire(true);
+
+        $this->assertTrue($this->service->fresh()->expires_at->equalTo($endDate));
+    }
+
+    private function serviceWithRenewalToPay(): Invoice
+    {
+        $this->service->forceFill(['expires_at' => now()->addDays(5)->startOfSecond()])->saveQuietly();
+        $invoice = ServiceService::createRenewalInvoice($this->service, $this->service->billing);
+        $this->service = $this->service->fresh();
+
+        return $invoice;
     }
 
     private function failWith(string $message, bool $throws): void
