@@ -216,6 +216,30 @@ class SavedSecretFieldsTest extends TestCase
         $this->assertStringNotContainsString('clear_secrets', $html);
     }
 
+    public static function identifiers(): array
+    {
+        return [
+            'security' => ['security', 'security', ['captcha_site_key', 'mfa_sms_twilio_sid', 'mfa_sms_ovh_application_key']],
+            'stripe' => ['store', 'stripe', ['public_key']],
+            'stancer' => ['store', 'stancer', ['public_key']],
+            'paypal' => ['store', 'paypal_express_checkout', ['client_id']],
+        ];
+    }
+
+    /**
+     * @param  list<string>  $fields
+     */
+    #[DataProvider('identifiers')]
+    public function test_an_identifier_typed_in_a_refused_form_is_shown_again(string $card, string $uuid, array $fields): void
+    {
+        $this->withSession(['_old_input' => array_combine($fields, array_map(fn (string $field) => 'typed-'.$field, $fields))]);
+        $page = $this->page($card, $uuid);
+
+        foreach ($fields as $field) {
+            $this->assertStringContainsString(' value="typed-'.$field.'"', $this->inputOf($page, $field));
+        }
+    }
+
     private function page(string $card, string $uuid): string
     {
         $this->seed(GatewaySeeder::class);

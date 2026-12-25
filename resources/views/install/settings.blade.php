@@ -40,7 +40,7 @@
                 @include('shared.input', ['name' => 'client_id', 'value' => old('client_id'), 'label' => __('install.settings.client_id')])
             </div>
             <div class="mt-2">
-                @include('shared.input', ['name' => 'client_secret', 'value' => old('client_secret'), 'label' => __('install.settings.client_secret')])
+                @include('shared.password', ['name' => 'client_secret', 'label' => __('install.settings.client_secret')])
             </div>
             <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{!! __('install.settings.infolicense', ['link' => 'https://clientxcms.com/']) !!}</p>
         </fieldset>

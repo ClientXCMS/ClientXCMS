@@ -22,8 +22,8 @@
     $__key = form_field_key($name);
     $hasError = isset($errors) && $errors->has($__key);
     $masked = isset($savedSecret);
-    // A password in brackets is never written back in the page.
-    $__value = $__key !== $name ? ($value ?? '') : form_field_value($name, $value ?? '');
+    // keepSent is only for a public identifier: a password is never written back in the page.
+    $__value = ($keepSent ?? false) ? form_field_value($name, $value ?? '') : ($value ?? '');
     $isSaved = $masked && $savedSecret;
     $describedBy = trim(($hasError ? $fieldId.'-error ' : '').($isSaved ? $fieldId.'-saved ' : '').(isset($help) ? $fieldId.'-help' : ''));
 @endphp

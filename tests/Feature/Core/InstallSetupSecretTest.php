@@ -142,6 +142,18 @@ class InstallSetupSecretTest extends TestCase
         $this->assertFileDoesNotExist($this->secretPath());
     }
 
+    public function test_refused_settings_ask_for_the_client_secret_again(): void
+    {
+        $this->unlockSetup();
+
+        $this->from('/install/settings')->post('/install/settings', ['app_name' => 'Acme', 'client_id' => 'typed-client', 'client_secret' => 'typed-secret'])
+            ->assertRedirect('/install/settings')->assertSessionHasErrors('client_id');
+        $this->assertArrayNotHasKey('client_secret', session()->getOldInput());
+
+        $page = $this->get('/install/settings')->assertOk()->assertSee('typed-client')->assertDontSee('typed-secret')->getContent();
+        $this->assertMatchesRegularExpression('/<input[^>]*name="client_secret"[^>]*type="password"/', $page);
+    }
+
     public function test_unlocked_session_resumes_at_its_current_step_with_its_message(): void
     {
         Setting::updateSettings(['app_install_settings_done' => 'true', 'app_default_locale' => 'fr_FR']);

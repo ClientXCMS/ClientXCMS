@@ -67,7 +67,7 @@
                                     @include('admin/shared/input', ['name' => 'email', 'label' => __('global.email'), 'value' => old('email', $item->email), 'type' => 'email'])
                                 </div>
                             <div class="mt-2">
-                                @include('admin/shared/password', ['generate' => true, 'name' => 'password', 'label' => __('global.password'), 'value' => old('password'), 'help' => __('admin.admins.create.emptyforactive')])
+                                @include('admin/shared/password', ['generate' => true, 'name' => 'password', 'label' => __('global.password'), 'help' => __('admin.admins.create.emptyforactive')])
                             </div>
                             </div>
                         </div>

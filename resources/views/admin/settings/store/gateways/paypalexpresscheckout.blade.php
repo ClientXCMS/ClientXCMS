@@ -19,7 +19,7 @@
 
 <div class="grid md:grid-cols-3 gap-4 grid-cols-1">
 <div>
-        @include('admin/shared/password', ['name' => 'client_id', 'label' => __('admin.settings.store.gateways.fields.client_id'), 'value' => runtime_env('PAYPAL_CLIENT_ID')])
+        @include('admin/shared/password', ['name' => 'client_id', 'label' => __('admin.settings.store.gateways.fields.client_id'), 'value' => runtime_env('PAYPAL_CLIENT_ID'), 'keepSent' => true])
     </div>
     <div>
         @include('admin/shared/password', ['name' => 'client_secret', 'label' => __('admin.settings.store.gateways.fields.client_secret'), 'savedSecret' => filled(runtime_env('PAYPAL_CLIENT_SECRET')), 'clearable' => false])

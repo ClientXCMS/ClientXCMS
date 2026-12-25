@@ -180,6 +180,7 @@
                     'label' => __('admin.settings.core.security.captcha.fields.site_key'),
                     'name' => 'captcha_site_key',
                     'value' => setting('captcha_site_key'),
+                    'keepSent' => true,
                 ])
                 </div>
                 <div>
@@ -213,6 +214,7 @@
                     'label' => __('admin.settings.core.security.sms.fields.twilio_sid'),
                     'name' => 'mfa_sms_twilio_sid',
                     'value' => setting('mfa_sms_twilio_sid'),
+                    'keepSent' => true,
                 ])
                 </div>
                 <div class="sms-twilio-field">
@@ -242,6 +244,7 @@
                     'label' => __('admin.settings.core.security.sms.fields.ovh_application_key'),
                     'name' => 'mfa_sms_ovh_application_key',
                     'value' => setting('mfa_sms_ovh_application_key'),
+                    'keepSent' => true,
                 ])
                 </div>
                 <div class="sms-ovh-field">
