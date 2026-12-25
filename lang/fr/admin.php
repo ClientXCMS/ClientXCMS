@@ -554,6 +554,7 @@ return [
       'set_in_draft' => 'La facture est désormais éditable.',
       'other_customer' => 'Ce service appartient à un autre client que celui de la facture.',
       'closed' => 'Cette facture n\'est plus modifiable : aucun service ne peut y être ajouté.',
+      'partly_paid' => 'Ce service est sur la facture #:id, déjà réglée en partie. Cette facture doit être réglée en totalité avant d\'ajouter le service à une autre.',
       'renewal_pending' => 'Ce service a déjà un renouvellement en attente sur la facture #:id. Terminez ou annulez ce renouvellement avant d\'en ajouter un autre.',
       'invoiceserviceinfo' => 'Une facture déjà existante est disponible pour ce service. En ajoutant ce produit, la facture #:id sera annulée.',
       'not_in_pending' => 'La facture n\'est pas en attente.',

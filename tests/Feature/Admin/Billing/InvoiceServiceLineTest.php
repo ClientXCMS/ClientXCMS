@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin\Billing;
 
 use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
@@ -45,6 +46,23 @@ class InvoiceServiceLineTest extends TestCase
         $this->assertSame(Invoice::STATUS_CANCELLED, $previous->fresh()->status);
         $this->assertServiceHeldBy($this->draft);
         $this->assertSame(Invoice::STATUS_DRAFT, $this->draft->fresh()->status);
+    }
+
+    public function test_a_service_whose_invoice_is_partly_paid_is_refused_with_a_message(): void
+    {
+        $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        Setting::updateSettings(['store_currency' => 'USD']);
+        $this->service->customer->addFund(100, 'Test');
+        $this->assertTrue($previous->fresh()->addBalance(1));
+        Event::fake([InvoiceCancelled::class]);
+
+        $this->addServiceTo($this->draft)->assertSessionHas('error', __('admin.invoices.draft.partly_paid', ['id' => $previous->id]));
+
+        Event::assertNotDispatched(InvoiceCancelled::class);
+        $this->assertSame([Invoice::STATUS_PENDING, 1.0], [$previous->fresh()->status, (float) $previous->fresh()->balance]);
+        $this->assertNull($previous->items()->firstOrFail()->cancelled_at);
+        $this->assertServiceHeldBy($previous);
+        $this->assertSame(0, $this->draft->items()->count());
     }
 
     public function test_a_service_added_to_a_draft_keeps_its_paid_invoice(): void

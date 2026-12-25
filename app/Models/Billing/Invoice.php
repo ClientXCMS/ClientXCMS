@@ -264,7 +264,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     }
 
     /**
-     * @throws WrongPaymentException when the invoice cannot take the service or another one still holds its next renewal
+     * @throws WrongPaymentException when the invoice cannot take the service, or another one is partly paid or still holds its next renewal
      */
     public function addService(Service $service)
     {
@@ -277,6 +277,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $service->refresh();
             $previous = $service->invoice_id === $this->id ? null : Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
             if ($previous?->canPay()) {
+                if ((float) $previous->balance > 0) {
+                    throw new WrongPaymentException(__('admin.invoices.draft.partly_paid', ['id' => $previous->id]));
+                }
                 $previous->cancel();
                 $service->refresh();
             }
