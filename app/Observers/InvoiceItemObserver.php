@@ -23,6 +23,7 @@ use App\Models\Billing\CustomItem;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
+use App\Services\Store\TaxRateResolver;
 
 class InvoiceItemObserver
 {
@@ -43,7 +44,7 @@ class InvoiceItemObserver
         }
         $model->vat_rate ??= $model->vatRateOfAmounts();
         if ((float) $model->vat_rate === 0.0 && blank($model->tax_category)) {
-            $model->tax_category = 'zero';
+            $this->categorize($model);
         }
     }
 
@@ -79,8 +80,8 @@ class InvoiceItemObserver
         }
         if ($item->isDirty(['unit_price_ht', 'unit_price_ttc', 'unit_setup_ht', 'unit_setup_ttc']) && ! $item->isDirty('vat_rate')) {
             $item->vat_rate = $item->vatRateOfAmounts();
-            if (in_array($item->tax_category, ['standard', 'zero'], true)) {
-                $item->tax_category = (float) $item->vat_rate === 0.0 ? 'zero' : 'standard';
+            if (in_array($item->tax_category, ['standard', 'zero', 'reverse_charge'], true)) {
+                $this->categorize($item);
             }
         }
         if ($item->type == CustomItem::CUSTOM_ITEM) {
@@ -90,5 +91,18 @@ class InvoiceItemObserver
             }
             $customItem->update($item->only('name', 'description', 'unit_price_ht', 'unit_setup_ht'));
         }
+    }
+
+    private function categorize(InvoiceItem $item): void
+    {
+        if ((float) $item->vat_rate === 0.0 && app(TaxRateResolver::class)->isReverseCharged($item->invoice?->customer)) {
+            $item->fill(['tax_category' => 'reverse_charge', 'tax_exemption_reason' => __('einvoicing.reverse_charge')]);
+
+            return;
+        }
+        if ($item->tax_category === 'reverse_charge') {
+            $item->tax_exemption_reason = null;
+        }
+        $item->tax_category = (float) $item->vat_rate === 0.0 ? 'zero' : 'standard';
     }
 }

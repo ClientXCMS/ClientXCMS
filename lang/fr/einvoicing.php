@@ -24,6 +24,7 @@ return [
     'company_country' => 'Pays de l’entreprise',
     'company_country_help' => 'Pays dont la TVA s’applique lorsque ce mode est activé. Renseigné automatiquement depuis le numéro de TVA confirmé par VIES ; choisissez un pays pour le forcer, ou laissez vide pour utiliser le pays du numéro confirmé, à défaut celui du compte.',
     'vat_applied' => 'TVA appliquée : :country (:rate %)',
+    'reverse_charge' => 'Vos factures sont émises sans TVA : votre entreprise la déclare elle-même dans son pays (autoliquidation).',
     'tax_subject_status' => 'Situation fiscale de l’association',
     'tax_subject_status_help' => 'Cette information détermine si la transaction relève de la facturation électronique ou de l’e-reporting.',
     'tax_status_unknown' => 'Je ne sais pas encore',
@@ -148,4 +149,5 @@ return [
     'payment' => 'Encaissement',
     'refund' => 'Remboursement',
   ],
+  'reverse_charge' => 'Autoliquidation : TVA due par le preneur (articles 44 et 196 de la directive 2006/112/CE).',
 ];

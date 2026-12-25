@@ -7,6 +7,8 @@ use App\DTO\Billing\Electronic\GeneratedElectronicInvoice;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use DOMDocument;
+use horstoeko\zugferd\codelists\ZugferdDutyTaxFeeCategories;
+use horstoeko\zugferd\codelists\ZugferdVATExemptionReasonCode;
 use horstoeko\zugferd\quick\ZugferdQuickDescriptor;
 use horstoeko\zugferd\ZugferdDocumentPdfMerger;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
@@ -66,6 +68,9 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $computedHt += $base;
             $taxBases["$rate"] = ($taxBases["$rate"] ?? 0) + $base;
             $builder->doAddTradeLineItem((string) ($index + 1), (string) ($line['name'] ?? 'Ligne'), $unit, $quantity, 'C62', -$discount, $discount > 0 ? 'Remise commerciale' : '', $category, 'VAT', $rate);
+            if ($category === ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE) {
+                $builder->doSetVatExemptionReason($category, 'VAT', $rate, ZugferdVATExemptionReasonCode::VATEX_EU_AE, (string) ($line['tax_exemption_reason'] ?? ''));
+            }
         }
 
         if (! $credit && (float) $invoice->balance > 0) {
@@ -173,7 +178,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
     private function taxCategory(string $category, float $rate): string
     {
         return match ($category) {
-            'exempt', 'reverse_charge' => 'E', 'zero' => 'Z', default => $rate > 0 ? 'S' : 'Z'
+            'exempt' => 'E', 'reverse_charge' => ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE, 'zero' => 'Z', default => $rate > 0 ? 'S' : 'Z'
         };
     }
 }
