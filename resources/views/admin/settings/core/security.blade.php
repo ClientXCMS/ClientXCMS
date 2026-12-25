@@ -317,6 +317,23 @@
                 'checked' => setting('allow_reset_password'),
             ])
             </div>
+
+            <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 my-2">{{ __('admin.settings.core.security.mfa.title') }}</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            @foreach (\App\Services\Auth\MfaConfig::LIMITS as $name => [, $lowest, $highest])
+                <div>
+                @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.security.mfa.fields.'.$name),
+                    'name' => $name,
+                    'type' => 'number',
+                    'min' => $lowest,
+                    'value' => \App\Services\Auth\MfaConfig::limit($name),
+                    'attributes' => ['max' => $highest],
+                ])
+                </div>
+            @endforeach
+            </div>
             @method('PUT')
             <button type="submit" class="btn btn-primary mt-2">{{ __('global.save') }}</button>
         </form>

@@ -777,6 +777,21 @@ return [
             'ovh_sender' => 'Expéditeur OVHcloud',
           ],
         ],
+        'mfa' => [
+          'title' => 'Limites de la double authentification',
+          'fields' => [
+            'mfa_email_max_attempts' => 'Essais par code envoyé par e-mail',
+            'mfa_email_max_cycles' => 'Codes par e-mail épuisés avant la pause des envois',
+            'mfa_email_cooldown_minutes' => 'Pause des envois par e-mail (en minutes)',
+            'mfa_email_code_ttl_minutes' => 'Validité d\'un code envoyé par e-mail (en minutes)',
+            'mfa_device_max_attempts' => 'Essais avec l\'application ou un code de secours avant le verrouillage',
+            'mfa_device_lock_minutes' => 'Durée du verrouillage (en minutes)',
+            'mfa_sms_daily_cap' => 'Nombre maximal de SMS par compte et par jour (0 : aucun envoi)',
+            'mfa_sms_code_ttl_minutes' => 'Validité d\'un code envoyé par SMS (en minutes)',
+            'mfa_trusted_devices_max' => 'Nombre maximal d\'appareils de confiance par compte (0 : aucun)',
+            'trust_device_days' => 'Durée de confiance d\'un appareil (en jours)',
+          ],
+        ],
         'fields' => [
           'admin_prefix' => 'Préfixe de l\'administration',
           'hash_driver' => 'Driver de hash',

@@ -26,6 +26,7 @@ use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Services\Auth\CaptchaVerifier;
+use App\Services\Auth\MfaConfig;
 use App\Support\SecretInput;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -93,7 +94,7 @@ class SettingsSecurityController
             'gdpr_purge_scheduled' => 'nullable|string|in:true,false',
             'purge_deleted_records' => 'nullable|string|in:true,false',
             'mfa_sms_driver' => 'required|string',
-        ];
+        ] + MfaConfig::rules();
 
         // A secret of a provider that is not in use can still be replaced or removed.
         $rules += array_fill_keys(self::SMS_SECRETS, 'nullable|string');
