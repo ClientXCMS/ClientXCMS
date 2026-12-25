@@ -102,6 +102,48 @@ class OptionRenewalTest extends TestCase
         }
     }
 
+    public function test_the_renewal_line_of_an_option_is_delivered_at_the_first_run_and_never_moves_its_end(): void
+    {
+        $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value')->complete();
+        $service = Service::sole();
+        $renewal = $this->renewalOf($service);
+        $renewal->complete();
+        $line = $this->optionLines($renewal)->sole();
+        $this->assertNull($line->delivered_at);
+
+        $this->artisan('invoices:delivery')->doesntExpectOutputToContain('failed')->assertSuccessful();
+
+        $this->assertNotNull($line->fresh()->delivered_at);
+        $this->assertSame('2027-05-10 14:05:42', ConfigOptionService::sole()->expires_at->toDateTimeString());
+    }
+
+    public function test_the_line_of_an_older_renewal_is_delivered_without_bringing_the_option_back(): void
+    {
+        $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value')->complete();
+        $service = Service::sole();
+        $first = $this->renewalOf($service);
+        $first->complete();
+        $this->renewalOf($service)->complete();
+
+        $this->artisan('invoices:delivery');
+
+        $this->assertNotNull($this->optionLines($first)->sole()->delivered_at);
+        $this->assertSame('2027-06-10 14:05:42', ConfigOptionService::sole()->expires_at->toDateTimeString());
+    }
+
+    public function test_the_line_of_an_option_waits_for_the_renewal_of_its_service(): void
+    {
+        $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value')->complete();
+        $renewal = $this->renewalOf(Service::sole());
+        $renewal->complete();
+        $line = $this->optionLines($renewal)->sole();
+        $line->parent->update(['delivered_at' => null]);
+
+        $line->fresh()->tryDeliver();
+
+        $this->assertNull($line->fresh()->delivered_at);
+    }
+
     public function test_a_one_time_option_is_not_invoiced_again(): void
     {
         $this->order($this->createOptionModel('text', 'key', ['onetime' => 25]), 'value')->complete();
