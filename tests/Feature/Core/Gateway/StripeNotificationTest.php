@@ -104,7 +104,7 @@ class StripeNotificationTest extends TestCase
         $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
     }
 
-    public function test_exclusive_tax_added_by_stripe_still_pays_invoice(): void
+    public function test_a_session_opened_with_the_tax_on_top_still_pays_its_invoice(): void
     {
         $invoice = $this->pendingInvoice(['total' => 120, 'subtotal' => 100, 'tax' => 20]);
 
