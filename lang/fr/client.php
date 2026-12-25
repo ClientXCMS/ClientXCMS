@@ -53,6 +53,7 @@ return [
       'balance_addition_description' => 'Ajout de :amount déduite de la facture.',
       'title' => 'Crédit',
       'returned' => 'l’annulation de la facture :number',
+      'taken_back' => 'la reprise du crédit de la facture :number',
       'balance_not_enough' => 'Le solde n\'est pas suffisant pour l\'ajouter à la facture.',
       'disabled' => 'Le paiement par solde est désactivé.',
       'exceeds_total' => 'Le montant du solde utilisé dépasse le total de la facture.',

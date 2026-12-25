@@ -35,6 +35,7 @@ use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceSequenceService;
 use App\Services\Billing\InvoiceService;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -53,6 +54,7 @@ trait InvoiceStateTrait
             $this->returnInstalments();
             $this->status = self::STATUS_CANCELLED;
             $this->save();
+            $this->takeBackCredit();
         });
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
@@ -176,6 +178,7 @@ trait InvoiceStateTrait
         $this->refresh();
         ActionLog::log(ActionLog::INVOICE_PAID, self::class, $this->id, current_staff()?->id, auth('web')->id());
         $this->items->map(function (InvoiceItem $item) {
+            $item->refunded_at = null;
             $item->uncancel();
         });
 
@@ -193,8 +196,21 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_REFUNDED) {
             return;
         }
-        $this->status = self::STATUS_REFUNDED;
-        $this->save();
+        $refunded = DB::transaction(function () {
+            if (static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status') === self::STATUS_REFUNDED) {
+                return false;
+            }
+            $this->status = self::STATUS_REFUNDED;
+            $this->save();
+            $this->takeBackCredit();
+
+            return true;
+        });
+        if (! $refunded) {
+            $this->refresh();
+
+            return;
+        }
 
         $this->items->map(function (InvoiceItem $item) {
             $item->refund();
@@ -300,6 +316,44 @@ trait InvoiceStateTrait
 
             return $amount;
         });
+    }
+
+    /**
+     * What closing this invoice takes back from the balance of the customer, and what was already spent, for the credit it has given.
+     *
+     * @return array{0: float, 1: float}
+     */
+    public function creditToTakeBack(?Customer $customer = null): array
+    {
+        $given = round((float) $this->givenCreditLines()->sum('unit_price_ht'), 2);
+        $taken = min($given, max(0.0, (float) ($customer ?? $this->customer)?->balance));
+
+        return [$taken, round($given - $taken, 2)];
+    }
+
+    // A credit line taken back is no longer delivered: it is taken once, and given again if the invoice is paid again.
+    private function takeBackCredit(): void
+    {
+        $lines = $this->givenCreditLines()->lockForUpdate()->get();
+        if ($lines->isEmpty()) {
+            return;
+        }
+        $customer = Customer::whereKey($this->customer_id)->lockForUpdate()->first();
+        [$taken, $missing] = $this->creditToTakeBack($customer);
+        if ($taken > 0 && ! $customer->tryDeductBalance($taken, __('client.invoices.balance.taken_back', ['number' => $this->identifier()]))) {
+            throw new \LogicException('The balance of the customer changed while the credit of the invoice was taken back.');
+        }
+        $lines->each->update(['delivered_at' => null]);
+        $this->unsetRelation('items');
+        InvoiceLog::log($this, InvoiceLog::CREDIT_TAKEN_BACK, ['amount' => $this->journalAmount($taken), 'missing' => $this->journalAmount($missing)]);
+        if ($missing > 0) {
+            logger()->warning('The credit of a closed invoice was already spent', ['invoice_id' => $this->id, 'missing' => $this->journalAmount($missing)]);
+        }
+    }
+
+    private function givenCreditLines(): HasMany
+    {
+        return $this->items()->where('type', 'add_fund')->whereNotNull('delivered_at');
     }
 
     // Staff can lower the balance of an invoice after giving money back by hand, or raise it for a payment made elsewhere.

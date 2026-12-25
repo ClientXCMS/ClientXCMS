@@ -143,10 +143,12 @@ class InvoiceController extends AbstractCrudController
             }),
             new MassActionDTO('cancel', __('admin.invoices.mass.cancel'), function (Invoice $invoice) {
                 $this->abortIfAlready($invoice, Invoice::STATUS_CANCELLED);
+                $this->abortIfCreditSpent($invoice);
                 $invoice->cancel();
             }),
             new MassActionDTO('refund', __('admin.invoices.mass.refund'), function (Invoice $invoice) {
                 $this->abortIfAlready($invoice, Invoice::STATUS_REFUNDED);
+                $this->abortIfCreditSpent($invoice);
                 $invoice->refund();
             }),
             new MassActionDTO('fail', __('admin.invoices.mass.fail'), function (Invoice $invoice) {
@@ -159,6 +161,12 @@ class InvoiceController extends AbstractCrudController
     private function abortIfAlready(Invoice $invoice, string $status): void
     {
         abort_if($invoice->status === $status, 409, __('admin.invoices.mass.already_done'));
+    }
+
+    // The page of the invoice says what will be missing before it is closed; the list cannot.
+    private function abortIfCreditSpent(Invoice $invoice): void
+    {
+        abort_if($invoice->creditToTakeBack()[1] > 0, 409, __('admin.invoices.mass.credit_spent'));
     }
 
     public function store(StoreInvoiceRequest $request)
