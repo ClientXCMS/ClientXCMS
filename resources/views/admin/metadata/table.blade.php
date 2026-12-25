@@ -87,6 +87,9 @@
             <button type="submit" class="btn btn-primary">{{ __('global.save') }}</button>
             @if ($loop->last)
             <p class="text-warning">{{ __('admin.metadata.editwarning') }}</p>
+            @if (auth('admin')->user()?->role?->is_admin && $writeOnly = \App\Http\Controllers\Admin\Core\MetadataController::WRITE_ONLY_KEYS[get_class($item)] ?? [])
+            <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('admin.metadata.write_only', ['keys' => implode(', ', $writeOnly)]) }}</p>
+            @endif
                 @endif
                 @endif
         </div>

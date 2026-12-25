@@ -48,6 +48,9 @@ class MetadataController
     // Store links that the themes print into an href.
     private const LINK_KEYS = ['group_url', 'basket_url', 'personalized_product_url'];
 
+    // Credentials that this form alone can set: a full administrator writes them, nobody reads them back.
+    public const WRITE_ONLY_KEYS = [\App\Models\Provisioning\Server::class => ['sso_key']];
+
     // The database compares keys ignoring case, accents and trailing spaces: a new key must be canonical so a lookalike never reaches a reserved row.
     private const NEW_KEY_FORMAT = '/^[a-z0-9_]+\z/';
 
@@ -82,19 +85,23 @@ class MetadataController
                 return back()->with('error', __('admin.metadata.invalid_key'));
             }
         }
-        $this->_saveEditableMetadata($model, $values, $fullAdmin);
+        $refused = $this->_saveEditableMetadata($model, $values, $fullAdmin);
 
-        return back()->with('success', __('admin.metadata.updated'));
+        return $refused === []
+            ? back()->with('success', __('admin.metadata.updated'))
+            : back()->with('warning', __('admin.metadata.protected_keys', ['keys' => implode(', ', $refused)]));
     }
 
     /**
      * Security: credential keys (2fa_*, social login, autologin, secrets, tokens, passwords) are never added,
      * changed or removed from this form, whoever submits it. Limited staff submitting one is refused outright;
-     * for a full admin it is ignored. Other keys are updated one by one instead of wiping everything first.
+     * for a full admin it is ignored and named in the answer. Other keys are updated one by one instead of wiping everything first.
+     *
+     * @return list<string> the submitted keys that were not saved
      */
-    private function _saveEditableMetadata($model, array $values, bool $fullAdmin): void
+    private function _saveEditableMetadata($model, array $values, bool $fullAdmin): array
     {
-        $submitted = [];
+        $submitted = $refused = [];
         foreach ($values as $key => $value) {
             $key = (string) $key;
             if ($key === '') {
@@ -102,6 +109,11 @@ class MetadataController
             }
             if (Metadata::isHiddenFromSerialization($key)) {
                 abort_unless($fullAdmin, 403);
+                if (! in_array($key, self::WRITE_ONLY_KEYS[$model::class] ?? [], true)) {
+                    $refused[] = $key;
+                } elseif (filled($value)) {
+                    $model->attachMetadata($key, $value);
+                }
 
                 continue;
             }
@@ -121,5 +133,7 @@ class MetadataController
         foreach ($submitted as $key => $value) {
             $model->attachMetadata($key, $value);
         }
+
+        return $refused;
     }
 }

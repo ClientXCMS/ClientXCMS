@@ -3,6 +3,7 @@
 namespace Tests\Feature\Security;
 
 use App\Http\Controllers\Admin\Core\MetadataController;
+use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Setting;
 use App\Models\Provisioning\Server;
@@ -90,6 +91,37 @@ class MetadataEditorScopeTest extends TestCase
         $fresh = Admin::find($target->id);
         $this->assertSame('x', $fresh->getMetadata('note'));
         $this->assertTrue($fresh->twoFactorEnabled());
+    }
+
+    public function test_a_full_administrator_sets_the_sso_key_of_a_server_without_ever_reading_it(): void
+    {
+        $server = Server::create(['name' => 'panel', 'type' => 'none', 'port' => 443, 'address' => '203.0.113.5', 'hostname' => '203.0.113.5', 'username' => 'a', 'password' => 'b', 'status' => 'active', 'maxaccounts' => 0]);
+        $save = fn (array $values, array $permissions = ['*']) => $this->saveMetadata(['model' => Server::class, 'model_id' => $server->id, 'metadata_key' => array_keys($values), 'metadata_value' => array_values($values)], $permissions);
+
+        $save(['sso_key' => 'FIRST-KEY', 'panel_note' => 'x'])->assertSessionHas('success');
+        $this->assertSame('FIRST-KEY', $server->fresh()->getMetadata('sso_key'));
+        $save(['sso_key' => 'SECOND-KEY', 'panel_note' => 'x'])->assertSessionHas('success');
+        $this->assertSame('SECOND-KEY', $server->fresh()->getMetadata('sso_key'));
+        $this->get(route('admin.servers.show', $server))->assertOk()->assertDontSee('SECOND-KEY')->assertSee(__('admin.metadata.write_only', ['keys' => 'sso_key']));
+
+        // Left out or blank: the stored key stays.
+        $save(['panel_note' => 'y'])->assertSessionHas('success');
+        $save(['sso_key' => '', 'panel_note' => 'y']);
+        $this->assertSame('SECOND-KEY', $server->fresh()->getMetadata('sso_key'));
+
+        $save(['sso_key' => 'x'], ['admin.manage_metadata', 'admin.manage_servers'])->assertForbidden();
+        $this->assertSame('SECOND-KEY', $server->fresh()->getMetadata('sso_key'));
+    }
+
+    public function test_a_protected_key_that_is_not_saved_is_named(): void
+    {
+        $customer = Customer::factory()->create();
+
+        $this->saveMetadata(['model' => Customer::class, 'model_id' => $customer->id, 'metadata_key' => ['autologin_key', 'note'], 'metadata_value' => ['x', 'new']], ['*'])
+            ->assertSessionMissing('success')->assertSessionHas('warning', __('admin.metadata.protected_keys', ['keys' => 'autologin_key']));
+
+        $this->assertNull($customer->fresh()->getMetadata('autologin_key'));
+        $this->assertSame('new', $customer->fresh()->getMetadata('note'));
     }
 
     public function test_awaiting_delivery_marker_is_kept_from_staff_who_cannot_deliver(): void
