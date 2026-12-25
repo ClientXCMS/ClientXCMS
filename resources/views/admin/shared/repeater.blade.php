@@ -19,6 +19,7 @@
 
 @php
 $rand = rand(1, 999);
+$__errorKey = rtrim(str_replace(['[', ']'], ['.', ''], $name), '.');
 $subfields = $fields ?? [];
 $currentValue = is_array($value ?? null) ? $value : (is_string($value ?? null) ? json_decode($value, true) : []) ?? [];
 $minItems = $min ?? 0;
@@ -122,7 +123,7 @@ $maxItems = $max ?? 10;
     <p class="repeater-count-info mt-2 text-xs text-gray-500"></p>
 </div>
 
-@error($name)
+@error($__errorKey)
 <span class="mt-2 text-sm text-red-500">{{ $message }}</span>
 @enderror
 

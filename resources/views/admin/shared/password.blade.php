@@ -19,7 +19,8 @@
 
 @php
     $fieldId = form_field_id($name, $id ?? null);
-    $hasError = isset($errors) && $errors->has($name);
+    $__errorKey = rtrim(str_replace(['[', ']'], ['.', ''], $name), '.');
+    $hasError = isset($errors) && $errors->has($__errorKey);
     $masked = isset($savedSecret);
     $isSaved = $masked && $savedSecret;
     $describedBy = trim(($hasError ? $fieldId.'-error ' : '').($isSaved ? $fieldId.'-saved ' : '').(isset($help) ? $fieldId.'-help' : ''));
@@ -45,7 +46,7 @@
     </div>
 @if($hasError)
 <p id="{{ $fieldId }}-error" class="mt-2 text-sm text-red-700 dark:text-red-400">
-    {{ $errors->first($name) }}
+    {{ $errors->first($__errorKey) }}
 </p>
 @endif
 @if ($isSaved)

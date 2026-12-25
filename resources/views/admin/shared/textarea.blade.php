@@ -17,7 +17,11 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__key = str_replace(['[', ']'], ['.', ''], $name);
+    $__errorKey = rtrim($__key, '.');
+@endphp
 @if(isset($label))
 <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}@if(isset($optional)) ({{ __('global.optional') }}) @endif
     @if (isset($help))
@@ -33,13 +37,13 @@
     @endif</label>
 @endif
 <div class="mt-2{{ isset($translatable) && $translatable ? ' flex' : '' }}">
-    <textarea @if (isset($disabled)) disabled="" @endif @foreach($attributes ?? [] as $k => $v) {{ $k }}="{{ $v }}" @endforeach name="{{ $name }}" id="{{ $name }}{{ $rand }}" rows="{{ $rows ?? 3 }}" class="input-text @error($name) border-red-500 @enderror">@if (isset($Inverifiedvalue)){{ $Inverifiedvalue }}@else{{ old($name, $value ?? '') }}@endif</textarea>
+    <textarea @if (isset($disabled)) disabled="" @endif @foreach($attributes ?? [] as $k => $v) {{ $k }}="{{ $v }}" @endforeach name="{{ $name }}" id="{{ $name }}{{ $rand }}" rows="{{ $rows ?? 3 }}" class="input-text @error($__errorKey) border-red-500 @enderror">@if (isset($Inverifiedvalue)){{ $Inverifiedvalue }}@else{{ old($__key, $value ?? '') }}@endif</textarea>
     @if (isset($translatable) && $translatable)
         <button type="button" class="btn-addon" data-hs-overlay="#translations-overlay-{{ $name }}">
             <i class="bi bi-translate"></i>
         </button>
     @endif
-    @error($name)
+    @error($__errorKey)
     <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>

@@ -32,6 +32,7 @@
             : $__old !== null && in_array((string) $__old, ['true', '1', 'on'], true);
     }
     $__checkboxId = form_field_id($name);
+    $__errorKey = rtrim(str_replace(['[', ']'], ['.', ''], $name), '.');
 @endphp
 
     <div class="flex">
@@ -48,7 +49,7 @@
             @endisset
         </div>
         @endif
-        @if ($errors->has($name))
-            <div class="invalid-feedback">{{ $errors->first($name) }}</div>
+        @if ($errors->has($__errorKey))
+            <div class="invalid-feedback">{{ $errors->first($__errorKey) }}</div>
         @endif
     </div>
