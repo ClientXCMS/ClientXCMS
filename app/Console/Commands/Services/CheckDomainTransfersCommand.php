@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands\Services;
 
+use App\Exceptions\Handler;
 use App\Services\Domain\DomainTransferMonitor;
 use Illuminate\Console\Command;
 
@@ -35,7 +36,7 @@ class CheckDomainTransfersCommand extends Command
                 $this->info("Domain transfer for service #{$service->id}: ".($status?->value ?? 'not supported'));
             } catch (\Throwable $exception) {
                 $successful = false;
-                logger()->error($exception->getMessage());
+                logger()->error(Handler::withoutQueryValues($exception)->getMessage());
                 $this->error("Failed to check domain transfer for service #{$service->id}: {$exception->getMessage()}");
             }
         }

@@ -20,9 +20,11 @@
 namespace App\Exceptions;
 
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\ViewException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -171,6 +173,29 @@ class Handler extends ExceptionHandler
 
     public function report(Throwable $exception)
     {
-        parent::report($exception);
+        parent::report(self::withoutQueryValues($exception));
+    }
+
+    /**
+     * Keep the query and the error code of a database failure in its messages, without the values of the query.
+     */
+    public static function withoutQueryValues(Throwable $exception): Throwable
+    {
+        $messages = [];
+        for ($failure = $exception; $failure !== null; $failure = $failure->getPrevious()) {
+            if ($failure instanceof QueryException) {
+                // The database server quotes the values it refuses: its text is kept up to the first quote.
+                $refusal = (string) $failure->getPrevious()?->getMessage();
+                $known = strcspn($refusal, '\'"');
+                $messages[$refusal] = $known === strlen($refusal) ? $refusal : substr($refusal, 0, $known).SentryEventScrubber::FILTERED;
+                $messages[Str::replaceArray('?', $failure->getBindings(), $failure->getSql())] = $failure->getSql();
+            }
+        }
+        for ($failure = $messages === [] ? null : $exception; $failure !== null; $failure = $failure->getPrevious()) {
+            $message = new \ReflectionProperty($failure instanceof \Error ? \Error::class : \Exception::class, 'message');
+            $message->setValue($failure, strtr($failure->getMessage(), $messages));
+        }
+
+        return $exception;
     }
 }

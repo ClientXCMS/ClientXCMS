@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Admin\Settings;
 
 use App\DTO\Core\Extensions\ExtensionDTO;
 use App\Exceptions\AccountLinkRequiredException;
+use App\Exceptions\Handler;
 use App\Extensions\ExtensionDatabaseUpdater;
 use App\Extensions\ExtensionType;
 use App\Models\ActionLog;
@@ -157,7 +158,7 @@ class SettingsExtensionController
         try {
             app('extension')->uninstall($type, $extension);
         } catch (\Exception $e) {
-            \Log::error('Extension uninstall failed', ['extension' => $extension, 'type' => $type, 'error' => $e->getMessage()]);
+            \Log::error('Extension uninstall failed', ['extension' => $extension, 'type' => $type, 'error' => Handler::withoutQueryValues($e)->getMessage()]);
 
             return $this->respondWithError(__('extensions.flash.uninstall_failed'));
         }

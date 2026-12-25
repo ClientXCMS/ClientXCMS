@@ -69,6 +69,11 @@ class AppServiceProvider extends ServiceProvider
             }
         }
 
+        // The arguments of a call may hold what a visitor typed, and end up in the log with the stack trace.
+        if (! config('app.debug')) {
+            ini_set('zend.exception_ignore_args', '1');
+        }
+
         if (env('APP_FORCE_HTTPS', $this->app->environment('production'))) {
             \Illuminate\Support\Facades\URL::forceScheme('https');
         }
