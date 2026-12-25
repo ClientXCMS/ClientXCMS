@@ -676,7 +676,12 @@ return [
         'from_address' => 'Adresse d\'envoi',
         'from_name' => 'Nom d\'envoi',
         'greeting' => 'Salutation de début de mail',
-        'domain' => 'Domaine de l\'espace client',
+        'domain' => 'Adresse du site',
+        'domain_help' => 'Tous les liens du site suivent cette adresse dès l\'enregistrement. Avec une adresse fausse, plus personne ne peut se connecter, même à l\'administration.',
+        'domain_confirmation' => 'Confirmer la nouvelle adresse du site',
+        'domain_confirmation_help' => 'À remplir seulement si l\'adresse change.',
+        'domain_invalid' => 'L\'adresse du site doit être complète, par exemple https://client.exemple.com.',
+        'domain_unconfirmed' => 'Nouvelle adresse : saisissez-la une seconde fois dans le champ de confirmation, ou remettez :address.',
         'salutation' => 'Salutation de fin de mail',
         'test' => [
           'btn' => 'Tester la connexion',

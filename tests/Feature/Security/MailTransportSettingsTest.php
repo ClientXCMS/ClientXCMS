@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Core\Environment\RuntimeEnvironment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -89,9 +90,39 @@ class MailTransportSettingsTest extends TestCase
         $this->performAdminAction('GET', route('admin.settings.show', ['card' => 'core', 'uuid' => 'mail']))->assertOk()
             ->assertSee('name="mail_smtp_host"', false)->assertSee('name="mail_domain"', false);
 
-        $this->performAdminAction('PUT', route('admin.settings.core.email'), self::TEXTS + self::TRANSPORT)->assertRedirect()->assertSessionHas('success');
+        $this->performAdminAction('PUT', route('admin.settings.core.email'), self::TEXTS + self::TRANSPORT + ['mail_domain_confirmation' => 'https://other.example'])->assertRedirect()->assertSessionHas('success');
 
         $this->assertTransport('8.8.8.8', 'https://other.example');
+    }
+
+    public static function mistypedAddresses(): array
+    {
+        return [
+            'no scheme' => ['shop.example.org', 'shop.example.org'], 'a word' => ['test', 'test'], 'no host' => ['https://', 'https://'],
+            'another scheme' => ['ftp://shop.example.org', 'ftp://shop.example.org'], 'credentials' => ['https://user@shop.example.org', 'https://user@shop.example.org'],
+            'a query' => ['https://shop.example.org?x=1', 'https://shop.example.org?x=1'], 'a line break' => ["https://shop.example.org\nX=1", "https://shop.example.org\nX=1"],
+            'not confirmed' => ['https://shpo.example', null], 'confirmed differently' => ['https://shpo.example', 'https://shop.example'],
+        ];
+    }
+
+    #[DataProvider('mistypedAddresses')]
+    public function test_a_mistyped_address_of_the_site_is_refused(string $address, ?string $confirmation): void
+    {
+        $this->performAdminAction('PUT', route('admin.settings.core.email'), ['mail_domain' => $address, 'mail_domain_confirmation' => $confirmation] + self::TEXTS)
+            ->assertJsonValidationErrors('mail_domain');
+
+        $this->assertTransport('smtp.shop.example', 'https://shop.example');
+    }
+
+    public function test_the_present_address_of_the_site_needs_no_confirmation(): void
+    {
+        foreach (['https://shop.example', 'shop.example'] as $present) {
+            config(['app.url' => $present]);
+
+            $this->performAdminAction('PUT', route('admin.settings.core.email'), ['mail_domain' => $present] + self::TEXTS + self::TRANSPORT)
+                ->assertRedirect()->assertSessionHas('success');
+            $this->assertSame($present, $this->environment()['APP_URL']);
+        }
     }
 
     public function test_only_a_full_administrator_switches_the_debug_mode_on(): void

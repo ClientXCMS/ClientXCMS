@@ -74,6 +74,14 @@
                     'label' => __('admin.settings.core.mail.domain'),
                     'name' => 'mail_domain',
                     'value' => setting('mail_domain'),
+                    'help' => __('admin.settings.core.mail.domain_help'),
+                ])
+                </div>
+                <div>
+                @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.mail.domain_confirmation'),
+                    'name' => 'mail_domain_confirmation',
+                    'help' => __('admin.settings.core.mail.domain_confirmation_help'),
                 ])
                 </div>
                 @endif
