@@ -9,27 +9,9 @@ class LicenseDomainAllowlistTest extends TestCase
 {
     private function withCtxDomain(?string $value, callable $fn): mixed
     {
-        $previous = $_ENV['CTX_DOMAIN'] ?? null;
-        if ($value === null) {
-            unset($_ENV['CTX_DOMAIN'], $_SERVER['CTX_DOMAIN']);
-            putenv('CTX_DOMAIN');
-        } else {
-            $_ENV['CTX_DOMAIN'] = $value;
-            $_SERVER['CTX_DOMAIN'] = $value;
-            putenv('CTX_DOMAIN='.$value);
-        }
-        try {
-            return $fn();
-        } finally {
-            if ($previous === null) {
-                unset($_ENV['CTX_DOMAIN'], $_SERVER['CTX_DOMAIN']);
-                putenv('CTX_DOMAIN');
-            } else {
-                $_ENV['CTX_DOMAIN'] = $previous;
-                $_SERVER['CTX_DOMAIN'] = $previous;
-                putenv('CTX_DOMAIN='.$previous);
-            }
-        }
+        $this->setEnvValue('CTX_DOMAIN', $value);
+
+        return $fn();
     }
 
     public function test_attacker_domain_is_rejected_and_falls_back_to_canonical(): void

@@ -25,23 +25,12 @@ class GatewayReturnAmountCheckTest extends TestCase
     {
         parent::setUp();
         foreach (self::GATEWAY_KEYS as $key => $value) {
-            putenv($key.'='.$value);
-            $_ENV[$key] = $value;
+            $this->setEnvValue($key, $value);
         }
         $this->seed(GatewaySeeder::class);
         $this->seed(EmailTemplateSeeder::class);
         Gateway::whereIn('uuid', ['sumup', 'square'])->update(['status' => 'active']);
         Cache::forget('gateways');
-    }
-
-    // The keys belong to this class: the tests that follow in the same process read the settings without them.
-    protected function tearDown(): void
-    {
-        foreach (array_keys(self::GATEWAY_KEYS) as $key) {
-            putenv($key);
-            unset($_ENV[$key], $_SERVER[$key]);
-        }
-        parent::tearDown();
     }
 
     private function invoice(string $paymethod, string $externalId): array

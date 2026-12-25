@@ -204,13 +204,8 @@ class SavedSecretFieldsTest extends TestCase
         $this->assertStringNotContainsString('saved-password', $page);
         $this->assertStringContainsString(__('admin.secret.saved'), $this->fieldOf($page, 'password'));
 
-        $previous = $_ENV['DB_PASSWORD'] ?? null;
-        $_ENV['DB_PASSWORD'] = 'database-password-value';
-        try {
-            $this->get(route('admin.database.index'))->assertOk()->assertDontSee('database-password-value');
-        } finally {
-            $_ENV['DB_PASSWORD'] = $previous;
-        }
+        $this->setEnvValue('DB_PASSWORD', 'database-password-value');
+        $this->get(route('admin.database.index'))->assertOk()->assertDontSee('database-password-value');
     }
 
     public function test_a_field_that_does_not_ask_for_masking_keeps_its_value(): void
@@ -288,12 +283,7 @@ class SavedSecretFieldsTest extends TestCase
         $prefix = (string) env('ADMIN_PREFIX', '');
         if ($prefix === '') {
             $prefix = 'admin';
-            $_SERVER['ADMIN_PREFIX'] = $_ENV['ADMIN_PREFIX'] = $prefix;
-            putenv('ADMIN_PREFIX='.$prefix);
-            $this->beforeApplicationDestroyed(function () {
-                unset($_SERVER['ADMIN_PREFIX'], $_ENV['ADMIN_PREFIX']);
-                putenv('ADMIN_PREFIX');
-            });
+            $this->setEnvValue('ADMIN_PREFIX', $prefix);
         }
 
         return $this->save(route('admin.settings.security.security'), $changes + [

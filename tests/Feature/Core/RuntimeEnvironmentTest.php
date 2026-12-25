@@ -52,14 +52,14 @@ class RuntimeEnvironmentTest extends TestCase
 
     public function test_falls_back_to_env_when_nothing_is_stored(): void
     {
-        $this->setProcessEnv('SUMUP_MERCHANT_CODE', 'FROM_ENV');
+        $this->setEnvValue('SUMUP_MERCHANT_CODE', 'FROM_ENV');
 
         $this->assertSame('FROM_ENV', runtime_env('SUMUP_MERCHANT_CODE'));
     }
 
     public function test_cleared_value_does_not_fall_back_to_stale_env(): void
     {
-        $this->setProcessEnv('STORE_VAT_COUNTRY', 'BE');
+        $this->setEnvValue('STORE_VAT_COUNTRY', 'BE');
 
         RuntimeEnvironment::put(['STORE_VAT_COUNTRY' => null]);
 
@@ -169,17 +169,6 @@ class RuntimeEnvironmentTest extends TestCase
         $this->assertSame('example.com', runtime_env('MAIL_HOST'));
         $this->assertSame('secret', runtime_env('MAIL_PASSWORD'));
         $this->assertNotSame('secret', DB::table('settings')->where('name', 'env_mail_password')->value('value'));
-    }
-
-    private function setProcessEnv(string $key, string $value): void
-    {
-        putenv("{$key}={$value}");
-        $_ENV[$key] = $value;
-        $_SERVER[$key] = $value;
-        $this->beforeApplicationDestroyed(function () use ($key) {
-            putenv($key);
-            unset($_ENV[$key], $_SERVER[$key]);
-        });
     }
 
     private function writeEnvFile(string $content): string

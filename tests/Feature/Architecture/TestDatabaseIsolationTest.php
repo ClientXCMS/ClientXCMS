@@ -14,10 +14,11 @@ class TestDatabaseIsolationTest extends TestCase
 {
     private const ISOLATION = [RefreshDatabase::class, DatabaseTransactions::class, DatabaseTruncation::class];
 
-    private const WRITES = '/->(performAdminAction|performAction|create\w*Model|createAdminWithPermissions|createCoupon|createSubUser|createBasketForCustomer|seed|insert|insertGetId|firstOrCreate|updateOrCreate)\(|::(factory|updateSettings|insert|firstOrCreate|updateOrCreate)\(|(?<![\w$\\\\])(?!\w*Request::|Schema::)[\w\\\\]+::create\(/';
+    private const WRITES = '/->(performAdminAction|performAction|create\w*Model|createAdminWithPermissions|createCoupon|createSubUser|createBasketForCustomer|seed|insert|insertGetId|firstOrCreate|updateOrCreate)\(|::(factory|updateSettings|insert|firstOrCreate|updateOrCreate)\(|\bRuntimeEnvironment::put\(|(?<![\w$\\\\])(?!\w*Request::|Schema::)[\w\\\\]+::create\(/';
 
     /** Test classes that write without one of these traits, each with its reason. */
     private const EXCEPTIONS = [
+        'Tests\Feature\Architecture\EnvironmentFileRestoreTest' => 'writes a key kept in the environment file, which belongs to the test',
         'Tests\Unit\Services\Billing\FiscalProfilePersistenceTest' => 'writes to an in-memory database that leaves with the test',
     ];
 
@@ -57,6 +58,7 @@ class TestDatabaseIsolationTest extends TestCase
             'model' => ['Role::create([]);', true],
             'model with its namespace' => ['\App\Models\Admin\Role::create([]);', true],
             'settings' => ['Setting::updateSettings([]);', true],
+            'settings read as environment values' => ['RuntimeEnvironment::put([]);', true],
             'HTTP request object' => ['StoreProductRequest::create("/");', false],
             'table definition' => ['Schema::create("probe", fn () => null);', false],
             'name of a call in a text' => ['str_contains($source, "Setting::updateSettings(");', false],

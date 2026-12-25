@@ -11,14 +11,8 @@ class DomainServiceShowTest extends TestCase
 
     protected function setUp(): void
     {
-        putenv('DOMAIN_MANAGEMENT_ENABLED='.(str_ends_with($this->name(), 'managed') ? 'true' : 'false')); // feature flag read when routes are registered
+        $this->setEnvValue('DOMAIN_MANAGEMENT_ENABLED', str_ends_with($this->name(), 'managed') ? 'true' : 'false'); // feature flag read when routes are registered
         parent::setUp();
-    }
-
-    protected function tearDown(): void
-    {
-        parent::tearDown();
-        putenv('DOMAIN_MANAGEMENT_ENABLED');
     }
 
     public function test_the_page_of_a_domain_offers_its_records_again_while_domains_are_managed(): void

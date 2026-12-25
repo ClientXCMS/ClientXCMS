@@ -73,8 +73,8 @@ class RuntimeEnvironmentSecretStorageTest extends TestCase
     public function test_cleared_value_does_not_fall_back_to_environment(): void
     {
         Setting::updateSettings(['env_store_vat_country' => null, 'env_mail_password' => null], null, false);
-        $this->setProcessEnv('STORE_VAT_COUNTRY', 'BE');
-        $this->setProcessEnv('MAIL_PASSWORD', 'fake-env-password');
+        $this->setEnvValue('STORE_VAT_COUNTRY', 'BE');
+        $this->setEnvValue('MAIL_PASSWORD', 'fake-env-password');
         $this->assertSame('BE', runtime_env('STORE_VAT_COUNTRY'));
         $this->assertSame('fake-env-password', runtime_env('MAIL_PASSWORD'));
 
@@ -102,27 +102,6 @@ class RuntimeEnvironmentSecretStorageTest extends TestCase
         foreach ($values as $key => $value) {
             $this->assertStringNotContainsString($value, $dump, $key);
         }
-    }
-
-    private function setProcessEnv(string $key, string $value): void
-    {
-        $previous = [getenv($key), $_ENV[$key] ?? null, $_SERVER[$key] ?? null];
-        putenv("{$key}={$value}");
-        $_ENV[$key] = $value;
-        $_SERVER[$key] = $value;
-        $this->beforeApplicationDestroyed(function () use ($key, $previous) {
-            $previous[0] === false ? putenv($key) : putenv("{$key}={$previous[0]}");
-            if ($previous[1] === null) {
-                unset($_ENV[$key]);
-            } else {
-                $_ENV[$key] = $previous[1];
-            }
-            if ($previous[2] === null) {
-                unset($_SERVER[$key]);
-            } else {
-                $_SERVER[$key] = $previous[2];
-            }
-        });
     }
 
     private function writeEnvFile(string $content): string

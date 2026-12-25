@@ -16,14 +16,8 @@ class NamedRoutesExistTest extends TestCase
 
     protected function setUp(): void
     {
-        putenv('DOMAIN_MANAGEMENT_ENABLED=true'); // feature flag read when routes are registered
+        $this->setEnvValue('DOMAIN_MANAGEMENT_ENABLED', 'true'); // feature flag read when routes are registered
         parent::setUp();
-    }
-
-    protected function tearDown(): void
-    {
-        parent::tearDown();
-        putenv('DOMAIN_MANAGEMENT_ENABLED');
     }
 
     public function test_every_route_named_by_the_application_is_registered(): void

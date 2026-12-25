@@ -32,16 +32,10 @@ class ClientErrorMessageTest extends TestCase
 
     protected function setUp(): void
     {
-        putenv('DOMAIN_MANAGEMENT_ENABLED=true'); // feature flag read when routes are registered
+        $this->setEnvValue('DOMAIN_MANAGEMENT_ENABLED', 'true'); // feature flag read when routes are registered
         parent::setUp();
         config()->set('app.debug', false);
         Exceptions::fake();
-    }
-
-    protected function tearDown(): void
-    {
-        parent::tearDown();
-        putenv('DOMAIN_MANAGEMENT_ENABLED');
     }
 
     #[DataProvider('domainChanges')]

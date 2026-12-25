@@ -23,14 +23,8 @@ class SanctumTokenExpirationTest extends TestCase
 
     public function test_sanctum_expiration_can_be_overridden_via_env(): void
     {
-        config(['sanctum.expiration' => null]);
-        putenv('SANCTUM_TOKEN_EXPIRATION=1440');
+        $this->setEnvValue('SANCTUM_TOKEN_EXPIRATION', '1440');
 
-        $src = file_get_contents(config_path('sanctum.php'));
-        $this->assertStringContainsString(
-            "env('SANCTUM_TOKEN_EXPIRATION'",
-            $src,
-            'Operators must be able to tighten or loosen the TTL via env without editing config'
-        );
+        $this->assertSame('1440', (require config_path('sanctum.php'))['expiration']);
     }
 }

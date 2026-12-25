@@ -17,22 +17,11 @@ class SettingsSecurityApiRegistrationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private bool $prefixSetByTest = false;
-
     protected function setUp(): void
     {
         parent::setUp();
         Http::preventStrayRequests();
         Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
-    }
-
-    protected function tearDown(): void
-    {
-        if ($this->prefixSetByTest) {
-            unset($_SERVER['ADMIN_PREFIX'], $_ENV['ADMIN_PREFIX']);
-            putenv('ADMIN_PREFIX');
-        }
-        parent::tearDown();
     }
 
     public function test_security_page_offers_the_api_sign_up_setting(): void
@@ -133,9 +122,7 @@ class SettingsSecurityApiRegistrationTest extends TestCase
         $prefix = (string) env('ADMIN_PREFIX', '');
         if ($prefix === '') {
             $prefix = 'admin';
-            $this->prefixSetByTest = true;
-            $_SERVER['ADMIN_PREFIX'] = $_ENV['ADMIN_PREFIX'] = $prefix;
-            putenv('ADMIN_PREFIX='.$prefix);
+            $this->setEnvValue('ADMIN_PREFIX', $prefix);
         }
 
         return [

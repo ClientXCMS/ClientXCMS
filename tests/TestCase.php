@@ -29,6 +29,8 @@ abstract class TestCase extends BaseTestCase
 
     private string|false $projectEnvironment = false;
 
+    private array $environmentValues = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -52,6 +54,7 @@ abstract class TestCase extends BaseTestCase
 
     protected function tearDown(): void
     {
+        $this->restoreEnvironmentValues();
         $changed = $this->restoreEnvironmentFile();
         if ($this->testEnvironmentFile !== null) {
             @unlink($this->testEnvironmentFile);
@@ -60,6 +63,34 @@ abstract class TestCase extends BaseTestCase
         parent::tearDown();
 
         $this->assertFalse($changed, 'This test wrote to the environment file of the project instead of its own.');
+    }
+
+    // A null value removes the variable. May be called before parent::setUp(), for what the application reads when it starts.
+    protected function setEnvValue(string $key, ?string $value): void
+    {
+        $this->environmentValues[$key] ??= [getenv($key), $_ENV[$key] ?? null, $_SERVER[$key] ?? null];
+        $this->writeEnvironmentValue($key, $value ?? false, $value, $value);
+    }
+
+    private function restoreEnvironmentValues(): void
+    {
+        foreach ($this->environmentValues as $key => $values) {
+            $this->writeEnvironmentValue($key, ...$values);
+        }
+        $this->environmentValues = [];
+    }
+
+    private function writeEnvironmentValue(string $key, string|false $process, ?string $env, ?string $server): void
+    {
+        putenv($process === false ? $key : "{$key}={$process}");
+        $_ENV[$key] = $env;
+        $_SERVER[$key] = $server;
+        if ($env === null) {
+            unset($_ENV[$key]);
+        }
+        if ($server === null) {
+            unset($_SERVER[$key]);
+        }
     }
 
     protected function watchEnvironmentFile(string $path): void
