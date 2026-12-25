@@ -37,6 +37,7 @@ use App\Services\Domain\DomainPricingService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -276,6 +277,11 @@ class Product extends Model
             'id',
             'config_option_id'
         )->where('hidden', false)->orderBy('sort_order');
+    }
+
+    public function optionsSoldIn(string $currency): Collection
+    {
+        return $this->configoptions()->get()->map(fn (ConfigOption $option) => $option->soldIn($currency))->filter()->values();
     }
 
     public function pricing()

@@ -114,7 +114,7 @@ class BasketController extends \App\Http\Controllers\Controller
         } else {
             $context['data_html'] = '';
         }
-        $configoptions = $product->configoptions()->orderBy('sort_order')->get();
+        $configoptions = $product->optionsSoldIn(currency());
         $context['options_html'] = collect($configoptions)->map(function ($product) use ($row) {
             return $product->render($row->options ?? []);
         })->implode('');

@@ -26,6 +26,7 @@ use App\Traits\PricingRequestTrait;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class StoreServiceRequest extends FormRequest
 {
@@ -61,6 +62,21 @@ class StoreServiceRequest extends FormRequest
     public function attributes(): array
     {
         return $this->productOptions()->mapWithKeys(fn (ConfigOption $option) => ['options.'.$option->key => $option->name])->all();
+    }
+
+    public function after(): array
+    {
+        return [function (Validator $validator) {
+            if ($validator->errors()->isNotEmpty()) {
+                return;
+            }
+            foreach ($this->productOptions() as $option) {
+                $value = $this->input('options.'.$option->key);
+                if ($value && ! $option->pricedBy((string) $value)->isPricedIn($this->input('currency'))) {
+                    $validator->errors()->add('options.'.$option->key, __('provisioning.admin.configoptions_services.no_price', ['option' => $option->name, 'currency' => $this->input('currency')]));
+                }
+            }
+        }];
     }
 
     /** @return Collection<int, ConfigOption> */

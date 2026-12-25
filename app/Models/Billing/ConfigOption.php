@@ -208,6 +208,17 @@ class ConfigOption extends Model
         return $this->options->firstWhere('value', $value) ?? $this;
     }
 
+    /** This option, with only the values that can be sold in the currency, or null when nothing of it can. */
+    public function soldIn(string $currency): ?self
+    {
+        if (! in_array($this->type, [self::TYPE_RADIO, self::TYPE_DROPDOWN], true)) {
+            return $this->isPricedIn($currency) ? $this : null;
+        }
+        $values = $this->options->filter(fn (ConfigOptionsOption $value) => $value->isPricedIn($currency))->values();
+
+        return $values->isEmpty() ? null : (clone $this)->setRelation('options', $values);
+    }
+
     public function pricing()
     {
         return $this->hasMany(Pricing::class, 'related_id')->where('related_type', 'config_option');

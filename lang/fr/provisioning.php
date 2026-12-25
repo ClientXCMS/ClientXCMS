@@ -580,6 +580,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
       'use_owndomain' => 'Utiliser un domaine existant',
     ],
     'configoptions_services' => [
+      'no_price' => 'L\'option « :option » n\'a pas de prix en :currency, la monnaie du service.',
       'title' => 'Options de configuration des services',
       'subheading' => 'Définissez les options supplémentaires disponibles pour les services de vos clients, incluant les personnalisations et les modules d\'approvisionnement.',
       'show' => [

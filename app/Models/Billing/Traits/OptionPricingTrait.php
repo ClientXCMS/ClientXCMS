@@ -49,6 +49,15 @@ trait OptionPricingTrait
         return new ProductPriceDTO(store_round($price * $this->monthsOf($recurring) / $this->monthsOf($source), 2), $setup, $currency, $recurring);
     }
 
+    /** An amount only means something in its currency: without a price in it, only what is free everywhere can be sold. */
+    public function isPricedIn(string $currency): bool
+    {
+        $amounts = array_flip(collect(Pricing::getRecurringTypes())->flatMap(fn (string $period) => [$period, 'setup_'.$period])->all());
+
+        return $this->hasPricesForCurrency($currency)
+            || $this->getAllPricing($this->id)->every(fn (array $row) => array_filter(array_intersect_key($row, $amounts), fn ($amount) => $amount > 0) === []);
+    }
+
     private function closestPricedPeriod(Pricing $pricing, string $recurring): ?string
     {
         $priced = collect(Pricing::getRecurringTypes())->filter(fn (string $period) => $pricing->getAttribute($period) !== null && $pricing->getAttribute($period) >= 0);

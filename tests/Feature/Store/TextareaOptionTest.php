@@ -43,7 +43,7 @@ class TextareaOptionTest extends TestCase
     public function test_the_text_typed_by_the_customer_is_kept_in_the_basket(): void
     {
         $url = route('front.store.basket.config', $this->product);
-        $data = $this->filledField($this->get($url)->assertOk()->getContent());
+        $data = $this->filledField($this->withSession(['currency' => 'USD'])->get($url)->assertOk()->getContent());
 
         $this->post($url, $data + ['currency' => 'USD', 'billing' => 'monthly'])->assertRedirect(route('front.store.basket.show'));
 
