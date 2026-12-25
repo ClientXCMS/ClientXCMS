@@ -161,6 +161,28 @@ class CreditInvoiceReversalTest extends TestCase
         $this->assertCustomerHas(70);
     }
 
+    #[TestWith([ActionLog::class, 'creating'])]
+    #[TestWith([InvoiceItem::class, 'updating'])]
+    public function test_a_credit_whose_delivery_stops_midway_is_given_once(string $model, string $event): void
+    {
+        $this->invoice->complete(false, allowClosed: true);
+        $line = InvoiceItem::sole();
+        $stop = true;
+        $model::$event(function () use (&$stop) {
+            throw_if($stop, new \RuntimeException('Stopped'));
+        });
+
+        $error = rescue(fn () => (new AddFundInvoiceItem)->tryDeliver($line), fn (\Throwable $e) => $e->getMessage(), false);
+
+        $this->assertSame('Stopped', $error);
+        $this->assertCustomerHas(10);
+        $this->assertNull(InvoiceItem::sole()->delivered_at);
+        $stop = false;
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        $this->assertCustomerHas(60);
+    }
+
     private function pay(): void
     {
         $this->invoice = $this->invoice->fresh();
