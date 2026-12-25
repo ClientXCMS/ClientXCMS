@@ -78,6 +78,16 @@ class VatNumberValidator
         return ['EL' => 'GR', 'XI' => 'GB'][$viesCode] ?? $viesCode;
     }
 
+    /**
+     * The ISO country of the member state that gave this number, or null: Northern Ireland is one for goods only.
+     */
+    public static function memberState(?string $vatNumber): ?string
+    {
+        $prefix = strtoupper(substr(ltrim((string) $vatNumber), 0, 2));
+
+        return $prefix !== 'XI' && in_array($prefix, self::VIES_PREFIXES, true) ? self::isoCountry($prefix) : null;
+    }
+
     public function normalize(?string $vatNumber): string
     {
         return strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $vatNumber));

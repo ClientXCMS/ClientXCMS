@@ -490,6 +490,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $seller = $snapshot['seller'] ?? [];
         // Snapshots store the seller address as an array, settings as a plain string
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
+        $taxMention = $this->items->firstWhere('tax_category', 'reverse_charge')?->tax_exemption_reason;
 
         return [
             'seller' => array_merge([
@@ -520,7 +521,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 'vat_number' => $buyer['vat_number'] ?? ($legacyBuyer['vat_number'] ?? null),
                 'tax_registration_number' => $buyer['tax_registration_number'] ?? ($legacyBuyer['tax_registration_number'] ?? null),
                 'rna_number' => $buyer['rna_number'] ?? ($legacyBuyer['rna_number'] ?? null),
-                'additional_details' => $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null),
+                // The legal mention goes with the details that the invoices of every theme print.
+                'additional_details' => implode("\n", array_filter([$taxMention, $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null)])) ?: null,
             ],
         ];
     }
