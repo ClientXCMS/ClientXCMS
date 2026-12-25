@@ -24,6 +24,7 @@ use App\DTO\Provisioning\ProvisioningTabDTO;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
+use App\Events\Resources\ResourceCreatedEvent;
 use App\Exceptions\ExternalApiException;
 use App\Exceptions\ProductConfigNotFoundException;
 use App\Exceptions\WrongPaymentException;
@@ -269,7 +270,9 @@ class ServiceController extends AbstractCrudController
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
         } catch (ExternalApiException $e) {
-            return redirect()->route('admin.services.show', ['service' => $service])->with('error', report_failure($e) ?? __('global.unexpected_error'));
+            report($e);
+
+            return redirect()->route('admin.services.show', ['service' => $service])->with('error', __($this->translatePrefix.'.upgrade.failed', ['error' => $e->getMessage()]));
         }
     }
 
@@ -648,15 +651,22 @@ class ServiceController extends AbstractCrudController
             /** @var ServiceStateChangeDTO $result */
             try {
                 $result = $canDeliver ? $service->deliver() : null;
+                $failure = $result?->success === false ? $result->message : null;
                 if ($result?->success) {
                     $service->delivery_errors = null;
                     $service->status = Service::STATUS_ACTIVE;
                     $service->save();
                 }
             } catch (\Exception $e) {
-                $service->delivery_errors = $e->getMessage();
+                $failure = $e->getMessage();
+                $service->delivery_errors = $failure;
                 $service->status = Service::STATUS_PENDING;
                 $service->save();
+            }
+            if ($failure !== null) {
+                event(new ResourceCreatedEvent($service));
+
+                return redirect()->route($this->routePath.'.show', [$service->id])->with('error', __('provisioning.admin.services.create.not_delivered', ['error' => $failure]));
             }
         }
 

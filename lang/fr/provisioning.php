@@ -413,6 +413,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'new' => 'Créer un nouveau service',
         'tabs_label' => 'Mode de création du service',
         'created' => 'Le service a été créé avec succès',
+        'not_delivered' => 'Le service a été créé, mais sa livraison a échoué : :error',
         'created_pending' => 'Le service a été créé. Il reste en attente jusqu\'à sa livraison par un membre de l\'équipe autorisé à livrer les services.',
       ],
       'show' => [
@@ -464,6 +465,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
       'upgrade' => [
         'btn' => 'Amélioration du service',
         'success' => 'Le service a été amélioré avec succès.',
+        'failed' => 'Le service n\'a pas été amélioré : :error',
         'makeupgrade' => 'Améliorer le service',
         'upgrade_type' => 'Type d\'amélioration',
         'upgrade_types' => [

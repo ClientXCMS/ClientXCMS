@@ -21,6 +21,7 @@ namespace App\Services\Provisioning;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\UpgradeDTO;
+use App\Exceptions\ExternalApiException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\CancellationReason;
@@ -213,6 +214,7 @@ class ServiceService
      * @return Service|Upgrade
      *
      * @throws \WrongPaymentException
+     * @throws ExternalApiException when the server refuses the upgrade, with its reason
      */
     public static function upgradeService(Service $service, Product $product, string $type)
     {
@@ -223,7 +225,10 @@ class ServiceService
         } elseif ($type == UpgradeDTO::MODE_NO_INVOICE) {
             $dto = new UpgradeDTO($service);
             $upgrade = $dto->createUpgrade($product);
-            $upgrade->deliver();
+            $result = $upgrade->deliver();
+            if (! $result->success) {
+                throw new ExternalApiException($result->message);
+            }
 
             return $upgrade;
         } else {
