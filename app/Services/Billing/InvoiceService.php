@@ -284,10 +284,8 @@ class InvoiceService
 
     public static function createInvoiceFromService(Service $service, ?string $billing = null)
     {
-        // Validate domain tariffs before creating an invoice, including scheduled renewals.
-        if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN) {
-            $service->getBillingPrice($billing ?? $service->billing);
-        }
+        // Checked before the invoice is created, including for scheduled renewals.
+        $service->renewalPrice($billing ?? $service->billing);
         $currency = $service->currency;
         $months = app(RecurringService::class)->get($billing ?? $service->billing)['months'];
         $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
@@ -379,7 +377,7 @@ class InvoiceService
     {
         $price = $price?->price_ht
             ?? $service->discountedPrice($billing)
-            ?? $service->getBillingPrice($billing ?? $service->billing)->price_ht;
+            ?? $service->renewalPrice($billing ?? $service->billing)->price_ht;
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at->copy(), $billing ?? $service->billing);
         $nextBilling = app(RecurringService::class)->addFrom($expiresAt->copy(), $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));

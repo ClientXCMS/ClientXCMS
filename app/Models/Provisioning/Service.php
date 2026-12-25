@@ -615,11 +615,25 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $pricing;
     }
 
-    /** Price to display: null when a domain has no renewal price for its currency and billing period. */
-    public function displayedPrice(): ?ProductPriceDTO
+    /**
+     * Price to invoice. getBillingPrice() keeps answering with the price of another currency, for the themes that show it.
+     *
+     * @throws WrongPaymentException when the service has no price in its currency
+     */
+    public function renewalPrice(?string $billing = null): ProductPriceDTO
+    {
+        if ($this->type !== ProductTypeInterface::DOMAIN && $this->ownPricing() === null && ! $this->product?->isPricedIn($this->currency)) {
+            throw new WrongPaymentException(__('provisioning.admin.services.renewals.no_price', ['currency' => $this->currency]));
+        }
+
+        return $this->getBillingPrice($billing);
+    }
+
+    /** Price to display: null when the service has no renewal price for its currency (and its billing period, for a domain). */
+    public function displayedPrice(?string $billing = null): ?ProductPriceDTO
     {
         try {
-            return $this->getBillingPrice();
+            return $this->renewalPrice($billing);
         } catch (WrongPaymentException) {
             return null;
         }
@@ -634,60 +648,40 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public function getPricing(): Pricing
     {
-        if ($this->id == null) {
-            if ($this->product_id != null) {
-                $pricing = PricingService::for($this->product_id, 'product')->first();
-                if ($pricing) {
-                    return new Pricing($pricing);
-                }
-            }
+        return new Pricing($this->pricingRow() ?? ['related_type' => $this->pricing_key, 'related_id' => $this->id, 'currency' => $this->currency]);
+    }
 
-            return new Pricing(['related_type' => $this->pricing_key, 'currency' => $this->currency]);
-        } else {
-            $pricing = PricingService::for($this->id, 'service')->first();
-            if ($pricing != null) {
-                return new Pricing($pricing);
-            }
-            if ($this->product_id != null) {
-                $pricing = PricingService::for($this->product_id, 'product')->first();
-                if ($pricing) {
-                    return new Pricing($pricing);
-                }
-            }
+    private function ownPricing(): ?array
+    {
+        return $this->id === null ? null : PricingService::for($this->id, $this->pricing_key)->first();
+    }
 
-            return new Pricing(['related_type' => $this->pricing_key, 'related_id' => $this->id, 'currency' => $this->currency]);
+    /** Amounts in the currency of the service: its own whatever their label, which is the currency of the store, else those of its product. */
+    private function pricingRow(): ?array
+    {
+        $row = $this->ownPricing() ?? $this->product?->getAllPricingCurrency($this->product_id, $this->currency);
+        if ($row === null && $this->product?->isPricedIn($this->currency)) {
+            $row = $this->product->getAllPricing($this->product_id)->first();
         }
+
+        return $row === null ? null : ['currency' => $this->currency] + $row;
     }
 
     public function allowedBillingsLabels()
     {
-        return collect($this->pricingAvailable())->mapWithKeys(function (ProductPriceDTO $price) {
-            return [$price->recurring => $price->recurring()['translate']];
-        });
+        // The current period stays in the list without a price, for the form to be sent.
+        return collect($this->pricingAvailable())->pluck('recurring')->push($this->billing)->filter()->unique()
+            ->mapWithKeys(fn (string $billing) => [$billing => app(RecurringService::class)->get($billing)['translate']]);
     }
 
     private function getAllPricing(int $related_id)
     {
-        $pricing = PricingService::for($related_id, $this->pricing_key);
-        if ($pricing->isNotEmpty()) {
-            return $pricing;
-        }
-        if ($this->product_id != null) {
-            return $this->product->getAllPricing($this->product_id);
-        }
-        throw new \Exception('Service Pricing not found for #'.$this->id);
+        return collect([$this->pricingRow()])->filter();
     }
 
     private function getAllPricingCurrency(int $related_id, string $currency)
     {
-        $pricing = PricingService::forCurrency($related_id, $this->pricing_key, $currency);
-        if ($pricing != null) {
-            return $pricing;
-        }
-        if ($this->product_id != null) {
-            return $this->product->getAllPricingCurrency($related_id, $this->pricing_key, $currency);
-        }
-        throw new \Exception('Service Pricing not found for #'.$this->id);
+        return $currency === $this->currency ? $this->pricingRow() : null;
     }
 
     public function pendingInvoiceItems()
@@ -977,7 +971,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return null;
         }
 
-        return $coupon->discountArray($this->getBillingPrice()->price_ht, 0, $this->billing);
+        $price = $this->displayedPrice();
+
+        return $price === null ? null : $coupon->discountArray($price->price_ht, 0, $this->billing);
     }
 
     public function discountAmount()
@@ -985,7 +981,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $this->discountedPrice() ?? 0;
     }
 
-    // Null when no coupon applies: zero is the price of a coupon that covers everything.
+    // Null when no coupon applies or without a price: zero is the price of a coupon that covers everything.
     public function discountedPrice(?string $billing = null): ?float
     {
         $billing ??= $this->billing;
@@ -995,7 +991,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return null;
         }
 
-        return $coupon->applyAmount($this->getBillingPrice($billing)->price_ht, $billing, BasketRow::PRICE);
+        $price = $this->displayedPrice($billing);
+
+        return $price === null ? null : $coupon->applyAmount($price->price_ht, $billing, BasketRow::PRICE);
     }
 
     public function relatedName(): string
@@ -1035,6 +1033,10 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     /** The products this service can move to: sold in its currency, never at the amount of another one. */
     public function upgradeProducts(): Collection
     {
+        if ($this->displayedPrice() === null) {
+            return collect();
+        }
+
         return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => $product->hasPricesForCurrency($this->currency))->values();
     }
 

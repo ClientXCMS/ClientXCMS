@@ -342,11 +342,11 @@ class Pricing extends Model
         $this->save();
     }
 
-    public static function createOrUpdateIfChanged(array $data, int $from_id, string $from_type, int $id, string $type): void
+    public static function createOrUpdateIfChanged(array $data, int $from_id, string $from_type, int $id, string $type, ?string $currency = null): void
     {
-        $pricing = self::where('related_id', $from_id)->where('related_type', $from_type)->first();
+        $pricing = self::where('related_id', $from_id)->where('related_type', $from_type)->when($currency, fn ($query) => $query->where('currency', $currency))->first();
         $tmp = [];
-        $only = $pricing->only(array_merge($pricing->getRecurringTypes(), array_map(function ($recurring) {
+        $only = $pricing === null ? [null] : $pricing->only(array_merge($pricing->getRecurringTypes(), array_map(function ($recurring) {
             return 'setup_'.$recurring;
         }, $pricing->getRecurringTypes())));
         foreach ($data['pricing'] as $recurring => $price) {

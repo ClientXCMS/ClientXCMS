@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Admin\Billing;
 
 use App\DTO\Admin\MassActionDTO;
 use App\DTO\Store\ProductDataDTO;
+use App\DTO\Store\ProductPriceDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
 use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
@@ -394,9 +395,9 @@ class InvoiceController extends AbstractCrudController
             $dataHTML = '';
         }
         if ($product != null) {
-            $available = $product->pricingAvailable(currency());
-            if ($product->getPriceByCurrency(currency(), $billing)->price == 0 && count($available) > 0) {
-                $billing = $available[0]->recurring;
+            $available = collect($product->pricingIn($invoice->currency));
+            if (! $available->contains(fn (ProductPriceDTO $price) => $price->recurring === $billing && $price->price > 0)) {
+                $billing = $available->first()?->recurring ?? $billing;
             }
         }
         $coupons = $this->coupons();

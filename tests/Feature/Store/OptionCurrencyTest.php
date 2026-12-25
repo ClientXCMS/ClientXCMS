@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Store;
 
+use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\ConfigOptionsOption;
 use App\Models\Provisioning\ConfigOptionService;
@@ -10,6 +11,8 @@ use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Product;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\View;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -127,6 +130,26 @@ class OptionCurrencyTest extends TestCase
 
         $this->performAdminAction('POST', route('admin.services.store'), $data + ['options' => ['dollars' => '']])->assertSessionHasNoErrors();
         $this->assertSame(1, Service::count());
+    }
+
+    public function test_the_price_of_an_option_is_only_announced_in_a_currency_it_has_one_in(): void
+    {
+        $option = $this->option('text', 'dollars', ['monthly' => 10]);
+
+        $prices = $option->getPriceLines()[0]['prices'];
+        $this->assertSame(__('client.services.price_unavailable'), $prices['EUR']['monthly']);
+        $this->assertStringContainsString('12', $prices['USD']['monthly']);
+
+        View::share('errors', new ViewErrorBag);
+        $shown = [];
+        View::composer('front.store.configoptions.text', function ($view) use (&$shown) {
+            $shown[] = $view->getData()['pricing']['monthly'] ?? null;
+        });
+        foreach (['EUR', 'USD'] as $currency) {
+            session()->put('currency', $currency);
+            (new ConfigOptionDTO($option, 'value'))->render();
+        }
+        $this->assertEquals([null, 10], $shown);
     }
 
     private function option(string $type, string $key, array $prices): ConfigOption

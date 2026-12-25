@@ -442,6 +442,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'btn2' => 'Émettre la facture',
         'remove' => 'Retirer la facture',
         'removed' => 'La facture a été retirée avec succès',
+        'no_price' => 'Ce service n\'a pas de prix en :currency, sa monnaie. Renseignez le prix du service, ou celui de son produit dans cette monnaie.',
         'cancelled' => 'Ce service est annulé ou va l\'être. Rétablissez-le avant de facturer son renouvellement.',
         'fromexistinginvoice' => 'Ajouter sur une facture existante en attente',
         'refused' => [

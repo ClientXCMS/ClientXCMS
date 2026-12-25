@@ -559,7 +559,7 @@ class ServiceController extends AbstractCrudController
             return $this->updateRedirect($service);
         }
         if ($service->product_id != null) {
-            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service');
+            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service', $service->currency);
         } else {
             Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
         }
@@ -668,7 +668,7 @@ class ServiceController extends AbstractCrudController
                 $service->status = Service::STATUS_ACTIVE;
                 $service->save();
                 if ($service->product_id != null) {
-                    Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service');
+                    Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service', $service->currency);
                 } else {
                     Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
                 }
@@ -695,7 +695,7 @@ class ServiceController extends AbstractCrudController
         }
         $service->save();
         if ($service->product_id != null) {
-            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service');
+            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service', $service->currency);
         } else {
             Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
         }

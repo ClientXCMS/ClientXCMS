@@ -86,7 +86,7 @@ class ConfigOptionDTO
             'option' => $this->option,
             'value' => $this->value,
             'options' => $options,
-            'pricing' => $this->pricing(),
+            'pricing' => $this->pricing(currency()),
             'options_attributes' => $options_attributes,
         ])->render();
     }

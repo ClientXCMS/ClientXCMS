@@ -266,7 +266,9 @@ class ConfigOption extends Model
         return ($isList ? $this->options : collect([$this]))->map(fn (self|ConfigOptionsOption $priced) => [
             'name' => $isList ? $this->name.' - '.$priced->friendly_name : $this->name,
             'prices' => currencies()->map(fn (array $currency) => collect($recurrings)->mapWithKeys(fn (string $recurring) => [
-                $recurring => $priced->getPriceByCurrency($currency['code'], $recurring)->forCustomer($customer)->pricingMessage().$suffix,
+                $recurring => $priced->isPricedIn($currency['code'])
+                    ? $priced->getPriceByCurrency($currency['code'], $recurring)->forCustomer($customer)->pricingMessage().$suffix
+                    : __('client.services.price_unavailable'),
             ]))->toArray(),
         ])->values()->all();
     }

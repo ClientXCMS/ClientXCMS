@@ -116,7 +116,7 @@ class UpgradeDTO
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
         $diffInDays = self::remainingDays($this->service);
-        $periodDifference = $price->price_ht - $this->service->getBillingPrice()->price_ht;
+        $periodDifference = $price->price_ht - $this->service->renewalPrice()->price_ht;
         if ($billing === 'weekly' && $price->recurring === 'weekly') {
             return $this->withUpgradeSetup($price, round($diffInDays / 7 * $periodDifference, 2));
         }
