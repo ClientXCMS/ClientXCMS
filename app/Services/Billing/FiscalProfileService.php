@@ -258,10 +258,18 @@ class FiscalProfileService
             );
     }
 
+    /** The billing address by field, as typed: it is stored escaped. */
+    public function billingAddress(Invoice $invoice): array
+    {
+        $address = filled($invoice->getAttributes()['billing_address'] ?? null) ? $invoice->getBillingAddressArray() : $invoice->customer->generateBillingAddress();
+
+        return array_map(fn ($value) => is_string($value) ? html_entity_decode($value, ENT_QUOTES) : $value, $address);
+    }
+
     public function snapshot(Invoice $invoice): array
     {
         $customer = $invoice->customer;
-        $address = $invoice->billing_address ?: $customer->generateBillingAddress();
+        $address = $this->billingAddress($invoice);
 
         $snapshot = [
             'seller' => [

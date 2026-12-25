@@ -22,7 +22,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         $seller = $snapshot['seller'] ?? [];
         $buyer = $snapshot['buyer'] ?? [];
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
-        $buyerAddress = $buyer['address'] ?? [];
+        $buyerAddress = ($buyer['address'] ?? []) ?: app(FiscalProfileService::class)->billingAddress($invoice);
         $this->assertParty($seller, $sellerAddress, 'vendeur');
         $this->assertParty($buyer, $buyerAddress, 'acheteur');
 
@@ -43,10 +43,10 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $builder->setDocumentBuyerOrderReferencedDocument((string) $buyer['chorus_commitment_number']);
         }
         if (filled($seller['vat_number'] ?? null)) {
-            $builder->doAddSellerTaxRegistration((string) $seller['vat_number'], 'VA');
+            $builder->addDocumentSellerVATRegistrationNumber((string) $seller['vat_number']);
         }
         if (filled($buyer['vat_number'] ?? null)) {
-            $builder->doAddBuyerTaxRegistration((string) $buyer['vat_number'], 'VA');
+            $builder->addDocumentBuyerVATRegistrationNumber((string) $buyer['vat_number']);
         }
 
         $lines = $credit ? $this->creditLines($document, $invoice) : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();

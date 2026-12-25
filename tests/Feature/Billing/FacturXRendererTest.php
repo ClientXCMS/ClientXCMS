@@ -7,6 +7,7 @@ use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Services\Billing\FacturXRenderer;
+use App\Services\Billing\InvoiceService;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Smalot\PdfParser\Parser;
@@ -64,6 +65,32 @@ class FacturXRendererTest extends TestCase
         $this->assertSame(1500.0, $this->amount($document->xml, 'TaxBasisTotalAmount'));
         $this->assertSame(300.0, $this->amount($document->xml, 'TaxTotalAmount'));
         $this->assertSame(1800.0, $this->amount($document->xml, 'GrandTotalAmount'));
+    }
+
+    public function test_the_address_of_the_customer_and_both_vat_numbers_are_written_as_typed(): void
+    {
+        setting()->set(['billing_legal_name' => 'Hébergeur SAS', 'billing_address' => '1 rue du Test', 'billing_zipcode' => '69001', 'billing_city' => 'Lyon', 'billing_country' => 'FR', 'billing_vat_number' => 'FR32123456789']);
+        setting()->save();
+        $customer = Customer::factory()->create();
+        $customer->forceFill(['customer_type' => Customer::TYPE_BUSINESS, 'legal_name' => 'Client SARL', 'vat_number' => 'FR45987654321', 'address' => "2 rue de l'Église", 'address2' => null, 'zipcode' => '35000', 'city' => 'Rennes', 'country' => 'FR'])->save();
+        $invoice = InvoiceService::createInvoiceFromProduct($customer->fresh(), $this->createProductModel('active', 1, ['monthly' => 100]), 'monthly', 'USD');
+        $invoice->issue();
+        $snapshot = $invoice->fresh()->billing_snapshot;
+        $this->assertSame(["2 rue de l'Église", '35000', 'Rennes', 'FR'], array_map(fn (string $field) => (string) data_get($snapshot, 'buyer.address.'.$field), ['address', 'zipcode', 'city', 'country']));
+
+        // An invoice issued before its snapshot kept the address reads it from its billing address.
+        foreach ([$snapshot, ['buyer' => ['address' => []] + $snapshot['buyer']] + $snapshot] as $stored) {
+            $invoice->forceFill(['billing_snapshot' => $stored])->saveQuietly();
+            $xml = simplexml_load_string((new FacturXRenderer)->render($invoice->fresh())->xml);
+
+            $this->assertSame(["2 rue de l'Église", '35000', 'Rennes', 'FR'], array_map(
+                fn (string $element) => (string) $xml->xpath('//ram:BuyerTradeParty/ram:PostalTradeAddress/ram:'.$element)[0],
+                ['LineOne', 'PostcodeCode', 'CityName', 'CountryID']
+            ));
+            foreach (['Seller' => 'FR32123456789', 'Buyer' => 'FR45987654321'] as $party => $number) {
+                $this->assertSame([$number], array_map('strval', $xml->xpath('//ram:'.$party.'TradeParty/ram:SpecifiedTaxRegistration/ram:ID[@schemeID="VA"]')));
+            }
+        }
     }
 
     public function test_the_credit_applied_to_an_invoice_is_shown_as_already_paid(): void
