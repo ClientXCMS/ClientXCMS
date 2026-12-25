@@ -70,7 +70,7 @@ class ServiceObserver
             /** @var \App\Models\Provisioning\ConfigOptionService $options */
             $options = $model->configoptions;
             foreach ($options as $option) {
-                if ($option->expires_at != null && $option->expires_at->format('Y-m-d') == $model->getOriginal('expires_at')->format('Y-m-d')) {
+                if ($option->expires_at != null && $option->expires_at->format('Y-m-d') == $model->getOriginal('expires_at')?->format('Y-m-d')) {
                     $option->renew($model->expires_at->format('d/m/y H:i:s'));
                 }
             }

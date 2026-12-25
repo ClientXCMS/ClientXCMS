@@ -155,6 +155,18 @@ class RefusedEndDateTest extends TestCase
         $this->assertFalse(Service::withServerError()->whereKey($this->service->id)->exists());
     }
 
+    public function test_a_first_end_date_leaves_the_date_of_an_option_as_it_was(): void
+    {
+        Service::whereKey($this->service->id)->update(['expires_at' => null]);
+        $option = $this->createOptionModel();
+        $dated = $this->service->configoptions()->create(['config_option_id' => $option->id, 'key' => $option->key, 'value' => '10', 'expires_at' => '2026-03-20 10:00:00', 'quantity' => 1]);
+
+        $this->service->fresh()->update(['expires_at' => '2026-05-01 10:00:00']);
+
+        $this->assertSame('2026-05-01', $this->service->fresh()->expires_at->toDateString());
+        $this->assertSame('2026-03-20', $dated->fresh()->expires_at->toDateString());
+    }
+
     public function test_the_options_follow_the_end_date_that_the_server_refused(): void
     {
         $option = $this->createOptionModel();
