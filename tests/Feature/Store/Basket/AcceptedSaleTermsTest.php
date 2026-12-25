@@ -5,12 +5,14 @@ namespace Tests\Feature\Store\Basket;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use App\Models\Personalization\Translation;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Services\Billing\InvoiceService;
 use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 class AcceptedSaleTermsTest extends TestCase
@@ -87,6 +89,53 @@ class AcceptedSaleTermsTest extends TestCase
 
         $this->assertSame([null, null], $this->acceptance());
         $this->assertSame([], array_intersect(['terms_accepted_at', 'terms_accepted_link'], array_keys($invoice->fresh()->toArray())));
+    }
+
+    public function test_the_page_shows_the_link_of_the_language_of_the_customer(): void
+    {
+        Setting::updateSettings(['checkout_toslink' => self::LINK]);
+        $this->translateLink();
+
+        $this->actingAs($this->customer)->get(route('front.store.basket.checkout'))
+            ->assertOk()->assertSee('href="'.self::NEXT_LINK.'"', false)->assertDontSee(self::LINK);
+    }
+
+    public function test_the_invoice_keeps_the_link_of_the_language_of_the_customer(): void
+    {
+        Setting::updateSettings(['checkout_toslink' => self::LINK]);
+        $this->translateLink();
+        $this->checkout();
+
+        $this->assertSame(self::NEXT_LINK, $this->acceptance()[0]);
+    }
+
+    public function test_a_translation_alone_asks_for_no_acceptance(): void
+    {
+        $this->translateLink();
+
+        $this->actingAs($this->customer)->get(route('front.store.basket.checkout'))->assertOk()->assertDontSee(self::NEXT_LINK);
+        $this->checkout();
+
+        $this->assertSame([null, null], $this->acceptance());
+    }
+
+    public function test_the_page_of_an_upgrade_shows_the_link_of_the_language_of_the_customer(): void
+    {
+        Setting::updateSettings(['checkout_toslink' => self::LINK]);
+        $this->translateLink();
+        $service = $this->createServiceModel($this->customer->id, 'active', ['monthly' => 10]);
+        $service->forceFill(['product_id' => $this->createProductModel('active', 1, ['monthly' => 10])->id, 'billing' => 'monthly'])->save();
+        $this->createProductModel('active', 1, ['monthly' => 50]);
+
+        $this->actingAs($this->customer)->get(route('front.services.upgrade', ['service' => $service]))
+            ->assertOk()->assertSee('href="'.self::NEXT_LINK.'"', false)->assertDontSee(self::LINK);
+    }
+
+    private function translateLink(): void
+    {
+        $this->customer->update(['locale' => 'fr_FR']);
+        Translation::create(['model' => Setting::class, 'model_id' => 0, 'key' => 'checkout_toslink', 'locale' => 'fr_FR', 'content' => self::NEXT_LINK]);
+        Cache::forget('translations_setting_checkout_toslink');
     }
 
     private function checkout(array $data = []): void

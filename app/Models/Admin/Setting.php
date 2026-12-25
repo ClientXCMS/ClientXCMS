@@ -177,4 +177,12 @@ class Setting extends Model
 
         return $default ?? setting($key);
     }
+
+    /** For the current request only: every theme that reads the setting then shows the same translated value. */
+    public static function useTranslation(string $key): void
+    {
+        if (setting($key)) {
+            setting()->set($key, self::getTranslationsForKey($key));
+        }
+    }
 }

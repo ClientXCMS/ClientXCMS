@@ -25,6 +25,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Http\Requests\ProcessCheckoutRequest;
 use App\Http\Requests\Store\Basket\BasketConfigRequest;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
@@ -259,6 +260,8 @@ class BasketController extends \App\Http\Controllers\Controller
             $providers = collect([]);
         }
 
+        Setting::useTranslation('checkout_toslink');
+
         return view('front.store.basket.checkout', [
             'basket' => $basket,
             'countries' => Countries::names(),
@@ -293,6 +296,7 @@ class BasketController extends \App\Http\Controllers\Controller
         }
         AccountEditService::saveCurrentCustomer($request->validated());
         $hadCoupon = $basket->coupon_id !== null;
+        Setting::useTranslation('checkout_toslink');
         $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway, setting('checkout_toslink') ?: null);
         if ($hadCoupon && $basket->coupon_id === null) {
             return redirect()->route('front.invoices.show', $invoice)->with('warning', __('coupon.discount_removed_at_checkout'));

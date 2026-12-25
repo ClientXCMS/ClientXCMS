@@ -24,6 +24,7 @@ use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
@@ -101,6 +102,8 @@ class ServiceController extends Controller
         $gateways = GatewayService::getAvailableFor($service->currency);
         $upgrade = new UpgradeDTO($service);
         $products = $service->upgradeProducts()->each(fn (Product $product) => $product->showPrice($upgrade->targetPrice($product)));
+
+        Setting::useTranslation('checkout_toslink');
 
         return view('front.provisioning.services.upgrade', compact('service', 'customer', 'gateways', 'products'));
     }
