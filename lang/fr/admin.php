@@ -596,6 +596,7 @@ return [
           'extra_payment' => 'Paiement reçu en plus, à rembourser',
           'balance_returned' => 'Acompte rendu sur le crédit du client',
           'cancelled_service_renewed' => 'Renouvellement payé pour un service annulé : à rembourser, ou service à rétablir',
+          'renewal_dropped' => 'Renouvellement payé mais non appliqué, le service est terminé : à rembourser',
           'partial_payment' => 'Paiement partiel reçu, le reste est encore dû',
           'failed_invoice' => 'Paiement échoué',
           'pending_invoice' => 'Paiement en attente',

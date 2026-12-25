@@ -33,6 +33,7 @@ use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Services\Store\RecurringService;
 use App\Support\ServerMessage;
 use Carbon\Carbon;
@@ -194,11 +195,14 @@ trait ServerTypeTrait
     {
         $this->detachMetadata('disable_expiration');
         $this->status = self::STATUS_EXPIRED;
-        // An invoice already paid or refunded is settled by the staff: only its renewal of this service is dropped.
+        // A paid invoice is settled by the staff: only its renewal of this service is dropped, and its journal says so.
         if ($this->invoice?->canPay() || $this->invoice?->status === Invoice::STATUS_DRAFT) {
             $this->invoice->cancel();
-        } else {
-            $this->invoice?->items()->where('type', 'renewal')->where('related_id', $this->id)->whereNull(['delivered_at', 'cancelled_at'])->update(['cancelled_at' => now()]);
+        } elseif ($this->invoice?->status === Invoice::STATUS_PAID) {
+            $dropped = $this->invoice->items()->where('type', 'renewal')->where('related_id', $this->id)->whereNull(['delivered_at', 'cancelled_at'])->update(['cancelled_at' => now()]);
+            if ($dropped > 0) {
+                InvoiceLog::log($this->invoice, InvoiceLog::RENEWAL_DROPPED, ['service_id' => $this->id, 'service' => $this->name]);
+            }
         }
         if ($this->expires_at?->isFuture()) {
             $this->expires_at = now();

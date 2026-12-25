@@ -78,6 +78,8 @@ class InvoiceLog extends Model
 
     const CANCELLED_SERVICE_RENEWED = 'cancelled_service_renewed';
 
+    const RENEWAL_DROPPED = 'renewal_dropped';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';

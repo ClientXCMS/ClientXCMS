@@ -7,11 +7,13 @@ use App\Exceptions\ExternalApiException;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Provisioning\ServiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Lang;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\RecordingProductType;
 use Tests\Fixtures\RecordingServerType;
@@ -137,6 +139,22 @@ class ServiceForcedExpirationTest extends TestCase
         $this->assertSame([Service::STATUS_EXPIRED, 0], [$stored->status, (int) $stored->renewals]);
         $this->assertNotNull($other->fresh()->delivered_at, 'the other services of the invoice are renewed');
         $this->assertNull($other->fresh()->cancelled_at);
+        $journal = InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::RENEWAL_DROPPED)->get();
+        $this->assertSame([['service_id' => $stored->id, 'service' => $stored->name]], $journal->pluck('context')->all());
+        $this->assertTrue(Lang::has('admin.invoices.show.logs.statuses.'.InvoiceLog::RENEWAL_DROPPED, 'fr'));
+    }
+
+    public function test_the_journal_of_an_invoice_names_no_dropped_renewal_when_there_is_none(): void
+    {
+        $this->failWith('Account not found', false);
+        $invoice = $this->serviceWithRenewalToPay();
+        $invoice->forceFill(['status' => Invoice::STATUS_PAID])->saveQuietly();
+        $invoice->items()->update(['delivered_at' => now()]);
+
+        $this->service->expire(true);
+
+        $this->assertSame(0, InvoiceLog::where('status', InvoiceLog::RENEWAL_DROPPED)->count());
+        $this->assertNull($invoice->items()->sole()->cancelled_at);
     }
 
     public function test_a_forced_expiration_keeps_an_end_date_already_past(): void
