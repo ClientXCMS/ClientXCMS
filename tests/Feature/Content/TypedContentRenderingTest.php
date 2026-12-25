@@ -3,11 +3,14 @@
 namespace Tests\Feature\Content;
 
 use App\Models\Admin\Setting;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Blade;
 use Tests\TestCase;
 
 class TypedContentRenderingTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_a_view_renders_formatted_content_without_active_markup(): void
     {
         $typed = '<p>An <strong>answer</strong> with <a href="https://example.com">a link</a></p>'
