@@ -29,6 +29,7 @@ use App\DTO\Store\ProductPriceDTO;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Traits\PricingInteractTrait;
 use App\Models\Billing\Upgrade;
@@ -44,6 +45,7 @@ use App\Services\Domain\DomainPricingService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -422,7 +424,26 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereDoesntHave('metadata', fn ($query) => $query->where('key', 'disable_expiration'))
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($expireAfterDays))
+            ->whereNotIn('services.id', self::renewalsOnTheirWay())
             ->get();
+    }
+
+    /**
+     * Services whose renewal is paid but not applied yet, or being debited: they do not end meanwhile. Not longer than a
+     * payment in progress is trusted, if its answer never comes.
+     */
+    private static function renewalsOnTheirWay(): Builder
+    {
+        $since = now()->subDays(Invoice::PAYMENT_IN_PROGRESS_DAYS);
+
+        return InvoiceItem::query()->select('related_id')
+            ->where('type', 'renewal')
+            ->whereNotNull('related_id')
+            ->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])
+            ->whereHas('invoice', fn ($invoice) => $invoice->where(fn ($query) => $query
+                ->where(fn ($paid) => $paid->where('status', Invoice::STATUS_PAID)->where('paid_at', '>=', $since))
+                ->orWhere(fn ($debited) => $debited->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
+                    ->whereHas('metadata', fn ($metadata) => $metadata->where('key', Invoice::PAYMENT_IN_PROGRESS)->where('updated_at', '>=', $since)))));
     }
 
     public static function getSubscriptionCanBeRenew()
@@ -459,6 +480,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNotNull('cancelled_reason')
             ->where('is_cancelled', false)
             ->where('cancelled_at', '<=', now())
+            ->where(fn ($query) => $query->where('status', self::STATUS_CANCELLED)->orWhereNotIn('services.id', self::renewalsOnTheirWay()))
             ->get();
     }
 

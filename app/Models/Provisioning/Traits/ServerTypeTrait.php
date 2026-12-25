@@ -124,6 +124,10 @@ trait ServerTypeTrait
             $this->invoice_id = null;
             $this->last_expires_at = $this->expires_at;
             $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
+            if ($this->isCancelledLater() && $this->cancelled_at < $this->expires_at) {
+                // Asked before or after this payment, the end of the service is the end of the period that is paid.
+                $this->cancelled_at = $this->expires_at->copy();
+            }
             if ($this->expires_at > now() && $this->canBeUnsuspendedByRenewal()) {
                 $result = $this->unsuspend();
                 if (! $result->success && $this->status === self::STATUS_SUSPENDED) {
@@ -486,6 +490,12 @@ trait ServerTypeTrait
             $this->announceFailure('expire', new ServiceStateChangeDTO($this, false, $e->getMessage()));
         }
         event(new ServiceCancelled($this));
+    }
+
+    /** The end was asked for a later date, usually the end of the period: the service works until then. */
+    public function isCancelledLater(): bool
+    {
+        return $this->cancelled_at !== null && ! $this->is_cancelled && in_array($this->status, [self::STATUS_ACTIVE, self::STATUS_SUSPENDED], true);
     }
 
     public function isTerminated(): bool

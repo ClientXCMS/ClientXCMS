@@ -75,7 +75,8 @@ class ServiceObserver
             }
         }
         if ($model->wasChanged('status') && $model->status == 'active') {
-            if ($model->cancelled_at != null) {
+            // Opening a suspended service again does not undo an end asked for a later date.
+            if ($model->cancelled_at != null && ! ($model->getOriginal('status') === Service::STATUS_SUSPENDED && $model->cancelled_at->isFuture())) {
                 $model->cancelled_at = null;
                 $model->cancelled_reason = null;
                 $model->save();
