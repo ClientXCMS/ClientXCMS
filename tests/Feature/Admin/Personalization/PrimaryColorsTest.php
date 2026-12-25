@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin\Personalization;
 
 use App\Models\Admin\Setting;
+use App\Theme\ThemeManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
@@ -88,6 +89,16 @@ class PrimaryColorsTest extends TestCase
         $this->saveColors();
 
         $this->assertStringStartsWith('<style>:root {', preg_replace('/\s+(?=:root)/', '', trim(view('shared.theme-color-vars')->render())));
+    }
+
+    public function test_the_stylesheet_falls_back_on_the_default_colors_and_gives_way_to_the_saved_ones(): void
+    {
+        $this->assertSame(1, preg_match('/:where\(:root\) \{([^}]*--color-primary-[^}]*)\}/', File::get(resource_path('themes/default/css/app.scss')), $block));
+        preg_match_all('/--color-primary-(\d+): (\d+) (\d+) (\d+);/', $block[1], $stops, PREG_SET_ORDER);
+
+        $fallback = collect($stops)->mapWithKeys(fn (array $stop) => [$stop[1] => vsprintf('#%02x%02x%02x', array_slice($stop, 2))])->all();
+
+        $this->assertSame(ThemeManager::getColorsArray(), $fallback);
     }
 
     public function test_the_colors_need_the_personalization_permission(): void
