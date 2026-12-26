@@ -72,9 +72,9 @@ class ServicePasswordExposureTest extends TestCase
 
         $this->assertNoPassword($this->withToken($token)->getJson('/api/application/services/'.$service->id)->assertOk()->getContent());
         $this->assertNoPassword($this->withToken($token)->getJson('/api/application/invoices/'.$invoice->id.'?include=items')->assertOk()->getContent());
-        // The modules still read them.
-        $this->assertSame(self::DATA, $service->fresh()->data);
-        $this->assertSame(self::DATA, $invoice->items()->first()->data);
+        // The modules still read them. JSON key order depends on the SQL engine, compare the pairs.
+        $this->assertEquals(self::DATA, $service->fresh()->data);
+        $this->assertEquals(self::DATA, $invoice->items()->first()->data);
     }
 
     public function test_client_api_omits_the_passwords(): void
