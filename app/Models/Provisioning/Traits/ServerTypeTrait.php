@@ -224,7 +224,8 @@ trait ServerTypeTrait
         }
         $this->save();
         ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, current_staff()?->id, null, ['message' => $message]);
-        event(new ServiceExpired($this));
+        // The service has ended and is recorded: an error in what follows is reported and never has it ended again.
+        rescue(fn () => event(new ServiceExpired($this)));
     }
 
     public function suspend($reason = null, bool $notify = true): ServiceStateChangeDTO
