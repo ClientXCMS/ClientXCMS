@@ -19,6 +19,7 @@
 
 namespace App\Models\Traits;
 
+use App\Models\Admin\Permission;
 use App\Models\Personalization\Translation;
 use App\Services\Core\LocaleService;
 use Illuminate\Support\Facades\Cache;
@@ -31,6 +32,14 @@ trait Translatable
             $model->translations()->delete();
             Cache::forget('translations_'.self::class.'_'.$model->id);
         });
+    }
+
+    /**
+     * Permission needed to translate the content. A model edited with another permission returns it here.
+     */
+    public static function translationPermission(): string
+    {
+        return Permission::MANAGE_PERSONALIZATION;
     }
 
     public function translatableKeys(): array

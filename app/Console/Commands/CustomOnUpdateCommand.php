@@ -19,6 +19,7 @@
 
 namespace App\Console\Commands;
 
+use App\Extensions\ExtensionDatabaseUpdater;
 use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
 use App\Models\Helpdesk\SupportTicket;
@@ -52,7 +53,7 @@ class CustomOnUpdateCommand extends Command
     /**
      * Execute the console command.
      */
-    public function handle()
+    public function handle(ExtensionDatabaseUpdater $database): int
     {
         DB::beginTransaction();
         $this->updatePermissions();
@@ -84,29 +85,53 @@ class CustomOnUpdateCommand extends Command
 
         $this->cleanupOldColumns();
         $this->changeUuidValue();
-        $this->downloadExtensions();
+        if (! $this->updateExtensions($database)) {
+            $this->error('CLIENTXCMS is up to date, but some extensions still need their database update. Check the logs, then run: php artisan clientxcms:db-extension --all && php artisan db:seed --force');
+
+            return self::FAILURE;
+        }
         $this->info('All extensions are up to date.');
         $this->info('CLIENTXCMS is up to date.');
+
+        return self::SUCCESS;
     }
 
-    private function downloadExtensions()
+    private function updateExtensions(ExtensionDatabaseUpdater $database): bool
     {
         $extensions = app('extension')->fetchInstalledExtensions();
         if ($extensions == null) {
-            return;
+            return true;
         }
+        $succeeded = true;
+        $seederNeeded = false;
 
         $this->info('Updating extensions... ('.collect($extensions)->map(fn ($e) => $e['uuid'])->join(', ').')');
         foreach ($extensions as $extension) {
             try {
                 app('extension')->update($extension['type'], $extension['uuid']);
                 $this->info("Extension {$extension['uuid']} has been updated.");
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $this->error("Failed to download extension {$extension['uuid']}: {$e->getMessage()}");
 
                 continue;
             }
+            if (! $database->isNeededAfterUpdate($extension['type'], $extension['uuid'])) {
+                continue;
+            }
+            $seederNeeded = true;
+            $failure = $database->tryMigrations($extension['type'], $extension['uuid']);
+            if ($failure !== null) {
+                $succeeded = false;
+                $this->error("The migrations of extension {$extension['uuid']} failed: {$failure->getMessage()}");
+            }
         }
+        $failure = $seederNeeded ? $database->trySeeder() : null;
+        if ($failure !== null) {
+            $succeeded = false;
+            $this->error("The seeder failed: {$failure->getMessage()}");
+        }
+
+        return $succeeded;
     }
 
     private function changeUuidValue(): void
@@ -150,7 +175,7 @@ class CustomOnUpdateCommand extends Command
         }
     }
 
-    private function downloadLocales(): void
+    protected function downloadLocales(): void
     {
         $locales = ['es_ES', 'en_GB'];
         foreach ($locales as $locale) {

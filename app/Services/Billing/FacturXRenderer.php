@@ -4,9 +4,12 @@ namespace App\Services\Billing;
 
 use App\Contracts\Billing\ElectronicInvoiceRendererInterface;
 use App\DTO\Billing\Electronic\GeneratedElectronicInvoice;
+use App\Models\Account\Customer;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use DOMDocument;
+use horstoeko\zugferd\codelists\ZugferdDutyTaxFeeCategories;
+use horstoeko\zugferd\codelists\ZugferdVATExemptionReasonCode;
 use horstoeko\zugferd\quick\ZugferdQuickDescriptor;
 use horstoeko\zugferd\ZugferdDocumentPdfMerger;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
@@ -22,8 +25,9 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         $seller = $snapshot['seller'] ?? [];
         $buyer = $snapshot['buyer'] ?? [];
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
-        $buyerAddress = $buyer['address'] ?? [];
+        $buyerAddress = ($buyer['address'] ?? []) ?: app(FiscalProfileService::class)->billingAddress($invoice);
         $this->assertParty($seller, $sellerAddress, 'vendeur');
+        $buyer['legal_name'] = $this->buyerName($buyer, $invoice);
         $this->assertParty($buyer, $buyerAddress, 'acheteur');
 
         $builder = ZugferdQuickDescriptor::doCreateNew();
@@ -38,25 +42,21 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         $buyerReference = ($buyer['is_public_entity'] ?? false) ? ($buyer['chorus_service_code'] ?? null) : null;
         $buyerId = $buyer['siret'] ?? $invoice->customer->uuid ?? null;
         $builder->doSetSeller((string) $seller['legal_name'], (string) $sellerAddress['zipcode'], (string) $sellerAddress['city'], $this->street($sellerAddress), strtoupper((string) $sellerAddress['country']), $seller['siret'] ?? $seller['siren'] ?? null)
-            ->doSetBuyer((string) ($buyer['legal_name'] ?: trim($invoice->customer->firstname.' '.$invoice->customer->lastname)), (string) $buyerAddress['zipcode'], (string) $buyerAddress['city'], $this->street($buyerAddress), strtoupper((string) $buyerAddress['country']), $buyerReference, $buyerId);
+            ->doSetBuyer((string) $buyer['legal_name'], (string) $buyerAddress['zipcode'], (string) $buyerAddress['city'], $this->street($buyerAddress), strtoupper((string) $buyerAddress['country']), $buyerReference, $buyerId);
         if (filled($buyer['chorus_commitment_number'] ?? null)) {
             $builder->setDocumentBuyerOrderReferencedDocument((string) $buyer['chorus_commitment_number']);
         }
         if (filled($seller['vat_number'] ?? null)) {
-            $builder->doAddSellerTaxRegistration((string) $seller['vat_number'], 'VA');
+            $builder->addDocumentSellerVATRegistrationNumber((string) $seller['vat_number']);
         }
         if (filled($buyer['vat_number'] ?? null)) {
-            $builder->doAddBuyerTaxRegistration((string) $buyer['vat_number'], 'VA');
+            $builder->addDocumentBuyerVATRegistrationNumber((string) $buyer['vat_number']);
         }
 
-        $lines = $credit ? [[
-            'name' => 'Avoir sur facture '.$invoice->identifier(), 'quantity' => 1,
-            'unit_price_ht' => abs((float) $document->amount), 'vat_rate' => $document->amount != 0 ? abs((float) $document->tax / (float) $document->amount * 100) : 0,
-            'tax_category' => (float) $document->tax === 0.0 ? 'zero' : 'standard', 'tax_exemption_reason' => null,
-        ]] : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
+        $lines = $credit ? $this->creditLines($document, $invoice) : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
 
         $computedHt = 0.0;
-        $computedTax = 0.0;
+        $taxBases = [];
         foreach ($lines as $index => $line) {
             $rate = (float) ($line['vat_rate'] ?? 0);
             $category = $this->taxCategory((string) ($line['tax_category'] ?? 'standard'), $rate);
@@ -68,21 +68,22 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $discount = (float) ($line['discount_total'] ?? 0);
             $base = round($unit * $quantity - $discount, 2);
             $computedHt += $base;
-            $computedTax += round($base * $rate / 100, 2);
+            $taxBases["$rate"] = ($taxBases["$rate"] ?? 0) + $base;
             $builder->doAddTradeLineItem((string) ($index + 1), (string) ($line['name'] ?? 'Ligne'), $unit, $quantity, 'C62', -$discount, $discount > 0 ? 'Remise commerciale' : '', $category, 'VAT', $rate);
+            if ($category === ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE) {
+                $builder->doSetVatExemptionReason($category, 'VAT', $rate, ZugferdVATExemptionReasonCode::VATEX_EU_AE, (string) ($line['tax_exemption_reason'] ?? ''));
+            }
         }
 
         if (! $credit && (float) $invoice->balance > 0) {
-            $firstRate = (float) ($lines[0]['vat_rate'] ?? 0);
-            $firstCategory = $this->taxCategory((string) ($lines[0]['tax_category'] ?? 'standard'), $firstRate);
-            $builder->doAddTradeAllowanceCharge(-(float) $invoice->balance, 'Utilisation du solde client', $firstCategory, 'VAT', $firstRate);
-            $computedHt -= (float) $invoice->balance;
-            $computedTax -= round((float) $invoice->balance * $firstRate / 100, 2);
+            // EN 16931: the credit is a paid amount (BT-113) that lowers the amount due (BT-115), never the taxable base.
+            $builder->doSetPrepaidAmount((float) $invoice->balance);
         }
 
+        $computedTax = array_sum(array_map(fn ($base, $rate) => round($base * (float) $rate / 100, 2), $taxBases, array_keys($taxBases)));
         $expectedHt = abs((float) ($credit ? $document->amount : $invoice->subtotal));
         $expectedTax = abs((float) ($credit ? $document->tax : $invoice->tax));
-        if (abs($computedHt - $expectedHt) > 0.01 || abs($computedTax - $expectedTax) > 0.01) {
+        if (round(abs($computedHt - $expectedHt), 2) > 0.01 || round(abs($computedTax - $expectedTax), 2) > 0.01) {
             throw new \RuntimeException(sprintf('Totaux Factur-X incohérents (calcul %.2f + %.2f, facture %.2f + %.2f).', $computedHt, $computedTax, $expectedHt, $expectedTax));
         }
         if (! $credit && $invoice->due_date) {
@@ -114,6 +115,17 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         ]);
     }
 
+    /** An individual has no legal name: the invoice is made out to the name recorded on it. */
+    private function buyerName(array $buyer, Invoice $invoice): ?string
+    {
+        if (filled($buyer['legal_name'] ?? null) || ($buyer['type'] ?? $invoice->customer->customer_type) !== Customer::TYPE_INDIVIDUAL) {
+            return $buyer['legal_name'] ?? null;
+        }
+        $recorded = app(FiscalProfileService::class)->billingAddress($invoice);
+
+        return trim(($recorded['firstname'] ?? '').' '.($recorded['lastname'] ?? ''));
+    }
+
     private function assertParty(array $party, array $address, string $label): void
     {
         foreach (['legal_name'] as $field) {
@@ -133,10 +145,53 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         return trim(($address['address'] ?? '').' '.($address['address2'] ?? ''));
     }
 
+    /**
+     * A credit note only records its totals: they are shared between the rates of its invoice.
+     */
+    private function creditLines(CreditNote $document, Invoice $invoice): array
+    {
+        $ht = round(abs((float) $document->amount), 2);
+        $tax = round(abs((float) $document->tax), 2);
+        $line = ['name' => 'Avoir sur facture '.$invoice->identifier(), 'quantity' => 1];
+        $groups = $invoice->items
+            ->groupBy(fn ($item) => implode('|', [$item->vat_rate, $item->tax_category, $item->tax_exemption_reason]))
+            ->map(fn ($items) => ['net' => $items->sum(fn ($item) => $item->netAmount())] + $items->first()->only(['vat_rate', 'tax_category', 'tax_exemption_reason']))
+            ->filter(fn (array $group) => $group['net'] > 0)
+            ->sortBy(fn (array $group) => (float) $group['vat_rate'])
+            ->values()->all();
+        $total = array_sum(array_column($groups, 'net'));
+        $bases = [];
+        $shared = 0.0;
+        foreach ($groups as $group) {
+            $before = $shared;
+            $shared += $group['net'];
+            $bases[] = round(round($ht * $shared / $total, 2) - round($ht * $before / $total, 2), 2);
+        }
+        $missingTax = function () use ($tax, $groups, &$bases): float {
+            return round($tax - array_sum(array_map(fn ($base, $group) => round($base * (float) $group['vat_rate'] / 100, 2), $bases, $groups)), 2);
+        };
+        // Cents lost by rounding each rate go from one end of the scale to the other until the tax is the recorded one.
+        for ($step = 0, $last = count($bases) - 1; $last > 0 && $step < 50 && ($missing = $missingTax()) !== 0.0; $step++) {
+            [$from, $to] = $missing > 0 ? [0, $last] : [$last, 0];
+            if ($bases[$from] < 0.01) {
+                break;
+            }
+            $bases[$from] = round($bases[$from] - 0.01, 2);
+            $bases[$to] = round($bases[$to] + 0.01, 2);
+        }
+        // An invoice issued before the rates were recorded on its lines: the average rate of the credit note.
+        if ($bases === [] || abs($missingTax()) > 0.01) {
+            return [$line + ['unit_price_ht' => $ht, 'vat_rate' => $ht > 0 ? $tax / $ht * 100 : 0, 'tax_category' => $tax === 0.0 ? 'zero' : 'standard']];
+        }
+
+        return collect($groups)->map(fn (array $group, int $index) => $line + ['unit_price_ht' => $bases[$index]] + $group)
+            ->filter(fn (array $line) => $line['unit_price_ht'] > 0)->values()->all();
+    }
+
     private function taxCategory(string $category, float $rate): string
     {
         return match ($category) {
-            'exempt', 'reverse_charge' => 'E', 'zero' => 'Z', default => $rate > 0 ? 'S' : 'Z'
+            'exempt' => 'E', 'reverse_charge' => ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE, 'zero' => 'Z', default => $rate > 0 ? 'S' : 'Z'
         };
     }
 }

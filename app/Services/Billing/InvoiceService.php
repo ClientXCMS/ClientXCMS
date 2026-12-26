@@ -27,6 +27,7 @@ use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductPriceDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Gateway;
@@ -42,7 +43,6 @@ use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
-use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
@@ -58,9 +58,9 @@ class InvoiceService
 
     const CREATE_INVOICE = 'create_invoice';
 
-    public static function createInvoiceFromBasket(Basket $basket, Gateway $gateway): Invoice
+    public static function createInvoiceFromBasket(Basket $basket, Gateway $gateway, ?string $acceptedTerms = null): Invoice
     {
-        [$invoice, $created] = DB::transaction(function () use ($basket, $gateway) {
+        [$invoice, $created] = DB::transaction(function () use ($basket, $gateway, $acceptedTerms) {
             // The coupon lock must be the first read: InnoDB freezes the transaction snapshot at its first consistent read.
             $coupon = $basket->coupon_id !== null ? Coupon::whereKey($basket->coupon_id)->lockForUpdate()->first() : null;
             if ($basket->coupon_id !== null && ($coupon === null || ! $coupon->isValid($basket, false))) {
@@ -69,7 +69,7 @@ class InvoiceService
             }
             $basket->refresh();
 
-            return TaxesService::withCustomer(Customer::find($basket->user_id), fn () => self::saveInvoiceFromBasket($basket, $gateway));
+            return TaxesService::withCustomer(Customer::find($basket->user_id), fn () => self::saveInvoiceFromBasket($basket, $gateway, $acceptedTerms));
         });
         if ($created) {
             event(new InvoiceCreated($invoice));
@@ -78,8 +78,9 @@ class InvoiceService
         return $invoice;
     }
 
-    private static function saveInvoiceFromBasket(Basket $basket, Gateway $gateway): array
+    private static function saveInvoiceFromBasket(Basket $basket, Gateway $gateway, ?string $acceptedTerms): array
     {
+        $acceptance = ['terms_accepted_at' => $acceptedTerms === null ? null : now(), 'terms_accepted_link' => $acceptedTerms];
         $currency = $basket->items->first()->currency;
         if ($basket->getMetadata('invoice') != null) {
             // Locked: a payment being confirmed at this moment ends first, and its invoice is then left alone.
@@ -90,13 +91,9 @@ class InvoiceService
 
                     return [$invoice, false];
                 }
-                $invoice->update([
+                $invoice->forceFill($acceptance)->update([
                     'customer_id' => $basket->user_id,
                     'due_date' => now()->addDays(7),
-                    'total' => $basket->total(),
-                    'subtotal' => $basket->subtotal(),
-                    'tax' => $basket->tax(),
-                    'setupfees' => $basket->setupWithoutCoupon(),
                     'currency' => $currency,
                     'status' => 'pending',
                     'notes' => "Created from basket #{$basket->id}",
@@ -111,19 +108,16 @@ class InvoiceService
             }
         }
         $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
-        $invoice = Invoice::create([
+        $invoice = (new Invoice([
             'customer_id' => $basket->user_id,
             'due_date' => now()->addDays($days),
-            'total' => $basket->total(),
-            'subtotal' => $basket->subtotal(),
-            'tax' => $basket->tax(),
-            'setupfees' => $basket->setupWithoutCoupon(),
             'currency' => $currency,
             'status' => 'pending',
             'notes' => "Created from basket #{$basket->id}",
             'paymethod' => $gateway->uuid,
             'invoice_number' => Invoice::generateInvoiceNumber(),
-        ]);
+        ]))->forceFill($acceptance);
+        $invoice->save();
         self::createInvoiceItemsFromBasket($basket, $invoice);
         $basket->attachMetadata('invoice', $invoice->id);
         $invoice->attachMetadata('basket', $basket->id);
@@ -164,7 +158,7 @@ class InvoiceService
                 $next = $trial_ends_at;
                 $expiresAt = $trial_ends_at;
             } else {
-                $next = app(RecurringService::class)->addFromNow($item->billing())->subDays(setting('core.services.days_before_creation_renewal_invoice'));
+                $next = app(RecurringService::class)->addFromNow($item->billing())->subDays(setting('days_before_creation_renewal_invoice'));
             }
         }
         if ($product == null) {
@@ -216,20 +210,11 @@ class InvoiceService
                     'config_option_id' => $_item->related_id,
                     'key' => $_item->data['key'],
                     'value' => $_item->data['value'],
-                    'quantity' => $_item->quantity,
                     // A recurring option ends with its service as delivered, to be renewed and invoiced with it.
                     'expires_at' => $_item->data['expires_at'] != null ? ($trial_ends_at ?? $expiresAt ?? Carbon::createFromFormat('d-m-y H:i', $_item->data['expires_at'])) : null,
                 ]);
                 $description .= $_item->description.' | ';
-                $priced = $_item->relatedType()->pricedBy($_item->data['value']);
-                $pricing = $priced->pricing()->where('currency', $invoice->currency)->first() ?? $priced->getPricing();
-                if ($pricing != null) {
-                    $pricing->replicate()->fill([
-                        'related_id' => $configOption->id,
-                        'related_type' => 'config_options_service',
-                    ])->save();
-                    DB::afterCommit(fn () => PricingService::forgot());
-                }
+                $configOption->keepPriceOf($_item->relatedType(), $invoice->currency);
             }
             if (! empty($description)) {
                 $service->description = $description;
@@ -274,6 +259,9 @@ class InvoiceService
             // An upgrade that is only asked changes nothing: the renewal and the other upgrades are closed once it is paid.
             ServiceService::refuseWhileBeingPaid($service);
             $dto = new UpgradeDTO($service);
+            if ($dto->targetPrice($newProduct)->currency !== $service->currency) {
+                throw new WrongPaymentException(__('client.alerts.service_upgrade_not_allowed'));
+            }
             $upgrade = $dto->createUpgrade($newProduct);
             $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
             $invoice = Invoice::create([
@@ -285,7 +273,7 @@ class InvoiceService
                 'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
             ]);
             if (UpgradeDTO::mustForceRenewal($service)) {
-                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $newProduct->getPriceByCurrency($service->currency, $service->billing), $newProduct->id);
+                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct), $newProduct->id);
             }
             $invoice->items()->create([
                 'invoice_id' => $invoice->id,
@@ -304,10 +292,8 @@ class InvoiceService
 
     public static function createInvoiceFromService(Service $service, ?string $billing = null)
     {
-        // Validate domain tariffs before creating an invoice, including scheduled renewals.
-        if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN) {
-            $service->getBillingPrice($billing ?? $service->billing);
-        }
+        // Checked before the invoice is created, including for scheduled renewals.
+        $service->renewalPrice($billing ?? $service->billing);
         $currency = $service->currency;
         $months = app(RecurringService::class)->get($billing ?? $service->billing)['months'];
         $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
@@ -339,8 +325,8 @@ class InvoiceService
         $price = $product->type === ProductTypeInterface::DOMAIN
             ? (! empty($data['tld']) ? app(\App\Services\Domain\DomainPricingService::class)->priceFor($data['tld'], $currency, $billing) : null)
             : $product->getPriceByCurrency($currency, $billing);
-        if ($price === null) {
-            throw new \UnexpectedValueException('No exact domain price is available for this invoice.');
+        if ($price === null || $price->currency !== $currency) {
+            throw new \UnexpectedValueException('No exact price is available for this invoice.');
         }
         $price = $price->forCustomer($customer);
         $invoice = Invoice::create([
@@ -411,18 +397,13 @@ class InvoiceService
 
     private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price, ?int $productId, string $status): void
     {
-        if ($price) {
-            $price = $price->price_ht;
-        } elseif ($service->discountAmount($billing) != 0) {
-            $price = $service->discountAmount($billing);
-        } else {
-            $price = $service->getBillingPrice($billing ?? $service->billing)->price_ht;
-        }
+        $price = $price?->price_ht
+            ?? $service->discountedPrice($billing)
+            ?? $service->renewalPrice($billing ?? $service->billing)->price_ht;
         self::warnAboutBorrowedPrices($service, $billing ?? $service->billing);
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
-        $current = $service->expires_at->format('d/m/y');
-        $expiresAt = app(RecurringService::class)->addFrom($service->expires_at, $billing ?? $service->billing);
-        $nextBilling = app(RecurringService::class)->addFrom($expiresAt, $billing ?? $service->billing)->subDays(setting('core.services.days_before_creation_renewal_invoice'));
+        $expiresAt = app(RecurringService::class)->addFrom($service->expires_at->copy(), $billing ?? $service->billing);
+        $nextBilling = app(RecurringService::class)->addFrom($expiresAt->copy(), $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));
         $months_label = "{$months} ".__('recurring.month');
         if ($months == 0.5) {
             $months_label = '1 '.__('recurring.week');
@@ -449,10 +430,11 @@ class InvoiceService
                 self::createConfigOptionItem($configoption, $item, $billing ?? $service->billing, $service->currency);
             }
         }
+        ServiceRenewals::settleRenewedFor($service);
         ServiceRenewals::insert([
             'service_id' => $service->id,
             'invoice_id' => $invoice->id,
-            'start_date' => $current,
+            'start_date' => $service->expires_at,
             'end_date' => $expiresAt,
             'period' => $service->getAttribute('renewals') + 1,
             'next_billing_on' => $nextBilling,
@@ -534,6 +516,8 @@ class InvoiceService
                 self::createConfigOptionItem($option, $invoiceItem, $billing, $currency);
             }
         });
+        $invoice->unsetRelation('items');
+        $invoice->recalculate();
     }
 
     private static function createConfigOptionItem(ConfigOptionDTO|ConfigOptionService $option, \Illuminate\Database\Eloquent\Model $invoiceItem, string $billing, string $currency)
@@ -541,8 +525,7 @@ class InvoiceService
         if ($option instanceof ConfigOptionService) {
             $type = 'config_option_service';
             $typeId = $option->id;
-            // An option without any price reads as -1: it renews at no charge.
-            $price = max(0, $option->getPriceByCurrency($currency, $billing)->price);
+            $price = $option->getPriceByCurrency($currency, $billing)->price;
             if ($option->option->type === ConfigOption::TYPE_SLIDER) {
                 // A slider is priced per step, as when it was ordered.
                 $price = store_round($price, 2) / $option->option->step;
@@ -560,7 +543,7 @@ class InvoiceService
             'invoice_id' => $invoiceItem->invoice->id,
             'name' => $option->getBillingName($currency, $billing),
             'description' => $option->getBillingDescription(),
-            'quantity' => $option->quantity(),
+            'quantity' => $option->quantity() * $invoiceItem->quantity,
             'unit_price_ht' => $price,
             'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoiceItem->invoice->customer),
             'unit_setup_ht' => $setup,

@@ -117,21 +117,21 @@ class Basket extends Model
     public function recurringPayment(bool $withQuantity = true)
     {
         return $this->rows->reduce(function ($total, BasketRow $row) use ($withQuantity) {
-            return $total + $row->recurringPayment($withQuantity) + $row->optionRecurringPayment();
+            return $total + $row->recurringPayment($withQuantity) + $row->optionRecurringPayment($withQuantity);
         }, 0);
     }
 
     public function onetimePayment(bool $withQuantity = true)
     {
         return $this->rows->reduce(function ($total, BasketRow $row) use ($withQuantity) {
-            return $total + $row->onetimePayment($withQuantity) + $row->optionOnetimePayment();
+            return $total + $row->onetimePayment($withQuantity) + $row->optionOnetimePayment($withQuantity);
         }, 0);
     }
 
     public function setup(bool $withQuantity = true)
     {
         return $this->rows->reduce(function ($total, BasketRow $row) use ($withQuantity) {
-            return $total + $row->setup($withQuantity) + $row->optionSetup();
+            return $total + $row->setup($withQuantity) + $row->optionSetup($withQuantity);
         }, 0);
     }
 

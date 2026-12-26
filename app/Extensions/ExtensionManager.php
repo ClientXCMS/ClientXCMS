@@ -24,10 +24,12 @@ use App\DTO\Core\Extensions\ExtensionDTO;
 use App\Exceptions\ExtensionException;
 use App\Models\Admin\EmailTemplate;
 use App\Models\Admin\Setting;
+use App\Theme\ThemeManager;
 use Composer\Autoload\ClassLoader;
 use Composer\Semver\VersionParser;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Artisan;
 
 class ExtensionManager extends ExtensionCollectionsManager
 {
@@ -299,6 +301,9 @@ class ExtensionManager extends ExtensionCollectionsManager
         } catch (\Exception $e) {
             throw new ExtensionException('Error in UpdaterManager: '.$e->getMessage());
         }
+        // The files keep the date of the archive, older than the compiled views of the previous version.
+        Artisan::call('view:clear');
+        ThemeManager::clearCache();
     }
 
     /**
@@ -467,6 +472,9 @@ class ExtensionManager extends ExtensionCollectionsManager
         try {
             self::writeExtensionJson($extensions);
         } catch (\Exception $e) {
+        }
+        if ($type == 'themes') {
+            ThemeManager::clearCache();
         }
     }
 

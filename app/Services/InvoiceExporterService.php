@@ -34,6 +34,9 @@ class InvoiceExporterService
 
     public const PROFILE_CLIENT = 'client';
 
+    /** Largest export of each format that ends within 30 seconds and 512 MB. */
+    public const MAX_INVOICES = ['csv' => 10000, 'xlsx' => 10000, 'pdf' => 1000];
+
     public static function getAvailableFormats(): array
     {
         return [
@@ -151,7 +154,7 @@ class InvoiceExporterService
         foreach ($invoices as $invoice) {
             $pdfFile = $tempDir.'/'.str_replace('/', '-', $invoice->getPdfName());
             $storagePath = storage_path('app/invoices/'.$invoice->getPdfName());
-            if (! file_exists($storagePath)) {
+            if ($invoice->isUnissuedDraft() || ! file_exists($storagePath)) {
                 $invoice->generatePdf();
             }
             $pdfFiles[] = $pdfFile;

@@ -16,9 +16,14 @@ class RenewCountingRegistrar extends FakeDomainRegistrar
 {
     public static array $renewCalls = [];
 
+    public static ?string $refusal = null;
+
     public function renew(Service $service, int $years): ServiceStateChangeDTO
     {
         self::$renewCalls[] = $years;
+        if (self::$refusal !== null) {
+            return new ServiceStateChangeDTO($service, false, self::$refusal);
+        }
 
         return parent::renew($service, $years);
     }
@@ -35,6 +40,7 @@ class DomainRenewalRegistrarTest extends TestCase
     private function createDomainService(): Service
     {
         RenewCountingRegistrar::$renewCalls = [];
+        RenewCountingRegistrar::$refusal = null;
         app(DomainRegistrarManager::class)->register(new RenewCountingRegistrar); // replaces the 'fake' registrar
 
         $tld = DomainTld::create(['extension' => '.com', 'status' => 'active', 'default_nameservers' => ['ns1.example.net', 'ns2.example.net']]);
@@ -87,6 +93,22 @@ class DomainRenewalRegistrarTest extends TestCase
         $this->assertSame([3], RenewCountingRegistrar::$renewCalls);
     }
 
+    public function test_a_renewal_refused_by_the_registrar_is_retried_for_the_paid_period(): void
+    {
+        $service = $this->createDomainService();
+        RenewCountingRegistrar::$refusal = 'Insufficient funds';
+        $service->renew('triennially');
+        $paidUntil = $service->fresh()->expires_at;
+        $this->assertSame('Insufficient funds', $service->fresh()->refusedServerRenewal()['message']);
+        RenewCountingRegistrar::$refusal = null;
+
+        $this->assertTrue($service->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([3, 3], RenewCountingRegistrar::$renewCalls);
+        $this->assertEquals($paidUntil, $service->fresh()->expires_at);
+        $this->assertSame($paidUntil->toDateString(), $service->fresh()->data['expires_at']);
+    }
+
     public function test_editing_the_expiry_date_does_not_renew_at_the_registrar(): void
     {
         $service = $this->createDomainService();
@@ -94,9 +116,12 @@ class DomainRenewalRegistrarTest extends TestCase
 
         $service->expires_at = $service->expires_at->copy()->addYear();
         $service->save();
-        $service->addDays(10);
-        $service->subDays(5);
+        $this->assertTrue($service->addDays(10)->success);
+        $this->assertTrue($service->subDays(5)->success);
 
         $this->assertSame([], RenewCountingRegistrar::$renewCalls);
+        $this->assertNull($service->fresh()->refusedServerRenewal());
+        $service->forceFill(['data' => []])->saveQuietly();
+        $this->assertTrue($service->fresh()->addDays(1)->success, 'a domain without a registrar');
     }
 }

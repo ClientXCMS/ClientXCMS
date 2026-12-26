@@ -48,7 +48,7 @@ class SumUpType extends AbstractGatewayType
             $response = Http::withHeaders($this->getHeaders())
                 ->post(self::API_URL.'/checkouts', [
                     'checkout_reference' => 'INV-'.$invoice->id.'-'.uniqid(),
-                    'amount' => (float) $invoice->total,
+                    'amount' => $invoice->amountDue(),
                     'currency' => strtoupper($invoice->currency),
                     'merchant_code' => runtime_env('SUMUP_MERCHANT_CODE'),
                     'description' => __('global.invoice').' #'.$invoice->id,
@@ -56,8 +56,7 @@ class SumUpType extends AbstractGatewayType
                 ]);
 
             if ($response->failed()) {
-                $error = $response->json('error_message') ?? $response->body();
-                throw new WrongPaymentException('SumUp error: '.$error);
+                throw new WrongPaymentException('SumUp refused the checkout', $response->status());
             }
 
             $checkout = $response->json();
@@ -70,7 +69,7 @@ class SumUpType extends AbstractGatewayType
 
             return redirect($checkoutUrl, 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('SumUp payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -100,7 +99,7 @@ class SumUpType extends AbstractGatewayType
                 'currency' => (string) ($checkout['currency'] ?? ''),
             ];
         } catch (\Exception $e) {
-            logger()->error('SumUp checkout check error: '.$e->getMessage());
+            $this->logProviderError('processPayment', $e, ['invoice_id' => $invoice->id]);
 
             return null;
         }
@@ -112,6 +111,11 @@ class SumUpType extends AbstractGatewayType
             'api_key' => 'required|string',
             'merchant_code' => 'required|string',
         ];
+    }
+
+    public function savedSecrets(): array
+    {
+        return ['api_key' => runtime_env('SUMUP_API_KEY')];
     }
 
     public function saveConfig(array $data)

@@ -30,6 +30,7 @@ use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
 /**
@@ -141,7 +142,7 @@ class ProfileController extends Controller
      *             @OA\Property(property="city", type="string"),
      *             @OA\Property(property="zipcode", type="string"),
      *             @OA\Property(property="region", type="string"),
-     *             @OA\Property(property="country", type="string"),
+     *             @OA\Property(property="country", type="string", example="FR", description="Code of an enabled country, in capital letters"),
      *             @OA\Property(property="phone", type="string")
      *         )
      *     ),
@@ -170,7 +171,7 @@ class ProfileController extends Controller
             'city' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'zipcode' => ['sometimes', 'nullable', 'string', 'max:20'],
             'region' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
-            'country' => ['sometimes', 'nullable', 'string', 'size:2'],
+            'country' => ['sometimes', 'required', 'string', Rule::in(array_keys(Countries::names()))],
             'phone' => ['sometimes', 'string', ...AccountEditService::phoneRules()],
             'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'company_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
@@ -203,6 +204,54 @@ class ProfileController extends Controller
         ]);
     }
 
+    /**
+     * @OA\Put(
+     *     path="/client/profile/fiscal",
+     *     summary="Update the fiscal profile",
+     *     description="A field left out keeps its value.",
+     *     tags={"Customer Profile"},
+     *     security={{"bearerAuth": {}}},
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(
+     *
+     *             @OA\Property(property="customer_type", type="string", enum={"individual", "business", "association"}),
+     *             @OA\Property(property="tax_subject_status", type="string", enum={"unknown", "non_taxable", "taxable_not_vat_liable", "vat_liable"}),
+     *             @OA\Property(property="legal_name", type="string", nullable=true),
+     *             @OA\Property(property="siren", type="string", nullable=true, example="123456789"),
+     *             @OA\Property(property="siret", type="string", nullable=true, example="12345678900012"),
+     *             @OA\Property(property="vat_number", type="string", nullable=true),
+     *             @OA\Property(property="tax_registration_number", type="string", nullable=true),
+     *             @OA\Property(property="rna_number", type="string", nullable=true, example="W123456789"),
+     *             @OA\Property(property="is_public_entity", type="boolean", nullable=true),
+     *             @OA\Property(property="chorus_service_code", type="string", nullable=true),
+     *             @OA\Property(property="chorus_commitment_number", type="string", nullable=true),
+     *             @OA\Property(property="address", type="string"),
+     *             @OA\Property(property="address2", type="string", nullable=true),
+     *             @OA\Property(property="zipcode", type="string"),
+     *             @OA\Property(property="city", type="string"),
+     *             @OA\Property(property="region", type="string"),
+     *             @OA\Property(property="country", type="string", example="FR"),
+     *             @OA\Property(property="billing_details", type="string", nullable=true)
+     *         )
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Fiscal profile updated",
+     *
+     *         @OA\JsonContent(
+     *
+     *             @OA\Property(property="message", type="string"),
+     *             @OA\Property(property="data", type="object")
+     *         )
+     *     ),
+     *
+     *     @OA\Response(response=422, description="Invalid value")
+     * )
+     */
     public function updateFiscal(Request $request, FiscalProfileService $service): JsonResponse
     {
         /** @var Customer $customer */
@@ -252,6 +301,7 @@ class ProfileController extends Controller
         ]);
 
         $request->user()->changePassword($request->password, $request->user()->currentAccessToken()?->id);
+        ActionLog::log(ActionLog::PASSWORD_CHANGED, Customer::class, $request->user()->id, null, $request->user()->id);
 
         return response()->json([
             'message' => __('client.profile.changepassword'),
@@ -460,6 +510,7 @@ class ProfileController extends Controller
             (int) $request->security_question_id,
             $request->security_answer
         );
+        ActionLog::log(ActionLog::SECURITY_QUESTION_UPDATED, Customer::class, $request->user()->id, null, $request->user()->id);
 
         return response()->json([
             'message' => __('client.profile.security_question_saved'),

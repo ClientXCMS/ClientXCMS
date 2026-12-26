@@ -20,7 +20,9 @@
 namespace App\Models\Provisioning;
 
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use Database\Factories\Provisioning\ServiceRenewalFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -117,13 +119,34 @@ class ServiceRenewals extends Model
     ];
 
     /**
+     * Periods were written day first and stored year first (05/01/27 as 2005-01-27): such a row is read as it was meant,
+     * and told apart by the day it was created, which is close to the start of its period.
+     */
+    protected function startDate(): Attribute
+    {
+        return Attribute::get(function (?string $value) {
+            if ($value === null) {
+                return null;
+            }
+            $stored = $this->asDateTime($value);
+            if (! $stored->isStartOfDay() || ! checkdate($stored->month, $stored->year % 100, 2000 + $stored->day)) {
+                return $stored;
+            }
+            $meant = $stored->copy()->setDate(2000 + $stored->day, $stored->month, $stored->year % 100);
+
+            return $meant->diffInSeconds($this->created_at, true) < $stored->diffInSeconds($this->created_at, true) ? $meant : $stored;
+        });
+    }
+
+    /**
      * Soft-cancel any pending renewal row attached to the given invoice.
      * Invoked from InvoiceObserver when an invoice is cancelled/refunded/failed
      * so the partial unique index never blocks a brand new renewal attempt.
      */
-    public static function cancelPendingForInvoice(int $invoiceId): int
+    public static function cancelPendingForInvoice(int $invoiceId, ?int $serviceId = null): int
     {
         $rows = self::where('invoice_id', $invoiceId)
+            ->when($serviceId !== null, fn ($query) => $query->where('service_id', $serviceId))
             ->whereNull('renewed_at')
             ->whereIn('status', [self::STATUS_PENDING, self::STATUS_WITH_UPGRADE])
             ->get();
@@ -135,6 +158,47 @@ class ServiceRenewals extends Model
         }
 
         return $rows->count();
+    }
+
+    /** Shared by the payment and by the scheduled delivery: the period paid by this renewal line is over and done. */
+    public static function markRenewed(InvoiceItem $item): void
+    {
+        self::where('invoice_id', $item->invoice_id)->where('service_id', $item->related_id)
+            ->update(['renewed_at' => now(), 'status' => self::STATUS_PAID]);
+    }
+
+    /** Periods renewed by a version that left them waiting: they no longer block the next renewal invoice. */
+    public static function settleRenewedFor(Service $service): void
+    {
+        self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->whereNotNull('renewed_at')
+            ->update(['status' => self::STATUS_PAID]);
+    }
+
+    /**
+     * Close the pending rows that no invoice line waits for any more, and return the invoice still holding a renewal, if any.
+     */
+    public static function releaseSettledFor(Service $service): ?int
+    {
+        $rows = self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->lockForUpdate()->get();
+        foreach ($rows as $row) {
+            $waiting = InvoiceItem::where('invoice_id', $row->invoice_id)->whereHas('invoice')
+                ->where('type', 'renewal')->where('related_id', $service->id)
+                ->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])->exists();
+            if ($waiting) {
+                return $row->invoice_id;
+            }
+            $row->update(['status' => $row->renewed_at || $row->first_period ? self::STATUS_PAID : self::STATUS_CANCELLED]);
+        }
+
+        return null;
+    }
+
+    /** The dates of the period, for a table: a service without an end date has no end to its renewals either. */
+    public function periodText(): string
+    {
+        $end = $this->end_date?->format('d/m/y') ?? __('provisioning.no_end_date');
+
+        return $this->start_date === null ? $end : $this->start_date->format('d/m/y').' - '.$end;
     }
 
     public function service()

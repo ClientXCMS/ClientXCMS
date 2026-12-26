@@ -17,6 +17,7 @@
  * Year: 2025
  */
 
+use App\Models\Admin\Admin;
 use App\Services\Core\LocaleService;
 use App\Services\SettingsService;
 use App\Services\Store\CurrencyService;
@@ -291,6 +292,17 @@ if (! function_exists('staff_has_permission')) {
     function staff_aborts_permission(string $permission): void
     {
         abort_if(! staff_has_permission($permission), 403);
+    }
+}
+if (! function_exists('current_staff')) {
+    /**
+     * The staff member who acts, for the records only: administration session, else owner of the application key. Never a customer.
+     */
+    function current_staff(): ?Admin
+    {
+        $staff = auth('admin')->user() ?? request()->user();
+
+        return $staff instanceof Admin ? $staff : null;
     }
 }
 if (! function_exists('report_failure')) {
@@ -613,6 +625,22 @@ if (! function_exists('sanitize')) {
     }
 }
 
+if (! function_exists('rich_text')) {
+    /** Formatted content typed by someone: `{{ rich_text($html) }}` keeps its formatting and removes everything active. */
+    function rich_text(?string $html): \Illuminate\Support\HtmlString
+    {
+        return new \Illuminate\Support\HtmlString((string) app(\App\Services\Content\SafeHtml::class)->sanitize($html));
+    }
+}
+
+if (! function_exists('multiline_text')) {
+    /** Plain text typed by someone: `{{ multiline_text($text) }}` shows it as typed, line breaks included. */
+    function multiline_text(?string $text): \Illuminate\Support\HtmlString
+    {
+        return new \Illuminate\Support\HtmlString(nl2br(e($text)));
+    }
+}
+
 if (! function_exists('is_local_url')) {
     function is_local_url(mixed $url): bool
     {
@@ -649,5 +677,23 @@ if (! function_exists('form_field_id')) {
         request()->attributes->set('form_field_ids', $used);
 
         return $id;
+    }
+}
+
+if (! function_exists('form_field_key')) {
+    /** Dotted key under which Laravel keeps the error and the sent value of a field. */
+    function form_field_key(string $name): string
+    {
+        return rtrim(str_replace(['[', ']'], ['.', ''], $name), '.');
+    }
+}
+
+if (! function_exists('form_field_value')) {
+    /** What was sent for a field of one value, or else its saved value. */
+    function form_field_value(string $name, mixed $saved = null): mixed
+    {
+        $sent = old(form_field_key($name), $saved);
+
+        return is_array($sent) ? $saved : $sent;
     }
 }

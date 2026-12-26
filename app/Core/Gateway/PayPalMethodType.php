@@ -46,7 +46,7 @@ class PayPalMethodType extends AbstractGatewayType
             'cmd' => '_xclick',
             'charset' => 'utf-8',
             'business' => runtime_env('PAYPAL_EMAIL'),
-            'amount' => $invoice->total,
+            'amount' => $invoice->amountDue(),
             'currency_code' => strtoupper($invoice->currency),
             'item_name' => 'Invoice #'.$invoice->id,
             'quantity' => 1,
@@ -133,7 +133,7 @@ class PayPalMethodType extends AbstractGatewayType
             return response('', 200);
         }
 
-        if ($amount < $invoice->total) {
+        if ($amount < $invoice->amountDue()) {
             $received();
 
             return $this->ignoreNotification('amount mismatch', $paymentId);

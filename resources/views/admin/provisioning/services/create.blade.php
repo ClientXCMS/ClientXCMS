@@ -54,6 +54,19 @@
         });
         onChanges(typeElement, window.productTypes, document.querySelector('#product_id').value);
     </script>
+    @elseif ($options_prices->isNotEmpty())
+    <script>
+        const optionsPrices = document.querySelector('#options-prices');
+        const prices = JSON.parse(optionsPrices.dataset.prices);
+        const billing = document.querySelector('#billing');
+        const currency = document.querySelector('#currency');
+        const showOptionsPrices = () => optionsPrices.querySelectorAll('li span').forEach((price, line) => {
+            price.textContent = prices[line][currency.value][billing.value];
+        });
+        billing.addEventListener('change', showOptionsPrices);
+        currency.addEventListener('change', showOptionsPrices);
+        showOptionsPrices();
+    </script>
     @endif
 @endsection
 @section('content')
@@ -176,7 +189,20 @@
                     @if (!empty($options_html))
                         <div class="card border-b border-gray-900/10 pb-6">
                             <h2 class="text-lg font-semibold">{{ __('store.config.options') }}</h2>
+                            @if ($errors->has('options.*'))
+                                <ul id="options-errors" role="alert" class="mt-2 text-sm text-red-700 dark:text-red-400">
+                                    @foreach (Arr::flatten($errors->get('options.*')) as $message)
+                                        <li>{{ $message }}</li>
+                                    @endforeach
+                                </ul>
+                            @endif
                             {!! $options_html !!}
+                            <h3 class="mt-4 text-sm font-semibold text-gray-900 dark:text-gray-200">{{ __('admin.products.tariff') }}</h3>
+                            <ul id="options-prices" class="mt-2 space-y-1 text-sm text-gray-600 dark:text-gray-400" aria-live="polite" data-prices="{{ json_encode($options_prices->pluck('prices')) }}">
+                                @foreach ($options_prices as $line)
+                                    <li>{{ $line['name'] }} : <span>{{ $line['prices'][$item->currency][$item->billing] ?? '' }}</span></li>
+                                @endforeach
+                            </ul>
                         </div>
                     @endif
                 <div class="card">

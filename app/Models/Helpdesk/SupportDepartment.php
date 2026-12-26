@@ -19,6 +19,7 @@
 
 namespace App\Models\Helpdesk;
 
+use App\Models\Admin\Permission;
 use App\Models\Traits\Loggable;
 use App\Models\Traits\Translatable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -113,6 +114,11 @@ class SupportDepartment extends Model
         'name' => 'text',
         'description' => 'textarea',
     ];
+
+    public static function translationPermission(): string
+    {
+        return Permission::MANAGE_DEPARTMENTS;
+    }
 
     public static function boot()
     {

@@ -7,6 +7,7 @@ use App\Models\Billing\ConfigOptionsOption;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Pricing;
 use App\Services\Billing\InvoiceService;
@@ -100,6 +101,48 @@ class OptionRenewalTest extends TestCase
             $this->assertSame($nextEnd, $service->refresh()->expires_at->toDateTimeString());
             $this->assertSame($nextEnd, $option->refresh()->expires_at->toDateTimeString());
         }
+    }
+
+    public function test_the_renewal_line_of_an_option_is_delivered_at_the_first_run_and_never_moves_its_end(): void
+    {
+        $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value')->complete();
+        $service = Service::sole();
+        $renewal = $this->renewalOf($service);
+        $renewal->complete();
+        $line = $this->optionLines($renewal)->sole();
+        $this->assertNull($line->delivered_at);
+
+        $this->artisan('invoices:delivery')->doesntExpectOutputToContain('failed')->assertSuccessful();
+
+        $this->assertNotNull($line->fresh()->delivered_at);
+        $this->assertSame('2027-05-10 14:05:42', ConfigOptionService::sole()->expires_at->toDateTimeString());
+    }
+
+    public function test_the_line_of_an_older_renewal_is_delivered_without_bringing_the_option_back(): void
+    {
+        $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value')->complete();
+        $service = Service::sole();
+        $first = $this->renewalOf($service);
+        $first->complete();
+        $this->renewalOf($service)->complete();
+
+        $this->artisan('invoices:delivery');
+
+        $this->assertNotNull($this->optionLines($first)->sole()->delivered_at);
+        $this->assertSame('2027-06-10 14:05:42', ConfigOptionService::sole()->expires_at->toDateTimeString());
+    }
+
+    public function test_the_line_of_an_option_waits_for_the_renewal_of_its_service(): void
+    {
+        $this->order($this->createOptionModel('text', 'key', ['monthly' => 10]), 'value')->complete();
+        $renewal = $this->renewalOf(Service::sole());
+        $renewal->complete();
+        $line = $this->optionLines($renewal)->sole();
+        $line->parent->update(['delivered_at' => null]);
+
+        $line->fresh()->tryDeliver();
+
+        $this->assertNull($line->fresh()->delivered_at);
     }
 
     public function test_a_one_time_option_is_not_invoiced_again(): void
@@ -273,6 +316,36 @@ class OptionRenewalTest extends TestCase
             $this->travelTo('2027-03-12 14:05:42');
             $this->assertEquals(110, $this->renewalOf($service)->subtotal);
         }
+    }
+
+    public static function quantities(): array
+    {
+        return [
+            'text' => ['text', 1, 'value', ['monthly' => 10], 220],
+            'text with a setup fee' => ['text', 1, 'value', ['monthly' => 10, 'setup_monthly' => 5], 230],
+            'one-time' => ['text', 1, 'value', ['onetime' => 25], 250],
+            'slider' => ['slider', 5, '20', ['monthly' => 2], 216],
+        ];
+    }
+
+    #[DataProvider('quantities')]
+    public function test_an_order_of_two_services_charges_the_option_of_each(string $type, int $step, string $value, array $prices, int $expected): void
+    {
+        $option = $this->createOptionModel($type, 'key', $prices);
+        $option->update(['step' => $step, 'max_value' => 100]);
+
+        $order = $this->order($option->fresh(), $value, 'monthly', 2);
+
+        $this->assertEquals($expected, $order->subtotal);
+        $basket = Basket::sole();
+        $this->assertEquals($expected, $basket->subtotal());
+        $this->assertEquals($expected / 2, $basket->recurringPayment(false) + $basket->onetimePayment(false) + $basket->setup(false));
+        $order->complete();
+        $this->assertSame([$value, $value], ConfigOptionService::pluck('value')->all());
+        $first = $prices['setup_monthly'] ?? $prices['onetime'] ?? 0;
+        $this->travelTo('2027-04-07 14:05:42');
+        $renewed = Service::all()->map(fn (Service $service) => (float) $this->renewalOf($service)->subtotal)->all();
+        $this->assertSame([$expected / 2.0 - $first, $expected / 2.0 - $first], $renewed);
     }
 
     public function test_an_option_follows_a_service_renewed_after_its_end(): void

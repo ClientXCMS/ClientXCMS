@@ -83,6 +83,6 @@
 
             <button type="submit" class="btn btn-primary mt-3 ">{{ __('global.save') }}</button>
         </form>
-    @include('admin/translations/settings-overlay', ['keys' => ['site_title' => 'text'], 'class' => \App\Models\Admin\Setting::class, 'id' => 0])
+    @include('admin/translations/settings-overlay', ['keys' => ['seo_site_title' => 'text'], 'class' => \App\Models\Admin\Setting::class, 'id' => 0])
 
 @endsection

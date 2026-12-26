@@ -91,6 +91,37 @@ class InvoiceItemDeliveryTest extends TestCase
         $this->assertNull($line->fresh()->delivered_at);
     }
 
+    public static function statesWithoutCancellation(): array
+    {
+        return [
+            'draft invoice' => [Invoice::STATUS_DRAFT],
+            'unpaid invoice' => [Invoice::STATUS_PENDING],
+            'invoice whose payment failed' => [Invoice::STATUS_FAILED],
+        ];
+    }
+
+    #[DataProvider('statesWithoutCancellation')]
+    public function test_an_item_is_cancelled_only_once_its_invoice_is_paid(string $status): void
+    {
+        $this->seed(GatewaySeeder::class);
+        [$customer, $invoice, $line] = $this->fundItem($status);
+        $cancel = route('admin.invoices.cancelitem', [$invoice, $line]);
+        $read = fn () => $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_invoices', ...self::PERMISSIONS])->assertOk();
+
+        $read()->assertDontSee($cancel, false);
+        $this->performAdminAction('POST', $cancel, [], self::PERMISSIONS)->assertRedirect()->assertSessionHas('error', __('admin.invoices.not_cancellable'));
+        $this->assertNull($line->fresh()->cancelled_at);
+
+        $invoice->fresh()->complete(false, allowClosed: true);
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        $this->assertSame(25.0, (float) $customer->fresh()->balance);
+
+        $read()->assertSee($cancel, false);
+        $this->performAdminAction('POST', $cancel, [], ['admin.show_invoices'])->assertForbidden();
+        $this->performAdminAction('POST', $cancel, [], self::PERMISSIONS)->assertRedirect()->assertSessionHas('success');
+        $this->assertNotNull($line->fresh()->cancelled_at);
+    }
+
     public function test_invoice_page_offers_delivery_only_for_deliverable_items(): void
     {
         $this->seed(GatewaySeeder::class);

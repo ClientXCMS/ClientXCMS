@@ -52,7 +52,7 @@
     </div>
     <h4 class="font-medium text-lg text-gray-800 dark:text-gray-200">{{ $product->name }}</h4>
     <ul class="mt-7 space-y-2.5 text-sm">
-        {!!  $product->description !!}
+        {{ rich_text($product->description) }}
     </ul>
     <div class="mt-2 flex">
         <input type="text" readonly class="input-text" id="product-{{ $product->id }}" value="{{ route('front.store.basket.add', ['product' => $product]) }}">

@@ -68,7 +68,10 @@ class BasketController extends \App\Http\Controllers\Controller
                 return redirect()->route('front.store.basket.show')->with('success', __('coupon.coupon_applied'));
             }
         }
-        $this->checkPrerequisites(false, $basket, 'front.store.basket.show');
+        $warning = $this->basketWarning($basket) ?? $this->accountWarning();
+        if ($warning !== null && ! session()->has('warning')) {
+            session()->now('warning', $warning);
+        }
 
         return view('front.store.basket.show', [
             'basket' => $basket,
@@ -111,7 +114,7 @@ class BasketController extends \App\Http\Controllers\Controller
         } else {
             $context['data_html'] = '';
         }
-        $configoptions = $product->configoptions()->orderBy('sort_order')->get();
+        $configoptions = $product->optionsSoldIn(currency());
         $context['options_html'] = collect($configoptions)->map(function ($product) use ($row) {
             return $product->render($row->options ?? []);
         })->implode('');
@@ -245,7 +248,10 @@ class BasketController extends \App\Http\Controllers\Controller
     public function showCheckout()
     {
         $basket = Basket::getBasket();
-        $this->checkPrerequisites(false, $basket, 'front.store.basket.show');
+        // The page itself lets a visitor sign in and says when an address is still to confirm.
+        if (($warning = $this->basketWarning($basket)) !== null) {
+            return redirect()->route('front.store.basket.show')->with('warning', $warning);
+        }
 
         if (app('extension')->extensionIsEnabled('socialauth')) {
             $providers = \App\Addons\SocialAuth\Models\ProviderEntity::where('enabled', true)->get();
@@ -264,9 +270,11 @@ class BasketController extends \App\Http\Controllers\Controller
     public function processCheckout(ProcessCheckoutRequest $request, FiscalProfileService $fiscalProfiles)
     {
         $basket = Basket::getBasket();
-        $prerequisite = $this->checkPrerequisites(false, $basket, 'front.store.basket.checkout');
-        if ($prerequisite !== true) {
-            return $prerequisite;
+        if (($warning = $this->basketWarning($basket)) !== null) {
+            return redirect()->route('front.store.basket.show')->with('warning', $warning);
+        }
+        if (($warning = $this->accountWarning()) !== null) {
+            return redirect()->route('front.store.basket.checkout')->with('warning', $warning);
         }
 
         $fiscalProfiles->update(auth('web')->user(), $request->all());
@@ -275,7 +283,7 @@ class BasketController extends \App\Http\Controllers\Controller
             $gateway = Gateway::where('uuid', 'none')->first();
         } else {
             /** @var Gateway|null $gateway */
-            $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $request->gateway)->first();
+            $gateway = GatewayService::findAvailableFor($request->gateway, $basket->currency());
         }
         if ($gateway === null) {
             return redirect()->route('front.store.basket.checkout')->with('error', __('store.checkout.gateway_not_found'));
@@ -285,7 +293,7 @@ class BasketController extends \App\Http\Controllers\Controller
         }
         AccountEditService::saveCurrentCustomer($request->validated());
         $hadCoupon = $basket->coupon_id !== null;
-        $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway);
+        $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway, setting('checkout_toslink') ?: null);
         if ($hadCoupon && $basket->coupon_id === null) {
             return redirect()->route('front.invoices.show', $invoice)->with('warning', __('coupon.discount_removed_at_checkout'));
         }
@@ -304,10 +312,10 @@ class BasketController extends \App\Http\Controllers\Controller
 
             return $invoice->pay($gateway, $request);
         } catch (WrongPaymentException $e) {
-            logger()->error($e->getMessage());
+            $details = report_failure($e);
             $message = __('store.checkout.wrong_payment');
-            if (auth('admin')->check()) {
-                $message .= ' Debug admin : '.$e->getMessage();
+            if ($details !== null && auth('admin')->check()) {
+                $message .= ' Debug admin : '.$details;
             }
 
             return redirect()->route('front.store.basket.checkout')->with('error', $message);
@@ -359,45 +367,25 @@ class BasketController extends \App\Http\Controllers\Controller
         return $redirectTo;
     }
 
-    private function checkPrerequisites(bool $flash, Basket $basket, string $route)
+    private function basketWarning(Basket $basket): ?string
     {
-        $invalid = $basket->rowsLimitedToOneUnit()->isNotEmpty() ? __('store.basket.options_single_unit') : __('store.checkout.invalidproduct');
-        if (! $basket->checkValid()) {
-            if ($flash) {
-                session()->flash('warning', $invalid);
-            }
+        return match (true) {
+            $basket->rowsLimitedToOneUnit()->isNotEmpty() => __('store.basket.options_single_unit'),
+            ! $basket->checkValid() => __('store.checkout.invalidproduct'),
+            ! $basket->checkCurrency() => __('store.checkout.invalidcurrency'),
+            $basket->rows->isEmpty() => __('store.basket.empty'),
+            default => null,
+        };
+    }
 
-            return redirect()->route($route)->with('warning', $invalid);
-        }
-        if (! $basket->checkCurrency()) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.invalidcurrency'));
-            }
+    private function accountWarning(): ?string
+    {
+        $customer = auth('web')->user();
 
-            return redirect()->route($route)->with('warning', __('store.checkout.invalidcurrency'));
-        }
-        if (auth('web')->guest()) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.mustbelogged'));
-            }
-
-            return redirect()->route($route)->with('warning', __('store.checkout.mustbelogged'));
-        }
-        if (auth('web')->user() && auth('web')->user()->hasVerifiedEmail() !== true && setting('checkout.customermustbeconfirmed', false) === true) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.mustbeconfirmed'));
-            }
-
-            return redirect()->route($route)->with('warning', __('store.checkout.mustbeconfirmed'));
-        }
-        if ($basket->rows->count() == 0) {
-            if ($flash) {
-                session()->flash('warning', __('store.checkout.empty'));
-            }
-
-            return redirect()->route($route)->with('warning', __('store.basket.empty'));
-        }
-
-        return true;
+        return match (true) {
+            $customer === null => __('store.checkout.mustbelogged'),
+            ! $customer->hasVerifiedEmail() && setting('checkout.customermustbeconfirmed', false) === true => __('store.checkout.mustbeconfirmed'),
+            default => null,
+        };
     }
 }

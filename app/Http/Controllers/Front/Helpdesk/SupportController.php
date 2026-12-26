@@ -20,7 +20,7 @@
 namespace App\Http\Controllers\Front\Helpdesk;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Helpdesk\ReplyTicketRequest;
+use App\Http\Requests\Helpdesk\ReplyOwnTicketRequest;
 use App\Http\Requests\Helpdesk\SubmitTicketRequest;
 use App\Models\Helpdesk\SupportDepartment;
 use App\Models\Helpdesk\SupportMessage;
@@ -145,7 +145,7 @@ class SupportController extends Controller
 
     public function show(SupportTicket $ticket)
     {
-        abort_if($ticket->customer_id != auth()->id(), 404);
+        $this->authorize('own', $ticket);
         $ticket->readMessages();
 
         return view('front.helpdesk.support.show', compact('ticket'));
@@ -153,7 +153,7 @@ class SupportController extends Controller
 
     public function close(SupportTicket $ticket)
     {
-        abort_if($ticket->customer_id != auth()->id(), 404);
+        $this->authorize('own', $ticket);
         if (! $ticket->close('customer', $ticket->customer_id)) {
             return redirect()->route('front.support.index')->with('error', __('helpdesk.support.ticket_already_closed'));
         }
@@ -163,7 +163,7 @@ class SupportController extends Controller
 
     public function reopen(SupportTicket $ticket)
     {
-        abort_if($ticket->customer_id != auth()->id(), 404);
+        $this->authorize('own', $ticket);
         $days = setting('support_ticket_reopen_days', 7);
         if ($ticket->closed_at && $ticket->closed_at->diffInDays(now()) > $days && $days > 0) {
             return back()->with('error', __('helpdesk.support.ticket_reopen_days', ['days' => $days]));
@@ -175,13 +175,14 @@ class SupportController extends Controller
         return redirect()->route('front.support.index')->with('success', __('helpdesk.support.ticket_reopened'));
     }
 
-    public function reply(ReplyTicketRequest $request, SupportTicket $ticket)
+    public function reply(ReplyOwnTicketRequest $request, SupportTicket $ticket)
     {
-        abort_if($ticket->customer_id != auth()->id(), 404);
         if ($ticket->isClosed()) {
             return back()->with('error', __('helpdesk.support.ticket_closed_reply'));
         }
-        $ticket->addMessage($request->get('content'), auth()->id());
+        if (! $ticket->addMessage($request->get('content'), auth()->id())) {
+            return back()->withInput()->with('error', __('helpdesk.support.ticket_reply_too_soon'));
+        }
         foreach ($request->file('attachments', []) as $attachment) {
             $ticket->addAttachment($attachment, auth('web')->id());
         }
@@ -196,25 +197,22 @@ class SupportController extends Controller
 
     public function download(SupportTicket $ticket, $attachment)
     {
+        $this->authorize('own', $ticket);
         $attachment = $ticket->attachments()->where('id', $attachment)->first();
         abort_if(! $attachment, 404);
-        if ($attachment->ticket->customer_id != auth('web')->id() || $ticket->id != $attachment->ticket_id) {
-            abort(404);
-        }
 
         return response()->download(storage_path('app/'.$attachment->path), $attachment->name);
     }
 
     public function updateMessage(Request $request, SupportTicket $ticket, SupportMessage $message)
     {
-        abort_if($ticket->customer_id != auth()->id(), 404);
-        abort_if($message->customer_id != auth('web')->id(), 404);
-        abort_if($message->ticket_id !== $ticket->id, 404);
+        $this->authorize('own', $ticket);
+        $this->authorize('update', [$message, $ticket]);
         if (! $message->isCustomer()) {
             return back()->with('error', __('helpdesk.support.ticket_message_cannot_edit'));
         }
         $validated = $request->validate([
-            'content' => 'required|string',
+            'content' => 'required|string|max:10000',
         ]);
         $message->update(['message' => $validated['content'], 'edited_at' => Carbon::now()]);
 
@@ -223,9 +221,8 @@ class SupportController extends Controller
 
     public function destroyMessage(SupportTicket $ticket, SupportMessage $message)
     {
-        abort_if($ticket->customer_id != auth()->id(), 404);
-        abort_if($message->customer_id != auth('web')->id(), 404);
-        abort_if($message->ticket_id !== $ticket->id, 404);
+        $this->authorize('own', $ticket);
+        $this->authorize('update', [$message, $ticket]);
         $message->delete();
 
         return back()->with('success', __('helpdesk.support.ticket_message_deleted'));

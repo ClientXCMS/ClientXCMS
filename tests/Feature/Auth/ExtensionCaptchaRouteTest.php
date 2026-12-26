@@ -29,31 +29,31 @@ class ExtensionCaptchaRouteTest extends TestCase
     {
         app('extension')->addProtectedRoute(url('/extension-form'));
 
-        $this->post('/extension-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-form')->assertSessionHas('error', __('auth.captcha.invalid'));
         $this->withServerVariables(['SCRIPT_NAME' => '/index.php', 'SCRIPT_FILENAME' => public_path('index.php')])
-            ->call('POST', 'http://localhost/index.php/extension-form')->assertSessionHas('error', 'Invalid captcha');
+            ->call('POST', 'http://localhost/index.php/extension-form')->assertSessionHas('error', __('auth.captcha.invalid'));
         $this->flushSession();
         // Declared while the request itself goes through index.php, or for a site in a sub folder.
         app('extension')->addProtectedRoute('http://localhost/index.php/open-form');
-        $this->call('POST', 'http://localhost/index.php/open-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->call('POST', 'http://localhost/index.php/open-form')->assertSessionHas('error', __('auth.captcha.invalid'));
         $this->flushSession();
         config(['app.url' => 'https://example.com/billing']);
         app('extension')->addProtectedRoute('https://example.com/billing/extension-page');
-        $this->post('/extension-page')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-page')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 
     public function test_route_name_declared_by_an_extension_asks_for_the_captcha(): void
     {
         app('extension')->addProtectedRoute('extension.form');
 
-        $this->post('/extension-form')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-form')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 
     public function test_form_posting_to_a_declared_page_asks_for_the_captcha(): void
     {
         app('extension')->addProtectedRoute('extension.page');
 
-        $this->post('/extension-page')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-page')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 
     public function test_declared_page_is_still_served(): void
@@ -76,6 +76,6 @@ class ExtensionCaptchaRouteTest extends TestCase
         Route::getRoutes()->refreshNameLookups();
         app('extension')->addProtectedRoute('extension.item');
 
-        $this->post('/extension-items/1')->assertSessionHas('error', 'Invalid captcha');
+        $this->post('/extension-items/1')->assertSessionHas('error', __('auth.captcha.invalid'));
     }
 }

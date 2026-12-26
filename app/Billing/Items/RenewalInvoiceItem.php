@@ -5,6 +5,7 @@ namespace App\Billing\Items;
 use App\Contracts\Billing\InvoiceItemInterface;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Provisioning\ServiceService;
 
 class RenewalInvoiceItem implements InvoiceItemInterface
@@ -34,10 +35,10 @@ class RenewalInvoiceItem implements InvoiceItemInterface
             $item->logRefusedDelivery($service->id);
             throw new \Exception(__('provisioning.admin.services.delivery.terminated', ['id' => $service->id]));
         }
-        $service->renew($item->data['billing'] ?? null);
+        $item->renewService($service);
         $item->delivered_at = now();
         $item->save();
-        \App\Models\Provisioning\ServiceRenewals::where('invoice_id', $item->invoice_id)->update(['renewed_at' => now()]);
+        ServiceRenewals::markRenewed($item);
         ServiceService::closeOutdatedInvoices($service, 'service_renewed');
 
         return true;

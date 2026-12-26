@@ -9,8 +9,11 @@ use App\Models\Admin\Admin;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
+use App\Services\Billing\InvoiceService;
 use App\Services\SettingsService;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
@@ -65,35 +68,56 @@ class UpgradeLineAmountsTest extends TestCase
         $this->assertFirstPaymentAnnounced(110, $service, $product);
     }
 
-    public function test_a_weekly_upgrade_ordered_by_its_customer_charges_its_setup_fees_once(): void
+    public function test_a_weekly_upgrade_ordered_by_its_customer_is_charged_for_the_days_left(): void
     {
-        [$service, $product] = $this->serviceToUpgrade('FR', 'weekly', Carbon::now()->addDays(5), 10, 100, 10);
+        $this->freezeSecond();
+        [$service, $product] = $this->serviceToUpgrade('FR', 'weekly', Carbon::now()->addDays(5), 10, 80, 10);
 
         $this->actingAs($service->customer)
             ->get(route('front.services.upgrade_process', ['service' => $service, 'product' => $product]))
             ->assertRedirect();
 
         $invoice = Invoice::where('customer_id', $service->customer_id)->firstOrFail();
-        $this->assertUpgradeLine($invoice, 100, 120, 10, 12, 20);
-        $this->assertHeader($invoice, 110, 22, 10, 132);
+        $this->assertUpgradeLine($invoice, 50, 60, 10, 12, 20);
+        $this->assertHeader($invoice, 60, 12, 10, 72);
     }
 
-    #[DataProvider('fixedPriceBillings')]
-    public function test_a_fixed_price_upgrade_drops_its_setup_fees_when_the_store_turns_them_off(string $billing, ?int $daysLeft): void
+    #[DataProvider('weeklyDaysLeft')]
+    public function test_a_weekly_upgrade_near_its_end_charges_the_new_price_once(int $daysLeft, float $prorata): void
+    {
+        $this->freezeSecond();
+        [$service, $product] = $this->serviceToUpgrade('DE', 'weekly', Carbon::now()->addDays($daysLeft), 10, 80, 10);
+
+        $invoice = $this->upgradeAsStaff($service, $product);
+
+        $this->assertEqualsWithDelta(80, (float) $invoice->items()->where('type', 'renewal')->sole()->unit_price_ht, 0.001);
+        $this->assertUpgradeLine($invoice, $prorata, $prorata * 1.19, 10, 11.9, 19);
+        $this->assertHeader($invoice, 90 + $prorata, (90 + $prorata) * 0.19, 10, (90 + $prorata) * 1.19);
+    }
+
+    public static function weeklyDaysLeft(): array
+    {
+        return ['three days' => [3, 30], 'one day' => [1, 10], 'last hours' => [0, 0]];
+    }
+
+    public function test_a_weekly_service_paid_two_weeks_ahead_pays_the_difference_on_every_week_left(): void
+    {
+        $this->freezeSecond();
+        [$service, $product] = $this->serviceToUpgrade('DE', 'weekly', Carbon::now()->addDays(14), 10, 80, 0);
+
+        $this->assertUpgradeLine($this->upgradeAsStaff($service, $product), 140, 166.6, 0, 0, 19);
+    }
+
+    public function test_a_one_time_upgrade_drops_its_setup_fees_when_the_store_turns_them_off(): void
     {
         Setting::updateSettings(['add_setupfee_on_upgrade' => 'false']);
-        [$service, $product] = $this->serviceToUpgrade('DE', $billing, $daysLeft === null ? null : Carbon::now()->addDays($daysLeft), 10, 100, 10);
+        [$service, $product] = $this->serviceToUpgrade('DE', 'onetime', null, 10, 100, 10);
 
         $invoice = $this->upgradeAsStaff($service, $product);
 
         $this->assertUpgradeLine($invoice, 100, 119, 0, 0, 19);
         $this->assertHeader($invoice, 100, 19, 0, 119);
         $this->assertFirstPaymentAnnounced(100, $service, $product);
-    }
-
-    public static function fixedPriceBillings(): array
-    {
-        return ['one-time' => ['onetime', null], 'weekly' => ['weekly', 5]];
     }
 
     public function test_an_upgrade_to_a_product_without_setup_fees_is_taxed_at_the_rate_of_its_customer(): void
@@ -118,24 +142,52 @@ class UpgradeLineAmountsTest extends TestCase
 
         $this->assertUpgradeLine($invoice, 100, 119, 10, 11.9, 19);
         $this->assertHeader($invoice, 110, 20.9, 10, 130.9);
+        $this->assertSame(__('client.services.upgrade.upgrade_to2', ['product' => $product->name]), $invoice->items()->sole()->name);
     }
 
-    public function test_a_recurring_service_without_an_end_date_is_announced_at_the_one_time_price(): void
+    #[DataProvider('pricesOfAServiceWithoutEndDate')]
+    public function test_a_recurring_service_without_an_end_date_is_charged_the_price_announced(array $prices, float $price, float $setup): void
     {
-        $customer = Customer::factory()->create(['country' => 'DE']);
-        $current = $this->createProductModel('active', 1, ['monthly' => 10]);
-        $product = $this->createProductModel('active', 1, ['monthly' => 100, 'setup_monthly' => 10, 'onetime' => 500, 'setup_onetime' => 50]);
-        $service = $this->createServiceModel($customer->id, 'active', ['monthly' => 10]);
-        $service->product_id = $current->id;
-        $service->billing = 'monthly';
-        $service->expires_at = null;
-        $service->save();
+        $service = $this->serviceWithoutEndDate();
+        $product = $this->createProductModel('active', 1, ['monthly' => 100, 'setup_monthly' => 10] + $prices);
+        $this->assertFirstPaymentAnnounced($price + $setup, $service, $product);
 
-        $price = rescue(fn () => (new UpgradeDTO($service->fresh()))->generatePrice($product), null, false);
+        $invoice = $this->upgradeAsStaff($service, $product);
 
-        $this->assertNotNull($price);
-        $this->assertEqualsWithDelta(500, $price->priceHT(), 0.001);
-        $this->assertEqualsWithDelta(550, $price->firstPaymentHT(), 0.001);
+        $this->assertUpgradeLine($invoice, $price, $price * 1.19, $setup, $setup * 1.19, 19);
+        $this->assertSame(__('client.services.upgrade.upgrade_to2', ['product' => $product->name]), $invoice->items()->sole()->name);
+        $this->assertHeader($invoice, $price + $setup, ($price + $setup) * 0.19, $setup, ($price + $setup) * 1.19);
+    }
+
+    public static function pricesOfAServiceWithoutEndDate(): array
+    {
+        return [
+            'sold once' => [['onetime' => 500, 'setup_onetime' => 50], 500, 50],
+            'sold by month only' => [[], 100, 10],
+        ];
+    }
+
+    public function test_the_customer_of_a_service_without_an_end_date_gets_the_invoice_of_its_upgrade(): void
+    {
+        $service = $this->serviceWithoutEndDate();
+        $product = $this->createProductModel('active', 1, ['monthly' => 100]);
+
+        $response = $this->actingAs($service->customer)->get(route('front.services.upgrade_process', ['service' => $service, 'product' => $product]));
+
+        $response->assertRedirect(route('front.invoices.show', ['invoice' => Invoice::where('customer_id', $service->customer_id)->sole()->id]));
+        $this->assertSame(1, Upgrade::count());
+    }
+
+    public function test_an_upgrade_that_fails_leaves_no_invoice_no_upgrade_and_no_renewal(): void
+    {
+        [$service, $product] = $this->serviceToUpgrade('DE', 'monthly', Carbon::now()->addDay(), 10, 100, 10);
+        $written = fn () => [Invoice::count(), Upgrade::count(), ServiceRenewals::count(), InvoiceItem::count()];
+        $before = $written();
+        InvoiceItem::creating(fn (InvoiceItem $line) => $line->type === 'upgrade' ? throw new \RuntimeException('Refused line') : null);
+
+        $this->assertSame('Refused line', rescue(fn () => InvoiceService::createInvoiceFromUpgrade($service, $product), fn (\Throwable $e) => $e->getMessage(), false));
+
+        $this->assertSame($before, $written());
     }
 
     public function test_a_one_time_upgrade_in_a_tax_included_store_is_split_at_the_rate_of_its_customer(): void
@@ -169,6 +221,13 @@ class UpgradeLineAmountsTest extends TestCase
         $settings->set('store_vat_rate', TaxesService::VAT_RATE_BY_COUNTRY);
         $settings->set('store_mode_tax', $mode);
         $settings->save();
+    }
+
+    private function serviceWithoutEndDate(): Service
+    {
+        [$service] = $this->serviceToUpgrade('DE', 'monthly', null, 10, 20, 0);
+
+        return $service->fresh();
     }
 
     private function serviceToUpgrade(string $country, string $billing, ?Carbon $expiresAt, float $currentPrice, float $newPrice, float $newSetup, ?string $newBilling = null): array

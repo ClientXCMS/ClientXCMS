@@ -24,6 +24,7 @@
                     "Invoices"
                 ],
                 "summary": "Get a list of invoices",
+                "description": "Ability: `invoices:index`",
                 "operationId": "6e76f12af031c8869048dd5678d46943",
                 "parameters": [
                     {
@@ -43,7 +44,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -97,6 +100,7 @@
                     "Invoices"
                 ],
                 "summary": "Create a new invoice",
+                "description": "Ability: `invoices:store`",
                 "operationId": "c92092be603e68c18fa2277bb95677f1",
                 "requestBody": {
                     "required": true,
@@ -128,6 +132,7 @@
                     "Invoices"
                 ],
                 "summary": "Get a single invoice",
+                "description": "Ability: `invoices:show`",
                 "operationId": "47eda0645c0afbbcf4d87032c0fbafa1",
                 "parameters": [
                     {
@@ -158,6 +163,7 @@
                     "Invoices"
                 ],
                 "summary": "Update an existing invoice",
+                "description": "POST is accepted too.\n\nAbility: `invoices:update`",
                 "operationId": "2cdbbe1e4f4ec89e3b2913f5f320d960",
                 "requestBody": {
                     "required": true,
@@ -179,6 +185,9 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Invalid value, or field that the issue of the invoice has fixed"
                     }
                 }
             },
@@ -187,6 +196,7 @@
                     "Invoices"
                 ],
                 "summary": "Delete an existing invoice",
+                "description": "Ability: `invoices:delete`",
                 "operationId": "5d5220133d9c144aa7c46aff1642f551",
                 "parameters": [
                     {
@@ -215,6 +225,7 @@
                     "Invoices"
                 ],
                 "summary": "Get the PDF of a single invoice",
+                "description": "Ability: `invoices:show`",
                 "operationId": "953d19e5c0e90ef56e707643d4087162",
                 "parameters": [
                     {
@@ -246,31 +257,79 @@
                 "tags": [
                     "Invoices"
                 ],
-                "summary": "Get the Excel of a single invoice",
-                "operationId": "71e79d5b5e568f14fb2fba7e13b4ff41",
+                "summary": "Export the invoices that match the filters of the body",
+                "description": "Ability: `invoices:index`",
+                "operationId": "a6aae19e06295fac082297e28840177a",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ExportInvoiceRequest"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "File in the requested format"
+                    },
+                    "404": {
+                        "description": "No invoice matches the filters"
+                    },
+                    "422": {
+                        "description": "Invalid value, or more invoices than one export accepts"
+                    },
+                    "429": {
+                        "description": "Too many exports with this key, see Retry-After"
+                    }
+                }
+            }
+        },
+        "/application/invoices/{invoice}/export": {
+            "post": {
+                "tags": [
+                    "Invoices"
+                ],
+                "summary": "Export the invoices that match the filters of the body, use POST /application/invoices/export instead",
+                "description": "Ability: `invoices:index`",
+                "operationId": "5c1d32f6a5e6cf666cba447daae41367",
                 "parameters": [
                     {
                         "name": "invoice",
                         "in": "path",
-                        "description": "ID or UUID of the invoice",
+                        "description": "ID of any existing invoice, the filters alone choose what is exported",
                         "required": true,
                         "schema": {
                             "type": "string"
                         }
                     }
                 ],
-                "responses": {
-                    "200": {
-                        "description": "Excel of the invoice",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/Invoice"
-                                }
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ExportInvoiceRequest"
                             }
                         }
                     }
-                }
+                },
+                "responses": {
+                    "200": {
+                        "description": "File in the requested format"
+                    },
+                    "404": {
+                        "description": "No invoice matches the filters"
+                    },
+                    "422": {
+                        "description": "Invalid value, or more invoices than one export accepts"
+                    },
+                    "429": {
+                        "description": "Too many exports with this key, see Retry-After"
+                    }
+                },
+                "deprecated": true
             }
         },
         "/application/invoices/{invoice}/validate": {
@@ -279,6 +338,7 @@
                     "Invoices"
                 ],
                 "summary": "Validate an invoice",
+                "description": "Ability: `invoices:update`",
                 "operationId": "439ef4555269e196f30df8a439e6ceff",
                 "parameters": [
                     {
@@ -314,6 +374,7 @@
                     "Invoices"
                 ],
                 "summary": "Edit an invoice",
+                "description": "Ability: `invoices:update`",
                 "operationId": "5fb33a8f85185dc43f2d44f7788e527f",
                 "parameters": [
                     {
@@ -348,7 +409,8 @@
                 "tags": [
                     "Invoices"
                 ],
-                "summary": "Notify about an invoice",
+                "summary": "Notify about an invoice, use POST instead",
+                "description": "Ability: `invoices:update`",
                 "operationId": "ca1f43d9bf232d6cd0e8a22c6b1b5fb5",
                 "parameters": [
                     {
@@ -373,7 +435,48 @@
                         }
                     },
                     "400": {
-                        "description": "Validation errors"
+                        "description": "The invoice is not pending"
+                    },
+                    "429": {
+                        "description": "Too many emails sent with this key, see Retry-After"
+                    }
+                },
+                "deprecated": true
+            },
+            "post": {
+                "tags": [
+                    "Invoices"
+                ],
+                "summary": "Notify about an invoice",
+                "description": "Ability: `invoices:update`",
+                "operationId": "a2836083dc12326072c7c9d0bac874e4",
+                "parameters": [
+                    {
+                        "name": "invoice",
+                        "in": "path",
+                        "description": "ID or UUID of the invoice",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Notification sent successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Invoice"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "The invoice is not pending"
+                    },
+                    "429": {
+                        "description": "Too many emails sent with this key, see Retry-After"
                     }
                 }
             }
@@ -384,6 +487,7 @@
                     "Invoices"
                 ],
                 "summary": "Download an invoice as PDF",
+                "description": "Ability: `invoices:show`",
                 "operationId": "e9611f48f43e09ce83ff800e309d7ab7",
                 "parameters": [
                     {
@@ -438,7 +542,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Login successful",
+                        "description": "Full access token, or a pending token (valid only on the 2FA routes) when requires_2fa is true",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -453,6 +557,15 @@
                                         "requires_2fa": {
                                             "type": "boolean"
                                         },
+                                        "second_factor": {
+                                            "description": "Present when requires_2fa is true",
+                                            "type": "string",
+                                            "enum": [
+                                                "totp",
+                                                "email",
+                                                "totp_email"
+                                            ]
+                                        },
                                         "customer": {
                                             "type": "object"
                                         }
@@ -462,11 +575,11 @@
                             }
                         }
                     },
-                    "401": {
-                        "description": "Invalid credentials"
+                    "422": {
+                        "description": "Invalid credentials or banned account"
                     },
-                    "403": {
-                        "description": "Account banned or disabled"
+                    "429": {
+                        "description": "Too many attempts"
                     }
                 }
             }
@@ -499,17 +612,93 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "2FA verification successful",
+                        "description": "Either a full access token, or a new pending token when the email code is still expected",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "oneOf": [
+                                        {
+                                            "properties": {
+                                                "token": {
+                                                    "type": "string"
+                                                },
+                                                "token_type": {
+                                                    "type": "string",
+                                                    "example": "Bearer"
+                                                },
+                                                "customer": {
+                                                    "type": "object"
+                                                }
+                                            },
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "requires_2fa": {
+                                                    "type": "boolean",
+                                                    "example": true
+                                                },
+                                                "second_factor": {
+                                                    "type": "string",
+                                                    "enum": [
+                                                        "email"
+                                                    ]
+                                                },
+                                                "token": {
+                                                    "description": "Pending token, only valid on the 2FA routes",
+                                                    "type": "string"
+                                                },
+                                                "token_type": {
+                                                    "type": "string",
+                                                    "example": "Bearer"
+                                                },
+                                                "message": {
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Not authenticated with a pending 2FA token"
+                    },
+                    "403": {
+                        "description": "Token is not a pending 2FA token"
+                    },
+                    "422": {
+                        "description": "Invalid 2FA code"
+                    },
+                    "429": {
+                        "description": "Too many attempts"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/client/auth/2fa/email": {
+            "post": {
+                "tags": [
+                    "Authentication"
+                ],
+                "summary": "Send the email verification code again",
+                "operationId": "33e5d79c3c812d30d06b6845ec16ac39",
+                "responses": {
+                    "200": {
+                        "description": "Code sent, or still valid from a previous request",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "properties": {
-                                        "token": {
+                                        "message": {
                                             "type": "string"
-                                        },
-                                        "token_type": {
-                                            "type": "string",
-                                            "example": "Bearer"
                                         }
                                     },
                                     "type": "object"
@@ -518,7 +707,40 @@
                         }
                     },
                     "401": {
-                        "description": "Invalid 2FA code"
+                        "description": "Not authenticated with a pending 2FA token"
+                    },
+                    "403": {
+                        "description": "Token is not a pending 2FA token"
+                    },
+                    "409": {
+                        "description": "No email code expected at this step",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too many requests or email code on cooldown",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
                     }
                 },
                 "security": [
@@ -782,7 +1004,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     }
                 ],
@@ -817,7 +1041,54 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Invoice details with items"
+                        "description": "Invoice details with items",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "total": {
+                                                    "type": "number"
+                                                },
+                                                "balance": {
+                                                    "description": "Part already paid from the balance",
+                                                    "type": "number"
+                                                },
+                                                "amount_due": {
+                                                    "description": "What is left to pay",
+                                                    "type": "number"
+                                                },
+                                                "items": {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "properties": {
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "quantity": {
+                                                                "type": "integer"
+                                                            },
+                                                            "unit_price": {
+                                                                "description": "Without tax",
+                                                                "type": "number"
+                                                            },
+                                                            "total": {
+                                                                "description": "Without tax, setup fees and discount included",
+                                                                "type": "number"
+                                                            }
+                                                        },
+                                                        "type": "object"
+                                                    }
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
                     },
                     "404": {
                         "description": "Invoice not found"
@@ -983,7 +1254,7 @@
                         "description": "Balance added"
                     },
                     "400": {
-                        "description": "Insufficient balance"
+                        "description": "Insufficient balance, or invoice not in the store currency"
                     }
                 },
                 "security": [
@@ -1231,7 +1502,9 @@
                                         "type": "string"
                                     },
                                     "country": {
-                                        "type": "string"
+                                        "description": "Code of an enabled country, in capital letters",
+                                        "type": "string",
+                                        "example": "FR"
                                     },
                                     "phone": {
                                         "type": "string"
@@ -1306,6 +1579,136 @@
                     },
                     "400": {
                         "description": "Cannot delete account (active services, etc.)"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    }
+                ]
+            }
+        },
+        "/client/profile/fiscal": {
+            "put": {
+                "tags": [
+                    "Customer Profile"
+                ],
+                "summary": "Update the fiscal profile",
+                "description": "A field left out keeps its value.",
+                "operationId": "e49f70c87f7997856f34988ddf0f124a",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "customer_type": {
+                                        "type": "string",
+                                        "enum": [
+                                            "individual",
+                                            "business",
+                                            "association"
+                                        ]
+                                    },
+                                    "tax_subject_status": {
+                                        "type": "string",
+                                        "enum": [
+                                            "unknown",
+                                            "non_taxable",
+                                            "taxable_not_vat_liable",
+                                            "vat_liable"
+                                        ]
+                                    },
+                                    "legal_name": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "siren": {
+                                        "type": "string",
+                                        "example": "123456789",
+                                        "nullable": true
+                                    },
+                                    "siret": {
+                                        "type": "string",
+                                        "example": "12345678900012",
+                                        "nullable": true
+                                    },
+                                    "vat_number": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "tax_registration_number": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "rna_number": {
+                                        "type": "string",
+                                        "example": "W123456789",
+                                        "nullable": true
+                                    },
+                                    "is_public_entity": {
+                                        "type": "boolean",
+                                        "nullable": true
+                                    },
+                                    "chorus_service_code": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "chorus_commitment_number": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "address": {
+                                        "type": "string"
+                                    },
+                                    "address2": {
+                                        "type": "string",
+                                        "nullable": true
+                                    },
+                                    "zipcode": {
+                                        "type": "string"
+                                    },
+                                    "city": {
+                                        "type": "string"
+                                    },
+                                    "region": {
+                                        "type": "string"
+                                    },
+                                    "country": {
+                                        "type": "string",
+                                        "example": "FR"
+                                    },
+                                    "billing_details": {
+                                        "type": "string",
+                                        "nullable": true
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Fiscal profile updated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Invalid value"
                     }
                 },
                 "security": [
@@ -1464,7 +1867,7 @@
                     "Customer Profile"
                 ],
                 "summary": "Get 2FA recovery codes",
-                "operationId": "bef337b2e034797a819a712097c9f26e",
+                "operationId": "3abbf475e46e36ff5eb5b59c3ea59408",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -1581,7 +1984,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     }
                 ],
@@ -1653,7 +2058,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     }
                 ],
@@ -1680,6 +2087,7 @@
                     "Customer Tickets"
                 ],
                 "summary": "Create a new ticket",
+                "description": "Files are sent as attachments[] in multipart/form-data.",
                 "operationId": "26bae17b90a50b3d61ed59537b8a7380",
                 "requestBody": {
                     "required": true,
@@ -1711,10 +2119,18 @@
                                         ]
                                     },
                                     "related_id": {
-                                        "type": "integer"
+                                        "description": "Service or invoice of the customer",
+                                        "type": "integer",
+                                        "nullable": true
                                     },
                                     "related_type": {
-                                        "type": "string"
+                                        "description": "Required with related_id",
+                                        "type": "string",
+                                        "enum": [
+                                            "service",
+                                            "invoice"
+                                        ],
+                                        "nullable": true
                                     }
                                 },
                                 "type": "object"
@@ -1732,6 +2148,9 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Invalid value"
                     }
                 },
                 "security": [
@@ -1805,6 +2224,7 @@
                     "Customer Tickets"
                 ],
                 "summary": "Reply to a ticket",
+                "description": "Files are sent as attachments[] in multipart/form-data.",
                 "operationId": "a15d7e8ddcca5c0e2ab8373fd173cbbb",
                 "parameters": [
                     {
@@ -1837,6 +2257,12 @@
                 "responses": {
                     "200": {
                         "description": "Reply added"
+                    },
+                    "400": {
+                        "description": "Closed ticket"
+                    },
+                    "429": {
+                        "description": "Too many messages, or sent less than 10 seconds after the previous one, see Retry-After"
                     }
                 },
                 "security": [
@@ -1956,6 +2382,7 @@
                     "Customers"
                 ],
                 "summary": "List customers",
+                "description": "Ability: `customers:index`",
                 "operationId": "getCustomers",
                 "parameters": [
                     {
@@ -2008,6 +2435,7 @@
                     "Customers"
                 ],
                 "summary": "Create customer",
+                "description": "Ability: `customers:store`",
                 "operationId": "storeCustomer",
                 "requestBody": {
                     "required": true,
@@ -2032,6 +2460,7 @@
                     "Customers"
                 ],
                 "summary": "Get customer",
+                "description": "Ability: `customers:show`",
                 "operationId": "getCustomer",
                 "parameters": [
                     {
@@ -2057,6 +2486,7 @@
                     "Customers"
                 ],
                 "summary": "Update customer",
+                "description": "Ability: `customers:update`",
                 "operationId": "updateCustomer",
                 "parameters": [
                     {
@@ -2089,6 +2519,7 @@
                     "Customers"
                 ],
                 "summary": "Delete customer",
+                "description": "Ability: `customers:delete`",
                 "operationId": "deleteCustomer",
                 "parameters": [
                     {
@@ -2124,6 +2555,7 @@
                     "Customers"
                 ],
                 "summary": "Confirm email of a customer",
+                "description": "Ability: `customers:update`",
                 "operationId": "confirmCustomer",
                 "parameters": [
                     {
@@ -2151,6 +2583,7 @@
                     "Customers"
                 ],
                 "summary": "Send password reset link",
+                "description": "Ability: `customers:update`",
                 "operationId": "forgotPasswordCustomer",
                 "parameters": [
                     {
@@ -2166,8 +2599,8 @@
                     "200": {
                         "description": "Link sent"
                     },
-                    "400": {
-                        "description": "Already verified"
+                    "429": {
+                        "description": "A link was sent too recently, or too many emails sent with this key"
                     }
                 }
             }
@@ -2178,6 +2611,7 @@
                     "Customers"
                 ],
                 "summary": "Resend email confirmation",
+                "description": "Ability: `customers:update`",
                 "operationId": "resendConfirmationCustomer",
                 "parameters": [
                     {
@@ -2195,6 +2629,9 @@
                     },
                     "400": {
                         "description": "Already verified"
+                    },
+                    "429": {
+                        "description": "Too many emails sent with this key, see Retry-After"
                     }
                 }
             }
@@ -2205,6 +2642,7 @@
                     "Customers"
                 ],
                 "summary": "Perform action on customer (suspend, reactivate, ban, disable2FA)",
+                "description": "Ability: `customers:update`",
                 "operationId": "customerAction",
                 "parameters": [
                     {
@@ -2257,6 +2695,9 @@
                 "responses": {
                     "200": {
                         "description": "Action performed"
+                    },
+                    "422": {
+                        "description": "Unknown action or invalid value"
                     }
                 }
             }
@@ -2267,6 +2708,7 @@
                     "Departments"
                 ],
                 "summary": "Get a list of support departments",
+                "description": "Ability: `departments:index`",
                 "operationId": "ba7029296ac0236ec5cc62fd9d82e647",
                 "parameters": [
                     {
@@ -2286,7 +2728,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -2340,6 +2784,7 @@
                     "Departments"
                 ],
                 "summary": "Create a new support department",
+                "description": "Ability: `departments:store`",
                 "operationId": "b8f766300f92165ee857dcb2bca60925",
                 "requestBody": {
                     "required": true,
@@ -2390,6 +2835,7 @@
                     "Departments"
                 ],
                 "summary": "Get a single support department",
+                "description": "Ability: `departments:show`",
                 "operationId": "0f89d1b194fff44b6a16ebe24d9edd1d",
                 "parameters": [
                     {
@@ -2420,6 +2866,7 @@
                     "Departments"
                 ],
                 "summary": "Update an existing support department",
+                "description": "POST is accepted too.\n\nAbility: `departments:update`",
                 "operationId": "97b08b776cdc1fa3a810459ff9ef3494",
                 "parameters": [
                     {
@@ -2479,6 +2926,7 @@
                     "Departments"
                 ],
                 "summary": "Delete an existing support department",
+                "description": "Ability: `departments:delete`",
                 "operationId": "1b8717ea5218bac4b1c4fffd72f148aa",
                 "parameters": [
                     {
@@ -2507,6 +2955,7 @@
                     "Tickets"
                 ],
                 "summary": "Get a list of support tickets",
+                "description": "Ability: `tickets:index`",
                 "operationId": "ca3fb08fe4f01691e984b38d73f94471",
                 "parameters": [
                     {
@@ -2526,7 +2975,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -2607,6 +3058,7 @@
                     "Tickets"
                 ],
                 "summary": "Create a new support ticket",
+                "description": "Files are sent as attachments[] in multipart/form-data.\n\nAbility: `tickets:store`",
                 "operationId": "d5c58d680d404bcff28a8b98876b1171",
                 "requestBody": {
                     "required": true,
@@ -2647,6 +3099,7 @@
                                         "example": "I'm having issues with my service..."
                                     },
                                     "related_type": {
+                                        "description": "Required with related_id",
                                         "type": "string",
                                         "enum": [
                                             "service",
@@ -2655,6 +3108,7 @@
                                         "nullable": true
                                     },
                                     "related_id": {
+                                        "description": "Service or invoice of the customer",
                                         "type": "integer",
                                         "nullable": true
                                     }
@@ -2674,6 +3128,9 @@
                                 }
                             }
                         }
+                    },
+                    "422": {
+                        "description": "Invalid value"
                     }
                 }
             }
@@ -2684,6 +3141,7 @@
                     "Tickets"
                 ],
                 "summary": "Get a single support ticket",
+                "description": "Ability: `tickets:show`",
                 "operationId": "777f58f2548c6706fcb3a550bf80cfc2",
                 "parameters": [
                     {
@@ -2714,6 +3172,7 @@
                     "Tickets"
                 ],
                 "summary": "Update an existing support ticket",
+                "description": "POST is accepted too.\n\nAbility: `tickets:update`",
                 "operationId": "5aeb39e5a514197bee8697e1ef7970a3",
                 "parameters": [
                     {
@@ -2786,6 +3245,7 @@
                     "Tickets"
                 ],
                 "summary": "Delete/Close an existing support ticket",
+                "description": "Ability: `tickets:delete`",
                 "operationId": "77e5172941565be3122dfef6323fd265",
                 "parameters": [
                     {
@@ -2811,6 +3271,7 @@
                     "Tickets"
                 ],
                 "summary": "Reply to a support ticket",
+                "description": "Files are sent as attachments[] in multipart/form-data.\n\nAbility: `tickets:reply`",
                 "operationId": "eeb6afb01b6719e2f6a6b51f1da25022",
                 "parameters": [
                     {
@@ -2848,10 +3309,21 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/SupportTicket"
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "ticket": {
+                                            "$ref": "#/components/schemas/SupportTicket"
+                                        }
+                                    },
+                                    "type": "object"
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "description": "Sent less than 10 seconds after the previous message of the same author, see Retry-After"
                     }
                 }
             }
@@ -2862,6 +3334,7 @@
                     "Tickets"
                 ],
                 "summary": "Close a support ticket",
+                "description": "Ability: `tickets:close`",
                 "operationId": "08b30793024f61b5600b00d2a476af4a",
                 "parameters": [
                     {
@@ -2911,6 +3384,7 @@
                     "Tickets"
                 ],
                 "summary": "Reopen a closed support ticket",
+                "description": "Ability: `tickets:reopen`",
                 "operationId": "84b8683d10eeb2a7b980b0a47d4890d7",
                 "parameters": [
                     {
@@ -2940,13 +3414,14 @@
                 }
             }
         },
-        "/api/cancellation_reasons": {
+        "/application/cancellation_reasons": {
             "get": {
                 "tags": [
                     "Cancellation Reasons"
                 ],
                 "summary": "List all cancellation reasons",
-                "operationId": "d78fd632b09b0f9315912f9bc70e39ae",
+                "description": "Ability: `cancellation_reasons:index`",
+                "operationId": "bd5aab25705507b049c187d03585dff3",
                 "responses": {
                     "200": {
                         "description": "Success"
@@ -2958,21 +3433,64 @@
                     "Cancellation Reasons"
                 ],
                 "summary": "Create a new cancellation reason",
-                "operationId": "361c57951d113f1ceb588f21f52a8c30",
+                "description": "Ability: `cancellation_reasons:store`",
+                "operationId": "4b730a1b390a16c4d7142f6d18adbf87",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "required": [
+                                    "reason",
+                                    "status"
+                                ],
+                                "properties": {
+                                    "reason": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "status": {
+                                        "type": "string",
+                                        "enum": [
+                                            "active",
+                                            "hidden",
+                                            "unreferenced"
+                                        ]
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "201": {
                         "description": "Created"
+                    },
+                    "422": {
+                        "description": "Invalid value"
                     }
                 }
             }
         },
-        "/api/cancellation_reasons/{id}": {
+        "/application/cancellation_reasons/{id}": {
             "get": {
                 "tags": [
                     "Cancellation Reasons"
                 ],
                 "summary": "Get a specific cancellation reason",
-                "operationId": "5ae253acef5a78b6949b0b5df4bce45f",
+                "description": "Ability: `cancellation_reasons:show`",
+                "operationId": "508a549d847fa896304747c7b73928b8",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "Success"
@@ -2984,10 +3502,48 @@
                     "Cancellation Reasons"
                 ],
                 "summary": "Update a cancellation reason",
-                "operationId": "5a6a43c1e64a9aa31702003272a58776",
+                "description": "Ability: `cancellation_reasons:update`",
+                "operationId": "a492aef6dffc6aabf0e62b62fc46403e",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "reason": {
+                                        "type": "string",
+                                        "maxLength": 255
+                                    },
+                                    "status": {
+                                        "type": "string",
+                                        "enum": [
+                                            "active",
+                                            "hidden",
+                                            "unreferenced"
+                                        ]
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "description": "Success"
+                    },
+                    "422": {
+                        "description": "Invalid value"
                     }
                 }
             },
@@ -2996,7 +3552,18 @@
                     "Cancellation Reasons"
                 ],
                 "summary": "Delete a cancellation reason",
-                "operationId": "e3b19423af9e9e82219d2778586b5bf7",
+                "description": "Ability: `cancellation_reasons:delete`",
+                "operationId": "c4169c1b6e1bb0aca6a8fe73aa715746",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "Success"
@@ -3004,16 +3571,40 @@
                 }
             }
         },
-        "/api/cancellation_reasons_analytics": {
+        "/application/cancellation_reasons_analytics": {
             "get": {
                 "tags": [
                     "Cancellation Reasons"
                 ],
                 "summary": "Get cancellation analytics data",
-                "operationId": "2d67eb6bfa07e1a37a098ed4ccfda908",
+                "description": "Ability: `cancellation_reasons:analytics`",
+                "operationId": "424fdf6d2f5d423de4310fa8baf7c08a",
+                "parameters": [
+                    {
+                        "name": "start_date",
+                        "in": "query",
+                        "description": "YYYY-MM-DD, six months ago by default",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "end_date",
+                        "in": "query",
+                        "description": "YYYY-MM-DD, today by default, not before start_date",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "Success"
+                    },
+                    "422": {
+                        "description": "Invalid date"
                     }
                 }
             }
@@ -3024,6 +3615,7 @@
                     "Servers"
                 ],
                 "summary": "Get a list of servers",
+                "description": "Ability: `servers:index`",
                 "operationId": "097e6898d25406e28b113628f78ef9d9",
                 "parameters": [
                     {
@@ -3043,7 +3635,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -3095,6 +3689,7 @@
                     "Servers"
                 ],
                 "summary": "Create a new server",
+                "description": "Ability: `servers:store`",
                 "operationId": "b9685ad3634a0c74b050ee1b4d27970f",
                 "requestBody": {
                     "required": true,
@@ -3175,6 +3770,7 @@
                     "Servers"
                 ],
                 "summary": "Get a single server",
+                "description": "Ability: `servers:show`",
                 "operationId": "b9957141a36f96deb6019f3686710c2b",
                 "parameters": [
                     {
@@ -3205,6 +3801,7 @@
                     "Servers"
                 ],
                 "summary": "Update an existing server",
+                "description": "POST is accepted too.\n\nAbility: `servers:update`",
                 "operationId": "5e490fca2fa45676391b899976d18e23",
                 "parameters": [
                     {
@@ -3274,6 +3871,7 @@
                     "Servers"
                 ],
                 "summary": "Delete an existing server",
+                "description": "Ability: `servers:delete`",
                 "operationId": "6438d6f99a153b01ac8f38261763c3c1",
                 "parameters": [
                     {
@@ -3299,6 +3897,7 @@
                     "Servers"
                 ],
                 "summary": "Test server connection",
+                "description": "Ability: `servers:test`",
                 "operationId": "609de3b2fa0fddbbff3d07fd2acc70af",
                 "requestBody": {
                     "required": true,
@@ -3331,6 +3930,10 @@
                                     "server_id": {
                                         "description": "Existing server ID to use credentials from",
                                         "type": "integer"
+                                    },
+                                    "accept_unverified_certificate": {
+                                        "description": "Accept a certificate of the panel that cannot be verified, by default the choice saved for the server",
+                                        "type": "boolean"
                                     }
                                 },
                                 "type": "object"
@@ -3351,7 +3954,7 @@
                     "Services"
                 ],
                 "summary": "Get a list of services",
-                "description": "Returns a list of services",
+                "description": "Returns a list of services\n\nAbility: `services:index`",
                 "operationId": "getAllServices",
                 "parameters": [
                     {
@@ -3381,7 +3984,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -3410,7 +4015,7 @@
                         "required": false,
                         "schema": {
                             "type": "string",
-                            "default": "customer,metadata,pricings,configoptions"
+                            "default": "customer,metadata,pricing,configoptions"
                         }
                     }
                 ],
@@ -3427,7 +4032,7 @@
                     "Services"
                 ],
                 "summary": "Get service information",
-                "description": "Returns service data",
+                "description": "Returns service data\n\nAbility: `services:show`",
                 "operationId": "getServiceById",
                 "parameters": [
                     {
@@ -3464,7 +4069,7 @@
                     "Services"
                 ],
                 "summary": "Delete service information",
-                "description": "Delete service data",
+                "description": "Ends the service at its provider, then deletes it\n\nAbility: `services:delete`",
                 "operationId": "deleteServiceById",
                 "parameters": [
                     {
@@ -3493,17 +4098,35 @@
                     },
                     "404": {
                         "description": "service not found"
+                    },
+                    "409": {
+                        "description": "Service kept, its provider refused to end it: message tells why. A service already ended is deleted in any case",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "$ref": "#/components/schemas/ProvisioningService"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
                     }
                 }
             }
         },
-        "/application/expire/{id}": {
-            "delete": {
+        "/application/services/{id}/expire": {
+            "post": {
                 "tags": [
                     "Services"
                 ],
                 "summary": "expire service",
-                "description": "Returns service data and result",
+                "description": "Returns service data and result\n\nAbility: `services:expire`",
                 "operationId": "expireServiceById",
                 "parameters": [
                     {
@@ -3539,7 +4162,13 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/ProvisioningService"
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ProvisioningService"
+                                        },
+                                        "result": {}
+                                    },
+                                    "type": "object"
                                 }
                             }
                         }
@@ -3549,17 +4178,20 @@
                     },
                     "404": {
                         "description": "service not found"
+                    },
+                    "422": {
+                        "description": "The change was refused, error tells why"
                     }
                 }
             }
         },
-        "/application/suspend/{id}": {
-            "put": {
+        "/application/services/{id}/suspend": {
+            "post": {
                 "tags": [
                     "Services"
                 ],
                 "summary": "suspend service",
-                "description": "Returns service data and result",
+                "description": "Returns service data and result\n\nAbility: `services:suspend`",
                 "operationId": "suspendServiceById",
                 "parameters": [
                     {
@@ -3599,7 +4231,13 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/ProvisioningService"
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ProvisioningService"
+                                        },
+                                        "result": {}
+                                    },
+                                    "type": "object"
                                 }
                             }
                         }
@@ -3609,17 +4247,20 @@
                     },
                     "404": {
                         "description": "service not found"
+                    },
+                    "422": {
+                        "description": "The change was refused, error tells why"
                     }
                 }
             }
         },
-        "/application/unsuspend/{id}": {
-            "put": {
+        "/application/services/{id}/unsuspend": {
+            "post": {
                 "tags": [
                     "Services"
                 ],
                 "summary": "unsuspend service",
-                "description": "Returns service data and result",
+                "description": "Returns service data and result\n\nAbility: `services:unsuspend`",
                 "operationId": "unsuspendServiceById",
                 "parameters": [
                     {
@@ -3638,7 +4279,13 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/ProvisioningService"
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/components/schemas/ProvisioningService"
+                                        },
+                                        "result": {}
+                                    },
+                                    "type": "object"
                                 }
                             }
                         }
@@ -3648,6 +4295,9 @@
                     },
                     "404": {
                         "description": "service not found"
+                    },
+                    "422": {
+                        "description": "The change was refused, error tells why"
                     }
                 }
             }
@@ -3658,6 +4308,7 @@
                     "Subdomain Hosts"
                 ],
                 "summary": "Get a list of subdomain hosts",
+                "description": "Ability: `subdomains:index`",
                 "operationId": "f9eaaa2763ec838a177718d1e503c323",
                 "parameters": [
                     {
@@ -3677,7 +4328,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -3701,6 +4354,7 @@
                     "Subdomain Hosts"
                 ],
                 "summary": "Create a new subdomain host",
+                "description": "Ability: `subdomains:store`",
                 "operationId": "f7705da3bcf4440c6b1297e06c1c1e85",
                 "requestBody": {
                     "required": true,
@@ -3734,6 +4388,7 @@
                     "Subdomain Hosts"
                 ],
                 "summary": "Get a single subdomain host",
+                "description": "Ability: `subdomains:show`",
                 "operationId": "3f01f5e502e0515368a0594dc1fad3f0",
                 "parameters": [
                     {
@@ -3757,6 +4412,7 @@
                     "Subdomain Hosts"
                 ],
                 "summary": "Update an existing subdomain host",
+                "description": "POST is accepted too.\n\nAbility: `subdomains:update`",
                 "operationId": "1d39e4d9f59af712ad58c7f80d743269",
                 "parameters": [
                     {
@@ -3799,6 +4455,7 @@
                     "Subdomain Hosts"
                 ],
                 "summary": "Delete an existing subdomain host",
+                "description": "Ability: `subdomains:delete`",
                 "operationId": "5b6b80bd2cb5a03a63a8b29475adcd56",
                 "parameters": [
                     {
@@ -3824,6 +4481,7 @@
                     "Action Logs"
                 ],
                 "summary": "Get a list of action logs",
+                "description": "Ability: `logs:index`",
                 "operationId": "90bf469ec6cb805439a038222a48a93f",
                 "parameters": [
                     {
@@ -3843,7 +4501,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 50
+                            "default": 50,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -3867,7 +4527,7 @@
                     {
                         "name": "filter[model]",
                         "in": "query",
-                        "description": "Filter by model name",
+                        "description": "Filter by model, short name (Customer) or full class name",
                         "required": false,
                         "schema": {
                             "type": "string"
@@ -3915,6 +4575,7 @@
                     "Action Logs"
                 ],
                 "summary": "Get a single action log",
+                "description": "Ability: `logs:show`",
                 "operationId": "7f8701503ee0ab54c6d70825124e62c1",
                 "parameters": [
                     {
@@ -3940,6 +4601,7 @@
                     "Coupons"
                 ],
                 "summary": "Get a list of coupons",
+                "description": "Ability: `coupons:index`",
                 "operationId": "d353400d2f716be4bbe016cc2b731635",
                 "parameters": [
                     {
@@ -3959,7 +4621,9 @@
                         "required": false,
                         "schema": {
                             "type": "integer",
-                            "default": 10
+                            "default": 10,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -3993,6 +4657,7 @@
                     "Coupons"
                 ],
                 "summary": "Create a new coupon",
+                "description": "Ability: `coupons:store`",
                 "operationId": "b2d1fafa8137aff9996b0ab50a9018c7",
                 "requestBody": {
                     "required": true,
@@ -4082,6 +4747,7 @@
                     "Coupons"
                 ],
                 "summary": "Get a single coupon",
+                "description": "Ability: `coupons:show`",
                 "operationId": "06fd0751848fe4f9848fc37c963c5497",
                 "parameters": [
                     {
@@ -4105,6 +4771,7 @@
                     "Coupons"
                 ],
                 "summary": "Update an existing coupon",
+                "description": "POST is accepted too.\n\nAbility: `coupons:update`",
                 "operationId": "2e906dc6076052fd2a0ba3ab6bd0c9e7",
                 "parameters": [
                     {
@@ -4159,6 +4826,7 @@
                     "Coupons"
                 ],
                 "summary": "Delete an existing coupon",
+                "description": "Ability: `coupons:delete`",
                 "operationId": "51475c3b39bb9ff36e937f15bdb7ccf4",
                 "parameters": [
                     {
@@ -4184,7 +4852,7 @@
                     "Groups"
                 ],
                 "summary": "Get list of groups",
-                "description": "Returns list of groups with optional filters, sorting and relations",
+                "description": "Returns list of groups with optional filters, sorting and relations\n\nAbility: `groups:index`",
                 "operationId": "getGroupList",
                 "parameters": [
                     {
@@ -4226,7 +4894,9 @@
                         "description": "Number of results per page",
                         "schema": {
                             "type": "integer",
-                            "default": 12
+                            "default": 12,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     }
                 ],
@@ -4244,6 +4914,7 @@
                     "Groups"
                 ],
                 "summary": "Create a new group",
+                "description": "Ability: `groups:store`",
                 "operationId": "storeGroup",
                 "requestBody": {
                     "required": true,
@@ -4271,7 +4942,7 @@
                     "Groups"
                 ],
                 "summary": "Get group information",
-                "description": "Returns group data",
+                "description": "Returns group data\n\nAbility: `groups:show`",
                 "operationId": "getGroupById",
                 "parameters": [
                     {
@@ -4317,6 +4988,7 @@
                     "Groups"
                 ],
                 "summary": "Update an existing group",
+                "description": "Ability: `groups:update`",
                 "operationId": "updateGroup",
                 "parameters": [
                     {
@@ -4353,7 +5025,7 @@
                     "Groups"
                 ],
                 "summary": "Delete group information",
-                "description": "Delete group data",
+                "description": "Delete group data\n\nAbility: `groups:delete`",
                 "operationId": "deleteGroupById",
                 "parameters": [
                     {
@@ -4392,7 +5064,7 @@
                     "Products"
                 ],
                 "summary": "List all pricings",
-                "description": "Returns a paginated list of pricing entries with optional filtering and sorting.",
+                "description": "Returns a paginated list of pricing entries with optional filtering and sorting.\n\nAbility: `pricings:index`",
                 "operationId": "getPricings",
                 "parameters": [
                     {
@@ -4401,7 +5073,9 @@
                         "description": "Number of results per page",
                         "schema": {
                             "type": "integer",
-                            "default": 15
+                            "default": 15,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     },
                     {
@@ -4472,7 +5146,7 @@
                     "Products"
                 ],
                 "summary": "Create a pricing",
-                "description": "Creates a new pricing entry for a product or config option",
+                "description": "Creates a new pricing entry for a product or config option\n\nAbility: `pricings:store`",
                 "operationId": "createPricing",
                 "requestBody": {
                     "required": true,
@@ -4510,7 +5184,7 @@
                     "Products"
                 ],
                 "summary": "Get a specific pricing",
-                "description": "Returns the pricing identified by id",
+                "description": "Returns the pricing identified by id\n\nAbility: `pricings:show`",
                 "operationId": "getPricing",
                 "parameters": [
                     {
@@ -4546,7 +5220,7 @@
                     "Products"
                 ],
                 "summary": "Update pricing",
-                "description": "Updates an existing pricing record",
+                "description": "Updates an existing pricing record\n\nAbility: `pricings:update`",
                 "operationId": "updatePricing",
                 "parameters": [
                     {
@@ -4592,7 +5266,7 @@
                     "Products"
                 ],
                 "summary": "Delete a pricing",
-                "description": "Deletes a pricing from the system",
+                "description": "Deletes a pricing from the system\n\nAbility: `pricings:delete`",
                 "operationId": "deletePricing",
                 "parameters": [
                     {
@@ -4630,7 +5304,7 @@
                     "Products"
                 ],
                 "summary": "Get list of products",
-                "description": "Returns list of products with optional filters, sorting, relations and pagination.",
+                "description": "Returns list of products with optional filters, sorting, relations and pagination.\n\nAbility: `products:index`",
                 "operationId": "getProductList",
                 "parameters": [
                     {
@@ -4736,7 +5410,9 @@
                         "description": "Number of items per page",
                         "schema": {
                             "type": "integer",
-                            "default": 12
+                            "default": 12,
+                            "maximum": 100,
+                            "minimum": 1
                         }
                     }
                 ],
@@ -4754,7 +5430,7 @@
                     "Products"
                 ],
                 "summary": "Create a new product",
-                "description": "Creates a new product and its pricing.",
+                "description": "Creates a new product and its pricing.\n\nAbility: `products:store`",
                 "operationId": "storeProduct",
                 "requestBody": {
                     "required": true,
@@ -4789,7 +5465,7 @@
                     "Products"
                 ],
                 "summary": "Get product information",
-                "description": "Returns product data",
+                "description": "Returns product data\n\nAbility: `products:show`",
                 "operationId": "getProductById",
                 "parameters": [
                     {
@@ -4835,7 +5511,7 @@
                     "Products"
                 ],
                 "summary": "Update product by ID",
-                "description": "Updates product details including pricing and image.",
+                "description": "Updates product details including pricing and image.\n\nAbility: `products:update`",
                 "operationId": "updateProduct",
                 "parameters": [
                     {
@@ -4879,7 +5555,7 @@
                     "Products"
                 ],
                 "summary": "Delete product by ID",
-                "description": "Deletes the specified product.",
+                "description": "Deletes the specified product.\n\nAbility: `products:delete`",
                 "operationId": "deleteProduct",
                 "parameters": [
                     {
@@ -4918,7 +5594,7 @@
                     "Products"
                 ],
                 "summary": "Get product configuration",
-                "description": "Returns the product configuration as JSON, including metadata and pricing.",
+                "description": "Returns the product configuration as JSON, including metadata and pricing.\n\nAbility: `products:show`",
                 "operationId": "getProductConfig",
                 "parameters": [
                     {
@@ -4945,7 +5621,7 @@
                     "Products"
                 ],
                 "summary": "Update product configuration",
-                "description": "Updates the product configuration.",
+                "description": "Updates the product configuration.\n\nAbility: `products:update`",
                 "operationId": "updateProductConfig",
                 "parameters": [
                     {
@@ -4984,7 +5660,7 @@
                     "Core"
                 ],
                 "summary": "get heath status",
-                "description": "Return health status",
+                "description": "Return health status\n\nAbility: `health`",
                 "operationId": "heatlth",
                 "responses": {
                     "403": {
@@ -4999,7 +5675,7 @@
                     "Core"
                 ],
                 "summary": "get license",
-                "description": "Return license",
+                "description": "Return license\n\nAbility: `license`",
                 "operationId": "License",
                 "responses": {
                     "403": {
@@ -5104,7 +5780,7 @@
                 "description": "Request body for storing invoices",
                 "properties": {
                     "customer_id": {
-                        "description": "The ID of the customer",
+                        "description": "The ID of an existing customer, not a deleted one",
                         "type": "integer"
                     },
                     "currency": {
@@ -5116,7 +5792,7 @@
             },
             "UpdateInvoiceRequest": {
                 "title": "UpdateInvoiceRequest",
-                "description": "Request body for updating invoices",
+                "description": "Request body for updating invoices. Once the invoice is issued, only status, paymethod, payment_method_id, external_id, fees and paid_at change, and it does not go back to draft",
                 "properties": {
                     "status": {
                         "description": "The status of the invoice",
@@ -5250,6 +5926,7 @@
                         "example": "Île-de-France"
                     },
                     "verified": {
+                        "description": "The address is verified only when true",
                         "type": "boolean",
                         "example": true,
                         "nullable": true
@@ -5384,7 +6061,9 @@
                     "name",
                     "hostname",
                     "address",
-                    "type"
+                    "type",
+                    "username",
+                    "password"
                 ],
                 "properties": {
                     "name": {
@@ -5439,6 +6118,12 @@
                         "description": "Maximum number of services allowed on this server",
                         "type": "integer",
                         "example": 50,
+                        "nullable": true
+                    },
+                    "accept_unverified_certificate": {
+                        "description": "Accept a certificate of the panel that cannot be verified, such as a self-signed one",
+                        "type": "boolean",
+                        "example": false,
                         "nullable": true
                     }
                 },
@@ -5502,6 +6187,12 @@
                         "description": "Maximum number of services allowed on this server",
                         "type": "integer",
                         "example": 50,
+                        "nullable": true
+                    },
+                    "accept_unverified_certificate": {
+                        "description": "Accept a certificate of the panel that cannot be verified, such as a self-signed one",
+                        "type": "boolean",
+                        "example": false,
                         "nullable": true
                     }
                 },
@@ -7260,6 +7951,10 @@
                 "description": "Enter token in format (Bearer <token>)",
                 "name": "Authorization",
                 "in": "header"
+            },
+            "bearerAuth": {
+                "type": "http",
+                "scheme": "bearer"
             }
         }
     },

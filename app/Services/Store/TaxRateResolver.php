@@ -3,9 +3,12 @@
 namespace App\Services\Store;
 
 use App\Models\Account\Customer;
+use App\Services\Billing\VatNumberValidator;
 
 class TaxRateResolver
 {
+    public function __construct(private readonly VatRateTable $rates) {}
+
     // The session is never read here: an invoice built by staff or by the scheduler is not the logged-in customer's.
     public function percentFor(?Customer $customer, ?string $iso = null)
     {
@@ -13,21 +16,44 @@ class TaxRateResolver
             return 0;
         }
         if ($iso == null) {
-            if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
-                return runtime_env('STORE_FIXED_VAT_RATE');
-            }
             if ($customer != null) {
-                if ($customer->getMetadata(TaxesService::VAT_PERCENT_METADATA_KEY)) {
+                if (filled($customer->getMetadata(TaxesService::VAT_PERCENT_METADATA_KEY))) {
                     return floatval($customer->getMetadata(TaxesService::VAT_PERCENT_METADATA_KEY));
                 }
                 if ($customer->getMetadata(TaxesService::VAT_DISABLED_METADATA_KEY)) {
                     return 0;
                 }
+                if ($this->isReverseCharged($customer)) {
+                    return 0;
+                }
+            }
+            if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
+                return runtime_env('STORE_FIXED_VAT_RATE');
             }
             $iso = $this->countryFor($customer);
         }
 
-        return TaxesService::arrayVatPercents()[strtoupper($iso)] ?? 20;
+        return $this->rates->percentFor($iso);
+    }
+
+    /**
+     * A service billed to a company of another member state is taxed there, by that company (directive 2006/112/EC, articles 44 and 196).
+     * Its number has to be confirmed (regulation 282/2011, article 18) and nothing on its profile may name another country.
+     */
+    public function isReverseCharged(?Customer $customer): bool
+    {
+        if ($customer?->vat_number_validated_at === null
+            || ! in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)
+            || ! setting('store_vat_enabled', true)
+            || setting('billing_operation_category', 'services') !== 'services') {
+            return false;
+        }
+        $seller = VatNumberValidator::memberState(setting('billing_vat_number'));
+        $buyer = VatNumberValidator::memberState($customer->vat_number);
+
+        return $seller !== null && $buyer !== $seller
+            && strtoupper((string) $customer->country) === $buyer
+            && strtoupper($customer->company_country ?: $buyer) === $buyer;
     }
 
     public function countryFor(?Customer $customer): string

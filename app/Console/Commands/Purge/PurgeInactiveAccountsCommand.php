@@ -29,9 +29,19 @@ class PurgeInactiveAccountsCommand extends Command
 {
     private const REASON = 'gdpr_inactive';
 
+    /** No account is deleted sooner than this after its first notice, even when its period ended long ago. */
+    private const NOTICE_DAYS = 30;
+
+    private const REMINDERS = [self::NOTICE_DAYS, 7, 1];
+
     protected $signature = 'purge:inactive-accounts {--dry-run}';
 
     protected $description = 'Delete GDPR-eligible inactive customer accounts (storage limitation)';
+
+    public static function isTurnedOn(): bool
+    {
+        return (int) setting('gdpr_purge_inactive_days', 0) > 0 && setting('gdpr_purge_scheduled', false);
+    }
 
     public function handle(AccountDeletionService $deleter): int
     {
@@ -44,10 +54,8 @@ class PurgeInactiveAccountsCommand extends Command
 
         $skipWithInvoices = (bool) setting('gdpr_purge_skip_with_invoice', true);
         $dryRun = (bool) $this->option('dry-run');
-        $cutoff = Carbon::now()->subDays($days);
-
         $now = Carbon::now();
-        $reminders = [30, 7, 1];
+        $cutoff = $now->copy()->subDays($days > self::NOTICE_DAYS ? $days - self::NOTICE_DAYS : $days);
         $purged = 0;
         $reminded = 0;
         $scanned = 0;
@@ -74,23 +82,22 @@ class PurgeInactiveAccountsCommand extends Command
             })
             ->orderBy('id')
             ->chunkById(100, function ($chunk) use (
-                $deleter, $now, $reminders, $days, $dryRun,
+                $deleter, $now, $days, $dryRun,
                 &$purged, &$reminded, &$scanned
             ) {
                 foreach ($chunk as $customer) {
                     $scanned++;
+                    if (! $deleter->canDelete($customer)) {
+                        continue;
+                    }
                     $reference = $customer->last_login ?? $customer->created_at;
-                    $eligibleAt = $reference->copy()->addDays($days);
+                    $noticedAt = $this->reminderSentAt($customer, self::NOTICE_DAYS, $reference) ?? $now;
+                    $eligibleAt = $reference->copy()->addDays($days)->max($noticedAt->copy()->addDays(self::NOTICE_DAYS));
                     $daysLeft = (int) ceil($now->floatDiffInDays($eligibleAt, false));
 
                     if ($daysLeft <= 0) {
-                        $this->processDelete($customer, $deleter, $dryRun, $reference);
-                        $purged++;
-
-                        continue;
-                    }
-
-                    if ($this->sendMilestoneReminder($customer, $daysLeft, $reminders, $now, $dryRun)) {
+                        $purged += (int) $this->processDelete($customer, $deleter, $dryRun, $reference);
+                    } elseif ($this->sendMilestoneReminder($customer, $daysLeft, $reference, $now, $dryRun)) {
                         $reminded++;
                     }
                 }
@@ -102,32 +109,42 @@ class PurgeInactiveAccountsCommand extends Command
         return self::SUCCESS;
     }
 
-    private function processDelete(Customer $customer, AccountDeletionService $deleter, bool $dryRun, Carbon $reference): void
+    private function processDelete(Customer $customer, AccountDeletionService $deleter, bool $dryRun, Carbon $reference): bool
     {
-        $this->line(sprintf('[PURGE] #%d %s (last_login=%s)',
-            $customer->id, $customer->email, $reference->toDateString()));
+        $this->line(sprintf('[PURGE] #%d (last_login=%s)', $customer->id, $reference->toDateString()));
 
         if ($dryRun) {
-            return;
+            return true;
         }
 
         try {
-            $deleter->delete($customer, true, self::REASON);
+            return $deleter->delete($customer, false, self::REASON);
         } catch (\Throwable $e) {
             logger()->error('gdpr.purge.delete_failed', [
                 'customer_id' => $customer->id,
                 'error' => $e->getMessage(),
             ]);
+
+            return false;
         }
     }
 
-    private function sendMilestoneReminder(Customer $customer, int $daysLeft, array $reminders, Carbon $now, bool $dryRun): bool
+    /** A notice sent before the last sign-in belongs to a past period. */
+    private function reminderSentAt(Customer $customer, int $milestone, Carbon $reference): ?Carbon
     {
-        foreach ($reminders as $milestone) {
-            if ($daysLeft > $milestone || $customer->hasMetadata("gdpr_purge_reminder_{$milestone}")) {
+        $sentAt = $customer->getMetadata("gdpr_purge_reminder_{$milestone}");
+        $sentAt = $sentAt === null ? null : Carbon::parse($sentAt);
+
+        return $sentAt?->greaterThan($reference) ? $sentAt : null;
+    }
+
+    private function sendMilestoneReminder(Customer $customer, int $daysLeft, Carbon $reference, Carbon $now, bool $dryRun): bool
+    {
+        foreach (self::REMINDERS as $milestone) {
+            if ($daysLeft > $milestone || $this->reminderSentAt($customer, $milestone, $reference) !== null) {
                 continue;
             }
-            $this->line(sprintf('[REMIND %d] #%d %s', $milestone, $customer->id, $customer->email));
+            $this->line(sprintf('[REMIND %d] #%d', $milestone, $customer->id));
             if ($dryRun) {
                 return true;
             }

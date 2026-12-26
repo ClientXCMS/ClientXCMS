@@ -42,7 +42,7 @@ use Illuminate\Validation\Rules;
  *     @OA\Property(property="zipcode", type="string", maxLength=255, example="75000"),
  *     @OA\Property(property="phone", type="string", maxLength=15, nullable=true, example="+33600000000"),
  *     @OA\Property(property="region", type="string", maxLength=255, example="Île-de-France"),
- *     @OA\Property(property="verified", type="boolean", nullable=true, example=true),
+ *     @OA\Property(property="verified", type="boolean", nullable=true, example=true, description="The address is verified only when true"),
  *     @OA\Property(property="balance", type="number", format="float", example=99.99),
  *     @OA\Property(property="locale", type="string", example="fr"),
  *     @OA\Property(property="country", type="string", example="FR"),
@@ -100,7 +100,7 @@ class StoreCustomerRequest extends FormRequest
         if (! $this->filled('password')) {
             Password::broker('users')->sendResetLink(['email' => $customer->email]);
         }
-        if ($this->filled('verified')) {
+        if ($this->boolean('verified')) {
             $customer->markEmailAsVerified();
         }
 

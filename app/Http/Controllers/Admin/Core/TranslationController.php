@@ -21,21 +21,25 @@ namespace App\Http\Controllers\Admin\Core;
 
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Permission;
+use App\Models\Admin\Setting;
 use App\Models\Traits\Translatable;
 use App\Services\Core\LocaleService;
+use App\Services\Core\TranslatableSettings;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class TranslationController extends Controller
 {
     public function storeTranslations(Request $request)
     {
-        staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
+        $model = $request->input('model');
+        staff_aborts_permission($this->isTranslatable($model) ? $model::translationPermission() : Permission::MANAGE_PERSONALIZATION);
         $validated = $request->validate([
             ...$this->translationRules(),
-            // The class name comes from the request: only accept translatable models.
-            'model' => ['required', 'string', function ($attribute, $value, $fail) {
-                if (! class_exists($value) || ! is_subclass_of($value, Model::class) || ! in_array(Translatable::class, class_uses_recursive($value), true)) {
+            // The class name comes from the request: only accept translatable models. Settings have their own route, with their own rules.
+            'model' => ['required', function ($attribute, $value, $fail) {
+                if (! $this->isTranslatable($value)) {
                     $fail(__('validation.in', ['attribute' => $attribute]));
                 }
             }],
@@ -46,10 +50,19 @@ class TranslationController extends Controller
         return back()->with('success', __('admin.locales.translations_saved'));
     }
 
-    public function storeSettingsTranslations(Request $request)
+    public function storeSettingsTranslations(Request $request, TranslatableSettings $settings)
     {
-        staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
-        $validated = $request->validate($this->translationRules());
+        abort_unless(staff_has_permission(Permission::MANAGE_PERSONALIZATION) || staff_has_permission(Permission::MANAGE_SETTINGS), 403);
+        $validated = $request->validate([
+            'translations' => 'required|array',
+            'translations.*' => 'array',
+        ]);
+        try {
+            $settings->check($validated['translations'], $request->input('declared'));
+        } catch (ValidationException $e) {
+            $request->session()->flash('error', e(collect($e->errors())->flatten()->implode(' ')));
+            throw $e;
+        }
         LocaleService::storeSettingsTranslations($validated['translations']);
 
         return back()->with('success', __('admin.locales.translations_saved'));
@@ -63,5 +76,11 @@ class TranslationController extends Controller
             'translations.*' => ['array'],
             'translations.*.*' => ['nullable', 'string'],
         ];
+    }
+
+    private function isTranslatable(mixed $class): bool
+    {
+        return is_string($class) && class_exists($class) && is_subclass_of($class, Model::class)
+            && in_array(Translatable::class, class_uses_recursive($class), true) && ! is_a($class, Setting::class, true);
     }
 }

@@ -5,9 +5,11 @@ namespace Tests\Unit\Services;
 use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Store\ProductPriceDTO;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Services\SettingsService;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class TaxRateResolverTest extends TestCase
@@ -164,6 +166,19 @@ class TaxRateResolverTest extends TestCase
 
         $this->assertSame([21.0, 19.0], $rates);
         $this->assertSame(20.0, tax_percent());
+    }
+
+    #[TestWith([TaxesService::MODE_TAX_EXCLUDED, false, 100.0])]
+    #[TestWith([TaxesService::MODE_TAX_INCLUDED, true, 80.0])]
+    public function test_the_saved_tax_mode_is_read_by_the_helpers_and_never_changes_a_tax_amount(string $mode, bool $included, float $amount): void
+    {
+        Setting::updateSettings(['store_mode_tax' => $mode]);
+
+        $this->assertSame([$included, ! $included], [is_tax_included(), is_tax_excluded()]);
+        foreach ([null, TaxesService::MODE_TAX_EXCLUDED, TaxesService::MODE_TAX_INCLUDED] as $asked) {
+            $this->assertSame([20.0, 0.0, -20.0], array_map(fn ($price) => TaxesService::getTaxAmount($price, 20, $asked), [100, 0, -100]));
+        }
+        $this->assertSame($amount, TaxesService::getAmount(100, 20));
     }
 
     private function pricedFor(?Customer $customer, callable $callback): mixed

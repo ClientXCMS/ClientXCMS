@@ -256,8 +256,7 @@ class ExtensionManager {
                 const errors = data.results?.errors || [];
                 if (errors.length > 0) {
                     const details = errors
-                        .filter(error => error.debug_details)
-                        .map(error => `${error.uuid}: ${error.debug_details}`)
+                        .map(error => `${error.uuid}: ${[error.message, error.debug_details].filter(Boolean).join(' ')}`)
                         .join('\n');
                     this.showToast(data.message || this.translations.error, 'error', details);
                 } else if (data.success) {

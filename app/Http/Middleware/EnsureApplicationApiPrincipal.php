@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Route;
+use Laravel\Sanctum\Exceptions\MissingAbilityException;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -40,11 +41,26 @@ class EnsureApplicationApiPrincipal
             self::deny($request, 'not_a_team_member', $principal);
         }
 
-        return $next($request);
+        $response = $next($request);
+        // The ability check runs further down the pipeline, which hands its refusal back as a response.
+        if (($response->exception ?? null) instanceof MissingAbilityException) {
+            self::logRefusal($request, 'missing_ability', $principal);
+        }
+
+        return $response;
     }
 
     public static function deny(Request $request, string $reason, ?Authenticatable $principal): never
     {
+        self::logRefusal($request, $reason, $principal);
+
+        abort(403);
+    }
+
+    private static function logRefusal(Request $request, string $reason, ?Authenticatable $principal): void
+    {
+        $key = $principal?->currentAccessToken();
+
         Log::warning('Application API request refused', [
             'reason' => $reason,
             'route' => $request->route()?->getName(),
@@ -52,9 +68,8 @@ class EnsureApplicationApiPrincipal
             'ip' => $request->ip(),
             'principal' => $principal ? $principal::class : null,
             'principal_id' => $principal?->getAuthIdentifier(),
+            'key_id' => $key instanceof PersonalAccessToken ? $key->getKey() : null,
         ]);
-
-        abort(403);
     }
 
     // An account outside the team is only expected where the route itself names the ability its key must carry.

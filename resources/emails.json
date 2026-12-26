@@ -335,5 +335,19 @@
             "subject": "Intento de registro con su dirección",
             "body": "Alguien intentó crear una cuenta con su dirección de correo electrónico, pero ya existe una cuenta para ella. No se creó ninguna cuenta nueva y su cuenta no se modificó.\nSi fue usted, inicie sesión con su cuenta existente; si olvidó su contraseña, use «Olvidé mi contraseña» en la página de inicio de sesión.\nSi no fue usted, no es necesario realizar ninguna acción."
         }
+    },
+    "staff_email_changed": {
+        "fr_FR": {
+            "subject": "L'adresse de votre compte d'équipe a changé",
+            "body": "L'adresse e-mail de votre compte d'équipe vient d'être remplacée. Les prochains messages, dont la réinitialisation du mot de passe, partiront à la nouvelle adresse.\nSi ce changement vient de vous ou d'un administrateur, aucune action n'est requise.\nSinon, prévenez tout de suite un administrateur du site."
+        },
+        "en_GB": {
+            "subject": "The address of your staff account has changed",
+            "body": "The email address of your staff account has just been replaced. The next messages, password reset included, will go to the new address.\nIf you or an administrator made this change, no action is required.\nIf not, tell an administrator of the site right away."
+        },
+        "es_ES": {
+            "subject": "La dirección de su cuenta de equipo ha cambiado",
+            "body": "La dirección de correo electrónico de su cuenta de equipo acaba de ser reemplazada. Los próximos mensajes, incluido el restablecimiento de la contraseña, se enviarán a la nueva dirección.\nSi usted o un administrador hizo este cambio, no es necesario realizar ninguna acción.\nSi no, avise de inmediato a un administrador del sitio."
+        }
     }
 }

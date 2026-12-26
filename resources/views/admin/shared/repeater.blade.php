@@ -19,8 +19,11 @@
 
 @php
 $rand = rand(1, 999);
+$__key = form_field_key($name);
+$__sent = form_field_value($name);
+$__sent = is_string($__sent) ? json_decode($__sent, true) : null;
 $subfields = $fields ?? [];
-$currentValue = is_array($value ?? null) ? $value : (is_string($value ?? null) ? json_decode($value, true) : []) ?? [];
+$currentValue = is_array($__sent) ? $__sent : (is_array($value ?? null) ? $value : (is_string($value ?? null) ? json_decode($value, true) : [])) ?? [];
 $minItems = $min ?? 0;
 $maxItems = $max ?? 10;
 @endphp
@@ -122,7 +125,7 @@ $maxItems = $max ?? 10;
     <p class="repeater-count-info mt-2 text-xs text-gray-500"></p>
 </div>
 
-@error($name)
+@error($__key)
 <span class="mt-2 text-sm text-red-500">{{ $message }}</span>
 @enderror
 

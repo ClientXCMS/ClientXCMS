@@ -20,22 +20,11 @@ class PasswordConfirmationGuardScopeTest extends TestCase
 {
     use RefreshDatabase;
 
-    private bool $prefixSetByTest = false;
-
     protected function setUp(): void
     {
         parent::setUp();
         Http::preventStrayRequests();
         Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
-    }
-
-    protected function tearDown(): void
-    {
-        if ($this->prefixSetByTest) {
-            unset($_SERVER['ADMIN_PREFIX'], $_ENV['ADMIN_PREFIX']);
-            putenv('ADMIN_PREFIX');
-        }
-        parent::tearDown();
     }
 
     private function staffMember(): Admin
@@ -155,9 +144,7 @@ class PasswordConfirmationGuardScopeTest extends TestCase
         $prefix = (string) env('ADMIN_PREFIX', '');
         if ($prefix === '') {
             $prefix = 'admin';
-            $this->prefixSetByTest = true;
-            $_SERVER['ADMIN_PREFIX'] = $_ENV['ADMIN_PREFIX'] = $prefix;
-            putenv('ADMIN_PREFIX='.$prefix);
+            $this->setEnvValue('ADMIN_PREFIX', $prefix);
         }
 
         return [

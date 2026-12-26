@@ -43,9 +43,9 @@ class ServiceService
         if ($status == 'unsuspend') {
             $result = $service->unsuspend();
         } elseif ($status == 'suspend') {
-            $result = $service->suspend(filled($request->get('reason')) ? $request->get('reason') : Service::SUSPEND_REASON_UNSPECIFIED, $request->has('notify'));
+            $result = $service->suspend(filled($request->get('reason')) ? $request->get('reason') : Service::SUSPEND_REASON_UNSPECIFIED, $request->boolean('notify'));
         } elseif ($status == 'expire') {
-            $result = $service->expire(true);
+            $result = $service->expire($request->boolean('force', true));
             $status = 'terminate';
         } elseif ($status == 'cancel_delivery') {
             $invoice = $service->serviceRenewals->first();
@@ -73,6 +73,22 @@ class ServiceService
     }
 
     /**
+     * Ends the service on its server, then deletes it. A service that its server refuses to end is kept.
+     * One already ended here is deleted in any case, a server that is gone must not hold it forever: the result still says what was refused.
+     */
+    public static function terminateAndDelete(Service $service): ServiceStateChangeDTO
+    {
+        $alreadyEnded = $service->status === Service::STATUS_EXPIRED;
+        $result = $service->expire();
+        if (! $result->success && ! $alreadyEnded) {
+            return new ServiceStateChangeDTO($service, false, __('provisioning.admin.services.delete_refused', ['error' => $result->message]));
+        }
+        $service->delete();
+
+        return $result;
+    }
+
+    /**
      * @param  Service  $service  - service to create invoice for
      * @param  string  $billing  - billing type
      * @param  string  $mode  - InvoiceService::CREATE_INVOICE or InvoiceService::APPEND_SERVICE
@@ -96,8 +112,18 @@ class ServiceService
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
             $service->refresh();
+            if ($service->cancelled_at !== null) {
+                throw new WrongPaymentException(__('provisioning.admin.services.renewals.cancelled'));
+            }
             if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN && ! $service->hasBilling($billing)) {
                 throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
+            }
+
+            // Checked first: what follows may cancel the renewal already waiting.
+            $target = null;
+            if ($mode === InvoiceService::APPEND_SERVICE) {
+                $target = Invoice::find($invoice_id) ?? throw new WrongPaymentException(__('provisioning.admin.services.invoice_not_found'));
+                $target->ensureAcceptsService($service);
             }
 
             $existingInvoice = self::findReusablePendingInvoice($service, $billing);
@@ -114,21 +140,16 @@ class ServiceService
             // null and we still must clean up.
             self::cancelStalePendingRenewals($service, $billing);
 
-            if ($mode === InvoiceService::CREATE_INVOICE) {
+            if ($target === null) {
                 $invoice = InvoiceService::createInvoiceFromService($service, $billing);
                 $service->update(['invoice_id' => $invoice->id]);
 
                 return $invoice;
             }
 
-            // APPEND_SERVICE
-            $invoice = Invoice::find($invoice_id);
-            if ($invoice === null) {
-                throw new WrongPaymentException('Invoice not found');
-            }
-            InvoiceService::appendServiceOnExistingInvoice($service, $invoice, $billing);
+            InvoiceService::appendServiceOnExistingInvoice($service, $target, $billing);
 
-            return $invoice;
+            return $target;
         });
     }
 
@@ -281,6 +302,7 @@ class ServiceService
      * @return Service|Upgrade
      *
      * @throws \WrongPaymentException
+     * @throws ExternalApiException when the server refuses the upgrade, with its reason
      */
     public static function upgradeService(Service $service, Product $product, string $type)
     {

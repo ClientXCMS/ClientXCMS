@@ -53,5 +53,5 @@ Route::get('/credit-notes/{credit_note}/download', [CreditNoteController::class,
 Route::delete('/credit-notes/{credit_note}', [CreditNoteController::class, 'destroy'])->name('credit_notes.destroy');
 
 Route::name('settings.')->prefix('settings')->middleware('admin')->group(function () {
-    Route::put('/billing/billing', [SettingsBillingController::class, 'saveBilling'])->name('store.billing.save');
+    Route::put('/billing/billing', [SettingsBillingController::class, 'saveBilling'])->name('store.billing.save')->middleware('password.confirm.admin');
 });

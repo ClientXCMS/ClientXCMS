@@ -22,7 +22,6 @@ namespace App\Models\Traits;
 use App\Abstracts\PaymentMethodSourceDTO;
 use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
-use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Services\Store\GatewayService;
 use Illuminate\Support\Facades\Cache;
@@ -55,9 +54,13 @@ trait HasPaymentMethods
         });
     }
 
-    public function getPaymentMethodsArray(bool $idOnly = false): \Illuminate\Support\Collection
+    public function getPaymentMethodsArray(bool $idOnly = false, ?string $currency = null): \Illuminate\Support\Collection
     {
         $paymentmethods = $this->paymentMethods();
+        if ($currency !== null) {
+            $accepted = GatewayService::getAvailableFor($currency)->pluck('uuid');
+            $paymentmethods = $paymentmethods->filter(fn (PaymentMethodSourceDTO $sourceDTO) => $accepted->contains($sourceDTO->gateway_uuid));
+        }
         if ($paymentmethods->isNotEmpty()) {
             $paymentmethods = collect(['default' => __('client.payment-methods.default')])->merge($paymentmethods->mapWithKeys(function (PaymentMethodSourceDTO $sourceDTO) use ($idOnly) {
                 return [$sourceDTO->id => $idOnly ? $sourceDTO->id : $sourceDTO->title()];
@@ -72,7 +75,7 @@ trait HasPaymentMethods
         if (($refusal = $invoice->refusePayment()) !== null) {
             throw new PaymentRefusedException($refusal);
         }
-        $gateway = Gateway::getAvailable()->where('uuid', $sourceDTO->gateway_uuid)->first();
+        $gateway = GatewayService::findAvailableFor($sourceDTO->gateway_uuid, $invoice->currency);
 
         if ($gateway === null) {
             throw new WrongPaymentException(__('store.checkout.gateway_not_found'));

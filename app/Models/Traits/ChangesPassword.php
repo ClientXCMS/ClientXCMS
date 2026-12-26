@@ -19,7 +19,6 @@
 
 namespace App\Models\Traits;
 
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 
 trait ChangesPassword
@@ -28,7 +27,7 @@ trait ChangesPassword
     public function changePassword(string $password, ?int $keepTokenId = null): void
     {
         $this->forceFill([
-            'password' => Hash::make($password),
+            'password' => $password,
             'remember_token' => Str::random(60),
         ])->save();
         $this->revokeTrustAfterPasswordChange($keepTokenId);

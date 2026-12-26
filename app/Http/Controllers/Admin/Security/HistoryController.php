@@ -42,7 +42,7 @@ class HistoryController extends Controller
                 $reader->setFile(Crypt::decryptString($request->input('l')));
             }
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         $data = [
             'folders' => $reader->getFolders(),

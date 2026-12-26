@@ -21,6 +21,7 @@ namespace App\Abstracts;
 
 use App\Contracts\Store\ProductDataInterface;
 use App\DTO\Store\ProductDataDTO;
+use App\Http\Middleware\WithoutCredentials;
 
 abstract class AbstractProductData implements ProductDataInterface
 {
@@ -41,6 +42,16 @@ abstract class AbstractProductData implements ProductDataInterface
         return collect($productDataDTO->parameters)->filter(function ($value, $key) {
             return in_array($key, $this->parameters);
         })->toArray();
+    }
+
+    /**
+     * Fields of the service data that the client API may return to the customer.
+     *
+     * @return array<int, string>
+     */
+    public function clientFields(): array
+    {
+        return array_values(array_filter($this->parameters, fn ($field) => ! WithoutCredentials::namesCredential($field)));
     }
 
     public function render(ProductDataDTO $productDataDTO)

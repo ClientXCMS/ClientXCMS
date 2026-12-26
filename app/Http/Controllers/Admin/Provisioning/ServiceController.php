@@ -22,16 +22,23 @@ namespace App\Http\Controllers\Admin\Provisioning;
 use App\DTO\Admin\MassActionDTO;
 use App\DTO\Provisioning\ProvisioningTabDTO;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
+use App\Events\Resources\ResourceCreatedEvent;
+use App\Events\Resources\ResourceDeletedEvent;
 use App\Exceptions\ExternalApiException;
 use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\ProductConfigNotFoundException;
+use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
 use App\Http\Requests\Provisioning\UpgradeServiceRequest;
 use App\Models\Account\Customer;
+use App\Models\ActionLog;
+use App\Models\Admin\Permission;
+use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Server;
@@ -44,10 +51,15 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
+use App\Support\ServerMessage;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Spatie\QueryBuilder\QueryBuilder;
 
 class ServiceController extends AbstractCrudController
@@ -82,6 +94,9 @@ class ServiceController extends AbstractCrudController
 
     use ServiceControllerTrait;
 
+    /** @var list<string> */
+    private array $deletionWarnings = [];
+
     public function getIndexFilters()
     {
         return collect(Service::FILTERS)->mapWithKeys(function ($k, $v) {
@@ -105,11 +120,11 @@ class ServiceController extends AbstractCrudController
                 return $service->cancel($reason ?? 'Not specified', now(), true);
             }, __('client.services.cancel.reason')),
             new MassActionDTO('add_days', __('provisioning.admin.services.add_days'), function (Service $service, ?string $days = null) {
-                return $service->addDays((int) $days);
+                return $service->addDays($this->numberOfDays($days));
             }, __('provisioning.admin.services.add_days_question')),
 
             new MassActionDTO('sub_days', __('provisioning.admin.services.sub_days'), function (Service $service, ?string $days = null) {
-                return $service->addDays((int) $days);
+                return $service->subDays($this->numberOfDays($days));
             }, __('provisioning.admin.services.sub_days_question')),
             new MassActionDTO('deliver', __('provisioning.admin.services.delivery.btn'), function (Service $service) {
                 if (! $service->isPending()) {
@@ -131,10 +146,23 @@ class ServiceController extends AbstractCrudController
                 return $service->detachMetadata('disable_expiration');
             }),
             new MassActionDTO('delete', __('global.delete'), function (Service $service) {
-                return $service->delete();
+                $result = $this->terminateAndDelete($service);
+                if ($service->trashed()) {
+                    event(new ResourceDeletedEvent($service));
+                }
+
+                return $result;
             }),
 
         ];
+    }
+
+    private function numberOfDays(?string $days): int
+    {
+        $number = filter_var($days, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        abort_if($number === false, 422, __('provisioning.admin.services.invalid_days'));
+
+        return $number;
     }
 
     protected function getSearchFields()
@@ -145,6 +173,12 @@ class ServiceController extends AbstractCrudController
             'uuid' => 'UUID',
             'name' => __('global.name'),
             'product_id' => __('global.product'),
+            'server_error' => [
+                'label' => __('provisioning.admin.services.server_errors.filter'),
+                'type' => 'select',
+                'options' => [1 => __('provisioning.admin.services.server_errors.option')],
+                'scope' => 'withServerError',
+            ],
         ];
     }
 
@@ -160,14 +194,10 @@ class ServiceController extends AbstractCrudController
         })->put('none', __('global.none')) : collect()->put('none', __('global.none'));
         $params['servers'] = $this->getServersList($service->type);
         $params['types'] = $this->getProductTypes();
-        $params['paymentmethods'] = $service->customer ? $service->customer->getPaymentMethodsArray() : collect();
+        $params['paymentmethods'] = $service->customer ? $service->customer->getPaymentMethodsArray(currency: $service->currency) : collect();
         $params['pricing'] = $service->getPricing();
         $params['recurrings'] = app(RecurringService::class)->getRecurrings();
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeChoices($service);
         if ($service->delivery_errors != null && ($service->status == Service::STATUS_PENDING || $service->hasMetadata(Service::UNSUSPENSION_DUE))) {
             // Remote error text is escaped when rendered by the admin alerts (AlertSanitizer): not escaped twice here.
             \Session::flash('warning', $service->delivery_errors);
@@ -204,7 +234,7 @@ class ServiceController extends AbstractCrudController
 
             return back()->with('success', __('client.services.subscription.cancelled', ['date' => $service->expires_at->format('d/m')]));
         }
-        $paymentmethods = $service->customer->getPaymentMethodsArray(true)->keys()->join(',');
+        $paymentmethods = $service->customer->getPaymentMethodsArray(true, $service->currency)->keys()->join(',');
 
         $validated = $request->validate([
             'paymentmethod' => "in:$paymentmethods",
@@ -239,7 +269,7 @@ class ServiceController extends AbstractCrudController
         $validated = $request->validated();
         abort_if($service->product === null, 404);
         $product = Product::find($validated['product_id']);
-        if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
+        if (! $service->upgradeProducts()->contains('id', $product->id)) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('client.alerts.service_upgrade_not_allowed'));
         }
         try {
@@ -249,8 +279,12 @@ class ServiceController extends AbstractCrudController
             } else {
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
-        } catch (ExternalApiException|PaymentRefusedException $e) {
+        } catch (PaymentRefusedException $e) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->getMessage());
+        } catch (ExternalApiException $e) {
+            report($e);
+
+            return redirect()->route('admin.services.show', ['service' => $service])->with('error', __($this->translatePrefix.'.upgrade.failed', ['error' => ServerMessage::of($e)]));
         }
     }
 
@@ -260,12 +294,15 @@ class ServiceController extends AbstractCrudController
         if ($request->query->has('customer_id') && $request->query->has('type') && $request->query->has('product_id')) {
             $types = app('extension')->getProductTypes()->keys()->merge(['none'])->toArray();
             $data = $request->only('customer_id', 'type', 'product_id');
-            $data['product_id'] = ($data['product_id'] ?? 'none') == 'none' ? null : (int) $data['product_id'];
+            $data['product_id'] = ($data['product_id'] ?? 'none') == 'none' ? null : $data['product_id'];
             $validator = \Validator::make($data, [
                 'customer_id' => ['nullable', 'required', 'integer', Rule::exists('customers', 'id')],
                 'type' => ['nullable', 'required', 'string', 'max:255', Rule::in($types)],
                 'product_id' => ['nullable', 'integer', Rule::exists('products', 'id')],
             ]);
+            if ($validator->fails()) {
+                return back()->with('error', __('provisioning.admin.services.invalid_customer'));
+            }
             $product = null;
             if ($data['product_id'] != null) {
                 $product = Product::find($data['product_id']);
@@ -282,11 +319,9 @@ class ServiceController extends AbstractCrudController
                 $data['billing'] = 'monthly';
                 $data['expires_at'] = now()->addMonth();
             }
-            if ($validator->fails()) {
-                return back()->with('error', __('provisioning.admin.services.invalid_customer'));
-            }
             $params['step'] = 2;
-            $params['item'] = (new Service($data));
+            $typed = $request->old() ?? [];
+            $params['item'] = new Service(array_filter(Arr::only($typed, ['currency', 'billing', 'max_renewals']), 'is_string') + $data);
             $params['servers'] = $this->getServersList($data['type'] ?? 'none');
             $server = null;
             if ($product !== null) {
@@ -314,12 +349,8 @@ class ServiceController extends AbstractCrudController
             $params['recurrings'] = app(RecurringService::class)->getRecurrings();
             $params['pricing'] = $params['item']->getPricing();
             $params['options'] = $product ? $product->configoptions()->orderBy('sort_order')->get() : collect();
-            $params['options_html'] = collect($params['options'])->map(function ($product) {
-                return $product->render([]);
-            })->implode('');
-            $params['options_prices'] = collect($params['options'])->mapWithKeys(function ($product) {
-                return [$product->key => ['pricing' => $product->getPricingArray(), 'key' => $product->key, 'type' => $product->type, 'step' => $product->step, 'unit' => $product->unit, 'title' => $product->name]];
-            });
+            $params['options_html'] = $params['options']->map(fn (ConfigOption $option) => (new ConfigOptionDTO($option, Arr::get($typed, 'options.'.$option->key, $option->default_value)))->render())->implode('');
+            $params['options_prices'] = $params['options']->flatMap(fn (ConfigOption $option) => $option->getPriceLines($params['item']->customer));
             $params['customer_id'] = $request->get('customer_id');
             $params['item']->customer_id = $request->get('customer_id');
         } else {
@@ -341,17 +372,50 @@ class ServiceController extends AbstractCrudController
     {
         $this->checkPermission('create');
         // Importing marks an existing account as active: a delivery decision, checked before anything is created.
-        if (array_key_exists('import', $request->all())) {
+        $import = array_key_exists('import', $request->all());
+        if ($import) {
             staff_aborts_permission('admin.deliver_services');
         }
+        $fields = $this->validatedTypeFields($request, $import);
+        if ($import) {
+            return $this->import($request, $fields);
+        }
+        $service = $this->createFromForm($request);
+        if (array_key_exists('create', $request->all())) {
+            return $this->createNew($request, $service, $fields);
+        }
+    }
+
+    private function createFromForm(StoreServiceRequest $request): Service
+    {
         $service = Service::create($request->validated());
         $service->saveOptions($request->get('options', []) ?? []);
-        if (array_key_exists('import', $request->all())) {
-            return $this->import($request, $service);
+
+        return $service;
+    }
+
+    /** The fields added to the form by the type of the service, checked before anything is created. Null when it adds none. */
+    private function validatedTypeFields(StoreServiceRequest $request, bool $import): ?array
+    {
+        $service = new Service($request->validated());
+        $form = $import ? $service->productType()->server()?->importService() : $service->productType()->data($service->product);
+        if ($form === null) {
+            return null;
         }
-        if (array_key_exists('create', $request->all())) {
-            return $this->createNew($request, $service);
+        $validator = \Validator::make($request->all(), $form->validate());
+        if ($validator->fails()) {
+            $this->refuseForm($validator->errors()->messages());
         }
+
+        return $validator->validated();
+    }
+
+    /** @param  array<string, list<string>>  $messages  shown above the form, which keeps what was typed */
+    private function refuseForm(array $messages): never
+    {
+        \Session::flash('error', implode('<br>', Arr::flatten($messages)));
+
+        throw ValidationException::withMessages($messages);
     }
 
     public function tab(Service $service, string $tab)
@@ -372,19 +436,22 @@ class ServiceController extends AbstractCrudController
         $params['item'] = $service;
         $params['panel_html'] = $tab_html;
         $params['renewals'] = $service->serviceRenewals()->whereRaw('(renewed_at IS NOT NULL OR first_period = 1)')->orderBy('created_at', 'desc')->get();
-        $params['paymentmethods'] = $service->customer->getPaymentMethodsArray();
+        $params['paymentmethods'] = $service->customer->getPaymentMethodsArray(currency: $service->currency);
         $params['invoices'] = $service->customer->getPendingInvoices()->mapWithKeys(function (Invoice $invoice) {
             return [$invoice->id => __('global.invoice').' - '.$invoice->invoice_number];
         })->put('none', __('global.none'));
         $params['intab'] = true;
 
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeChoices($service);
 
         return $this->showView($params);
+    }
+
+    private function upgradeChoices(Service $service): Collection
+    {
+        return $service->upgradeProducts()->mapWithKeys(fn (Product $product) => [
+            $product->id => $product->trans('name').' - '.(new UpgradeDTO($service))->generatePrice($product)->pricingMessage(),
+        ]);
     }
 
     public function updateData(Request $request, Service $service)
@@ -406,7 +473,7 @@ class ServiceController extends AbstractCrudController
 
     public function renew(Request $request, Service $service)
     {
-        $this->checkPermission('create_invoices', $service);
+        $this->checkPermission(Permission::CREATE_INVOICES, $service);
         if ($service->invoice_id != null) {
             ServiceRenewals::where('invoice_id', $service->invoice_id)->delete();
             $service->invoice->cancel();
@@ -421,12 +488,29 @@ class ServiceController extends AbstractCrudController
                 $invoice = ServiceService::createRenewalInvoice($service, $request->get('billing'), $mode, $invoice_id);
                 $service->invoice_id = $invoice->id;
                 $service->save();
-            } catch (\Exception $e) {
+            } catch (WrongPaymentException $e) {
+                // The reason is a business rule that the staff member can act on.
                 return back()->with('error', $e->getMessage());
+            } catch (\Exception $e) {
+                return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
             }
         }
 
         return redirect()->route('admin.invoices.show', ['invoice' => $invoice->id]);
+    }
+
+    public function retryServerRenewal(Service $service): \Illuminate\Http\RedirectResponse
+    {
+        staff_aborts_permission('admin.deliver_services');
+        if (! $service->canRetryServerRenewal()) {
+            return back()->with('error', __('provisioning.admin.services.renewals.refused.none'));
+        }
+        $result = $service->retryServerRenewal();
+        ActionLog::log(ActionLog::OTHER, Service::class, $service->id, auth('admin')->id(), null, ['message' => 'service:retry-renewal']);
+
+        return $result->success
+            ? back()->with('success', __('provisioning.admin.services.renewals.refused.retried'))
+            : back()->with('error', __('provisioning.admin.services.renewals.refused.failed', ['error' => $result->message]));
     }
 
     public function changeStatus(Request $request, Service $service, string $status)
@@ -465,9 +549,10 @@ class ServiceController extends AbstractCrudController
         $this->checkPermission('update', $service);
         try {
             $service->fill($request->validated());
+            $service->recordSuspensionOfChosenStatus();
             $service->save();
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         if ($request->validated('resync') && $service->product_id != null) {
             Pricing::where('related_id', $service->id)->where('related_type', 'service')->delete();
@@ -476,7 +561,7 @@ class ServiceController extends AbstractCrudController
             return $this->updateRedirect($service);
         }
         if ($service->product_id != null) {
-            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service');
+            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service', $service->currency);
         } else {
             Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
         }
@@ -496,8 +581,8 @@ class ServiceController extends AbstractCrudController
                 } else {
                     return back()->with('error', $result->message);
                 }
-            } catch (\Exception $e) {
-                return back()->with('error', $e->getMessage());
+            } catch (\Throwable $e) {
+                return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
             }
         }
 
@@ -509,20 +594,13 @@ class ServiceController extends AbstractCrudController
         staff_aborts_permission('admin.deliver_services');
         if ($service->isPending()) {
             try {
-                $result = $service->expire(true);
-                if ($result->success) {
-                    $service->status = Service::STATUS_PENDING;
-                    $service->save();
+                // Only removes what the failed delivery left on the server: the end date, the stock and the subscription stay as they are.
+                $result = $service->productType()->server()?->expireAccount($service);
+                $redirect = back()->with('info', __('provisioning.admin.services.delivery.reinstall'));
 
-                    return back()->with('info', __('provisioning.admin.services.delivery.reinstall'));
-                } else {
-                    $service->status = Service::STATUS_PENDING;
-                    $service->save();
-
-                    return back()->with('info', __('provisioning.admin.services.delivery.reinstall'))->with('error', $result->message);
-                }
+                return $result === null || $result->success ? $redirect : $redirect->with('error', $result->message);
             } catch (\Exception $e) {
-                return back()->with('error', $e->getMessage());
+                return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
             }
         }
 
@@ -549,52 +627,65 @@ class ServiceController extends AbstractCrudController
         $this->checkPermission('delete', $service);
         $request->validate(['cancel_invoice_item_delivery' => ['sometimes', 'boolean']]);
 
+        $result = $this->terminateAndDelete($service);
+        if (! $result->success) {
+            return back()->with('error', $result->message);
+        }
+
         if ($request->boolean('cancel_invoice_item_delivery')) {
             foreach ($service->pendingInvoiceItems()->get() as $invoiceItem) {
                 $invoiceItem->cancel();
             }
         }
 
-        $result = $service->expire();
-        $service->delete();
-        if (! $result->success) {
-            \Session::flash('error', __('provisioning.admin.services.delete_failed', ['error' => $result->message]));
-        }
-
         return $this->deleteRedirect($service);
     }
 
-    private function import(Request $request, Service $service)
+    private function terminateAndDelete(Service $service): ServiceStateChangeDTO
     {
-        $this->checkPermission('create');
-        if ($service->productType()->server() != null && $service->productType()->server()->importService() != null) {
-            $validator = \Validator::make($request->all(), $service->productType()->server()->importService()->validate());
-            if ($validator->fails()) {
-                return back()->with('error', implode('<br>', $validator->errors()->all()));
-            }
-            /** @var ServiceStateChangeDTO $result */
-            $result = $service->productType()->server()->importService()->import($service, $validator->validated() + $request->validated());
-            if ($result->success) {
+        $result = ServiceService::terminateAndDelete($service);
+        if ($result->success || ! $service->trashed()) {
+            return $result;
+        }
+        $this->deletionWarnings[] = '#'.$service->id.' : '.__('provisioning.admin.services.delete_failed', ['error' => $result->message]);
+        \Session::flash('warning', implode('<br>', $this->deletionWarnings));
+
+        return new ServiceStateChangeDTO($service, true, $result->message);
+    }
+
+    private function import(StoreServiceRequest $request, ?array $fields): \Illuminate\Http\RedirectResponse
+    {
+        try {
+            // An import that the server refuses leaves nothing behind, so it can be tried again.
+            $service = DB::transaction(function () use ($request, $fields) {
+                $service = $this->createFromForm($request);
+                if ($fields === null) {
+                    return $service;
+                }
+                $result = $service->productType()->server()->importService()->import($service, $fields + $request->validated());
+                if (! $result->success) {
+                    throw new ExternalApiException($result->message);
+                }
                 $service->delivery_errors = null;
                 $service->status = Service::STATUS_ACTIVE;
                 $service->save();
                 if ($service->product_id != null) {
-                    Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service');
+                    Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service', $service->currency);
                 } else {
                     Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
                 }
-                PricingService::forgot();
 
-                return redirect()->route('admin.services.show', ['service' => $service])->with('success', __('provisioning.admin.services.imported'));
-            } else {
-                return back()->with('error', $result->message);
-            }
+                return $service;
+            });
+        } catch (ExternalApiException $e) {
+            $this->refuseForm(['import' => [ServerMessage::of($e)]]);
         }
+        PricingService::forgot();
 
         return redirect()->route('admin.services.show', ['service' => $service])->with('success', __('provisioning.admin.services.imported'));
     }
 
-    private function createNew(StoreServiceRequest $request, Service $service)
+    private function createNew(StoreServiceRequest $request, Service $service, ?array $fields)
     {
         $this->checkPermission('create');
         // Provisioning has its own permission, like the delivery route: without it the service stays pending.
@@ -606,31 +697,35 @@ class ServiceController extends AbstractCrudController
         }
         $service->save();
         if ($service->product_id != null) {
-            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service');
+            Pricing::createOrUpdateIfChanged($request->validated(), $service->product_id, 'product', $service->id, 'service', $service->currency);
         } else {
             Pricing::createOrUpdateFromArray($request->validated(), $service->id, 'service');
         }
         PricingService::forgot();
-        if ($service->productType()->data($service->product ?? null) != null) {
-            $validator = \Validator::make($request->all(), $service->productType()->data($service->product ?? null)->validate());
-            if ($validator->fails()) {
-                return back()->with('error', implode('<br>', $validator->errors()->all()));
-            }
-            $service->data = $service->productType()->data($service->product ?? null)->parameters(new ProductDataDTO($service->product ?? (new Product(['id' => -1])), $request->all() + ['in_admin' => true, 'service_creation' => true], $validator->validated()));
+        if ($fields !== null) {
+            $service->data = $service->productType()->data($service->product ?? null)->parameters(new ProductDataDTO($service->product ?? (new Product(['id' => -1])), $request->all() + ['in_admin' => true, 'service_creation' => true], $fields));
             $service->save();
 
             /** @var ServiceStateChangeDTO $result */
             try {
                 $result = $canDeliver ? $service->deliver() : null;
+                $failure = $result?->success === false ? $result->message : null;
                 if ($result?->success) {
                     $service->delivery_errors = null;
                     $service->status = Service::STATUS_ACTIVE;
                     $service->save();
                 }
-            } catch (\Exception $e) {
-                $service->delivery_errors = $e->getMessage();
+            } catch (\Throwable $e) {
+                // deliver() already keeps the refusal of a server: only an internal failure comes here.
+                $failure = report_failure($e) ?? __('global.unexpected_error');
+                $service->delivery_errors = $failure;
                 $service->status = Service::STATUS_PENDING;
                 $service->save();
+            }
+            if ($failure !== null) {
+                event(new ResourceCreatedEvent($service));
+
+                return redirect()->route($this->routePath.'.show', [$service->id])->with('error', __('provisioning.admin.services.create.not_delivered', ['error' => $failure]));
             }
         }
 
@@ -640,7 +735,7 @@ class ServiceController extends AbstractCrudController
     protected function queryIndex(): LengthAwarePaginator
     {
         return QueryBuilder::for($this->model)
-            ->allowedFilters(array_merge(array_keys($this->getSearchFields()), [$this->filterField, 'status']))
+            ->allowedFilters(array_merge($this->getAllowedSearchFilters(), [$this->filterField, 'status']))
             ->allowedSorts($this->sorts)
             ->with($this->relations)
             ->when(! request()->has('filter.status'), function ($query) {

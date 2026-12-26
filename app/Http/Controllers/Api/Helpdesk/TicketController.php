@@ -160,6 +160,7 @@ class TicketController extends AbstractApiController
      * @OA\Post(
      *     path="/application/tickets",
      *     summary="Create a new support ticket",
+     *     description="Files are sent as attachments[] in multipart/form-data.",
      *     tags={"Tickets"},
      *
      *     @OA\RequestBody(
@@ -173,8 +174,8 @@ class TicketController extends AbstractApiController
      *             @OA\Property(property="subject", type="string", example="Issue with my service"),
      *             @OA\Property(property="priority", type="string", enum={"low", "medium", "high"}, example="medium"),
      *             @OA\Property(property="content", type="string", example="I'm having issues with my service..."),
-     *             @OA\Property(property="related_type", type="string", nullable=true, enum={"service", "invoice"}),
-     *             @OA\Property(property="related_id", type="integer", nullable=true)
+     *             @OA\Property(property="related_type", type="string", nullable=true, enum={"service", "invoice"}, description="Required with related_id"),
+     *             @OA\Property(property="related_id", type="integer", nullable=true, description="Service or invoice of the customer")
      *         )
      *     ),
      *
@@ -183,7 +184,9 @@ class TicketController extends AbstractApiController
      *         description="Ticket created successfully",
      *
      *         @OA\JsonContent(ref="#/components/schemas/SupportTicket")
-     *     )
+     *     ),
+     *
+     *     @OA\Response(response=422, description="Invalid value")
      * )
      */
     public function store(SubmitTicketRequest $request)
@@ -192,7 +195,10 @@ class TicketController extends AbstractApiController
             'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')->withoutTrashed()],
         ]);
         $ticket = SupportTicket::create($validated);
-        $ticket->addMessage($validated['content'], null, auth('admin')->id());
+        $ticket->addMessage($validated['content'], null, current_staff()?->id);
+        foreach ($request->file('attachments', []) as $attachment) {
+            $ticket->addAttachment($attachment, null, current_staff()?->id);
+        }
 
         return response()->json($this->withRelations($request, $ticket), 201);
     }
@@ -229,6 +235,7 @@ class TicketController extends AbstractApiController
      * @OA\Put(
      *     path="/application/tickets/{ticket}",
      *     summary="Update an existing support ticket",
+     *     description="POST is accepted too.",
      *     tags={"Tickets"},
      *
      *     @OA\RequestBody(
@@ -307,7 +314,7 @@ class TicketController extends AbstractApiController
             return response()->json(['message' => 'Ticket deleted successfully'], 200);
         }
 
-        $ticket->close('admin', auth('admin')->id());
+        $ticket->close('admin', current_staff()?->id);
 
         return response()->json(['message' => __('helpdesk.support.ticket_closed')], 200);
     }
@@ -316,6 +323,7 @@ class TicketController extends AbstractApiController
      * @OA\Post(
      *     path="/application/tickets/{ticket}/reply",
      *     summary="Reply to a support ticket",
+     *     description="Files are sent as attachments[] in multipart/form-data.",
      *     tags={"Tickets"},
      *
      *     @OA\RequestBody(
@@ -332,8 +340,14 @@ class TicketController extends AbstractApiController
      *         response=200,
      *         description="Reply added successfully",
      *
-     *         @OA\JsonContent(ref="#/components/schemas/SupportTicket")
+     *         @OA\JsonContent(
+     *
+     *             @OA\Property(property="message", type="string"),
+     *             @OA\Property(property="ticket", ref="#/components/schemas/SupportTicket")
+     *         )
      *     ),
+     *
+     *     @OA\Response(response=429, description="Sent less than 10 seconds after the previous message of the same author, see Retry-After"),
      *
      *     @OA\Parameter(
      *         name="ticket",
@@ -347,10 +361,12 @@ class TicketController extends AbstractApiController
      */
     public function reply(ReplyTicketRequest $request, SupportTicket $ticket)
     {
-        $ticket->addMessage($request->get('content'), null, auth('admin')->id());
+        if (! $ticket->addMessage($request->get('content'), null, current_staff()?->id)) {
+            return response()->json(['message' => __('helpdesk.support.ticket_reply_too_soon')], 429, ['Retry-After' => SupportTicket::REPLY_DELAY]);
+        }
 
         foreach ($request->file('attachments', []) as $attachment) {
-            $ticket->addAttachment($attachment, $ticket->customer_id, auth('admin')->id());
+            $ticket->addAttachment($attachment, $ticket->customer_id, current_staff()?->id);
         }
 
         return response()->json([
@@ -397,7 +413,7 @@ class TicketController extends AbstractApiController
             return response()->json(['message' => 'Ticket is already closed'], 400);
         }
 
-        $ticket->close('admin', auth('admin')->id(), $request->get('reason'));
+        $ticket->close('admin', current_staff()?->id, $request->get('reason'));
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_closed'),

@@ -83,6 +83,18 @@ class DomainTransferMonitorTest extends TestCase
         Event::assertDispatched(ServiceDelivered::class, fn ($event) => $event->dto->message === 'Domain transfer completed');
     }
 
+    public function test_the_reason_of_a_failed_transfer_is_kept_without_the_query_of_an_address(): void
+    {
+        $service = $this->transfer('example.com');
+        $this->answers['example.com'] = new DomainTransferStatusDTO(DomainTransferStatus::Failed, 'Refused at https://registrar.example.com/api?key=x7Kq2');
+
+        app(DomainTransferMonitor::class)->check($service);
+
+        $service->refresh();
+        $this->assertSame('Refused at https://registrar.example.com/api', $service->data['transfer_error']);
+        $this->assertSame('Refused at https://registrar.example.com/api', $service->delivery_errors);
+    }
+
     public function test_failed_transfer_stays_pending_and_can_be_resubmitted(): void
     {
         $service = $this->transfer('example.com');

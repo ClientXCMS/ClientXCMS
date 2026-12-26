@@ -19,6 +19,7 @@
 
 namespace App\DTO\Store;
 
+use App\Events\Core\Service\ServiceUpgradePricing;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
@@ -29,6 +30,9 @@ use Carbon\Carbon;
 class UpgradeDTO
 {
     private Service $service;
+
+    /** @var array<int, ProductPriceDTO> */
+    private array $targetPrices = [];
 
     const MODE_NO_INVOICE = 'no_invoice';
 
@@ -67,10 +71,35 @@ class UpgradeDTO
 
     public function generatePrice(Product $product): ProductPriceDTO
     {
+        return $this->pricedForCustomer(fn () => $this->upgradePrice($product));
+    }
+
+    /**
+     * Price of the product the service is upgraded to, for the billing cycle the upgrade is charged on.
+     * Everything that shows or charges an upgrade reads it, so that both amounts agree.
+     */
+    public function targetPrice(Product $product): ProductPriceDTO
+    {
+        return $this->targetPrices[$product->id] ??= $this->pricedForCustomer(function () use ($product) {
+            $billing = $this->isPaidOnce() ? 'onetime' : $this->service->billing;
+            $pricing = new ServiceUpgradePricing($this->service, $product, $billing, $product->storePrice($this->service->currency, $billing));
+            event($pricing);
+
+            return $pricing->price();
+        });
+    }
+
+    private function isPaidOnce(): bool
+    {
+        return $this->service->billing == 'onetime' || $this->service->expires_at == null;
+    }
+
+    private function pricedForCustomer(callable $price): ProductPriceDTO
+    {
         // A soft-deleted customer still owns the invoice: the upgrade line follows the rate of its header.
         $customer = $this->service->customer ?? $this->service->customer()->withTrashed()->first();
 
-        return TaxesService::withCustomer($customer, fn () => $this->upgradePrice($product))->forCustomer($customer);
+        return TaxesService::withCustomer($customer, $price)->forCustomer($customer);
     }
 
     private function upgradePrice(Product $product): ProductPriceDTO
@@ -80,19 +109,20 @@ class UpgradeDTO
             return new ProductPriceDTO(0, 0, $this->service->currency, $this->service->billing, 0);
         }
         $billing = $this->service->billing;
-        if ($billing == 'onetime' || $this->service->expires_at == null) {
-            return $this->withUpgradeSetup($product->getPriceByCurrency($this->service->currency, 'onetime'));
+        $price = $this->targetPrice($product);
+        if ($this->isPaidOnce()) {
+            return $this->withUpgradeSetup($price);
         }
-        if ($billing == 'weekly' && $product->hasBilling('weekly')) {
-            return $this->withUpgradeSetup($product->getPriceByCurrency($this->service->currency, 'weekly'));
-        }
-        $price = $product->getPriceByCurrency($this->service->currency, $billing);
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
         $diffInDays = self::remainingDays($this->service);
+        $periodDifference = $price->price_ht - $this->service->renewalPrice()->price_ht;
+        if ($billing === 'weekly' && $price->recurring === 'weekly') {
+            return $this->withUpgradeSetup($price, round($diffInDays / 7 * $periodDifference, 2));
+        }
         // The price difference is per billing period: spread it over the months of that period.
         $periodMonths = max(1, (float) (app(RecurringService::class)->get($billing)['months'] ?? 1));
-        $priceDifference = ($price->price_ht - $this->service->getBillingPrice()->price_ht) / $periodMonths;
+        $priceDifference = $periodDifference / $periodMonths;
         if ($diff->invert || ($diff->y == 0 && $diff->m == 0)) {
             $prorata = round(($diffInDays / $datetime->format('t')) * $priceDifference, 2);
         } else {
@@ -132,11 +162,11 @@ class UpgradeDTO
 
     public function getUpgradeName(Product $newProduct)
     {
-        if ($this->service->billing == 'onetime') {
+        if ($this->isPaidOnce()) {
             return __('client.services.upgrade.upgrade_to2', ['product' => $newProduct->name]);
         }
         $current = Carbon::now();
-        $expiresAt = $expiresAt ?? $this->service->expires_at;
+        $expiresAt = $this->service->expires_at;
 
         return __('client.services.upgrade.upgrade_to2', ['product' => $newProduct->name])." ({$current->format('d/m/y')} - {$expiresAt->format('d/m/y')})";
     }

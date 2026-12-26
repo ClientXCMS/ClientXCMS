@@ -19,12 +19,15 @@
 
 namespace App\Http\Requests\Helpdesk;
 
+use App\Models\Account\Customer;
 use App\Rules\CustomerIsRelatedWith;
 use App\Services\Account\AccountEditService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class SubmitTicketRequest extends FormRequest
 {
+    use ValidatesTicketAttachments;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -40,37 +43,26 @@ class SubmitTicketRequest extends FormRequest
      */
     public function rules(): array
     {
-        $maxFileSize = setting('helpdesk_attachments_max_size', 10);
-        $maxFileSize = $maxFileSize * 1024;
-        $allowedMimes = setting('helpdesk_attachments_allowed_types', 'jpg,jpeg,png,gif,pdf,doc,docx,txt,zip');
+        $scalar = fn (string $key) => is_scalar($this->input($key)) ? (string) $this->input($key) : null;
+        $customer = $this->user() instanceof Customer ? $this->user() : Customer::find($scalar('customer_id'));
 
         return [
             'department_id' => 'required|exists:support_departments,id',
             'priority' => 'required|in:low,medium,high',
             'subject' => 'required|string|max:255|'.AccountEditService::NO_ANGLE_BRACKETS_RULE,
-            'related_id' => ['nullable', 'string', new CustomerIsRelatedWith($this->related_type, $this->related_id)],
-            'related_type' => 'nullable|string|in:service,invoice',
+            'related_id' => ['bail', 'nullable', 'integer', new CustomerIsRelatedWith($scalar('related_type'), $scalar('related_id'), $customer)],
+            'related_type' => 'nullable|required_with:related_id|string|in:service,invoice',
             'content' => 'required|min:5|string|max:10000',
-            'attachments' => 'nullable|array|max:5',
-            'attachments.*' => [
-                'file',
-                'mimes:'.$allowedMimes,
-                'max:'.$maxFileSize,
-            ],
-        ];
+        ] + $this->attachmentRules();
     }
 
     public function prepareForValidation()
     {
-        if ($this->related_id == 'none') {
+        $related = $this->input('related_id');
+        if (blank($related) || $related === 'none') {
             $this->merge(['related_id' => null, 'related_type' => null]);
-        } else {
-            if (strpos($this->related_id, '-') === false) {
-                $this->merge(['related_id' => null, 'related_type' => null]);
-
-                return;
-            }
-            [$relatedType, $relatedId] = explode('-', $this->related_id);
+        } elseif (is_string($related) && str_contains($related, '-')) {
+            [$relatedType, $relatedId] = explode('-', $related, 2);
             $this->merge(['related_id' => $relatedId, 'related_type' => $relatedType]);
         }
     }

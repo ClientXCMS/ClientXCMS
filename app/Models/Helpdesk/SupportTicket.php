@@ -30,6 +30,7 @@ use App\Mail\Helpdesk\NotifySubscriberEmail;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Admin\Admin;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -161,6 +162,8 @@ class SupportTicket extends Model implements ProvidesMailData
     const STATUS_CLOSED = 'closed';
 
     const STATUS_ANSWERED = 'answered';
+
+    const REPLY_DELAY = 10;
 
     const FILTERS = [
         'all' => 'all',
@@ -322,19 +325,12 @@ class SupportTicket extends Model implements ProvidesMailData
         $this->customer->notify(new NotifyCustomerEmail($this, $message instanceof SupportMessage ? $message->message : $message));
     }
 
+    /** Returns null, and keeps nothing, when the same author has just sent a message. */
     public function addMessage(string $content, ?int $customerId = null, ?int $staffId = null)
     {
-        $isSpam = false;
-        $lastMessage = $this->messages()->latest()->first();
-        if ($lastMessage != null) {
-            /** @var Carbon $createdAt */
-            $createdAt = $lastMessage->created_at;
-            if ($createdAt->diffInSeconds() < 10 && ! app()->runningUnitTests()) {
-                $isSpam = true;
-            }
-        }
-        if ($isSpam) {
-            return;
+        $lastMessage = $this->messages()->where('customer_id', $customerId)->where('admin_id', $staffId)->latest()->first();
+        if ($lastMessage !== null && $lastMessage->created_at->diffInSeconds() < self::REPLY_DELAY && ! app()->runningUnitTests()) {
+            return null;
         }
         $message = new SupportMessage;
         $message->fill([
@@ -345,12 +341,9 @@ class SupportTicket extends Model implements ProvidesMailData
         $firstMessage = $this->messages()->count() == 0;
         $this->messages()->save($message);
         if ($customerId != null) {
-            $subscribers = $this->department->staff_subscribers ?? [];
-            $subscribers = array_merge($subscribers, $this->staff_subscribers ?? []);
-            $subscribers = array_unique($subscribers);
-            foreach ($subscribers as $subscriber) {
-                $this->notifySubscriber($subscriber, $message, $firstMessage);
-            }
+            Admin::findMany([...$this->department->staff_subscribers ?? [], ...$this->staff_subscribers ?? []])
+                ->filter(fn (Admin $subscriber) => $subscriber->isActive() && $subscriber->can(Permission::MANAGE_TICKETS))
+                ->each(fn (Admin $subscriber) => $this->notifySubscriber($subscriber, $message, $firstMessage));
         } else {
             $this->notifyCustomer($message);
         }
@@ -437,7 +430,7 @@ class SupportTicket extends Model implements ProvidesMailData
         ])) {
             return false;
         }
-        ActionLog::log(ActionLog::TICKET_REOPENED, get_class($this), $this->id, $this->assigned_to, $this->customer_id);
+        ActionLog::log(ActionLog::TICKET_REOPENED, get_class($this), $this->id, current_staff()?->id ?? $this->assigned_to, $this->customer_id);
         event(new HelpdeskTicketReopenEvent($this));
 
         return true;

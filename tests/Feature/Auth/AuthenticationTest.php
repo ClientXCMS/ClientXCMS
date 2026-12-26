@@ -8,13 +8,11 @@ use App\Models\Admin\Setting;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Password;
-use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
 {
     use RefreshDatabase;
-    use RefreshExtensionDatabase;
 
     public function test_users_can_authenticate_using_the_login_screen(): void
     {
@@ -29,7 +27,6 @@ class AuthenticationTest extends TestCase
 
     public function test_show_login_form(): void
     {
-        $this->migrateExtension('socialauth');
         $response = $this->get('/login');
         $response->assertOk();
     }

@@ -110,6 +110,10 @@ class ActionLog extends Model
 
     const PASSWORD_RESET = 'password_reset';
 
+    const PASSWORD_CHANGED = 'password_changed';
+
+    const SECURITY_QUESTION_UPDATED = 'security_question_updated';
+
     const TWO_FACTOR_ENABLED = 'two_factor_enabled';
 
     const TWO_FACTOR_DISABLED = 'two_factor_disabled';
@@ -173,6 +177,8 @@ class ActionLog extends Model
         self::BALANCE_CHANGED,
         self::ACCOUNT_VERIFIED,
         self::PASSWORD_RESET,
+        self::PASSWORD_CHANGED,
+        self::SECURITY_QUESTION_UPDATED,
         self::TWO_FACTOR_ENABLED,
         self::TWO_FACTOR_DISABLED,
         self::TWO_FACTOR_RECOVERY_CODES_GENERATED,
@@ -284,6 +290,8 @@ class ActionLog extends Model
             case self::NEW_REGISTERED:
                 return 'bi bi-door-open';
             case self::PASSWORD_RESET:
+            case self::PASSWORD_CHANGED:
+            case self::SECURITY_QUESTION_UPDATED:
                 return 'bi bi-key';
             case self::TWO_FACTOR_ENABLED:
                 return 'bi bi-shield-lock';

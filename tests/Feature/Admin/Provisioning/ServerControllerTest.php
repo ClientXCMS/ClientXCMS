@@ -95,7 +95,7 @@ class ServerControllerTest extends TestCase
         $response->assertSee('autocomplete="new-password"', false);
     }
 
-    public function test_admin_server_show_keeps_the_domain_env_key_name_but_never_the_password(): void
+    public function test_admin_server_show_keeps_the_domain_username_and_announces_the_saved_password(): void
     {
         $id = Server::create([
             'name' => 'Registrar',
@@ -113,6 +113,7 @@ class ServerControllerTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('REGISTRAR_API_KEY_ENV');
         $response->assertDontSee('REGISTRAR_SECRET_ENV');
+        $response->assertSee(__('admin.secret.saved'));
     }
 
     public function test_admin_server_show_without_permission(): void
@@ -171,6 +172,36 @@ class ServerControllerTest extends TestCase
         ]);
         $response->assertStatus(302);
         $response->assertSessionHas('success');
+    }
+
+    #[DataProvider('incompleteServers')]
+    public function test_a_new_server_needs_its_mandatory_fields_and_a_known_type(string $field, array $value): void
+    {
+        $server = array_diff_key(['name' => 'Test Server', 'address' => 'test.com', 'hostname' => 'test.com', 'port' => 443, 'username' => 'XXXX', 'password' => 'XXXX', 'type' => 'none'], [$field => true]) + $value;
+
+        $this->performAction('POST', 'api/application/servers', ['servers:store'], $server)->assertStatus(422)->assertJsonValidationErrors($field);
+        $this->performAdminAction('POST', self::API_URL, $server)->assertStatus(422)->assertJsonValidationErrors($field);
+
+        $this->assertSame(0, Server::count());
+    }
+
+    public static function incompleteServers(): array
+    {
+        return [
+            'no type' => ['type', []],
+            'an empty type' => ['type', ['type' => '']],
+            'an unknown type' => ['type', ['type' => 'nowhere']],
+            'no name' => ['name', []],
+            'no user name' => ['username', []],
+            'no password' => ['password', []],
+        ];
+    }
+
+    public function test_the_api_creates_a_complete_server(): void
+    {
+        $this->performAction('POST', 'api/application/servers', ['servers:store'], ['name' => 'Test Server', 'address' => 'test.com', 'hostname' => 'test.com', 'port' => 443, 'username' => 'XXXX', 'password' => 'XXXX', 'type' => 'none'])->assertCreated();
+
+        $this->assertSame(['none'], Server::pluck('type')->all());
     }
 
     public function test_admin_server_update_without_credentials(): void

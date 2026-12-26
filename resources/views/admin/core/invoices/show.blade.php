@@ -291,7 +291,7 @@
                     </form>
 
                 </div>
-                @if (staff_has_permission('admin.show_payment_methods') && $customer && $customer->paymentMethods()->isNotEmpty() && $invoice->status == $invoice::STATUS_PENDING)
+                @if (staff_has_permission('admin.show_payment_methods') && $customer && $customer->getPaymentMethodsArray(currency: $invoice->currency)->isNotEmpty() && $invoice->status == $invoice::STATUS_PENDING)
                     <div class="card card-body mt-3">
                         <h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
                             {{ __($translatePrefix . '.payinvoicetitle') }}</h2>
@@ -302,7 +302,7 @@
                             @include('admin/shared/select', [
                                 'name' => 'source',
                                 'label' => __('client.payment-methods.paymentmethod'),
-                                'options' => $customer->getPaymentMethodsArray(),
+                                'options' => $customer->getPaymentMethodsArray(currency: $invoice->currency),
                                 'value' => $invoice->paymethod,
                             ])
                             <button class="btn btn-secondary mt-2">

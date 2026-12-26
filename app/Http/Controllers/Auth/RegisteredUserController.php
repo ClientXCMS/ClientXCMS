@@ -62,10 +62,10 @@ class RegisteredUserController extends Controller
         $validator = AccountEditService::registrationValidator($data, $rules);
         if ($validator->fails()) {
             if ($request->has('redirect') && $request->get('redirect') != null) {
-                return secure_redirect($request->get('redirect'))->withErrors($validator)->withInput();
+                return secure_redirect($request->get('redirect'))->withErrors($validator)->withInput($request->except(['password', 'password_confirmation']));
             }
 
-            return back()->withErrors($validator)->withInput();
+            return back()->withErrors($validator)->withInput($request->except(['password', 'password_confirmation']));
         }
 
         if (AccountEditService::isBannedEmail($request->email)) {
@@ -130,6 +130,7 @@ class RegisteredUserController extends Controller
             'locale' => LocaleService::fetchCurrentLocale(),
             'dark_mode' => is_darkmode(),
             'gdpr_compliment' => is_gdpr_compliment(),
+            'terms_accepted_link' => setting('register_toslink'),
             'security_question_id' => $request->filled('security_answer') ? $request->security_question_id : null,
             'security_answer' => $request->filled('security_question_id') ? $request->security_answer : null,
             'origin' => $origin,

@@ -131,6 +131,14 @@
                                     </th>
 
                                     <th scope="col" class="px-6 py-3 text-start">
+                                        <div class="flex items-center gap-x-2">
+                    <span class="text-xs font-semibold uppercase tracking-wide text-gray-800 dark:text-gray-200">
+                      {{ __('global.expiration') }}
+                    </span>
+                                        </div>
+                                    </th>
+
+                                    <th scope="col" class="px-6 py-3 text-start">
                                                             <span class="text-xs font-semibold uppercase tracking-wide text-gray-800 dark:text-gray-200">
 
                                         {{ __('global.actions') }}
@@ -166,12 +174,21 @@
                                         </td>
                                         <td class="h-px w-px whitespace-nowrap">
                                              <span class="block px-6 py-2">
-                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->last_used != null ? $item->last_used->format('d/m/y') : 'None' }}</span>
+                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->last_used_at?->format('d/m/y H:i') ?? __('global.never') }}</span>
                     </span>
                                         </td>
                                         <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->created_at != null ? $item->created_at->format('d/m/y') : 'None' }}</span>
+                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->created_at?->format('d/m/y') }}</span>
+                    </span>
+                                        </td>
+                                        <td class="h-px w-px whitespace-nowrap">
+                    <span class="block px-6 py-2">
+                      @if ($item->expires_at?->isPast())
+                      <span class="text-sm text-red-700 dark:text-red-400">{{ __($translatePrefix . '.expired', ['date' => $item->expires_at->format('d/m/y H:i')]) }}</span>
+                      @else
+                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->expires_at?->format('d/m/y H:i') ?? __('global.never') }}</span>
+                      @endif
                     </span>
                                         </td>
                                         <td class="h-px w-px whitespace-nowrap">

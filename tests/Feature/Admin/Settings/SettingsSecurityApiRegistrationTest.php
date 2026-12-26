@@ -6,6 +6,7 @@ use App\Core\Auth\PasswordPolicy;
 use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
+use App\Services\Auth\CaptchaVerifier;
 use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -16,22 +17,11 @@ class SettingsSecurityApiRegistrationTest extends TestCase
 {
     use RefreshDatabase;
 
-    private bool $prefixSetByTest = false;
-
     protected function setUp(): void
     {
         parent::setUp();
         Http::preventStrayRequests();
         Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
-    }
-
-    protected function tearDown(): void
-    {
-        if ($this->prefixSetByTest) {
-            unset($_SERVER['ADMIN_PREFIX'], $_ENV['ADMIN_PREFIX']);
-            putenv('ADMIN_PREFIX');
-        }
-        parent::tearDown();
     }
 
     public function test_security_page_offers_the_api_sign_up_setting(): void
@@ -89,6 +79,31 @@ class SettingsSecurityApiRegistrationTest extends TestCase
         $this->assertFalse(DB::table('settings')->where('name', 'auto_confirm_registration')->exists());
     }
 
+    public function test_security_settings_accept_the_captcha_providers_the_application_can_verify(): void
+    {
+        $keys = ['captcha_site_key' => 'site', 'captcha_secret_key' => 'test-secret'];
+        foreach (['none', 'recaptcha', 'hcaptcha', 'cloudflare'] as $driver) {
+            $this->saveSecurity(['captcha_driver' => $driver] + $keys)->assertSessionHasNoErrors();
+
+            $this->assertSame($driver, $this->stored('captcha_driver'));
+        }
+
+        foreach (['other', 'reCAPTCHA', ''] as $driver) {
+            $this->saveSecurity(['captcha_driver' => $driver] + $keys)->assertSessionHasErrors('captcha_driver');
+
+            $this->assertSame('cloudflare', $this->stored('captcha_driver'));
+        }
+    }
+
+    public function test_security_page_offers_the_captcha_providers_that_the_setting_accepts(): void
+    {
+        $page = $this->performAdminAction('get', route('admin.settings.show', ['card' => 'security', 'uuid' => 'security']))->assertOk()->getContent();
+
+        $this->assertSame(1, preg_match('/<select[^>]*name="captcha_driver".*?<\/select>/s', $page, $select));
+        preg_match_all('/<option[^>]*value="([^"]*)"/', $select[0], $options);
+        $this->assertEqualsCanonicalizing(['none', ...CaptchaVerifier::drivers()], $options[1]);
+    }
+
     private function saveSecurity(array $extra): \Illuminate\Testing\TestResponse
     {
         return $this->actingAs($this->administrator(), 'admin')
@@ -107,9 +122,7 @@ class SettingsSecurityApiRegistrationTest extends TestCase
         $prefix = (string) env('ADMIN_PREFIX', '');
         if ($prefix === '') {
             $prefix = 'admin';
-            $this->prefixSetByTest = true;
-            $_SERVER['ADMIN_PREFIX'] = $_ENV['ADMIN_PREFIX'] = $prefix;
-            putenv('ADMIN_PREFIX='.$prefix);
+            $this->setEnvValue('ADMIN_PREFIX', $prefix);
         }
 
         return [
@@ -122,8 +135,8 @@ class SettingsSecurityApiRegistrationTest extends TestCase
         ];
     }
 
-    private function stored(): ?string
+    private function stored(string $name = 'allow_api_registration'): ?string
     {
-        return DB::table('settings')->where('name', 'allow_api_registration')->value('value');
+        return DB::table('settings')->where('name', $name)->value('value');
     }
 }

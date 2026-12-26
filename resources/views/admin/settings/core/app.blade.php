@@ -28,6 +28,13 @@
             {{ __('admin.settings.core.app.description') }}
         </p>
 
+        @if ($pendingTimezone)
+            <div class="alert text-yellow-800 bg-yellow-100 mt-2 mb-2" role="alert">
+                <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                {{ __('admin.settings.core.app.timezone_pending', ['saved' => $pendingTimezone, 'current' => $currentTimezone]) }}
+            </div>
+        @endif
+
         <form action="{{ route('admin.settings.core.app') }}" method="POST" enctype="multipart/form-data">
             @csrf
             <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
@@ -43,10 +50,11 @@
                 </div>
                 @endif
                 <div>
-                    @include('admin/shared/select', ['name' => 'app_timezone', 'label' => __('admin.settings.core.app.fields.app_timezone'), 'value' => setting('app.timezone'), 'options' => $timezones])
+                    @include('admin/shared/select', ['name' => 'app_timezone', 'label' => __('admin.settings.core.app.fields.app_timezone'), 'value' => $currentTimezone, 'options' => $timezones, 'attributes' => ['aria-describedby' => 'app_timezone_help']])
+                    <p id="app_timezone_help" class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('admin.settings.core.app.fields.app_timezone_help') }}</p>
                 </div>
                 <div>
-                    @include('admin/shared/select', ['name' => 'app_default_locale', 'label' => __('admin.settings.core.app.fields.app_locale'), 'value' => setting('app_locale'), 'options' => $locales])
+                    @include('admin/shared/select', ['name' => 'app_default_locale', 'label' => __('admin.settings.core.app.fields.app_locale'), 'value' => setting('app_default_locale'), 'options' => $locales])
                     @include('admin/shared/checkbox', ['name' => 'app_telemetry', 'label' => __('admin.settings.core.app.fields.app_telemetry'), 'value' => setting('app.telemetry') ? 'true' : 'false'])
                     <p class="text-secondary text-sm">{{ __('admin.settings.core.app.fields.app_telemetry_help') }}</p>
                 </div>

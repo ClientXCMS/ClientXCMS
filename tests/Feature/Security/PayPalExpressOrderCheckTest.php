@@ -45,11 +45,13 @@ namespace PayPalHttp {
 
 namespace Tests\Feature\Security {
 
+    use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Environment\RuntimeEnvironment;
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
     use App\Models\Billing\InvoiceLog;
+    use App\Models\Billing\PaymentProviderRemoval;
     use App\Services\Account\AccountDeletionService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Log\Events\MessageLogged;
@@ -64,10 +66,14 @@ namespace Tests\Feature\Security {
         /** @var array<int, string> */
         public static array $calls = [];
 
+        /** @var array<string, array> */
+        public static array $bodies = [];
+
         public static function reset(): void
         {
             self::$routes = [];
             self::$calls = [];
+            self::$bodies = [];
         }
 
         public static function handle(\stdClass $handle): string|false
@@ -76,6 +82,7 @@ namespace Tests\Feature\Security {
             $path = (string) parse_url((string) ($handle->options[CURLOPT_URL] ?? ''), PHP_URL_PATH);
             $key = $method.' '.$path;
             self::$calls[] = $key;
+            self::$bodies[$key] = json_decode((string) ($handle->options[CURLOPT_POSTFIELDS] ?? ''), true) ?? [];
             if (! isset(self::$routes[$key])) {
                 $handle->errno = 7;
                 $handle->error = 'No stubbed PayPal response for '.$key;
@@ -211,6 +218,22 @@ namespace Tests\Feature\Security {
             $this->assertStillPending($invoice);
         }
 
+        public function test_the_order_asks_for_what_is_left_and_its_breakdown_adds_up(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $invoice->forceFill(['tax' => 20, 'total' => 120, 'balance' => 40, 'issued_at' => now()])->saveQuietly();
+            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [201, ['id' => 'ORDER-2', 'links' => [['rel' => 'approve', 'href' => 'https://example.com/approve']]]];
+
+            $this->actingAs($customer)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => PayPalExpressCheckoutType::UUID]))
+                ->assertRedirect('https://example.com/approve');
+
+            $eur = fn (string $value) => ['currency_code' => 'EUR', 'value' => $value];
+            $this->assertSame(
+                $eur('80.00') + ['breakdown' => ['item_total' => $eur('100.00'), 'tax_total' => $eur('20.00'), 'discount' => $eur('40.00')]],
+                PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['amount']
+            );
+        }
+
         private function deleteAccountWithSavedPayPal(int $removalStatus): \ArrayObject
         {
             $customer = $this->createCustomerModel();
@@ -223,7 +246,7 @@ namespace Tests\Feature\Security {
                 : [$removalStatus, ['name' => 'INTERNAL_SERVER_ERROR', 'message' => 'Token of payer@example.com could not be removed']];
             $errors = new \ArrayObject;
             Event::listen(MessageLogged::class, function (MessageLogged $log) use ($errors) {
-                if ($log->level === 'error') {
+                if (in_array($log->level, ['error', 'warning'], true)) {
                     $errors[] = $log;
                 }
             });
@@ -308,6 +331,48 @@ namespace Tests\Feature\Security {
             $this->assertSame([], PayPalApiStub::$calls);
             $this->assertNull($victim->fresh()->getMetadata('paypal_customer_id'));
             $this->assertNull($victim->fresh()->getDefaultPaymentMethod());
+        }
+
+        public function test_a_saved_paypal_account_left_at_paypal_is_removed_by_a_retry(): void
+        {
+            $this->deleteAccountWithSavedPayPal(500);
+            $this->assertSame('PAYER-1', PaymentProviderRemoval::sole()->reference);
+            PayPalApiStub::$routes['DELETE /v3/vault/payment-tokens/TOKEN-1'] = [404, ['name' => 'RESOURCE_NOT_FOUND']];
+
+            $this->travel(1)->hours();
+            $this->artisan('payments:retry-removals')->assertSuccessful();
+
+            $this->assertSame(0, PaymentProviderRemoval::count());
+        }
+
+        public function test_a_paypal_failure_is_logged_with_its_class_and_code_only(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $customer->attachMetadata('paypal_vault_id', 'VAULT-1');
+            $refusal = [422, ['name' => 'UNPROCESSABLE_ENTITY', 'message' => 'payer@example.com cannot pay']];
+            PayPalApiStub::$routes = [
+                'POST /v2/checkout/orders' => $refusal,
+                'GET /v2/checkout/orders/'.self::ORDER => $refusal,
+                'POST /v3/vault/payment-tokens/' => $refusal,
+                'POST /v3/vault/setup-tokens' => $refusal,
+            ];
+            $logs = new \ArrayObject;
+            Event::listen(MessageLogged::class, function (MessageLogged $log) use ($logs) {
+                $logs[] = $log->message.' '.json_encode($log->context).' '.($log->context['exception'] ?? '');
+            });
+            $source = new PaymentMethodSourceDTO('TOKEN-1', 'PayPal', '****', '-', '-', $customer->id, PayPalExpressCheckoutType::UUID);
+
+            $this->returnFromPayPal($customer, $invoice);
+            $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => PayPalExpressCheckoutType::UUID]));
+            $this->get(route('gateways.source.return', ['gateway' => PayPalExpressCheckoutType::UUID, 'approval_token_id' => 'SETUP-1']));
+            $this->post(route('front.payment-methods.add', ['gateway' => Gateway::firstWhere('uuid', PayPalExpressCheckoutType::UUID)]));
+            rescue(fn () => $customer->payInvoiceWithPaymentMethod($invoice->fresh(), $source));
+
+            $all = implode("\n", $logs->getArrayCopy());
+            $this->assertStringNotContainsString('payer@example.com', $all);
+            foreach (['processPayment', 'createPayment', 'sourceReturn', 'addSource', 'payInvoice'] as $operation) {
+                $this->assertMatchesRegularExpression('/paypal_express_checkout.*'.$operation.'.*422/', $all);
+            }
         }
 
         private function pendingInvoice(): array

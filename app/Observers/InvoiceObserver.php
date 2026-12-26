@@ -23,13 +23,19 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
+use Illuminate\Support\Facades\Storage;
 
 class InvoiceObserver
 {
+    public const EDITABLE_ONCE_ISSUED = ['status', 'paid_at', 'paymethod', 'payment_method_id', 'external_id', 'fees', 'balance', 'paid_from_balance', 'balance_returned_at', 'updated_at'];
+
     public function updated(Invoice $invoice)
     {
         if ($invoice->isDirty('status')) {
             $status = $invoice->status;
+            if ($invoice->getOriginal('status') === Invoice::STATUS_DRAFT && $invoice->issued_at === null) {
+                Storage::disk('local')->delete($invoice->getPdfPath());
+            }
             if ($status == Invoice::STATUS_PAID) {
                 InvoiceLog::log($invoice, InvoiceLog::PAID_INVOICE, ['gateway' => $invoice->gateway->uuid, 'external_id' => $invoice->external_id]);
             }
@@ -61,8 +67,7 @@ class InvoiceObserver
             return;
         }
 
-        $allowed = ['status', 'paid_at', 'paymethod', 'payment_method_id', 'external_id', 'fees', 'balance', 'updated_at'];
-        $forbidden = array_diff(array_keys($invoice->getDirty()), $allowed);
+        $forbidden = array_diff(array_keys($invoice->getDirty()), self::EDITABLE_ONCE_ISSUED);
         if ($forbidden !== []) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
@@ -80,6 +85,10 @@ class InvoiceObserver
     {
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice cannot be deleted.');
+        }
+        // An invoice cancelled before this version is only credited by the command, once the team has read the list.
+        if ($invoice->status !== Invoice::STATUS_CANCELLED) {
+            $invoice->returnInstalments();
         }
     }
 

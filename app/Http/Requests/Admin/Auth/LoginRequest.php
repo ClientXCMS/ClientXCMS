@@ -70,7 +70,7 @@ class LoginRequest extends FormRequest
         }
         if ($passwordMatches && ($admin->expires_at == null || $admin->expires_at > now())) {
             if (\Hash::needsRehash($admin->password)) {
-                $admin->forceFill(['password' => \Hash::make($this->input('password'))])->save();
+                $admin->forceFill(['password' => $this->input('password')])->save();
             }
             $this->dropOpenStaffSession();
             Auth::guard('admin')->login($admin, $this->boolean('remember'));

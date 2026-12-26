@@ -21,7 +21,7 @@ class LoginCaptchaTest extends TestCase
         $customer = Customer::factory()->create();
 
         $this->post('/login', ['email' => $customer->email, 'password' => 'password'])
-            ->assertSessionHas('error', 'Invalid captcha');
+            ->assertSessionHas('error', __('auth.captcha.invalid'));
         $this->assertGuest();
     }
 
@@ -30,7 +30,7 @@ class LoginCaptchaTest extends TestCase
         $customer = Customer::factory()->create();
 
         $this->post('/%6Cogin', ['email' => $customer->email, 'password' => 'password'])
-            ->assertSessionHas('error', 'Invalid captcha');
+            ->assertSessionHas('error', __('auth.captcha.invalid'));
         $this->assertGuest();
     }
 
@@ -42,13 +42,13 @@ class LoginCaptchaTest extends TestCase
 
         foreach (['/index.php/login', '/index.php/%6Cogin', '/login/'] as $path) {
             $this->withServerVariables($server)->call('POST', 'http://localhost'.$path, ['email' => $customer->email, 'password' => 'password'])
-                ->assertRedirect()->assertSessionHas('error', 'Invalid captcha');
+                ->assertRedirect()->assertSessionHas('error', __('auth.captcha.invalid'));
             $this->assertGuest();
             $this->flushSession();
         }
         foreach (['register', 'forgot-password', admin_prefix('login'), admin_prefix('forgot-password')] as $path) {
             $this->withServerVariables($server)->call('POST', 'http://localhost/index.php/'.$path)
-                ->assertRedirect()->assertSessionHas('error', 'Invalid captcha');
+                ->assertRedirect()->assertSessionHas('error', __('auth.captcha.invalid'));
             $this->flushSession();
         }
     }

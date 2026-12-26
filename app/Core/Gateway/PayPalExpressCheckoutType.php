@@ -24,15 +24,19 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
+use App\Exceptions\PaymentConfigException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Metadata;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
+use PayPalCheckoutSdk\Core\PayPalEnvironment;
 use PayPalCheckoutSdk\Core\ProductionEnvironment;
 use PayPalCheckoutSdk\Core\SandboxEnvironment;
 use PayPalCheckoutSdk\Orders\OrdersCaptureRequest;
@@ -56,6 +60,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $order = new OrdersCreateRequest;
         $order->prefer('return=representation');
+        $credit = round($invoice->subtotal, 2) + round($invoice->tax, 2) - $invoice->amountDue();
         $order->body = [
             'intent' => 'CAPTURE',
             'application_context' => [
@@ -73,7 +78,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                     'custom_id' => $invoice->id,
                     'amount' => [
                         'currency_code' => $invoice->currency,
-                        'value' => number_format($invoice->total, 2, '.', ''),
+                        'value' => number_format($invoice->amountDue(), 2, '.', ''),
                         'breakdown' => [
                             'item_total' => [
                                 'currency_code' => $invoice->currency,
@@ -83,7 +88,10 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                                 'currency_code' => $invoice->currency,
                                 'value' => number_format($invoice->tax, 2, '.', ''),
                             ],
-                        ],
+                        ] + ($credit >= 0.01 ? ['discount' => [
+                            'currency_code' => $invoice->currency,
+                            'value' => number_format($credit, 2, '.', ''),
+                        ]] : []),
                     ],
                     'items' => [[
                         'name' => __('global.invoice').' #'.$invoice->id,
@@ -99,11 +107,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 ],
             ],
         ];
-        try {
-            $response = $this->executeClient($order);
-        } catch (\Exception $e) {
-            throw new WrongPaymentException($e->getMessage());
-        }
+        $response = $this->executeClient($order, 'createPayment');
         $invoice->update(['external_id' => $response->result->id]);
         $result = $response->result;
         $approveLink = collect($result->links)->first(function ($link) {
@@ -122,11 +126,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         }
         // Before capturing, make sure the PayPal order really is the one created for this invoice and for its
         // current amount.
-        try {
-            $order = $this->executeClient(new \PayPalCheckoutSdk\Orders\OrdersGetRequest($token))->result;
-        } catch (\Exception $e) {
-            throw new WrongPaymentException($e->getMessage());
-        }
+        $order = $this->executeClient(new \PayPalCheckoutSdk\Orders\OrdersGetRequest($token), 'processPayment')->result;
         $unit = $order->purchase_units[0] ?? null;
         $orderAmount = (int) round(((float) ($unit->amount->value ?? 0)) * 100);
         if (! $unit
@@ -138,7 +138,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         try {
             $request = new OrdersCaptureRequest($token);
             $request->prefer('return=representation');
-            $responsePayPal = $this->executeClient($request);
+            $responsePayPal = $this->executeClient($request, 'processPayment');
             $result = $responsePayPal->result;
             // The capture itself must be completed, not only the order.
             if ($result->status === 'COMPLETED' && (($result->purchase_units[0]->payments->captures[0]->status ?? '') === 'COMPLETED')) {
@@ -166,40 +166,57 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             }
 
             return $this->rejectUnsettledPayment($invoice, 'PayPal payment is not completed', ['order' => $token, 'status' => $result->status ?? null]);
+        } catch (WrongPaymentException $e) {
+            throw $e;
         } catch (\Exception $e) {
-            throw new WrongPaymentException($e->getMessage());
+            throw $this->providerFailure('processPayment', $e);
         }
     }
 
     public function validate(): array
     {
         return [
-            'client_id' => 'required',
-            'client_secret' => 'required',
-            'sandbox' => 'required',
+            'client_id' => 'required|string',
+            'client_secret' => 'required|string',
+            'sandbox' => 'required|in:sandbox,live',
         ];
+    }
+
+    public function savedSecrets(): array
+    {
+        return ['client_secret' => runtime_env('PAYPAL_CLIENT_SECRET')];
     }
 
     public function saveConfig(array $data)
     {
-        try {
-            $clientId = $data['client_id'];
-            $clientSecret = $data['client_secret'];
-            $live = ! ($data['sandbox'] == 'sandbox');
-            if ($live) {
-                $client = new HttpClient(new SandboxEnvironment($clientId, $clientSecret));
-            } else {
-                $client = new HttpClient(new ProductionEnvironment($clientId, $clientSecret));
-            }
-            $response = $client->execute(new OrdersCreateRequest);
-        } catch (\Exception $e) {
-            // throw new PaymentConfigException($e->getMessage());
-        }
+        $sandbox = $data['sandbox'] === 'sandbox';
+        $this->checkCredentials($this->environment($data['client_id'], $data['client_secret'], $sandbox), $data['sandbox']);
         RuntimeEnvironment::put([
             'PAYPAL_CLIENT_ID' => $data['client_id'],
             'PAYPAL_CLIENT_SECRET' => $data['client_secret'],
-            'PAYPAL_SANDBOX' => ! $live ? 'true' : 'false',
+            'PAYPAL_SANDBOX' => $sandbox ? 'true' : 'false',
         ]);
+    }
+
+    /** @throws PaymentConfigException when PayPal refuses the credentials or cannot check them */
+    private function checkCredentials(PayPalEnvironment $environment, string $mode): void
+    {
+        try {
+            $response = Http::asForm()->connectTimeout(5)->timeout(10)
+                ->withHeaders(['Authorization' => 'Basic '.$environment->authorizationString()])
+                ->post($environment->baseUrl().'/v1/oauth2/token', ['grant_type' => 'client_credentials']);
+        } catch (ConnectionException $e) {
+            $this->logProviderError('saveConfig', $e);
+            throw new PaymentConfigException(__('admin.settings.store.gateways.paypal.unavailable'));
+        }
+        if (! $response->successful()) {
+            throw new PaymentConfigException(__('admin.settings.store.gateways.paypal.'.($response->unauthorized() ? 'refused_'.$mode : 'unavailable')));
+        }
+    }
+
+    private function environment(string $clientId, string $clientSecret, bool $sandbox): PayPalEnvironment
+    {
+        return $sandbox ? new SandboxEnvironment($clientId, $clientSecret) : new ProductionEnvironment($clientId, $clientSecret);
     }
 
     public function configForm(array $context = [])
@@ -211,18 +228,12 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $clientId = runtime_env('PAYPAL_CLIENT_ID');
         $clientSecret = runtime_env('PAYPAL_CLIENT_SECRET');
-        $sandbox = RuntimeEnvironment::flag('PAYPAL_SANDBOX');
-
-        $mode = $sandbox ? 'sandbox' : 'live';
 
         if ($clientId === null || $clientSecret === null) {
             throw new WrongPaymentException('PayPal client id or secret is not set.');
         }
-        if ($mode == 'sandbox') {
-            return new HttpClient(new SandboxEnvironment($clientId, $clientSecret));
-        }
 
-        return new HttpClient(new ProductionEnvironment($clientId, $clientSecret));
+        return new HttpClient($this->environment($clientId, $clientSecret, RuntimeEnvironment::flag('PAYPAL_SANDBOX')));
     }
 
     public function sourceForm(): string
@@ -251,7 +262,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             ],
         ]);
         try {
-            $resp = $this->executeClient($req);
+            $resp = $this->executeClient($req, 'sourceReturn');
             if ($resp->statusCode === 200) {
                 $source = $resp->result->customer->id;
                 /** @var Customer $customer */
@@ -269,7 +280,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 return redirect()->route('front.payment-methods.index')->with('success', __('client.payment-methods.success'));
             }
         } catch (\Exception $e) {
-            logger()->error('PayPal source return error: '.$e->getMessage());
+            $this->logProviderError('sourceReturn', $e, ['customer_id' => auth()->id()]);
 
             return redirect()->route('front.payment-methods.index')->with('error', __('client.payment-methods.errors.not_found'));
         }
@@ -282,13 +293,32 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
     public function removeSource(PaymentMethodSourceDTO $sourceDTO)
     {
-        $req = new HttpRequest('/v3/vault/payment-tokens/'.$sourceDTO->id, 'DELETE');
         try {
-            $this->executeClient($req);
-        } catch (\Exception $e) {
-            // The provider message can echo the payer details: only the exception class is kept.
-            logger()->error('PayPal source removal error.', ['customer_id' => $sourceDTO->customerId, 'error' => $e::class]);
+            $this->executeClient(new HttpRequest('/v3/vault/payment-tokens/'.$sourceDTO->id, 'DELETE'), 'removeSource');
+        } catch (WrongPaymentException $e) {
+            if ($e->getCode() !== 404) {
+                throw $e;
+            }
         }
+    }
+
+    public function forgetCustomer(Customer $customer): void
+    {
+        $this->removeEach([$customer->getMetadata('paypal_customer_id')], fn (string $id) => $this->forgetReference($id, $customer->id));
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        foreach ($this->savedTokens($reference, 'forgetCustomer') as $token) {
+            $this->removeSource(new PaymentMethodSourceDTO($token->id, 'PayPal', '****', '-', '-', $customerId, self::UUID));
+        }
+    }
+
+    private function savedTokens(string $paypalCustomerId, string $operation): array
+    {
+        $response = $this->executeClient(new HttpRequest('/v3/vault/payment-tokens?customer_id='.rawurlencode($paypalCustomerId), 'GET'), $operation);
+
+        return $response->result->payment_tokens ?? [];
     }
 
     public function addSource(Request $request)
@@ -314,14 +344,16 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             'customer' => ['id' => 'CLIENTXCMS-'.auth()->id()],
         ]);
         try {
-            $resp = $this->executeClient($req);
+            $resp = $this->executeClient($req, 'addSource');
             $approveLink = collect($resp->result->links)->first(fn ($link) => $link->rel === 'approve');
             // Kept in the cache, not in the session: the client API starts the setup without a session.
             Cache::put($this->setupTokenKey((string) $resp->result->id), auth()->id(), now()->addDay());
 
             return redirect($approveLink->href);
+        } catch (WrongPaymentException $e) {
+            throw $e;
         } catch (\Exception $e) {
-            throw new WrongPaymentException($e->getMessage());
+            throw $this->providerFailure('addSource', $e);
         }
     }
 
@@ -344,7 +376,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                     'amount' => [
                         'currency_code' => $invoice->currency,
 
-                        'value' => number_format($invoice->total, 2, '.', ''),
+                        'value' => number_format($invoice->amountDue(), 2, '.', ''),
                     ],
                     'description' => 'Payment for Invoice #'.$invoice->id,
                 ],
@@ -356,30 +388,14 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 ],
             ],
         ];
-        try {
-            $orderRes = $this->executeClient($orderReq);
-        } catch (\PayPalHttp\HttpException $e) {
-            logger()->error($e->getMessage());
-            throw new WrongPaymentException('PayPal order creation failed: '.$e->getMessage());
-        } catch (\Exception $e) {
-            logger()->error($e->getMessage());
-            throw new WrongPaymentException('An unexpected error occurred during PayPal order creation: '.$e->getMessage());
-        }
+        $orderRes = $this->executeClient($orderReq, 'payInvoice');
         $orderId = $orderRes->result->id;
         $status = $orderRes->result->status;
         if ($status === 'APPROVED') {
             $captureReq = new OrdersCaptureRequest($orderId);
             $captureReq->prefer('return=representation');
             $captureReq->payPalRequestId((string) Str::uuid());
-            try {
-                $captureRes = $this->executeClient($captureReq);
-            } catch (\PayPalHttp\HttpException $e) {
-                logger()->error($e->getMessage());
-                throw new WrongPaymentException('PayPal capture failed: '.$e->getMessage());
-            } catch (\Exception $e) {
-                logger()->error($e->getMessage());
-                throw new WrongPaymentException('An unexpected error occurred during PayPal capture: '.$e->getMessage());
-            }
+            $captureRes = $this->executeClient($captureReq, 'payInvoice');
             $finalStatus = $captureRes->result->status ?? 'FAILED';
         } elseif ($status != 'COMPLETED') {
             throw new WrongPaymentException('PayPal order was not approved for capture. Status: '.$status);
@@ -429,14 +445,13 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         if ($customer_id === '' || ! $this->ownsPayPalCustomer($customer, $customer_id)) {
             return [];
         }
-        $req = new HttpRequest('/v3/vault/payment-tokens?customer_id='.rawurlencode($customer_id), 'GET');
         try {
-            $resp = $this->executeClient($req);
+            $tokens = $this->savedTokens($customer_id, 'getSources');
         } catch (\Exception $e) {
             return [];
         }
 
-        return collect($resp->result->payment_tokens ?? [])->map(function ($token) use ($customer) {
+        return collect($tokens)->map(function ($token) use ($customer) {
             return new PaymentMethodSourceDTO(
                 $token->id,
                 'PayPal',
@@ -461,7 +476,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             ->where('key', 'paypal_customer_id')->where('value', $paypalCustomerId)->exists();
     }
 
-    private function executeClient(HttpRequest $request)
+    private function executeClient(HttpRequest $request, string $operation)
     {
         $client = $this->getClient();
         try {
@@ -470,7 +485,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
             return $client->execute($request);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('PayPal API request failed: '.$e->getMessage());
+            throw $this->providerFailure($operation, $e);
         }
     }
 }

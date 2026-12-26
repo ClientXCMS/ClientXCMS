@@ -20,6 +20,7 @@
 namespace App\Http\Controllers\Front\Provisioning;
 
 use App\DTO\Provisioning\ProvisioningTabDTO;
+use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
@@ -37,6 +38,7 @@ use App\Services\Store\RecurringService;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 class ServiceController extends Controller
 {
@@ -46,13 +48,14 @@ class ServiceController extends Controller
     {
         $user = auth('web')->user();
         $filter = $request->get('filter');
+        $visible = Service::accessibleBy($user)->where('status', '!=', Service::STATUS_HIDDEN);
 
         if ($filter) {
             if (! in_array($filter, array_keys($this->getFilters()))) {
                 return redirect()->route('front.services.index');
             }
             if (in_array($filter, Service::FILTERS)) {
-                $services = Service::accessibleBy($user)
+                $services = $visible
                     ->when($filter !== 'all', function ($query) use ($filter) {
                         $query->where('status', $filter);
                     })
@@ -69,16 +72,14 @@ class ServiceController extends Controller
                         $products = $products->merge($subgroup->products->pluck('id'));
                     }
                 }
-                $services = Service::accessibleBy($user)
+                $services = $visible
                     ->whereIn('product_id', $products)
-                    ->where('status', '!=', 'hidden')
                     ->orderBy('created_at', 'desc')
                     ->paginate(10);
             }
         } else {
             $filter = null;
-            $services = Service::accessibleBy($user)
-                ->where('status', '!=', 'hidden')
+            $services = $visible
                 ->orderBy('created_at', 'desc')
                 ->paginate(10);
         }
@@ -93,23 +94,20 @@ class ServiceController extends Controller
 
     public function upgrade(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.upgrade']);
         abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
-        $products = $service->upgradeProducts();
+        $upgrade = new UpgradeDTO($service);
+        $products = $service->upgradeProducts()->each(fn (Product $product) => $product->showPrice($upgrade->targetPrice($product)));
 
         return view('front.provisioning.services.upgrade', compact('service', 'customer', 'gateways', 'products'));
     }
 
     public function options(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.options')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.options']);
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
@@ -119,9 +117,7 @@ class ServiceController extends Controller
 
     public function upgradeProcess(Service $service, Product $product)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.upgrade']);
         abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         abort_if(! $product->isValid(), 404);
@@ -143,9 +139,7 @@ class ServiceController extends Controller
 
     public function show(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.show')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.show']);
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
@@ -168,9 +162,9 @@ class ServiceController extends Controller
         }
         $subUserAccesses = collect();
         $serviceSubUserPermissions = [];
-        if ($service->customer_id === auth('web')->id()) {
+        if (auth('web')->user()->can('own', $service)) {
             $subUserAccesses = auth('web')->user()->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get();
-            $serviceSubUserPermissions = \App\Models\Account\CustomerAccountAccess::SERVICE_PERMISSIONS;
+            $serviceSubUserPermissions = \App\Models\Account\CustomerAccountAccess::servicePermissions([$service->type]);
         }
 
         return view('front.provisioning.services.show', compact('service', 'customer', 'gateways', 'panel_html', 'subUserAccesses', 'serviceSubUserPermissions'));
@@ -178,10 +172,7 @@ class ServiceController extends Controller
 
     public function status(Request $request, Service $service): JsonResponse
     {
-        $user = $request->user('web');
-        if ($user === null || ! $user->hasServicePermission($service, 'service.show')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.show']);
 
         $data = [
             'status_badge_html' => view('components.badge-state-componant', [
@@ -193,14 +184,7 @@ class ServiceController extends Controller
             $tabUuid = $request->query('tab');
 
             if (is_string($tabUuid) && $tabUuid !== '') {
-                $panel = $service->productType()->panel();
-                $currentTab = $panel?->getTab($service, $tabUuid);
-
-                if ($currentTab === null) {
-                    abort(404);
-                }
-
-                $data['panel_html'] = (string) $currentTab->renderTab($service);
+                $data['panel_html'] = (string) $this->allowedTab($service, $tabUuid)->renderTab($service);
             } else {
                 $data['panel_html'] = (string) ProvisioningTabDTO::renderPanel($service);
             }
@@ -211,23 +195,22 @@ class ServiceController extends Controller
 
     public function renew(Request $request, Service $service, string $gateway)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.renew')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.renew']);
         if (! $service->canRenew()) {
             return redirect()->route('front.services.show', ['service' => $service])->with('error', __('client.alerts.cannot_renew'));
         }
-        $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $gateway)->first();
+        // A free renewal is settled without any gateway, whatever the one in the link.
+        $gateway = $service->isFree() ? Gateway::getAvailable()->where('uuid', $gateway)->first() : GatewayService::findAvailableFor($gateway, $service->currency);
         abort_if(! $gateway, 404);
         try {
             $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
 
             return $invoice->pay($gateway, $request);
         } catch (WrongPaymentException $e) {
-            logger()->error($e->getMessage());
-            $message = $e->customerMessage();
-            if (auth('admin')->check()) {
-                $message .= ' Debug admin : '.$e->getMessage();
+            $details = report_failure($e);
+            $message = __('store.checkout.wrong_payment');
+            if ($details !== null && auth('admin')->check()) {
+                $message .= ' Debug admin : '.$details;
             }
 
             return back()->with('error', $message);
@@ -236,20 +219,10 @@ class ServiceController extends Controller
 
     public function tab(Service $service, string $tab)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.show')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.show']);
+        $current_tab = $this->allowedTab($service, $tab);
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
-        $panel = $service->productType()->panel();
-        if ($panel == null) {
-            return redirect()->route('front.services.show', ['service' => $service->uuid]);
-        }
-        $current_tab = $panel->getTab($service, $tab);
-
-        if (! $current_tab) {
-            return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('provisioning.admin.services.tab_not_found'));
-        }
+        $gateways = GatewayService::getAvailableFor($service->currency);
         $panel_html = $current_tab->renderTab($service);
         if ($panel_html instanceof \Illuminate\Http\Response || $panel_html instanceof \Illuminate\Http\RedirectResponse) {
             return $panel_html;
@@ -258,11 +231,17 @@ class ServiceController extends Controller
         return view('front.provisioning.services.show', compact('current_tab', 'panel_html', 'service', 'customer', 'gateways'));
     }
 
+    private function allowedTab(Service $service, string $uuid): ProvisioningTabDTO
+    {
+        $tab = $service->productType()->panel()?->getTab($service, $uuid);
+        abort_unless($tab?->isAllowedFor(auth('web')->user(), $service) ?? false, 404);
+
+        return $tab;
+    }
+
     public function renewal(Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.renewal')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.renewal']);
         $customer = $service->customer;
         $gateways = GatewayService::getAvailableFor($service->currency);
         $renewals = $service->serviceRenewals()->whereNotNull('renewed_at')->orderBy('created_at', 'desc')->paginate(10);
@@ -272,9 +251,7 @@ class ServiceController extends Controller
 
     public function billing(Request $request, Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.billing')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.billing']);
         // Only switching between recurring cycles is allowed from the client area: moving to (or from) a
         // one-time or free cycle would wipe the expiry date without the one-time price ever being paid.
         $recurringService = app(RecurringService::class);
@@ -287,7 +264,7 @@ class ServiceController extends Controller
         $recurrings = collect($service->billingCyclesAvailable())->map(function ($recurring) {
             return $recurring->recurring;
         })->filter($isRecurring)->join(',');
-        $gateways = Gateway::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         // Paying from here creates and pays a renewal: it is subject to the same rules as the renew action
         // (status, grace window, max renewals), otherwise an expired or cancelled service could be revived.
         if ($request->has('pay') && ! $service->canRenew()) {
@@ -314,10 +291,10 @@ class ServiceController extends Controller
 
                 return $invoice->pay($gateway, $request);
             } catch (WrongPaymentException $e) {
-                logger()->error($e->getMessage());
-                $message = $e->customerMessage();
-                if (auth('admin')->check()) {
-                    $message .= ' Debug admin : '.$e->getMessage();
+                $details = report_failure($e);
+                $message = __('store.checkout.wrong_payment');
+                if ($details !== null && auth('admin')->check()) {
+                    $message .= ' Debug admin : '.$details;
                 }
 
                 return back()->with('error', $message);
@@ -329,9 +306,7 @@ class ServiceController extends Controller
 
     public function name(Request $request, Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.name')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.name']);
         $this->validate($request, [
             'name' => 'required|string|max:50|'.AccountEditService::NO_ANGLE_BRACKETS_RULE,
         ]);
@@ -344,10 +319,7 @@ class ServiceController extends Controller
 
     public function cancel(Request $request, Service $service)
     {
-
-        if (! auth('web')->user()->hasServicePermission($service, 'service.cancel')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.cancel']);
         if ($service->isOneTime()) {
             $request->request->set('expiration', 'now');
         }
@@ -404,9 +376,7 @@ class ServiceController extends Controller
 
     public function subscription(Request $request, Service $service)
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.subscription')) {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.subscription']);
         if (! $service->canSubscribe()) {
             return back()->with('error', __('client.services.subscription.cannot'));
         }
@@ -415,7 +385,7 @@ class ServiceController extends Controller
 
             return back()->with('success', __('client.services.subscription.cancelled', ['date' => $service->expires_at->format('d/m')]));
         }
-        $paymentmethods = $service->customer->getPaymentMethodsArray(true)->keys()->join(',');
+        $paymentmethods = $service->customer->getPaymentMethodsArray(true, $service->currency)->keys()->join(',');
         if (empty($paymentmethods)) {
             return back()->with('error', __('client.services.subscription.cannot'));
         }
@@ -437,6 +407,6 @@ class ServiceController extends Controller
 
     public function getFilters()
     {
-        return Service::FILTERS + Group::getAvailable()->whereNull('parent_id')->pluck('name', 'slug')->toArray();
+        return Arr::except(Service::FILTERS, Service::STATUS_HIDDEN) + Group::getAvailable()->whereNull('parent_id')->pluck('name', 'slug')->toArray();
     }
 }

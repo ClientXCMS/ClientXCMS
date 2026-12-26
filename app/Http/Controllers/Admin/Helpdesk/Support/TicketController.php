@@ -242,14 +242,15 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
             $this->checkPermission('delete', $ticket);
         }
         $message = $ticket->addMessage($request->get('content'), null, auth('admin')->id());
+        if (! $message) {
+            return back()->withInput()->with('error', __('helpdesk.support.ticket_reply_too_soon'));
+        }
         foreach ($request->file('attachments', []) as $attachment) {
             $ticket->addAttachment($attachment, $ticket->customer_id, auth('admin')->id());
         }
 
-        if ($message instanceof \App\Models\Helpdesk\SupportMessage) {
-            app(\App\Services\Helpdesk\SlaService::class)
-                ->recordFirstResponse($ticket->refresh(), $message);
-        }
+        app(\App\Services\Helpdesk\SlaService::class)
+            ->recordFirstResponse($ticket->refresh(), $message);
 
         if ($request->has('close')) {
             $ticket->close('admin', auth('admin')->id());
@@ -378,7 +379,7 @@ class TicketController extends \App\Http\Controllers\Admin\AbstractCrudControlle
                 'admin.manage_'.$tablename,
             ],
             'reply' => [
-                'admin.reply_'.$tablename,
+                'admin.manage_'.$tablename,
             ],
         ];
     }

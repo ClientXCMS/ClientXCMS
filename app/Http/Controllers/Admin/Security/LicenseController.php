@@ -50,8 +50,7 @@ class LicenseController
 
             return $this->redirect();
         } catch (ClientException $e) {
-            $message = json_decode($e->getResponse()->getBody()->__toString(), true);
-            \Session::flash('error', $message);
+            \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
 
             return $this->redirect();
         }

@@ -197,6 +197,7 @@ class CouponController extends AbstractApiController
      * @OA\Put(
      *     path="/application/coupons/{coupon}",
      *     summary="Update an existing coupon",
+     *     description="POST is accepted too.",
      *     tags={"Coupons"},
      *
      *     @OA\RequestBody(

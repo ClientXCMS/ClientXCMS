@@ -20,6 +20,7 @@
 namespace App\Http\Requests\Billing;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 /**
  * @OA\Schema(
@@ -29,7 +30,7 @@ use Illuminate\Foundation\Http\FormRequest;
  *     @OA\Property(
  *         property="customer_id",
  *         type="integer",
- *         description="The ID of the customer"
+ *         description="The ID of an existing customer, not a deleted one"
  *     ),
  *     @OA\Property(
  *         property="currency",
@@ -56,8 +57,8 @@ class StoreInvoiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'customer_id' => 'required|exists:customers,id',
-            'currency' => 'required|string|max:3',
+            'customer_id' => ['required', Rule::exists('customers', 'id')->withoutTrashed()],
+            'currency' => 'required|string|max:10',
         ];
     }
 }

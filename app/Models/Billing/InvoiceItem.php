@@ -28,6 +28,8 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HidesSecretData;
+use App\Services\Store\TaxesService;
+use App\Services\Store\TaxRateResolver;
 use Database\Factories\Core\InvoiceItemFactory;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
@@ -215,10 +217,11 @@ class InvoiceItem extends Model
         }
         try {
             $data['auth_code'] = Crypt::decryptString($data['auth_code_encrypted']);
+            unset($data['auth_code_encrypted']);
         } catch (DecryptException) {
+            // Kept, so that saving the data again does not lose a code that a restored key would read.
             $data['auth_code'] = null;
         }
-        unset($data['auth_code_encrypted']);
 
         return $data;
     }
@@ -249,6 +252,11 @@ class InvoiceItem extends Model
     public function price()
     {
         return $this->unit_price_ht * $this->quantity + $this->unit_setup_ht * $this->quantity;
+    }
+
+    public function netAmount(): float
+    {
+        return round($this->price() - $this->discountTotal(), 2);
     }
 
     public function canDisplayDescription()
@@ -391,6 +399,12 @@ class InvoiceItem extends Model
         }
     }
 
+    // The customer pays the whole invoice: before the payment, a line is removed from the draft or the invoice is cancelled.
+    public function isCancellable(): bool
+    {
+        return $this->cancelled_at === null && $this->invoice?->status === Invoice::STATUS_PAID;
+    }
+
     public function scopeNotBeingDelivered(Builder $query): void
     {
         $query->where(fn (Builder $query) => $query->whereNull('invoice_items.delivering_at')
@@ -447,7 +461,7 @@ class InvoiceItem extends Model
                 return null;
             }
 
-            return $this->discount;
+            return $this->readableDiscount($this->discount);
         }
         $decoded = json_decode($this->discount);
         if ($decoded == null) {
@@ -458,7 +472,7 @@ class InvoiceItem extends Model
             return null;
         }
         if (property_exists($decoded, 'value_price')) {
-            return $decoded;
+            return $this->readableDiscount($decoded);
         }
         if ($force) {
             return $default;
@@ -497,6 +511,17 @@ class InvoiceItem extends Model
         return $amount($discount->sub_price) + $amount($discount->sub_setup);
     }
 
+    // Discounts recorded before 2.18 write a thousands separator. The copy leaves the recorded line as it is.
+    private function readableDiscount(\stdClass $discount): \stdClass
+    {
+        $readable = clone $discount;
+        foreach (['sub_price', 'sub_setup'] as $amount) {
+            $readable->$amount = (float) str_replace(',', '', (string) ($discount->$amount ?? 0));
+        }
+
+        return $readable;
+    }
+
     public function couponId()
     {
         $discount = $this->getDiscount();
@@ -529,6 +554,16 @@ class InvoiceItem extends Model
         return false;
     }
 
+    /** Renews the service of this line. The renewal of a cancelled service does not restore it: the staff is told to give the payment back or to restore the service. */
+    public function renewService(Service $service): void
+    {
+        $service->renew($this->data['billing'] ?? null);
+        if ($service->cancelled_at !== null) {
+            InvoiceLog::log($this->invoice, InvoiceLog::CANCELLED_SERVICE_RENEWED, ['service_id' => $service->id, 'service' => $service->name]);
+            logger()->warning('A renewal was paid for a cancelled service', ['invoice_id' => $this->invoice_id, 'service_id' => $service->id]);
+        }
+    }
+
     public function childrens()
     {
         return $this->hasMany(InvoiceItem::class, 'parent_id');
@@ -548,5 +583,26 @@ class InvoiceItem extends Model
     public function configoptions()
     {
         return $this->childrens()->where('type', 'config_option')->get();
+    }
+
+    // A line older than the stored rates says its own; one without any price with tax follows the customer.
+    public function appliedVatRate(): float
+    {
+        return (float) ($this->vat_rate ?? ((float) $this->unit_price_ttc > 0 ? $this->vatRateOfAmounts() : TaxesService::getVatPercent(null, $this->invoice?->customer)));
+    }
+
+    // An extension writes amounts without a rate: a line written without tax, or at the rate of an older quote, keeps the rate its amounts say.
+    public function vatRateOfAmounts(): float
+    {
+        $ht = (float) $this->unit_price_ht + (float) $this->unit_setup_ht;
+        $ttc = (float) $this->unit_price_ttc + (float) $this->unit_setup_ttc;
+        foreach ([$this->vat_rate, app(TaxRateResolver::class)->percentFor($this->invoice?->customer)] as $rate) {
+            // Two amounts of a line, each rounded to the cent.
+            if ($rate !== null && abs($ttc - $ht * (1 + (float) $rate / 100)) < 0.011) {
+                return (float) $rate;
+            }
+        }
+
+        return $ht > 0 ? round(($ttc - $ht) / $ht * 100, 4) : 0;
     }
 }

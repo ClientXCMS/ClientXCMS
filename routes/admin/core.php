@@ -60,7 +60,7 @@ Route::post('/locales/countries', [AdminLocalesController::class, 'countries'])-
 Route::put('/metadata', [MetadataController::class, 'update'])->name('metadata.update');
 
 Route::name('settings.')->prefix('settings')->middleware('admin')->group(function () {
-    Route::put('/core/email', [SettingsCoreController::class, 'storeEmailSettings'])->name('core.email');
+    Route::put('/core/email', [SettingsCoreController::class, 'storeEmailSettings'])->name('core.email')->middleware('password.confirm.admin');
     Route::put('/core/app', [SettingsCoreController::class, 'storeAppSettings'])->name('core.app');
-    Route::put('/core/maintenance', [SettingsCoreController::class, 'storeMaintenanceSettings'])->name('core.maintenance');
+    Route::put('/core/maintenance', [SettingsCoreController::class, 'storeMaintenanceSettings'])->name('core.maintenance')->middleware('password.confirm.admin');
 });

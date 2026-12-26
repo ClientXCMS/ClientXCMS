@@ -79,11 +79,12 @@ abstract class AbstractCrudController extends Controller
         try {
             $items = $this->queryIndex();
         } catch (\Exception $e) {
+            $message = report_failure($e) ?? __('global.unexpected_error');
             if ($request->ajax()) {
-                return response()->json(['error' => $e->getMessage()], 500);
+                return response()->json(['error' => $message], 500);
             }
 
-            return redirect()->back()->with('error', $e->getMessage());
+            return redirect()->back()->with('error', $message);
         }
         if ($items->currentPage() > $items->lastPage()) {
             return redirect()->route($this->routePath.'.index', array_merge(request()->query(), ['page' => $items->lastPage()]));
@@ -176,6 +177,7 @@ abstract class AbstractCrudController extends Controller
                 'fields' => array_values((array) $fields),
                 'options' => $definition['options'] ?? [],
                 'column' => $definition['column'] ?? $key,
+                'scope' => $definition['scope'] ?? null,
             ]];
         })->all();
     }
@@ -216,6 +218,10 @@ abstract class AbstractCrudController extends Controller
                         $query->whereBetween($definition['column'], [$date->startOfDay(), $date->endOfDay()]);
                     }
                 })];
+            }
+
+            if (isset($definition['scope'])) {
+                return [AllowedFilter::scope($definition['fields'][0], $definition['scope'])];
             }
 
             return $definition['fields'];
@@ -310,7 +316,9 @@ abstract class AbstractCrudController extends Controller
             $redirect->with('success', __('admin.flash.updated_elements', ['counts' => count($success)]));
         }
         if (! empty($errors)) {
-            $redirect->with('error', collect($errors)->map(fn ($message, $id) => __('admin.flash.mass_action_failed', ['id' => $id, 'message' => $message]))->implode('<br>'));
+            $redirect->with('error', collect($errors)->map(fn ($message, $id) => __('admin.flash.mass_action_failed', ['id' => $id, 'message' => $message]))
+                ->prepend(__('admin.flash.mass_action_summary', ['updated' => count($success), 'refused' => count($errors)]))
+                ->implode('<br>'));
         }
         if (empty($success) && empty($errors)) {
             $redirect->with('error', __('admin.flash.no_items_selected'));

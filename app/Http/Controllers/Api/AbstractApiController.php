@@ -21,11 +21,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Middleware\AuthorizeApplicationApi;
+use App\Http\Middleware\EnsureApplicationApiPrincipal;
 use App\Models\Admin\Admin;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Spatie\QueryBuilder\AllowedFilter;
 use Spatie\QueryBuilder\QueryBuilder;
 use Spatie\QueryBuilder\QueryBuilderRequest;
 
@@ -43,6 +48,15 @@ class AbstractApiController
 
     protected array $filters = [];
 
+    /** Amounts, compared to the cent. */
+    protected array $amountFilters = [];
+
+    /** Free text and dates, searched by part: any other filter matches the whole value. */
+    protected array $partialFilters = [
+        'name', 'firstname', 'lastname', 'email', 'phone', 'subject', 'description', 'reason',
+        'slug', 'code', 'domain', 'address', 'hostname', 'created_at', 'updated_at',
+    ];
+
     /**
      * Includes that expose another API resource, with that resource. Route checks only
      * cover the resource of the route, so these are checked per request (see authorizeIncludes).
@@ -59,7 +73,7 @@ class AbstractApiController
         $this->authorizeIncludes($request);
 
         $page = QueryBuilder::for($this->model)
-            ->allowedFilters($this->filters)
+            ->allowedFilters($this->allowedFilters())
             ->allowedSorts($this->sorts)
             ->allowedIncludes($this->relations)
             ->paginate($this->boundedPageSize($request, $this->perPage))
@@ -74,7 +88,7 @@ class AbstractApiController
         $this->authorizeIncludes(request());
 
         $page = QueryBuilder::for($this->model)
-            ->allowedFilters($this->filters)
+            ->allowedFilters($this->allowedFilters())
             ->allowedSorts($this->sorts)
             ->allowedIncludes($this->relations)
             ->where('id', $id)
@@ -83,6 +97,23 @@ class AbstractApiController
         $this->hideUnlistableRelations(request(), $page->items());
 
         return $page;
+    }
+
+    protected function allowedFilters(): array
+    {
+        $filters = array_map(fn ($filter) => match (true) {
+            ! is_string($filter) => $filter,
+            in_array($filter, $this->partialFilters, true) => AllowedFilter::partial($filter),
+            default => AllowedFilter::exact($filter),
+        }, $this->filters);
+
+        // Prices are stored as single precision floats, which do not equal the decimal they show.
+        $amounts = array_map(fn (string $filter) => AllowedFilter::callback($filter, function (Builder $query, $value) use ($filter) {
+            $column = $query->getQuery()->getGrammar()->wrap($query->qualifyColumn($filter));
+            $query->whereIn(DB::raw("ROUND({$column}, 2)"), Arr::wrap($value));
+        }), $this->amountFilters);
+
+        return array_merge($filters, $amounts);
     }
 
     /**
@@ -106,7 +137,7 @@ class AbstractApiController
             $resource = self::INCLUDE_RESOURCES[$relation] ?? null;
             if ($resource !== null && in_array($relation, $this->relations, true)
                 && ! AuthorizeApplicationApi::allows($user, $resource, 'index')) {
-                abort(403);
+                EnsureApplicationApiPrincipal::deny($request, 'related_resource', $user);
             }
         }
     }

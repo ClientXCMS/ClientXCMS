@@ -24,6 +24,7 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
+use App\Exceptions\PaymentProviderRemovalException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
@@ -48,6 +49,9 @@ class StripeType extends AbstractGatewayType
         'checkout.session.async_payment_failed',
     ];
 
+    // An example, not the secret of a Stripe account.
+    private const EXAMPLE_WEBHOOK_SECRET = 'sandbox';
+
     protected string $name = 'Stripe';
 
     protected string $uuid = self::UUID;
@@ -61,23 +65,12 @@ class StripeType extends AbstractGatewayType
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $this->initStripe();
-        $rate = $invoice->tax != 0 ? [$this->getStripeRate($invoice->customer)] : null;
-        $customer = $this->getCustomerStripe($invoice->customer);
         try {
+            $customer = $this->getCustomerStripe($invoice->customer);
             $session = \Stripe\Checkout\Session::create([
                 'customer' => $customer->id,
                 'payment_method_types' => $this->getPaymentMethodTypes(),
-                'line_items' => [[
-                    'quantity' => 1,
-                    'tax_rates' => $rate,
-                    'price_data' => [
-                        'currency' => $invoice->currency,
-                        'unit_amount' => $invoice->amountInMinorUnits(),
-                        'product_data' => [
-                            'name' => __('global.invoice').' #'.$invoice->id,
-                        ],
-                    ],
-                ]],
+                'line_items' => $this->lineItems($invoice, ($customer->tax_exempt ?? 'none') === 'none'),
                 'mode' => 'payment',
                 'metadata' => [
                     'invoice_id' => $invoice->id,
@@ -86,8 +79,8 @@ class StripeType extends AbstractGatewayType
                 'success_url' => $dto->returnUri,
                 'cancel_url' => $dto->cancelUri,
             ]);
-        } catch (InvalidRequestException $e) {
-            throw new WrongPaymentException('Payment method type is invalid. : '.$e->getMessage());
+        } catch (ApiErrorException $e) {
+            throw $this->providerFailure('createPayment', $e);
         }
 
         return redirect($session->url);
@@ -101,7 +94,9 @@ class StripeType extends AbstractGatewayType
     public function notification(Gateway $gateway, Request $request)
     {
         $signature = $request->header('Stripe-Signature');
-        if (runtime_env('STRIPE_WEBHOOK_SECRET') == null) {
+        if (! self::hasWebhookSecret()) {
+            logger()->warning('Stripe webhook refused', ['reason' => 'No webhook secret of the Stripe account is saved']);
+
             return response()->json(['error' => 'Stripe webhook secret not found'], 400);
         }
         try {
@@ -125,8 +120,9 @@ class StripeType extends AbstractGatewayType
                 // wasteful PaymentIntent API call on every replay.
                 if ($invoice->status === Invoice::STATUS_PAID) {
                     // The page of a former attempt can still be paid after the invoice was settled otherwise.
-                    if ($object->payment_status === 'paid') {
+                    if (($object->payment_status ?? null) === 'paid') {
                         $this->recordUnappliedSession($invoice, $object);
+                        $invoice->reportExtraPayment($object->payment_intent ?? null, self::UUID);
                     }
 
                     return response()->json(['success' => 'Invoice already paid']);
@@ -141,6 +137,13 @@ class StripeType extends AbstractGatewayType
                     $invoice->fail();
 
                     return response()->json(['success' => 'Invoice failed']);
+                }
+                $received = (int) ($object->amount_total ?? $object->amount_subtotal);
+                if ($object->payment_status === 'paid' && $this->isPartialPayment($invoice, $object, $received)) {
+                    $recorded = $invoice->recordPartialPayment((string) $object->payment_intent, $received / 100, self::UUID);
+                    logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'external_id' => $object->payment_intent, 'recorded' => $recorded]);
+
+                    return response()->json(['success' => false, 'message' => 'Invoice left pending']);
                 }
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation.
                 if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency)) {
@@ -164,13 +167,35 @@ class StripeType extends AbstractGatewayType
                 return response()->json(['success' => 'Invoice paid', 'fees' => $intent->application_fee_amount / 100]);
             }
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
-            return response()->json(['error' => $e->getMessage()], 400);
+            logger()->warning('Stripe webhook refused', ['reason' => $e->getMessage()]);
+
+            return response()->json(['error' => 'Invalid webhook'], 400);
         }
     }
 
     private function recordUnappliedSession(Invoice $invoice, object $session): void
     {
         $invoice->recordUnappliedPayment((string) $session->payment_intent, ($session->amount_total ?? $session->amount_subtotal) / 100, (string) $session->currency, self::UUID);
+    }
+
+    // A payment recorded once stays a part, even when the rest due has become the same amount.
+    private function isPartialPayment(Invoice $invoice, object $session, int $received): bool
+    {
+        return filled($session->payment_intent ?? null)
+            && strcasecmp((string) $session->currency, (string) $invoice->currency) === 0
+            && ($received < $invoice->amountInMinorUnits() || $invoice->hasPartialPayment($session->payment_intent));
+    }
+
+    public static function hasWebhookSecret(): bool
+    {
+        $secret = strtolower(trim((string) runtime_env('STRIPE_WEBHOOK_SECRET')));
+
+        return $secret !== '' && $secret !== self::EXAMPLE_WEBHOOK_SECRET;
+    }
+
+    public function savedSecrets(): array
+    {
+        return ['private_key' => runtime_env('STRIPE_PRIVATE_KEY'), 'webhook_secret' => runtime_env('STRIPE_WEBHOOK_SECRET')];
     }
 
     public function saveConfig(array $data)
@@ -188,7 +213,7 @@ class StripeType extends AbstractGatewayType
         return [
             'private_key' => 'required|string',
             'public_key' => 'required|string',
-            'webhook_secret' => 'required|string',
+            'webhook_secret' => 'required|string|not_regex:/^\s*'.self::EXAMPLE_WEBHOOK_SECRET.'\s*$/i',
             'payment_types' => 'required|array',
         ];
     }
@@ -266,7 +291,7 @@ class StripeType extends AbstractGatewayType
             if ($owned !== null) {
                 return $owned;
             }
-            throw new WrongPaymentException(sprintf('Customer not found for %s', $customer->email));
+            throw new WrongPaymentException('Stripe customer not found for account '.$customer->id);
         }
     }
 
@@ -275,31 +300,81 @@ class StripeType extends AbstractGatewayType
         return explode(',', runtime_env('STRIPE_PAYMENT_TYPES', 'card'));
     }
 
-    private function getStripeRate(Customer $customer): ?string
+    /**
+     * One line per tax rate of the invoice, adding up to what is still due.
+     */
+    private function lineItems(Invoice $invoice, bool $taxed): array
     {
-        try {
-            $this->initStripe();
-            $rates = $this->stripe->taxRates->all();
-        } catch (WrongPaymentException|ApiErrorException $e) {
-            logger()->error($e->getMessage());
-
-            return null;
+        $due = $invoice->amountInMinorUnits();
+        // Stripe takes an included tax off the price of a customer it does not tax, while the invoice is due in full.
+        if (! $taxed) {
+            return [$this->lineItem($invoice, $due)];
         }
-        $country = TaxesService::resolveVatCountry($customer);
-        $percentage = TaxesService::getVatPercent(null, $customer);
-        foreach ($rates as $rate) {
-            if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive == is_tax_included()) {
-                return $rate->id;
+        $taxes = $invoice->lineTaxes();
+        $shares = [];
+        foreach ($invoice->items as $item) {
+            $rate = (string) $item->appliedVatRate();
+            $shares[$rate] = ($shares[$rate] ?? 0) + $item->netAmount() + $taxes[$item->id];
+        }
+        $shares = array_filter($shares, fn (float $share) => round($share, 2) != 0);
+        // Rates that do not explain the recorded amounts would show a wrong tax on the receipt.
+        if ($shares === [] || min($shares) < 0 || round(abs(array_sum($taxes) - (float) $invoice->tax), 2) > 0.01) {
+            return [$this->lineItem($invoice, $due)];
+        }
+        $lines = [];
+        $total = array_sum($shares);
+        $shared = 0.0;
+        foreach ($shares as $rate => $share) {
+            $before = (int) round($due * $shared / $total);
+            $shared += $share;
+            $amount = (int) round($due * $shared / $total) - $before;
+            if ($amount > 0) {
+                $lines[] = $this->lineItem($invoice, $amount, (float) $rate);
             }
         }
 
-        return $this->stripe->taxRates->create([
-            'display_name' => 'TVA',
-            'description' => 'VAT '.$country.' '.(is_tax_excluded() ? 'Excluded' : 'Included'),
-            'country' => $country,
-            'percentage' => $percentage,
-            'inclusive' => ! is_tax_excluded(),
-        ])->id;
+        return $lines;
+    }
+
+    private function lineItem(Invoice $invoice, int $amount, float $percentage = 0): array
+    {
+        $rate = $percentage > 0 ? $this->getStripeRate($invoice, $percentage) : null;
+
+        return array_filter(['tax_rates' => $rate === null ? null : [$rate]]) + [
+            'quantity' => 1,
+            'price_data' => [
+                'currency' => $invoice->currency,
+                'unit_amount' => $amount,
+                'product_data' => [
+                    'name' => __('global.invoice').' #'.$invoice->id,
+                ],
+            ],
+        ];
+    }
+
+    private function getStripeRate(Invoice $invoice, float $percentage): ?string
+    {
+        $country = strtoupper(data_get($invoice->billing_snapshot, 'tax.country') ?: TaxesService::resolveVatCountry($invoice->customer));
+        try {
+            // The amount sent is the one due, tax included: an exclusive rate would be added on top of it.
+            foreach ($this->stripe->taxRates->all(['active' => true, 'inclusive' => true, 'limit' => 100]) as $rate) {
+                if ($rate->country === $country && (float) $rate->percentage === $percentage && $rate->active && $rate->inclusive) {
+                    return $rate->id;
+                }
+            }
+
+            return $this->stripe->taxRates->create([
+                'display_name' => 'TVA',
+                'description' => 'VAT '.$country.' Included',
+                'country' => $country,
+                'percentage' => $percentage,
+                'inclusive' => true,
+            ])->id;
+        } catch (ApiErrorException $e) {
+            $this->logProviderError('getStripeRate', $e);
+
+            return null;
+        }
     }
 
     public function sourceForm(): string
@@ -316,10 +391,8 @@ class StripeType extends AbstractGatewayType
             $this->initStripe();
             $user = $request->user('web');
             $customer = $this->getCustomerStripe($user);
-        } catch (WrongPaymentException $e) {
-            logger()->error($e->getMessage());
-
-            return null;
+        } catch (WrongPaymentException|ApiErrorException $e) {
+            throw $this->providerFailure('addSource', $e);
         }
         try {
             $paymentMethod = $this->stripe->paymentMethods->create([
@@ -331,13 +404,10 @@ class StripeType extends AbstractGatewayType
                     'user_id' => $request->user()->id,
                 ],
             ]);
+            $this->stripe->paymentMethods->attach($paymentMethod->id, ['customer' => $customer->id]);
         } catch (ApiErrorException $e) {
-            return null;
+            throw $this->providerFailure('addSource', $e);
         }
-        $this->stripe->paymentMethods->attach(
-            $paymentMethod->id,
-            ['customer' => $customer->id]
-        );
         if ($user->getDefaultPaymentMethod() == null) {
             $user->setDefaultPaymentMethod($paymentMethod->id);
         }
@@ -351,7 +421,7 @@ class StripeType extends AbstractGatewayType
             $this->initStripe();
             $this->stripe->paymentMethods->detach($sourceDTO->id);
         } catch (\Exception $e) {
-            logger()->error($e->getMessage());
+            throw $this->providerFailure('removeSource', $e);
         }
     }
 
@@ -362,25 +432,31 @@ class StripeType extends AbstractGatewayType
         } catch (WrongPaymentException) {
             return;
         }
-        $owned = $this->ownedStripeCustomers($customer)->pluck('id');
-        // Deleting the Stripe customer also removes its saved cards and the contact details sent with it.
-        foreach ($owned as $id) {
-            $this->stripe->customers->delete($id);
-        }
         $remembered = $customer->getMetadata('stripe_customer_id');
-        if ($remembered === null || $owned->contains($remembered)) {
-            return;
-        }
         try {
-            $found = $this->stripe->customers->retrieve($remembered);
-        } catch (InvalidRequestException $e) {
-            if ($e->getHttpStatus() === 404) {
-                return;
-            }
-            throw $e;
+            $owned = $this->ownedStripeCustomers($customer)->pluck('id')->all();
+        } catch (ApiErrorException $e) {
+            throw new PaymentProviderRemovalException(array_filter([$remembered]), self::errorSummary($e));
         }
-        if (($found->metadata->id ?? null) === (string) $customer->id) {
-            $this->stripe->customers->delete($remembered);
+        // Deleting the Stripe customer also removes its saved cards and the contact details sent with it.
+        $this->removeEach([...$owned, $remembered], function (string $id) use ($owned, $customer) {
+            in_array($id, $owned, true) ? $this->stripe->customers->delete($id) : $this->forgetReference($id, $customer->id);
+        });
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        $this->initStripe();
+        try {
+            $found = $this->stripe->customers->retrieve($reference);
+            // A customer already deleted is returned without its metadata.
+            if (($found->metadata->id ?? null) === (string) $customerId) {
+                $this->stripe->customers->delete($reference);
+            }
+        } catch (InvalidRequestException $e) {
+            if ($e->getHttpStatus() !== 404) {
+                throw $e;
+            }
         }
     }
 
@@ -411,6 +487,8 @@ class StripeType extends AbstractGatewayType
             $customerId = $this->getCustomerStripe($invoice->customer)->id;
         } catch (WrongPaymentException $e) {
             return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+        } catch (ApiErrorException $e) {
+            return new GatewayPayInvoiceResultDTO(false, $this->providerFailure('payInvoice', $e)->getMessage(), $invoice, $sourceDTO);
         }
         try {
             $intent = $this->stripe->paymentIntents->create([
@@ -427,7 +505,7 @@ class StripeType extends AbstractGatewayType
                 ],
             ]);
         } catch (\Exception $e) {
-            return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+            return new GatewayPayInvoiceResultDTO(false, $this->providerFailure('payInvoice', $e)->getMessage(), $invoice, $sourceDTO);
         }
         if ($intent->status == 'succeeded') {
             $invoice->fill(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);

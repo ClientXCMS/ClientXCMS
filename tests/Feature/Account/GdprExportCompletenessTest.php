@@ -4,6 +4,7 @@ namespace Tests\Feature\Account;
 
 use App\Models\Account\Customer;
 use App\Models\Account\CustomerNote;
+use App\Models\Billing\Invoice;
 use App\Models\Store\Basket\Basket;
 use App\Services\Account\GdprExportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -174,6 +175,43 @@ class GdprExportCompletenessTest extends TestCase
         foreach (['metadata.json', 'passkeys.json', 'baskets.json'] as $file) {
             $this->assertContains($file, $manifest['files']);
         }
+    }
+
+    public function test_the_fiscal_profile_is_exported(): void
+    {
+        $fiscal = [
+            'customer_type' => 'business', 'tax_subject_status' => 'vat_liable', 'legal_name' => 'Example SARL', 'siren' => '123456789', 'siret' => '12345678900011',
+            'vat_number' => 'FR32123456789', 'tax_registration_number' => 'TAX-1', 'company_country' => 'BE', 'rna_number' => 'W123456789',
+            'is_public_entity' => true, 'chorus_service_code' => 'SERVICE-1', 'chorus_commitment_number' => 'ENG-1',
+        ];
+        $this->customer->forceFill($fiscal + ['vat_number_validated_at' => '2026-01-02 03:04:05'])->saveQuietly();
+
+        $exported = json_decode($this->entry('profile.json'), true)['fiscal_profile'];
+
+        $this->assertEquals($fiscal, array_intersect_key($exported, $fiscal));
+        $this->assertStringStartsWith('2026-01-02', $exported['vat_number_validated_at']);
+        $this->assertArrayHasKey('evidence', $exported);
+    }
+
+    public function test_the_accepted_terms_are_exported(): void
+    {
+        $this->customer->forceFill(['terms_accepted_at' => '2026-12-01 10:00:00', 'terms_accepted_link' => 'https://example.com/terms'])->save();
+
+        $profile = json_decode($this->entry('profile.json'), true);
+
+        $this->assertStringStartsWith('2026-12-01', (string) ($profile['terms_accepted_at'] ?? ''));
+        $this->assertSame('https://example.com/terms', $profile['terms_accepted_link'] ?? null);
+    }
+
+    public function test_the_sale_terms_accepted_with_an_invoice_are_exported(): void
+    {
+        Invoice::factory()->create(['customer_id' => $this->customer->id])
+            ->forceFill(['terms_accepted_at' => '2026-12-01 10:00:00', 'terms_accepted_link' => 'https://example.com/sale-terms'])->saveQuietly();
+
+        $invoice = json_decode($this->entry('invoices.json'), true)[0];
+
+        $this->assertStringStartsWith('2026-12-01', (string) ($invoice['terms_accepted_at'] ?? ''));
+        $this->assertSame('https://example.com/sale-terms', $invoice['terms_accepted_link'] ?? null);
     }
 
     private function entry(string $name): string

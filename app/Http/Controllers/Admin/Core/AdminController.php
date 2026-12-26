@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Admin\Core;
 
 use App\Events\Resources\ResourceUpdatedEvent;
 use App\Http\Controllers\Admin\AbstractCrudController;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Http\Requests\Admin\Staff\StoreStaffRequest;
 use App\Http\Requests\Admin\Staff\UpdateStaffRequest;
 use App\Http\Requests\Profile\AvatarUploadRequest;
@@ -83,6 +84,9 @@ class AdminController extends AbstractCrudController
                 return back()->with('error', __('admin.roles.error_update'));
             }
         }
+        if ($staff->is($request->user('admin')) && ($request->password != null || $this->changesAddress($staff, $validated['email']))) {
+            $this->requirePasswordConfirmation($request);
+        }
 
         if ($request->remove_expires_at) {
             $validated['expires_at'] = null;
@@ -100,9 +104,8 @@ class AdminController extends AbstractCrudController
         $this->checkPermission('create');
         $validated = $request->validated();
         if ($request->password == null) {
-            $validated['password'] = \Str::uuid();
+            $validated['password'] = \Str::uuid()->toString();
         }
-        $validated['password'] = \Hash::make($validated['password']);
 
         if ($role = Role::find($request->role_id)) {
             if (! $this->canAssignRole($role)) {
@@ -139,6 +142,19 @@ class AdminController extends AbstractCrudController
         }
 
         throw new HttpResponseException(back()->with('error', __('admin.roles.error_higher_account')));
+    }
+
+    private function changesAddress(Admin $staff, string $email): bool
+    {
+        return strcasecmp((string) $staff->email, $email) !== 0;
+    }
+
+    private function requirePasswordConfirmation(Request $request): void
+    {
+        $response = app(RequireAdminPassword::class)->handle($request, fn () => null);
+        if ($response !== null) {
+            throw new HttpResponseException($response);
+        }
     }
 
     private function canAssignRole(Role $role): bool
@@ -250,6 +266,9 @@ class AdminController extends AbstractCrudController
                 Admin::LAYOUT_VERTICAL,
             ])],
         ]);
+        if ($this->changesAddress($request->user('admin'), $validated['email'])) {
+            $this->requirePasswordConfirmation($request);
+        }
         $request->user('admin')->update($validated);
         event(new ResourceUpdatedEvent($request->user('admin')));
 
@@ -317,6 +336,7 @@ class AdminController extends AbstractCrudController
 
         // Si l'admin veut supprimer sa question de sécurité
         if ($request->has('remove_security_question')) {
+            $this->requirePasswordConfirmation($request);
             $admin->resetSecurityQuestion();
 
             return back()->with('success', __('client.profile.security_question_removed'));

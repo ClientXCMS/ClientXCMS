@@ -44,4 +44,15 @@ class ElectronicDocument extends Model
     {
         return hash('sha256', implode('|', [$provider, $document::class, $document->getKey(), $document->identifier(), $payloadHash]));
     }
+
+    /** Lists a document the team has to declare by hand, once per recorded fiscal profile. */
+    public static function requestManualReview(Invoice|CreditNote $document, string $message): void
+    {
+        $hash = hash('sha256', json_encode(($document instanceof CreditNote ? $document->invoice : $document)->billing_snapshot, JSON_THROW_ON_ERROR));
+        self::firstOrCreate(['idempotency_key' => self::idempotencyKey($document, 'manual', $hash)], [
+            'documentable_type' => $document::class, 'documentable_id' => $document->id, 'provider' => 'manual',
+            'format' => 'manual-review', 'status' => self::STATUS_FAILED,
+            'payload_sha256' => $hash, 'last_error_code' => 'manual_review', 'last_error_message' => $message,
+        ]);
+    }
 }

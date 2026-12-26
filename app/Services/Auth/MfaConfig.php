@@ -28,44 +28,70 @@ namespace App\Services\Auth;
  */
 final class MfaConfig
 {
+    /** Editable on the Security page: path in config/mfa.php, lowest and highest value. */
+    public const LIMITS = [
+        'mfa_email_max_attempts' => ['email.max_attempts', 1, 20],
+        'mfa_email_max_cycles' => ['email.max_cycles', 1, 20],
+        'mfa_email_cooldown_minutes' => ['email.cooldown_minutes', 1, 1440],
+        'mfa_email_code_ttl_minutes' => ['email.code_ttl_minutes', 1, 60],
+        'mfa_device_max_attempts' => ['device.max_attempts', 1, 20],
+        'mfa_device_lock_minutes' => ['device.lock_minutes', 1, 1440],
+        'mfa_sms_daily_cap' => ['sms.daily_cap', 0, 100],
+        'mfa_sms_code_ttl_minutes' => ['sms.code_ttl_minutes', 1, 60],
+        'mfa_trusted_devices_max' => ['trusted_devices.max_entries', 0, 100],
+        'trust_device_days' => ['trusted_devices.default_lifetime_days', 1, 365],
+    ];
+
+    public static function limit(string $setting): int
+    {
+        [$path, $lowest] = self::LIMITS[$setting];
+
+        return max($lowest, (int) self::resolve($setting, 'mfa.'.$path, $lowest));
+    }
+
+    public static function rules(): array
+    {
+        return array_map(fn (array $limit) => "nullable|integer|between:{$limit[1]},{$limit[2]}", self::LIMITS);
+    }
+
     public static function emailMaxAttempts(): int
     {
-        return (int) self::resolve('mfa_email_max_attempts', 'mfa.email.max_attempts', 5);
+        return self::limit('mfa_email_max_attempts');
     }
 
     public static function emailMaxCycles(): int
     {
-        return (int) self::resolve('mfa_email_max_cycles', 'mfa.email.max_cycles', 3);
+        return self::limit('mfa_email_max_cycles');
     }
 
     public static function emailCooldownMinutes(): int
     {
-        return (int) self::resolve('mfa_email_cooldown_minutes', 'mfa.email.cooldown_minutes', 5);
+        return self::limit('mfa_email_cooldown_minutes');
     }
 
     public static function emailCodeTtlMinutes(): int
     {
-        return (int) self::resolve('mfa_email_code_ttl_minutes', 'mfa.email.code_ttl_minutes', 5);
+        return self::limit('mfa_email_code_ttl_minutes');
     }
 
     public static function deviceFactorMaxAttempts(): int
     {
-        return max(1, (int) self::resolve('mfa_device_max_attempts', 'mfa.device.max_attempts', 5));
+        return self::limit('mfa_device_max_attempts');
     }
 
     public static function deviceFactorLockMinutes(): int
     {
-        return max(1, (int) self::resolve('mfa_device_lock_minutes', 'mfa.device.lock_minutes', 5));
+        return self::limit('mfa_device_lock_minutes');
     }
 
     public static function smsDailyCap(): int
     {
-        return (int) self::resolve('mfa_sms_daily_cap', 'mfa.sms.daily_cap', 10);
+        return self::limit('mfa_sms_daily_cap');
     }
 
     public static function smsCodeTtlMinutes(): int
     {
-        return (int) self::resolve('mfa_sms_code_ttl_minutes', 'mfa.sms.code_ttl_minutes', 5);
+        return self::limit('mfa_sms_code_ttl_minutes');
     }
 
     public static function smsDefaultDriver(): string
@@ -75,12 +101,12 @@ final class MfaConfig
 
     public static function trustedDevicesMax(): int
     {
-        return (int) self::resolve('mfa_trusted_devices_max', 'mfa.trusted_devices.max_entries', 20);
+        return self::limit('mfa_trusted_devices_max');
     }
 
     public static function trustedDeviceLifetimeDays(): int
     {
-        return max(1, (int) self::resolve('trust_device_days', 'mfa.trusted_devices.default_lifetime_days', 7));
+        return self::limit('trust_device_days');
     }
 
     public static function forceFor(string $guard): bool

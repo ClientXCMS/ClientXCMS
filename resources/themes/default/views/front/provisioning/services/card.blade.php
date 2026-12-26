@@ -124,7 +124,7 @@
                     </td>
                     <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatted_price($service->getBillingPrice()->displayPrice(), $service->currency) }}</span>
+                      <span class="text-sm text-gray-600 dark:text-gray-400">{{ $service->displayedPriceLabel() }}</span>
                     </span>
                     </td>
                     <td class="h-px w-px whitespace-nowrap" data-service-field="status_badge_html">
@@ -155,7 +155,7 @@
                                     </button>
 
                                     <div class="hs-dropdown-menu transition-[opacity,margin] duration hs-dropdown-open:opacity-100 opacity-0 hidden min-w-[15rem] bg-white shadow-md rounded-lg dark:bg-gray-800 dark:border dark:border-gray-700 dark:divide-gray-700 after:h-4 after:absolute after:-bottom-4 after:start-0 after:w-full before:h-4 before:absolute before:-top-4 before:start-0 before:w-full" aria-labelledby="hs-dropdown-default" style="z-index: {{ 100 - $i}}">
-                                        @foreach ($gateways as $gateway)
+                                        @foreach (collect($gateways)->filter(fn ($gateway) => \App\Services\Store\GatewayService::accepts($gateway->paymentType(), $service->currency)) as $gateway)
                                             <a class="flex items-center gap-x-3.5 py-2 px-3 rounded-lg text-sm text-gray-800 hover:bg-gray-100 focus:outline-none focus:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-300 dark:focus:bg-gray-700" href="{{ route('front.services.renew', ['service' => $service, 'gateway' => $gateway->uuid]) }}">
                                                 {{ $gateway->name }}
                                             </a>

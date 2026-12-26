@@ -7,7 +7,9 @@ use App\Models\Admin\Role;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\PendingCommand;
@@ -134,9 +136,22 @@ class InstallSetupSecretTest extends TestCase
         $this->get('/install/summary')->assertOk()->assertSee('owner@example.com');
         $this->post('/install/summary')->assertRedirect(route('admin.dashboard'));
 
-        $this->assertTrue(Admin::query()->where('email', 'owner@example.com')->exists());
+        $stored = (string) DB::table('admins')->where('email', 'owner@example.com')->value('password');
+        $this->assertTrue(Hash::isHashed($stored) && Hash::check($this->administrator('owner@example.com')['password'], $stored));
         $this->assertFileExists($this->storage.'/installed');
         $this->assertFileDoesNotExist($this->secretPath());
+    }
+
+    public function test_refused_settings_ask_for_the_client_secret_again(): void
+    {
+        $this->unlockSetup();
+
+        $this->from('/install/settings')->post('/install/settings', ['app_name' => 'Acme', 'client_id' => 'typed-client', 'client_secret' => 'typed-secret'])
+            ->assertRedirect('/install/settings')->assertSessionHasErrors('client_id');
+        $this->assertArrayNotHasKey('client_secret', session()->getOldInput());
+
+        $page = $this->get('/install/settings')->assertOk()->assertSee('typed-client')->assertDontSee('typed-secret')->getContent();
+        $this->assertMatchesRegularExpression('/<input[^>]*name="client_secret"[^>]*type="password"/', $page);
     }
 
     public function test_unlocked_session_resumes_at_its_current_step_with_its_message(): void

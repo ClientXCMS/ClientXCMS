@@ -19,11 +19,15 @@
 
 namespace App\Exceptions;
 
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\ViewException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\Mailer\Exception\TransportException;
 use Throwable;
 
@@ -31,13 +35,22 @@ class Handler extends ExceptionHandler
 {
     private const RENDERED_STATUSES = [401, 403, 404, 419, 422, 429, 500, 503];
 
+    private const CLIENT_API_NOT_FOUND = [
+        'invoice' => 'client.invoices.not_found',
+        'service' => 'provisioning.services.not_found',
+        'ticket' => 'helpdesk.support.not_found',
+    ];
+
     /**
      * The list of the inputs that are never flashed to the session on validation exceptions.
      *
      * @var array<int, string>
      */
     protected $dontFlash = [
+        'client_secret',
         'current_password',
+        'currentpassword',
+        'currentpassword_sq',
         'password',
         'password_confirmation',
         'setup_secret',
@@ -65,6 +78,14 @@ class Handler extends ExceptionHandler
         // responses) before the generic branded 500-page handling below.
         if ($exception instanceof ValidationException) {
             return parent::render($request, $exception);
+        }
+
+        // A resource that is refused as not found answers exactly like one that does not exist.
+        if ($exception instanceof AuthorizationException && $exception->status() === 404) {
+            $exception = new NotFoundHttpException(previous: $exception);
+        }
+        if ($exception instanceof NotFoundHttpException && ($error = $this->clientApiError($request)) !== null) {
+            return response()->json(['error' => $error], 404);
         }
 
         if ($exception instanceof ThrottleRequestsException && $request->routeIs('front.profile.export')) {
@@ -108,6 +129,13 @@ class Handler extends ExceptionHandler
         return $response;
     }
 
+    private function clientApiError($request): ?string
+    {
+        $resource = $request->is('api/client/*') ? array_key_first($request->route()?->originalParameters() ?? []) : null;
+
+        return isset(self::CLIENT_API_NOT_FOUND[$resource]) ? __(self::CLIENT_API_NOT_FOUND[$resource]) : null;
+    }
+
     private function errorView($request, int $status, array $data): mixed
     {
         if ($this->isAdminRequest($request) && view()->exists('admin.errors.'.$status)) {
@@ -148,6 +176,29 @@ class Handler extends ExceptionHandler
 
     public function report(Throwable $exception)
     {
-        parent::report($exception);
+        parent::report(self::withoutQueryValues($exception));
+    }
+
+    /**
+     * Keep the query and the error code of a database failure in its messages, without the values of the query.
+     */
+    public static function withoutQueryValues(Throwable $exception): Throwable
+    {
+        $messages = [];
+        for ($failure = $exception; $failure !== null; $failure = $failure->getPrevious()) {
+            if ($failure instanceof QueryException) {
+                // The database server quotes the values it refuses: its text is kept up to the first quote.
+                $refusal = (string) $failure->getPrevious()?->getMessage();
+                $known = strcspn($refusal, '\'"');
+                $messages[$refusal] = $known === strlen($refusal) ? $refusal : substr($refusal, 0, $known).SentryEventScrubber::FILTERED;
+                $messages[Str::replaceArray('?', $failure->getBindings(), $failure->getSql())] = $failure->getSql();
+            }
+        }
+        for ($failure = $messages === [] ? null : $exception; $failure !== null; $failure = $failure->getPrevious()) {
+            $message = new \ReflectionProperty($failure instanceof \Error ? \Error::class : \Exception::class, 'message');
+            $message->setValue($failure, strtr($failure->getMessage(), $messages));
+        }
+
+        return $exception;
     }
 }

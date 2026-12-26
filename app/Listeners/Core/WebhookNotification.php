@@ -366,7 +366,7 @@ class WebhookNotification
                 '%currency%' => currency_symbol($event->service->currency),
                 '%customeremail%' => $event->service->customer->email,
                 '%invoiceurl%' => route('admin.invoices.show', ['invoice' => $invoiceId]),
-                '%price%' => $event->service->getBillingPrice()->displayPrice(),
+                '%price%' => $event->service->displayedPrice()?->displayPrice() ?? '-',
             ];
         }, setting('webhook_renewal_url'));
 

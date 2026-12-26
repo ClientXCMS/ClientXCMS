@@ -92,6 +92,21 @@ trait PricingInteractTrait
         return $this->getAllPricingCurrency($this->id, $currency) !== null;
     }
 
+    /** The prices of this currency only: pricingAvailable() lists the other currencies when it has none. */
+    public function pricingIn(string $currency): array
+    {
+        return array_values(array_filter($this->pricingAvailable($currency), fn (ProductPriceDTO $price) => $price->currency === $currency));
+    }
+
+    /** An amount only means something in its currency: without a price in it, only what is free everywhere can be sold. */
+    public function isPricedIn(string $currency): bool
+    {
+        $amounts = array_flip(collect(Pricing::getRecurringTypes())->flatMap(fn (string $period) => [$period, 'setup_'.$period])->all());
+
+        return $this->hasPricesForCurrency($currency)
+            || $this->getAllPricing($this->id)->every(fn (array $row) => array_filter(array_intersect_key($row, $amounts), fn ($amount) => $amount > 0) === []);
+    }
+
     /**
      * Whether the product is sold for this exact billing cycle in this exact currency,
      * without falling back to another cycle or another currency's pricing row.
@@ -168,7 +183,7 @@ trait PricingInteractTrait
             }
         }
 
-        return new ProductPriceDTO($price, $setup, $currency, $recurring);
+        return new ProductPriceDTO(max(0, $price), $setup, $currency, $recurring);
     }
 
     public function getAllPricing(int $related_id): Collection

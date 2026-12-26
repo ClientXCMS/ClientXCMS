@@ -19,6 +19,7 @@
 
 namespace App\Console\Commands\Services;
 
+use App\Exceptions\Handler;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
 
@@ -78,7 +79,7 @@ class NotifyExpirationCommand extends Command
                 $service->detachMetadata('renewal_last_try');
             } catch (\Exception $e) {
                 $successful = false;
-                $service->attachMetadata('renewal_error', $e->getMessage().' | last tried at '.now()->format('Y-m-d H:i:s'));
+                $service->attachMetadata('renewal_error', Handler::withoutQueryValues($e)->getMessage().' | last tried at '.now()->format('Y-m-d H:i:s'));
                 $service->attachMetadata('renewal_tries', $service->getMetadata('renewal_tries', 0) + 1);
                 $service->attachMetadata('renewal_last_try', now()->format('Y-m-d H:i:s'));
                 if ($service->getMetadata('renewal_tries', 0) >= setting('max_subscription_tries') && setting('max_subscription_tries') > 0) {

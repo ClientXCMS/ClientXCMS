@@ -27,6 +27,7 @@ use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
+use App\Services\Store\GatewayService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -171,6 +172,7 @@ class Subscription extends Model
         // Never an upgrade: it is paid only by a customer who chose to. Earlier versions could link its invoice to the service.
         if (! $invoice || $invoice->status !== 'pending' || ! $invoice->canPay() || $invoice->items->contains('type', 'upgrade')) {
             $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+            $service->setRelation('invoice', $invoice);
         }
         if (($refusal = $invoice->refusePayment()) !== null) {
             throw new PaymentRefusedException($refusal);
@@ -185,6 +187,11 @@ class Subscription extends Model
         $gateway = app(PaymentTypeService::class)->get($source->gateway_uuid);
         if (! $gateway) {
             throw new \Exception('No gateway found for service '.$service->id);
+        }
+
+        if (! GatewayService::accepts($gateway, $invoice->currency)) {
+            $this->notifyUser($source);
+            throw new \Exception('Payment method '.$source->gateway_uuid.' does not accept the currency of invoice '.$invoice->id);
         }
 
         $result = $gateway->payInvoice($invoice, $source);

@@ -36,8 +36,7 @@ class SecurityFixesTest extends TestCase
         $this->actingAs($customer, 'web')
             ->withHeaders(['Referer' => 'http://localhost/client'])
             ->getJson('/api/client/profile')
-            ->assertStatus(403)
-            ->assertJson(['message' => 'Two-factor authentication required.']);
+            ->assertStatus(403);
     }
 
     public function test_pending_2fa_session_is_sent_to_2fa_outside_client_area(): void

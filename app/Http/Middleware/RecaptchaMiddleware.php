@@ -19,10 +19,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Auth\CaptchaVerifier;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use ReCaptcha\ReCaptcha;
 use Symfony\Component\HttpFoundation\Response;
 
 class RecaptchaMiddleware
@@ -39,6 +39,8 @@ class RecaptchaMiddleware
         'front.store.basket.checkout',
     ];
 
+    public function __construct(private CaptchaVerifier $verifier) {}
+
     /**
      * Handle an incoming request.
      *
@@ -46,46 +48,18 @@ class RecaptchaMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $driver = setting('captcha_driver', 'none');
         if (! $this->isCaptchaIsUsable($request)) {
             return $next($request);
-        } else {
-            if (! $this->verifyIsValidate($request, $driver)) {
-                return back()->with('error', 'Invalid captcha');
-            }
         }
-        if ($driver == 'recaptcha') {
-            $recaptcha = new ReCaptcha(setting('captcha_secret_key'));
-            $response = $recaptcha->verify($request->input('g-recaptcha-response'), $request->ip());
-            if (! $response->isSuccess()) {
-                return back()->with('error', 'Invalid captcha');
-            }
-        }
-        if ($driver == 'hcaptcha' || $driver == 'cloudflare') {
-            if (! $this->verifyCaptcha($request)) {
-                return back()->with('error', 'Invalid captcha');
-            }
+        $driver = (string) setting('captcha_driver');
+        $field = CaptchaVerifier::field($driver);
+        $token = $field === null ? null : $request->input($field);
+        $verified = is_string($token) && $token !== '' ? $this->verifier->verify($driver, $token, $request->ip()) : false;
+        if ($verified !== true) {
+            return back()->with('error', __($verified === null ? 'auth.captcha.unavailable' : 'auth.captcha.invalid'));
         }
 
         return $next($request);
-    }
-
-    private function verifyCaptcha(Request $request)
-    {
-        $key = setting('captcha_secret_key');
-        $postKey = $key == 'hcaptcha' ? 'h-captcha-response' : 'cf-turnstile-response';
-        $url = $key == 'hcaptcha' ? 'hcaptcha.com' : 'challenges.cloudflare.com/turnstile/v0';
-
-        $code = $request->input($postKey);
-        if (! $code) {
-            return false;
-        }
-        $response = \Http::asForm()->post("https://$url/siteverify", [
-            'secret' => $key,
-            'response' => $code,
-        ]);
-
-        return $response->successful() && $response->json('success');
     }
 
     private function isCaptchaIsUsable(Request $request): bool
@@ -112,19 +86,5 @@ class RecaptchaMiddleware
 
             return trim(substr($path, strlen($root)), '/') === trim($request->decodedPath(), '/');
         });
-    }
-
-    private function verifyIsValidate(Request $request, string $driver)
-    {
-        if ($driver == 'recaptcha') {
-            return $request->has('g-recaptcha-response');
-        }
-        if ($driver == 'hcaptcha' || $driver == 'cloudflare') {
-            $key = $driver == 'hcaptcha' ? 'h-captcha-response' : 'cf-turnstile-response';
-
-            return $request->has($key);
-        }
-
-        return false;
     }
 }

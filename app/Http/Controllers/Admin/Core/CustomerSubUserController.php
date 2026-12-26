@@ -8,6 +8,7 @@ use App\Models\Account\CustomerAccountAccess;
 use App\Models\Account\CustomerAccountInvitation;
 use App\Models\ActionLog;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class CustomerSubUserController extends AbstractCrudController
 {
@@ -74,7 +75,7 @@ class CustomerSubUserController extends AbstractCrudController
     {
         $validated = $request->validate([
             'permissions' => ['required', 'array', 'min:1'],
-            'permissions.*' => ['required', 'in:'.implode(',', CustomerAccountAccess::PERMISSIONS)],
+            'permissions.*' => ['required', Rule::in([...$owner->shareableServicePermissions(), ...CustomerAccountAccess::INVOICE_PERMISSIONS])],
             'all_services' => ['nullable', 'boolean'],
             'services' => ['nullable', 'array'],
             'services.*' => ['integer', 'exists:services,id'],

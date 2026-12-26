@@ -36,8 +36,22 @@
                 <h2 class="font-semibold">{{ __('provisioning.admin.domain_tlds.tools.dns_status') }}</h2>
                 <p>{{ __('provisioning.admin.domain_tlds.tools.state_' . ($item->data['dns_initialization']['status'] ?? 'pending')) }}</p>
                 @if (!empty($item->data['dns_initialization']['error']))<p class="text-red-600">{{ $item->data['dns_initialization']['error'] }}</p>@endif
-                @if (auth('admin')->user()->can('admin.manage_domain_tlds') && ($item->data['dns_initialization']['status'] ?? '') !== 'completed' && !empty($item->data['registrar_id']))
+                @if (config('features.domain_management') && auth('admin')->user()->can('admin.manage_domain_tlds') && ($item->data['dns_initialization']['status'] ?? '') !== 'completed' && !empty($item->data['registrar_id']))
                     <form method="POST" action="{{ route('admin.domain_tlds.tools.retry-dns', $item) }}">@csrf<button class="btn btn-primary mt-3">{{ __('provisioning.admin.domain_tlds.tools.retry_dns') }}</button></form>
+                @endif
+            </div>
+        @endif
+        @if ($refusedRenewal = $item->refusedServerRenewal())
+            @php $refusedText = $translatePrefix . '.renewals.refused.' . ($refusedRenewal['billings'] === [] ? 'end_date_' : ''); @endphp
+            <div class="card mb-4">
+                <h2 class="font-semibold text-gray-800 dark:text-gray-200">{{ __($refusedText . 'title') }}</h2>
+                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __($refusedText . 'help') }}</p>
+                <p class="mt-2 text-red-700 dark:text-red-400 break-words">{{ __($refusedText . 'reason', ['date' => $refusedRenewal['failed_at'], 'count' => count($refusedRenewal['billings']), 'error' => $refusedRenewal['message']]) }}</p>
+                @if ($item->canRetryServerRenewal() && staff_has_permission('admin.deliver_services'))
+                    <form method="POST" action="{{ route('admin.services.retry_renewal', ['service' => $item]) }}">
+                        @csrf
+                        <button class="btn btn-primary mt-3">{{ __($refusedText . 'retry') }}</button>
+                    </form>
                 @endif
             </div>
         @endif
@@ -141,6 +155,9 @@
                             </div>
 
                             <input type="hidden" name="customer_id" value="{{ $item->customer_id }}">
+                            @error('customer_id')
+                                <p class="text-sm text-red-700 dark:text-red-400" role="alert">{{ $message }}</p>
+                            @enderror
 
                         </div>
                         <div>
@@ -294,7 +311,7 @@
                                                 </td>
                                                 <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->start_date->format('d/m/y') }} - {{ $renewal->end_date ? $renewal->end_date->format('d/m/y') : 'Undefined' }}</span>
+                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->periodText() }}</span>
                     </span>
                                                 </td>
                                                 <td class="h-px w-px whitespace-nowrap">
@@ -729,7 +746,8 @@
                                         {{ __('provisioning.admin.services.delivery.btn') }}
                                     </button>
                                 </form>
-                            @else
+                            @endif
+                            @if ($item->isPending() && $item->delivery_attempts > 0)
                                 <form method="POST" action="{{ route('admin.services.reinstall', ['service' => $item]) }}">
                                     @csrf
                                     <button type="submit" class="btn btn-success w-full mb-2 text-left" onclick="return confirmation();">
@@ -860,7 +878,7 @@
 
                     @csrf
                     @if ($item->isActivated())
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason', $item->suspendReasonLabel())])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason')])
                         <div class="mt-2">
                             @include('/admin/shared/checkbox', ['name' => 'notify', 'label' => __('provisioning.admin.services.suspend.notify')])
                         </div>

@@ -25,6 +25,7 @@ class StandaloneModeTest extends TestCase
 
     public function test_install_continues_to_registration_without_oauth_once_settings_are_saved(): void
     {
+        Admin::query()->forceDelete();
         $middleware = new InstallationMiddleware;
         $this->assertSame('install/settings', $middleware->step());
 
@@ -122,6 +123,19 @@ class StandaloneModeTest extends TestCase
             ->assertOk()
             ->assertSee(__('admin.license.unlinked_title'))
             ->assertSee(route('admin.license.link'));
+    }
+
+    public function test_a_refused_license_link_asks_for_the_client_secret_again(): void
+    {
+        $this->be($this->staff([Permission::MANAGE_LICENSE]), 'admin')
+            ->withSession([RequireAdminPassword::SESSION_KEY => time()])
+            ->from(route('admin.license.index'))
+            ->post(route('admin.license.link'), ['client_id' => 'typed-client', 'client_secret' => 'typed-secret'])
+            ->assertRedirect(route('admin.license.index'))->assertSessionHasErrors('client_id');
+        $this->assertArrayNotHasKey('client_secret', session()->getOldInput());
+
+        $this->get(route('admin.license.index'))->assertOk()
+            ->assertSee('name="client_secret"', false)->assertSee('typed-client')->assertDontSee('typed-secret');
     }
 
     public function test_unlink_forgets_the_refresh_token(): void

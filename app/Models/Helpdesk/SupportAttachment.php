@@ -94,6 +94,11 @@ class SupportAttachment extends Model
         'message_id',
     ];
 
+    public function getNameAttribute(): ?string
+    {
+        return $this->filename;
+    }
+
     public function ticket()
     {
         return $this->belongsTo(SupportTicket::class);

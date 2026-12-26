@@ -52,12 +52,12 @@ class TranslationHtmlSanitizeTest extends TestCase
             'model' => Product::class,
             'model_id' => $product->id,
             'translations' => $this->forAllLocales(['description' => 'Fast <b>VPS</b> <img src=x onerror=alert(document.domain)>']),
-        ], ['admin.manage_personalization'])->assertSessionHasNoErrors();
+        ], ['admin.manage_products'])->assertSessionHasNoErrors();
         $this->performAdminAction('POST', route('admin.translations.index'), [
             'model' => Group::class,
             'model_id' => $group->id,
             'translations' => $this->forAllLocales(['name' => 'Web & Mail']),
-        ], ['admin.manage_personalization'])->assertSessionHasNoErrors();
+        ], ['admin.manage_groups'])->assertSessionHasNoErrors();
         $this->app['auth']->forgetGuards();
 
         $locale = array_key_first(LocaleService::getLocalesNames());

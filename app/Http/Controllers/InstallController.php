@@ -107,14 +107,13 @@ class InstallController extends Controller
             'password' => ['required', 'string', \Illuminate\Validation\Rules\Password::defaults()],
             'send_telemetry' => 'nullable',
         ]);
-        $data['password'] = \Hash::make($data['password']);
         $data['username'] = $data['firstname'].' '.$data['lastname'];
         $data['role_id'] = Role::first()->id;
         $data['email'] = strtolower($data['email']);
         if (Admin::first()) {
             return redirect()->to(route('install.summary'));
         }
-        Admin::insert(collect($data)->only(['email', 'firstname', 'lastname', 'password', 'role_id', 'username'])->toArray());
+        Admin::create(collect($data)->only(['email', 'firstname', 'lastname', 'password', 'role_id', 'username'])->toArray());
         $data['send_telemetry'] = array_key_exists('send_telemetry', $data) ? true : false;
         if ($data['send_telemetry']) {
             app(TelemetryService::class)->sendTelemetry();

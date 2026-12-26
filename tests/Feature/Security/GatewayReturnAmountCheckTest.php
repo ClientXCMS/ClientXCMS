@@ -19,12 +19,13 @@ class GatewayReturnAmountCheckTest extends TestCase
 {
     use RefreshDatabase;
 
+    private const GATEWAY_KEYS = ['SUMUP_API_KEY' => 'sup_test_key', 'SUMUP_MERCHANT_CODE' => 'MC_TEST', 'SQUARE_ACCESS_TOKEN' => 'sq_test_token', 'SQUARE_LOCATION_ID' => 'LOC_TEST'];
+
     protected function setUp(): void
     {
         parent::setUp();
-        foreach (['SUMUP_API_KEY' => 'sup_test_key', 'SUMUP_MERCHANT_CODE' => 'MC_TEST', 'SQUARE_ACCESS_TOKEN' => 'sq_test_token', 'SQUARE_LOCATION_ID' => 'LOC_TEST'] as $key => $value) {
-            putenv($key.'='.$value);
-            $_ENV[$key] = $value;
+        foreach (self::GATEWAY_KEYS as $key => $value) {
+            $this->setEnvValue($key, $value);
         }
         $this->seed(GatewaySeeder::class);
         $this->seed(EmailTemplateSeeder::class);

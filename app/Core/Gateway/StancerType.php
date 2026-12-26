@@ -29,6 +29,8 @@ use App\Models\Billing\Invoice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Stancer\Config;
+use Stancer\Exceptions\Exception as StancerException;
+use Stancer\Exceptions\GoneException;
 use Stancer\Exceptions\NotFoundException;
 use Stancer\Payment;
 
@@ -47,20 +49,20 @@ class StancerType extends AbstractGatewayType
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $this->initStancer();
-        $customer = $this->getCustomerStancer($invoice->customer);
         try {
+            $customer = $this->getCustomerStancer($invoice->customer);
             $payment = new Payment;
             $payment->setDescription(__('global.invoice').' '.$invoice->invoice_number);
             $payment->setCurrency($invoice->currency);
-        } catch (\BadMethodCallException $e) {
-            throw new WrongPaymentException($e->getMessage());
-        }
-        $payment->setAmount($invoice->amountInMinorUnits());
-        $payment->setCustomer($customer);
-        $payment->setReturnUrl($dto->returnUri);
-        $payment->setAuth(true);
+            $payment->setAmount($invoice->amountInMinorUnits());
+            $payment->setCustomer($customer);
+            $payment->setReturnUrl($dto->returnUri);
+            $payment->setAuth(true);
 
-        $paymentResponse = $payment->send();
+            $paymentResponse = $payment->send();
+        } catch (\BadMethodCallException|StancerException $e) {
+            throw $this->providerFailure('createPayment', $e);
+        }
         $invoice->update(['external_id' => $paymentResponse->getId()]);
 
         return new RedirectResponse($paymentResponse->getPaymentPageUrl());
@@ -103,17 +105,21 @@ class StancerType extends AbstractGatewayType
         if ($stancerId === null) {
             return;
         }
+        $this->removeEach([$stancerId], fn (string $id) => $this->forgetReference($id, $customer->id));
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
         $this->initStancer();
-        $stancerCustomer = new \Stancer\Customer($stancerId);
+        $stancerCustomer = new \Stancer\Customer($reference);
         try {
             // The stored id is editable metadata: only the Stancer customer created for this account is deleted.
-            if ($stancerCustomer->getExternalId() !== (string) $customer->id) {
-                return;
+            if ($stancerCustomer->getExternalId() === (string) $customerId) {
+                $stancerCustomer->delete();
             }
-        } catch (NotFoundException) {
+        } catch (NotFoundException|GoneException) {
             return;
         }
-        $stancerCustomer->delete();
     }
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
@@ -141,8 +147,8 @@ class StancerType extends AbstractGatewayType
                 'amount' => (int) $payment->getAmount(),
                 'currency' => (string) $payment->getCurrency()?->value,
             ] : null;
-        } catch (\BadMethodCallException $e) {
-            throw new WrongPaymentException($e->getMessage());
+        } catch (\BadMethodCallException|StancerException $e) {
+            throw $this->providerFailure('processPayment', $e);
         }
     }
 
@@ -157,6 +163,11 @@ class StancerType extends AbstractGatewayType
     public function configForm(array $context = [])
     {
         return view('admin.settings.store.gateways.stancer', $context);
+    }
+
+    public function savedSecrets(): array
+    {
+        return ['private_key' => runtime_env('STANCER_SECRET_KEY')];
     }
 
     public function saveConfig(array $data)

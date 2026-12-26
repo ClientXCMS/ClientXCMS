@@ -21,16 +21,15 @@
 @section('title',  __($translatePrefix . '.create.title', ['name' => $item->fullname]))
 @section('styles')
     <link rel="stylesheet" href="{{ Vite::asset('resources/global/css/editor.scss') }}">
-    <link rel="stylesheet" href="{{ Vite::asset('resources/global/css/monaco-editor.main.css') }}">
 @endsection
 @section('scripts')
     <script src="{{ Vite::asset('resources/global/js/editor.js') }}" type="module"></script>
     <script src="{{ Vite::asset('resources/global/js/admin/pricing.js') }}" type="module"></script>
-    <script src="{{ Vite::asset('resources/global/js/admin/product.js') }}" type="module"></script>
+    @vite('resources/global/js/admin/product.js')
 
     <script>
         window.product = {
-            value: @json(old('description', $item->description)),
+            value: @js(old('description', $item->description)),
             theme: {!! !is_darkmode(true) ? '"vs"' : '"vs-dark"' !!}
         }
     </script>
@@ -95,7 +94,7 @@
                             </div>
 
                             <div class="col-span-2">
-                                @include('admin/shared/editor', ['name' => 'description', 'label' => __('global.description') . '<a href="#" id="toggle-btn" class="ml-5 btn btn-outline-primary btn-sm mb-2">HTML</a><button type="button" data-hs-overlay="#product-description-overlay" class="ml-2 btn btn-outline-primary btn-sm mb-2">'.__('admin.products.short_description.button').'</button>', 'value' => old('description', $item->description), 'translatable' => true])
+                                @include('admin/shared/editor', ['name' => 'description', 'label' => __('global.description') . '<button type="button" id="toggle-btn" class="ml-5 btn btn-outline-primary btn-sm mb-2">HTML</button><button type="button" data-hs-overlay="#product-description-overlay" class="ml-2 btn btn-outline-primary btn-sm mb-2">'.__('admin.products.short_description.button').'</button>', 'value' => old('description', $item->description), 'translatable' => true])
 
                                 <div id="monaco-editor" style="height: 400px;display:none;"></div>
                                 <input type="hidden" name="description_html" value="{{ old('description', $item->description) }}">

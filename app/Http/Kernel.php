@@ -21,8 +21,10 @@ namespace App\Http;
 
 use App\Http\Middleware\ApiJsonMiddleware;
 use App\Http\Middleware\AuthorizeApplicationApi;
+use App\Http\Middleware\AuthorizeClientApi;
 use App\Http\Middleware\BannedMiddleware;
 use App\Http\Middleware\EnsureApplicationApiPrincipal;
+use App\Http\Middleware\EnsureClientApiPrincipal;
 use App\Http\Middleware\ForceLoginMiddleware;
 use App\Http\Middleware\InstallationMiddleware;
 use App\Http\Middleware\isAdminMiddleware;
@@ -47,6 +49,8 @@ class Kernel extends HttpKernel
         // Account checks run after the rate limit and before model binding.
         $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, EnsureApplicationApiPrincipal::class);
         $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, AuthorizeApplicationApi::class);
+        $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, EnsureClientApiPrincipal::class);
+        $this->addToMiddlewarePriorityBefore(SubstituteBindings::class, AuthorizeClientApi::class);
     }
 
     /**
@@ -98,9 +102,10 @@ class Kernel extends HttpKernel
             // Must stay first: a disabled API scope stops here, before any other middleware runs.
             \App\Http\Middleware\EnsureApiEnabled::class,
             TrustProxiesMiddleware::class,
+            \App\Http\Middleware\LimitFailedAuthentications::class,
             \Illuminate\Session\Middleware\StartSession::class,
             \App\Http\Middleware\AuthenticateGuardSessions::class,
-            \Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful::class,
+            \App\Http\Middleware\KeyBeforeSession::class,
             ApiJsonMiddleware::class,
             ThrottleRequests::class.':api',
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
@@ -109,6 +114,7 @@ class Kernel extends HttpKernel
         ],
         'admin' => [
             IsAdminMiddleware::class,
+            \App\Http\Middleware\EnsurePermissionIsDeclared::class,
         ],
     ];
 
@@ -129,6 +135,7 @@ class Kernel extends HttpKernel
         'guest' => \App\Http\Middleware\RedirectIfAuthenticated::class,
         'password.confirm' => \Illuminate\Auth\Middleware\RequirePassword::class,
         'password.confirm.admin' => \App\Http\Middleware\RequireAdminPassword::class,
+        'permission' => \App\Http\Middleware\RequirePermission::class,
         'precognitive' => \Illuminate\Foundation\Http\Middleware\HandlePrecognitiveRequests::class,
         'signed' => \App\Http\Middleware\ValidateSignature::class,
         'untrusted.html' => \App\Http\Middleware\IsolateUntrustedHtml::class,

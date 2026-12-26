@@ -21,7 +21,9 @@ namespace App\Http\Controllers\Admin\Settings;
 
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 
 class SettingsProvisioningController extends \App\Http\Controllers\Controller
 {
@@ -36,7 +38,7 @@ class SettingsProvisioningController extends \App\Http\Controllers\Controller
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
         $rules = [
-            'days_before_creation_invoice_renewal' => 'required|integer|min:1',
+            'days_before_creation_renewal_invoice' => 'required|integer|min:1',
             'days_before_expiration' => 'required|integer|min:1',
             'webhook_renewal_url' => ['nullable', 'url', new \App\Rules\PublicHttpUrl],
             'services_suspend_after_unpaid_days' => 'required|integer|min:0|max:365',
@@ -47,7 +49,7 @@ class SettingsProvisioningController extends \App\Http\Controllers\Controller
         if (config('features.domain_management')) {
             $rules['domain_search_enabled'] = 'nullable';
         }
-        $data = $this->validate($request, $rules);
+        $data = Validator::make(SecretInput::fillSettings($request, ['webhook_renewal_url']), $rules)->validate();
         if (config('features.domain_management')) {
             $data['domain_search_enabled'] = $request->boolean('domain_search_enabled');
         }

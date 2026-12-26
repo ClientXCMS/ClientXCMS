@@ -17,7 +17,10 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__key = form_field_key($name);
+@endphp
 @if(isset($label))
 <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}
     @if (isset($help))
@@ -32,7 +35,7 @@
     @endif
 </label>
 @endif
-@php $__color = old($name, $value ?? '#3b82f6'); @endphp
+@php $__color = form_field_value($name, $value ?? '#3b82f6'); @endphp
 <div class="mt-2 flex items-center gap-2">
     <input type="color"
            id="{{ $name }}_picker{{ $rand }}"
@@ -45,10 +48,10 @@
            id="{{ $name }}{{ $rand }}"
            value="{{ $__color }}"
            placeholder="#3b82f6"
-           class="input-text flex-1 @error($name) border-red-500 @enderror"
+           class="input-text flex-1 @error($__key) border-red-500 @enderror"
            oninput="document.getElementById('{{ $name }}_picker{{ $rand }}').value = this.value"
            @foreach ($attributes ?? [] as $key => $attrValue){{ $key }}="{{ $attrValue }}" @endforeach>
 </div>
-@error($name)
+@error($__key)
 <span class="mt-2 text-sm text-red-500">{{ $message }}</span>
 @enderror

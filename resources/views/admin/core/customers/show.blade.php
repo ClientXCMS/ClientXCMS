@@ -450,7 +450,6 @@
                                     @include('admin/shared/password', [
                                         'name' => 'password',
                                         'label' => __('global.password'),
-                                        'value' => old('password'),
                                         'help' => __('admin.customers.show.passwordhelp'),
                                     ])
                                 </div>

@@ -84,4 +84,18 @@ class InvoiceControllerRbacTest extends TestCase
 
         return [$invoice, $item];
     }
+
+    public function test_export_requires_the_export_permission(): void
+    {
+        $this->invoiceWithItem();
+
+        $this->performAdminAction('POST', route('admin.invoices.export'), ['format' => 'csv'], ['admin.show_invoices', 'admin.manage_invoices'])->assertForbidden();
+    }
+
+    public function test_export_gives_the_file_to_a_role_with_the_export_permission(): void
+    {
+        $this->invoiceWithItem();
+
+        $this->performAdminAction('POST', route('admin.invoices.export'), ['format' => 'csv'], ['admin.export_invoices'])->assertOk()->assertDownload();
+    }
 }

@@ -19,6 +19,7 @@
 
 namespace App\Observers;
 
+use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
@@ -27,6 +28,9 @@ class ServiceObserver
 {
     public function updating(Service $model)
     {
+        if ($model->isDirty('product_id')) {
+            $model->moveStockUnitToNewOffer();
+        }
         if ($model->isDirty('billing')) {
             event(new \App\Events\Core\Service\ServiceChangeBillingEvent($model, $model->billing));
         }
@@ -56,20 +60,19 @@ class ServiceObserver
 
     public function updated(Service $model)
     {
+        if ($model->wasChanged(['status', 'is_cancelled'])) {
+            $model->syncStockUnit();
+        }
         if ($model->wasChanged('expires_at') && $model->expires_at != null) {
             $model->last_expires_at = $model->getOriginal('expires_at');
-            $server = $model->productType()->server();
-            try {
-                // During Service::renew() the server type is notified once, by renew() itself.
-                if ($server != null && $model->renewingBilling === null) {
-                    $server->onRenew($model);
-                }
-            } catch (\Exception $e) {
+            // During Service::renew() the server type is notified once, by renew() itself.
+            if ($model->renewingBilling === null) {
+                $model->sendEndDateToServer();
             }
             /** @var \App\Models\Provisioning\ConfigOptionService $options */
             $options = $model->configoptions;
             foreach ($options as $option) {
-                if ($option->expires_at != null && $option->expires_at->format('Y-m-d') == $model->getOriginal('expires_at')->format('Y-m-d')) {
+                if ($option->expires_at != null && $option->expires_at->format('Y-m-d') == $model->getOriginal('expires_at')?->format('Y-m-d')) {
                     $option->renew($model->expires_at->format('d/m/y H:i:s'));
                 }
             }
@@ -104,6 +107,9 @@ class ServiceObserver
             $model->save();
             $this->cancelSubscriptions($model);
         }
+        if ($model->wasChanged('cancelled_at') && $model->cancelled_at !== null) {
+            $this->cancelUnpaidRenewals($model);
+        }
         if ($model->wasChanged('billing') && $model->billing == 'onetime' && $model->expires_at != null) {
             $model->expires_at = null;
             $model->save();
@@ -112,10 +118,16 @@ class ServiceObserver
 
     public function deleting(Service $model)
     {
+        $model->releaseStockUnit();
         $invoice = $model->invoice;
-        if ($invoice != null && setting('remove_pending_invoice_type', 'cancel') === 'delete' && ! $invoice->isBeingPaid() && ! $invoice->concernsMoreThan($model)) {
-            $invoice->items()->delete();
-            $invoice->delete();
+        if ($invoice != null && ! $invoice->withdrawLinesOf($model)) {
+            $active = setting('remove_pending_invoice_type', 'cancel');
+            if ($active === 'delete' && ! $invoice->isBeingPaid()) {
+                $invoice->items()->delete();
+                $invoice->delete();
+            } else {
+                $invoice->cancel();
+            }
         }
         $model->configoptions()->delete();
         $model->serviceRenewals()->delete();
@@ -125,6 +137,14 @@ class ServiceObserver
     public function deleted(Service $model)
     {
         ServiceService::closeInvoicesOfEndedService($model);
+    }
+
+    private function cancelUnpaidRenewals(Service $service): void
+    {
+        Invoice::where('customer_id', $service->customer_id)
+            ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
+            ->whereHas('items', fn ($items) => $items->where('type', 'renewal')->where('related_id', $service->id))
+            ->get()->each->withdrawService($service);
     }
 
     private function cancelSubscriptions(Service $service): void

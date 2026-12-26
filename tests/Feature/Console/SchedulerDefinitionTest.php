@@ -33,6 +33,9 @@ class SchedulerDefinitionTest extends TestCase
             'clientxcms:invoice-delete',
             'clientxcms:purge-metadata',
             'clientxcms:purge-basket',
+            'clientxcms:purge-api-keys',
+            'purge:inactive-accounts',
+            'purge:deleted-records',
             'clientxcms:telemetry',
         ] as $name) {
             $this->assertTrue($events->has($name), "Scheduled task [{$name}] is missing.");
@@ -41,6 +44,7 @@ class SchedulerDefinitionTest extends TestCase
         $this->assertSame('* * * * *', $events['clientxcms:scheduler-heartbeat']->expression);
         $this->assertSame('* * * * *', $events['clientxcms:queue-heartbeat']->expression);
         $this->assertSame('0 */3 * * *', $events['services:renewals']->expression);
+        $this->assertSame('15 1 * * *', $events['clientxcms:purge-api-keys']->expression);
     }
 
     public function test_invoice_delivery_runs_one_at_a_time(): void

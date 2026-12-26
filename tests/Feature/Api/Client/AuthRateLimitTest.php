@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Api\Client;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class AuthRateLimitTest extends TestCase
@@ -16,9 +17,7 @@ class AuthRateLimitTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider authRouteProvider
-     */
+    #[DataProvider('authRouteProvider')]
     public function test_auth_route_has_dedicated_throttle_middleware(string $name): void
     {
         $route = \Route::getRoutes()->getByName($name);

@@ -97,7 +97,13 @@ class SeoService
 
     public function head(string $context = 'front', ?string $append = null): string
     {
-        return $this->get('seo_head_'.$context, $this->generateHead($append)).$append;
+        return $this->themeColors().$this->get('seo_head_'.$context, $this->generateHead($append)).$append;
+    }
+
+    /** The compiled styles of every theme read these colors, and not every theme defines them. With :where(), a color defined by the theme wins. */
+    private function themeColors(): string
+    {
+        return view('shared.theme-color-vars', ['colorSelector' => ':where(:root)'])->render();
     }
 
     public function foot(string $context = 'front', ?string $append = null): string

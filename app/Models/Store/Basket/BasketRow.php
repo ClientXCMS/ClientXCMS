@@ -20,12 +20,15 @@
 namespace App\Models\Store\Basket;
 
 use App\Casts\OptionCast;
+use App\Casts\TransferCodeDataCast;
 use App\Contracts\Store\ProductTypeInterface;
 use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
+use App\Models\Traits\EncryptsTransferCode;
+use App\Models\Traits\HidesSecretData;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\TaxesService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -65,7 +68,9 @@ class BasketRow extends Model
 {
     use BasketRowCouponTrait;
     use BasketRowOptionsTrait;
+    use EncryptsTransferCode;
     use HasFactory;
+    use HidesSecretData;
 
     const PRICE = 'price';
 
@@ -87,7 +92,7 @@ class BasketRow extends Model
 
     protected $casts = [
         'options' => OptionCast::class,
-        'data' => 'array',
+        'data' => TransferCodeDataCast::class,
         'quantity' => 'integer',
     ];
 
@@ -128,6 +133,7 @@ class BasketRow extends Model
 
         return is_string($this->currency) && is_string($this->billing)
             && $this->product->hasPriceFor($this->currency, $this->billing)
+            && collect($this->getOptions())->every(fn (ConfigOptionDTO $selected) => $selected->option->pricedBy($selected->value)->isPricedIn($this->currency))
             && ! collect($this->options)->contains(fn ($option) => $option instanceof ConfigOptionDTO && $option->borrowsPriceFor($this->currency, $this->billing));
     }
 
@@ -223,7 +229,7 @@ class BasketRow extends Model
      */
     public function tax()
     {
-        return TaxesService::getVatPrice($this->amountBillable());
+        return TaxesService::getVatPrice($this->subtotal());
     }
 
     /**

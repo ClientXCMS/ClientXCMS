@@ -75,7 +75,7 @@
                         </form>
                         @endif
 
-                        @if (is_null($item->cancelled_at))
+                        @if ($item->isCancellable())
                         <form method="POST" action="{{ route($routePath . '.cancelitem', ['invoiceItem' => $item, 'invoice' => $invoice]) }}"
                             class="confirmation-popup" data-text="{{ __($translatePrefix .'.show.fulfillment.confirmation.cancel_title') }}" data-cancel-button-text="{{ __($translatePrefix .'.show.fulfillment.confirmation.cancel') }}" data-confirm-button-text="{{ __($translatePrefix .'.show.fulfillment.confirmation.confirm') }}">
                             @csrf
@@ -152,7 +152,7 @@
                 </form>
                 @endif
 
-                @if (is_null($item->cancelled_at) && !is_null($item->delivered_at))
+                @if ($item->isCancellable() && !is_null($item->delivered_at))
                 <form method="POST" action="{{ route($routePath . '.cancelitem', ['invoiceItem' => $item, 'invoice' => $invoice]) }}"
                     onsubmit="return confirm('{{ __($translatePrefix .'.fulfillment.confirm_cancel') }}');">
                     @csrf

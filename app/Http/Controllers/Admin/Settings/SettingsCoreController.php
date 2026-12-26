@@ -28,7 +28,9 @@ use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Rules\NotContainRule;
 use App\Services\Core\LocaleService;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class SettingsCoreController extends Controller
@@ -45,7 +47,11 @@ class SettingsCoreController extends Controller
         $locales = LocaleService::getLocalesNames();
         $timezones = collect(timezone_identifiers_list())->mapWithKeys(fn ($timezone) => [$timezone => $timezone])->toArray();
 
-        return view('admin.settings.core.app', compact('locales', 'timezones'));
+        $currentTimezone = config('app.timezone');
+        $savedTimezone = setting('app_timezone');
+        $pendingTimezone = isset($timezones[$savedTimezone]) && $savedTimezone !== $currentTimezone ? $savedTimezone : null;
+
+        return view('admin.settings.core.app', compact('locales', 'timezones', 'pendingTimezone', 'currentTimezone'));
     }
 
     public function showMaintenanceSettings()
@@ -78,7 +84,7 @@ class SettingsCoreController extends Controller
         // The mail server and the address of the site carry every password reset link, administrators included: only an administrator role may set them.
         $canSetTransport = (bool) auth('admin')->user()->role->is_admin;
         $transportFields = ['mail_domain', 'mail_disable_mail', 'mail_smtp_enable', 'mail_smtp_host', 'mail_smtp_port', 'mail_smtp_username', 'mail_smtp_password', 'mail_smtp_encryption'];
-        $data = $this->validate($request, array_merge([
+        $data = Validator::make(SecretInput::fill($request, ['mail_smtp_password' => runtime_env('MAIL_PASSWORD')]), array_merge([
             'mail_from_address' => 'required|string|max:255',
             'mail_from_name' => 'required|string|max:255',
             // Rendered like a template, so held to the same grammar as one.
@@ -90,7 +96,7 @@ class SettingsCoreController extends Controller
             'mail_smtp_username' => 'nullable|string|max:1000',
             'mail_smtp_password' => ['nullable', 'string', 'max:1000', new NotContainRule(['"'])],
             'mail_smtp_encryption' => [Rule::requiredIf($request->boolean('mail_smtp_enable')), 'nullable', 'string', 'in:tls,ssl,none'],
-        ], $canSetTransport ? [] : array_fill_keys($transportFields, 'prohibited')));
+        ], $canSetTransport ? [] : array_fill_keys($transportFields, 'prohibited')))->validate();
 
         $mailer = $request->boolean('mail_disable_mail')
             ? 'log'
@@ -162,6 +168,7 @@ class SettingsCoreController extends Controller
             'APP_DEBUG' => $data['app_debug'] == 'true' ? 'true' : 'false',
         ]));
         unset($data['app_env'], $data['app_debug'], $data['app_telemetry']);
+        $data['app_timezone_applied'] = $data['app_timezone'];
         Setting::updateSettings($data);
 
         return redirect()->back()

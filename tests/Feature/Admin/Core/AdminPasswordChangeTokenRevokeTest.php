@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin\Core;
 
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Role;
 use App\Services\Core\LocaleService;
@@ -33,7 +34,7 @@ class AdminPasswordChangeTokenRevokeTest extends TestCase
         $admin = Admin::first();
         $admin->role->update(['is_admin' => true, 'level' => 100]);
 
-        return $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => $admin->id])
+        return $this->actingAs($admin, 'admin')->withSession(['2fa_verified_admin' => $admin->id, RequireAdminPassword::SESSION_KEY => time()])
             ->put(route('admin.staffs.update', $staff), array_merge([
                 'id' => $staff->id, 'firstname' => 'First', 'lastname' => 'Last', 'email' => $staff->email,
                 'username' => 'user'.$staff->id, 'role_id' => $staff->role_id,

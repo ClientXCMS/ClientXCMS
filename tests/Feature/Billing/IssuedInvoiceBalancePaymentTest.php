@@ -3,128 +3,187 @@
 namespace Tests\Feature\Billing;
 
 use App\Models\Account\Customer;
-use App\Models\Admin\Setting;
-use App\Models\Billing\Gateway;
+use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
-use App\Models\Store\Basket\Basket;
-use App\Services\Billing\InvoiceService;
+use App\Models\Billing\InvoiceItem;
+use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\TestCase;
 
-/**
- * The total of an issued invoice is frozen: an instalment was taken from the balance, then the invoice refused it.
- */
 class IssuedInvoiceBalancePaymentTest extends TestCase
 {
-    use RefreshDatabase;
+    use GatewayTestHelpers, RefreshDatabase;
 
     private Customer $customer;
+
+    private Invoice $invoice;
 
     protected function setUp(): void
     {
         parent::setUp();
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
         Notification::fake();
-        $this->withoutVite();
-        Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD', 'allow_add_balance_to_invoices' => true]);
-        $this->customer = Customer::factory()->create(['balance' => 20]);
-        $this->customer->markEmailAsVerified();
+        Storage::fake('local');
+        $this->customer = Customer::factory()->create(['balance' => 500]);
+        $this->invoice = $this->invoiceOf120();
+        $this->invoice->forceFill(['issued_at' => now()])->saveQuietly();
     }
 
-    private function invoice(string $mode): Invoice
+    public function test_a_part_payment_is_recorded_without_changing_the_amounts_of_the_invoice(): void
     {
-        Setting::updateSettings(['billing_mode' => $mode]);
-        $basket = $this->createBasketForCustomer($this->customer);
-        $basket->rows()->create(['product_id' => $this->createProductModel('active', 10, ['monthly' => 10])->id, 'quantity' => 1, 'billing' => 'monthly', 'currency' => 'USD']);
+        $this->actingAs($this->customer)->post(route('front.invoices.balance', $this->invoice), ['amount' => 40])
+            ->assertSessionHas('success', __('client.invoices.balance.success'));
 
-        return InvoiceService::createInvoiceFromBasket(Basket::find($basket->id), Gateway::updateOrCreate(['uuid' => 'balance'], ['name' => 'Balance', 'status' => 'active', 'minimal_amount' => 0]))->fresh();
+        $this->assertInvoice(['subtotal' => 100, 'tax' => 20, 'total' => 120, 'balance' => 40, 'status' => Invoice::STATUS_PENDING]);
+        $this->assertCustomerHas(460);
     }
 
-    private function pay(Invoice $invoice, string $amount): \Illuminate\Testing\TestResponse
+    public function test_part_payments_settle_the_invoice_for_exactly_its_total(): void
     {
-        return $this->actingAs($this->customer)->post(route('front.invoices.balance', ['invoice' => $invoice]), ['amount' => $amount]);
+        $this->actingAs($this->customer);
+        foreach ([40, 30, 200] as $amount) {
+            $this->post(route('front.invoices.balance', $this->invoice), ['amount' => $amount])->assertSessionHas('success');
+        }
+
+        $this->assertInvoice(['total' => 120, 'status' => Invoice::STATUS_PAID]);
+        $this->assertCustomerHas(380);
     }
 
-    private function balance(): float
+    public function test_the_balance_gateway_charges_only_what_is_left(): void
     {
-        return (float) $this->customer->fresh()->balance;
+        $gateway = $this->createGateway('balance');
+        $this->payFromBalance(40);
+        $this->invoice->refresh()->update(['paymethod' => 'balance']);
+
+        $gateway->processPayment($this->invoice, request());
+
+        $this->assertInvoice(['total' => 120, 'status' => Invoice::STATUS_PAID]);
+        $this->assertCustomerHas(380);
     }
 
-    public function test_an_instalment_on_an_issued_invoice_is_refused_and_the_balance_is_kept(): void
+    public function test_a_card_payment_of_what_is_left_settles_the_invoice(): void
     {
-        $invoice = $this->invoice('invoice');
-        $this->assertNotNull($invoice->issued_at);
+        $this->createGateway('stripe');
+        $this->fakeStripePaymentIntent(8000);
+        $this->payFromBalance(40);
 
-        $this->pay($invoice, '4')->assertRedirect()->assertSessionHas('error', __('client.invoices.balance.full_only'));
+        $this->postStripeEvent($this->stripeSession(12000));
+        $this->assertInvoice(['status' => Invoice::STATUS_PENDING]);
 
-        $this->assertEqualsWithDelta(20, $this->balance(), 0.001);
-        $this->assertEqualsWithDelta(0, (float) $invoice->fresh()->balance, 0.001);
-        $this->assertEqualsWithDelta(10, (float) $invoice->fresh()->total, 0.001);
-        $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        $this->postStripeEvent($this->stripeSession(8000));
+        $this->assertInvoice(['total' => 120, 'status' => Invoice::STATUS_PAID]);
     }
 
-    public function test_the_client_api_refuses_it_too(): void
+    public function test_a_credit_applied_before_the_invoice_was_issued_is_not_deducted_twice(): void
     {
-        $invoice = $this->invoice('invoice');
-        $token = $this->customer->createToken('test')->plainTextToken;
+        $this->invoice = $this->invoiceOf120();
+        $this->payFromBalance(40);
+        $this->invoice->refresh()->forceFill(['issued_at' => now()])->saveQuietly();
+        $this->assertInvoice(['total' => 80, 'balance' => 40]);
 
-        $this->withToken($token)->postJson('/api/client/invoices/'.$invoice->uuid.'/balance', ['amount' => 4])
-            ->assertStatus(400)->assertJson(['error' => __('client.invoices.balance.full_only')]);
+        $this->payFromBalance(30);
+        $this->payFromBalance(200);
 
-        $this->assertEqualsWithDelta(20, $this->balance(), 0.001);
+        $this->assertInvoice(['total' => 80, 'status' => Invoice::STATUS_PAID]);
+        $this->assertCustomerHas(380);
     }
 
-    public function test_an_issued_invoice_can_be_paid_in_full_with_the_balance(): void
+    public function test_the_customer_is_not_debited_when_the_part_payment_cannot_be_recorded(): void
     {
-        $invoice = $this->invoice('invoice');
+        Invoice::updating(fn (Invoice $invoice) => $invoice->isDirty('balance') ? throw new \RuntimeException('not recorded') : null);
 
-        $this->pay($invoice, '10')->assertSessionHas('success');
+        try {
+            $this->payFromBalance(40);
+            $this->fail('the failure must reach the caller');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('not recorded', $e->getMessage());
+        }
 
-        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
-        $this->assertEqualsWithDelta(10, $this->balance(), 0.001);
+        $this->assertInvoice(['balance' => 0, 'status' => Invoice::STATUS_PENDING]);
+        $this->assertCustomerHas(500);
     }
 
-    public function test_the_invoice_page_offers_what_can_be_paid(): void
+    public function test_the_customer_is_refunded_when_the_invoice_closes_during_the_payment(): void
     {
-        $invoice = $this->invoice('invoice');
-        $form = route('front.invoices.balance', ['invoice' => $invoice]);
+        ActionLog::created(fn () => Invoice::whereKey($this->invoice->id)->toBase()->update(['status' => Invoice::STATUS_CANCELLED]));
 
-        $this->page($invoice)->assertOk()->assertSee($form, false);
-        $this->customer->update(['balance' => 4]);
-        $this->page($invoice)->assertOk()->assertDontSee($form, false);
+        $this->assertFalse($this->payFromBalance(120));
+
+        $this->assertInvoice(['status' => Invoice::STATUS_CANCELLED]);
+        $this->assertCustomerHas(500);
     }
 
-    private function page(Invoice $invoice): \Illuminate\Testing\TestResponse
+    public function test_a_payment_on_an_invoice_settled_meanwhile_leaves_the_balance_untouched(): void
     {
-        $response = $this->actingAs($this->customer->fresh())->get(route('front.invoices.show', ['invoice' => $invoice]));
-        // The invoice page leaves an output buffer open, as in Client\InvoiceControllerTest::test_invoices_can_show.
+        $stale = Invoice::findOrFail($this->invoice->id);
+        Invoice::whereKey($stale->id)->toBase()->update(['status' => Invoice::STATUS_PAID]);
+
+        $this->assertFalse($stale->addBalance(40));
+
+        $this->assertInvoice(['balance' => 0, 'status' => Invoice::STATUS_PAID]);
+        $this->assertCustomerHas(500);
+    }
+
+    public function test_the_api_gives_what_is_left_to_pay(): void
+    {
+        $token = $this->customer->createToken('client-api', ['client-api'])->plainTextToken;
+        $this->payFromBalance(40);
+
+        $this->withToken($token)->getJson('/api/client/invoices')->assertOk()
+            ->assertJsonPath('data.0.formatted_total', formatted_price(120, 'EUR'))->assertJsonPath('data.0.amount_due', 80);
+        $this->postJson('/api/client/invoices/'.$this->invoice->uuid.'/balance', ['amount' => 100])->assertStatus(400)->assertJsonPath('error', __('client.invoices.balance.exceeds_total'));
+    }
+
+    public function test_the_invoice_page_shows_what_is_left_to_pay(): void
+    {
+        $this->payFromBalance(40);
+
+        $page = $this->actingAs($this->customer)->get(route('front.invoices.show', $this->invoice));
         while (ob_get_level() > 1) {
             ob_end_clean();
         }
 
-        return $response;
+        $page->assertOk()->assertSeeInOrder([__('client.invoices.amount_due'), formatted_price(80, 'EUR')]);
     }
 
-    public function test_an_instalment_on_a_pro_forma_invoice_is_still_accepted(): void
+    private function payFromBalance(float $amount): bool
     {
-        $invoice = $this->invoice('proforma');
-        $this->assertNull($invoice->issued_at);
-
-        $this->pay($invoice, '4')->assertSessionHas('success');
-
-        $this->assertEqualsWithDelta(16, $this->balance(), 0.001);
-        $this->assertEqualsWithDelta(6, (float) $invoice->fresh()->total, 0.001);
+        return Invoice::findOrFail($this->invoice->id)->addBalance($amount);
     }
 
-    public function test_an_instalment_that_cannot_be_written_gives_the_money_back(): void
+    private function invoiceOf120(): Invoice
     {
-        $invoice = $this->invoice('proforma');
-        Invoice::updating(function (Invoice $model) {
-            throw_if($model->isDirty('balance'), new \RuntimeException('write refused'));
-        });
+        $invoice = Invoice::factory()->create(['customer_id' => $this->customer->id, 'status' => Invoice::STATUS_PENDING, 'currency' => 'EUR', 'issued_at' => null]);
+        InvoiceItem::factory()->create([
+            'invoice_id' => $invoice->id, 'name' => 'Item', 'description' => 'Item', 'quantity' => 1, 'type' => 'custom_item',
+            'unit_price_ht' => 100, 'unit_price_ttc' => 120, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0,
+        ]);
+        $invoice->unsetRelation('items');
+        $invoice->recalculate();
 
-        $this->pay($invoice, '4')->assertStatus(500);
+        return $invoice->refresh();
+    }
 
-        $this->assertEqualsWithDelta(20, $this->balance(), 0.001);
+    private function stripeSession(int $amount): array
+    {
+        return [
+            'metadata' => ['invoice_id' => $this->invoice->id, 'user_id' => $this->customer->id],
+            'payment_status' => 'paid', 'payment_intent' => 'pi_test_proof', 'amount_subtotal' => $amount, 'amount_total' => $amount, 'currency' => 'eur',
+        ];
+    }
+
+    private function assertInvoice(array $expected): void
+    {
+        $this->assertEquals($expected, $this->invoice->fresh()->only(array_keys($expected)));
+    }
+
+    private function assertCustomerHas(float $balance): void
+    {
+        $this->assertEqualsWithDelta($balance, (float) $this->customer->fresh()->balance, 0.001);
     }
 }

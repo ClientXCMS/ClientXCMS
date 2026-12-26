@@ -50,7 +50,7 @@ class AppSettingsRequest extends FormRequest
             'app_name' => 'required|string|max:255',
             'app_env' => $this->canSetEnvironment() ? 'required|string|max:255' : 'prohibited',
             'app_debug' => $this->canSetEnvironment() ? 'required' : 'prohibited',
-            'app_timezone' => 'required|string|max:255',
+            'app_timezone' => 'required|string|timezone',
             'app_default_locale' => 'required|string|max:255',
             'app_logo' => ['nullable', 'image', 'mimes:jpeg,png,jpg', 'max:2048', new NoScriptOrPhpTags],
             'app_favicon' => ['nullable', 'image', 'mimes:jpeg,png,jpg', 'max:2048', new NoScriptOrPhpTags],

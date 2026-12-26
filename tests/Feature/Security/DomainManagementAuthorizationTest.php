@@ -19,14 +19,8 @@ class DomainManagementAuthorizationTest extends TestCase
 
     protected function setUp(): void
     {
-        putenv('DOMAIN_MANAGEMENT_ENABLED=true'); // feature flag read when routes are registered
+        $this->setEnvValue('DOMAIN_MANAGEMENT_ENABLED', 'true'); // feature flag read when routes are registered
         parent::setUp();
-    }
-
-    protected function tearDown(): void
-    {
-        parent::tearDown();
-        putenv('DOMAIN_MANAGEMENT_ENABLED');
     }
 
     private function domainService(int $customerId, string $status)

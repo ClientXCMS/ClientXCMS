@@ -23,6 +23,7 @@ use App\Events\Core\Customer\CustomerRegistering;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\Account\Customer;
+use App\Models\ActionLog;
 use App\Services\Account\AccountEditService;
 use App\Services\Account\RegistrationService;
 use App\Services\Auth\DummyPasswordHash;
@@ -346,6 +347,7 @@ class AuthController extends Controller
             'country' => $request->country,
             'password' => (string) $request->password,
             'locale' => LocaleService::fetchCurrentLocale(),
+            'terms_accepted_link' => setting('register_toslink'),
         ]);
 
         return response()->json([
@@ -450,7 +452,7 @@ class AuthController extends Controller
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function ($user) use ($request) {
                 $user->changePassword($request->password);
-
+                ActionLog::log(ActionLog::PASSWORD_RESET, Customer::class, $user->id, null, $user->id);
                 event(new PasswordReset($user));
             }
         );

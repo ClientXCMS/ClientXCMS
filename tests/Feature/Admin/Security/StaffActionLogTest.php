@@ -45,6 +45,19 @@ class StaffActionLogTest extends TestCase
         $this->assertSame(1, $this->logged(ActionLog::RESOURCE_UPDATED, Admin::class, $target->id)->count());
     }
 
+    public function test_a_staff_update_that_also_changes_the_password_keeps_the_other_changes(): void
+    {
+        $role = $this->lowerRole();
+        $target = $this->staffIn($role, 'jane');
+
+        $this->actingAs($this->actor, 'admin')->put(route('admin.staffs.update', $target), ['id' => $target->id, 'password' => 'Example-Passw0rd!'] + $this->staffPayload($role, 'jane', 'Janet'))
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertNotSame($target->password, $target->fresh()->password);
+        $log = $this->logged(ActionLog::RESOURCE_UPDATED, Admin::class, $target->id)->sole();
+        $this->assertSame([['firstname', 'Jane', 'Janet']], $log->entries->map(fn ($entry) => [$entry->attribute, $entry->old_value, $entry->new_value])->all());
+    }
+
     public function test_a_staff_creation_is_logged_with_its_author(): void
     {
         $role = $this->lowerRole();

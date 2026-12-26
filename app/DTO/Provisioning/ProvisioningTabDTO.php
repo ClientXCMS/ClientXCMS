@@ -19,7 +19,11 @@
 
 namespace App\DTO\Provisioning;
 
+use App\Models\Account\Customer;
+use App\Models\Account\CustomerAccountAccess;
 use App\Models\Provisioning\Service;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 
 class ProvisioningTabDTO
 {
@@ -44,9 +48,9 @@ class ProvisioningTabDTO
     public string $title;
 
     /**
-     * @var string - Permission required to access the tab
+     * @var string - Permission required to access the tab, the right to see the service when the module declares none
      */
-    public string $permission;
+    public string $permission = 'service.show';
 
     /**
      * @var string - Icon of the tab
@@ -69,7 +73,7 @@ class ProvisioningTabDTO
             $this->active = $data['active'];
             $this->popup = $data['popup'] ?? false;
             $this->title = $data['title'];
-            $this->permission = $data['permission'];
+            $this->permission = ($data['permission'] ?? '') ?: $this->permission;
             $this->icon = $data['icon'];
             $this->url = $data['url'] ?? null;
             $this->admin = $data['admin'] ?? false;
@@ -104,7 +108,7 @@ class ProvisioningTabDTO
             if ($panel === null) {
                 return '';
             }
-            $tabs = $panel->tabs($service);
+            $tabs = self::visibleTabs($panel->tabs($service), $service, $inAdmin);
             if (! empty($tabs)) {
                 array_unshift($tabs, new ProvisioningTabDTO([
                     'title' => __('global.service'),
@@ -113,11 +117,6 @@ class ProvisioningTabDTO
                     'uuid' => 'services',
                     'active' => true,
                 ]));
-                if (! $inAdmin) {
-                    $tabs = array_filter($tabs, function ($tab) {
-                        return ! $tab->admin;
-                    });
-                }
             }
             if (! $inAdmin && ! $service->isActivated()) {
                 \View::share('tabs', []);
@@ -137,8 +136,37 @@ class ProvisioningTabDTO
 
             return 'Tab not found';
         } catch (\Exception $e) {
-            return $inAdmin ? e($e->getMessage()) : __('client.alerts.internalerror');
+            return self::failureMessage($e, $inAdmin);
         }
+    }
+
+    /** A tab of the customer area is for the owner, or for a sub-user who was given its permission. A tab made for the staff is for neither. */
+    public function isAllowedFor(?Customer $customer, Service $service): bool
+    {
+        if ($this->admin || $customer === null) {
+            return false;
+        }
+
+        return $customer->can('access', [$service, $this->permission]) || $this->isOpenUntilOffered($customer, $service);
+    }
+
+    /** The owner cannot give a permission that no page offers: the right to see the service is enough until the module declares it in permissions(). */
+    private function isOpenUntilOffered(Customer $customer, Service $service): bool
+    {
+        $offered = [...CustomerAccountAccess::PERMISSIONS, ...CustomerAccountAccess::servicePermissions([$service->type])];
+        if (in_array($this->permission, $offered, true) || ! $customer->can('access', [$service, 'service.show'])) {
+            return false;
+        }
+        if (Cache::add('tab-permission-not-offered:'.sha1($service->type.' '.$this->permission), true, now()->addDay())) {
+            Log::warning('provisioning.tab_permission_not_offered', ['type' => $service->type, 'permission' => $this->permission]);
+        }
+
+        return true;
+    }
+
+    private static function visibleTabs(array $tabs, Service $service, bool $inAdmin): array
+    {
+        return $inAdmin ? $tabs : array_filter($tabs, fn (ProvisioningTabDTO $tab) => $tab->isAllowedFor(auth('web')->user(), $service));
     }
 
     public function canRender(Service $service, bool $inAdmin = false)
@@ -148,6 +176,13 @@ class ProvisioningTabDTO
         }
 
         return true;
+    }
+
+    private static function failureMessage(\Exception $exception, bool $inAdmin): string
+    {
+        $details = report_failure($exception);
+
+        return $inAdmin ? e($details ?? __('global.unexpected_error')) : __('client.alerts.internalerror');
     }
 
     public static function renderPanel(Service $service, bool $inAdmin = false)
@@ -170,7 +205,7 @@ class ProvisioningTabDTO
 
                 return '';
             }
-            \View::share('tabs', $panel->tabs($service));
+            \View::share('tabs', self::visibleTabs($panel->tabs($service), $service, $inAdmin));
             \View::share('current_tab', null);
             if (method_exists($panel, $method)) {
                 return $panel->$method($service);
@@ -178,7 +213,7 @@ class ProvisioningTabDTO
 
             return 'Tab not found';
         } catch (\Exception $e) {
-            return $inAdmin ? e($e->getMessage()) : __('client.alerts.internalerror');
+            return self::failureMessage($e, $inAdmin);
         }
     }
 }

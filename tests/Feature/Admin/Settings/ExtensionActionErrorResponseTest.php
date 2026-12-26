@@ -76,7 +76,7 @@ class ExtensionActionErrorResponseTest extends TestCase
     {
         return [
             'enable' => ['enable', 'extensions.flash.cannot_enable'],
-            'disable' => ['disable', 'extensions.processing_error'],
+            'disable' => ['disable', 'extensions.settings.processing_error'],
         ];
     }
 

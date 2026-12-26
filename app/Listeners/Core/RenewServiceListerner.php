@@ -37,17 +37,14 @@ class RenewServiceListerner
 
                     continue;
                 }
-                $item->whileReservedForDelivery(function () use ($item, $invoice) {
+                $item->whileReservedForDelivery(function () use ($item) {
                     $service = $item->relatedType();
                     if ($service) {
-                        $service->renew($item->data['billing'] ?? null);
+                        $item->renewService($service);
                     }
                     $item->delivered_at = now();
                     $item->save();
-                    ServiceRenewals::where('invoice_id', $invoice->id)->update([
-                        'renewed_at' => now(),
-                        'status' => ServiceRenewals::STATUS_PAID,
-                    ]);
+                    ServiceRenewals::markRenewed($item);
                     if ($service) {
                         ServiceService::closeOutdatedInvoices($service, 'service_renewed');
                     }

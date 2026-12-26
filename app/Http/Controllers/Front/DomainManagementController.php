@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Front;
 
 use App\Core\Domain\Nameserver;
+use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Exceptions\ExternalApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Provisioning\Service;
 use App\Services\Domain\DomainRegistrarManager;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class DomainManagementController extends Controller
@@ -27,7 +30,7 @@ class DomainManagementController extends Controller
         ]);
         $result = app(DomainRegistrarManager::class)->fromService($service)->updateNameservers($service, $validated['nameservers']);
 
-        return back()->with($result->success ? 'success' : 'error', $result->message);
+        return $this->answer($result);
     }
 
     public function storeDns(Request $request, Service $service)
@@ -41,7 +44,7 @@ class DomainManagementController extends Controller
         ]);
         $result = app(DomainRegistrarManager::class)->fromService($service)->createDnsRecord($service, $validated);
 
-        return back()->with($result->success ? 'success' : 'error', $result->message);
+        return $this->answer($result);
     }
 
     public function destroyDns(Service $service, string $record)
@@ -49,7 +52,17 @@ class DomainManagementController extends Controller
         $this->authorizeService($service);
         $result = app(DomainRegistrarManager::class)->fromService($service)->deleteDnsRecord($service, $record);
 
-        return back()->with($result->success ? 'success' : 'error', $result->message);
+        return $this->answer($result);
+    }
+
+    private function answer(ServiceStateChangeDTO $result): RedirectResponse
+    {
+        if ($result->success) {
+            return back()->with('success', $result->message);
+        }
+        report_failure(new ExternalApiException($result->message));
+
+        return back()->with('error', __('client.alerts.power_error'));
     }
 
     /**
@@ -59,12 +72,8 @@ class DomainManagementController extends Controller
      */
     private function authorizeService(Service $service): void
     {
-        $customer = auth('web')->user();
-        if (! $customer->hasServicePermission($service, 'service.show') || $service->type !== 'domain') {
-            abort(404);
-        }
-        if (! $customer->hasServicePermission($service, 'service.options') || ! $service->isActivated()) {
-            abort(403);
-        }
+        $this->authorize('access', [$service, 'service.show']);
+        abort_if($service->type !== 'domain', 404);
+        abort_if(! auth('web')->user()->can('access', [$service, 'service.options']) || ! $service->isActivated(), 403);
     }
 }

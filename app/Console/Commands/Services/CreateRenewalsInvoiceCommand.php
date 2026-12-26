@@ -19,6 +19,7 @@
 
 namespace App\Console\Commands\Services;
 
+use App\Exceptions\Handler;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
 use Illuminate\Console\Command;
@@ -56,7 +57,7 @@ class CreateRenewalsInvoiceCommand extends Command
                 $this->info("Created invoice for service #{$service->id}");
             } catch (\Throwable $exception) {
                 $successful = false;
-                logger()->error($exception->getMessage());
+                logger()->error(Handler::withoutQueryValues($exception)->getMessage());
                 $this->error("Failed to create invoice for service #{$service->id}: {$exception->getMessage()}");
             }
         }

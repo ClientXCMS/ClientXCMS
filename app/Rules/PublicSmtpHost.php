@@ -42,6 +42,6 @@ class PublicSmtpHost implements Rule
 
     public function message(): string
     {
-        return 'The :attribute must resolve to a public host (private, loopback and link-local addresses are not allowed).';
+        return __('validation.public_smtp_host');
     }
 }

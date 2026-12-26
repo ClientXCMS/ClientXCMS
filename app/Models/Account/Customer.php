@@ -35,6 +35,7 @@ use App\Models\Traits\CanUse2FA;
 use App\Models\Traits\ChangesPassword;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HasPaymentMethods;
+use App\Models\Traits\HasSecurityQuestion;
 use App\Models\Traits\Loggable;
 use App\Observers\CustomerObserver;
 use Illuminate\Auth\MustVerifyEmail;
@@ -141,6 +142,8 @@ use Laravel\Sanctum\HasApiTokens;
  * @property \Illuminate\Support\Carbon|null $vat_number_validated_at
  * @property string|null $billing_details
  * @property int $gdpr_compliment
+ * @property \Illuminate\Support\Carbon|null $terms_accepted_at
+ * @property string|null $terms_accepted_link
  *
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereBillingDetails($value)
  * @method static \Illuminate\Database\Eloquent\Builder<static>|Customer whereCompanyName($value)
@@ -164,7 +167,40 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public const TAX_STATUS_VAT_LIABLE = 'vat_liable';
 
-    use CanBlocked, CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, HasPaymentMethods, Loggable, MustVerifyEmail, Notifiable, PasskeyAuthenticatable, softDeletes;
+    // What a deleted account keeps of its owner.
+    public const ERASED_IDENTITY = [
+        'firstname' => 'Deleted',
+        'lastname' => 'Deleted',
+        'avatar_path' => null,
+        'security_question_id' => null,
+        'security_answer' => null,
+        'remember_token' => null,
+        'confirmation_token' => null,
+        'totp_secret' => null,
+        'terms_accepted_at' => null,
+        'terms_accepted_link' => null,
+    ];
+
+    // What a deleted account keeps of its fiscal profile; its issued invoices hold their own copy.
+    public const ERASED_FISCAL_PROFILE = [
+        'company_name' => null,
+        'legal_name' => null,
+        'customer_type' => self::TYPE_INDIVIDUAL,
+        'tax_subject_status' => self::TAX_STATUS_UNKNOWN,
+        'is_public_entity' => false,
+        'chorus_service_code' => null,
+        'chorus_commitment_number' => null,
+        'siren' => null,
+        'siret' => null,
+        'vat_number' => null,
+        'vat_number_validated_at' => null,
+        'tax_registration_number' => null,
+        'company_country' => null,
+        'rna_number' => null,
+        'fiscal_profile_completed' => false,
+    ];
+
+    use CanBlocked, CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, HasPaymentMethods, HasSecurityQuestion, Loggable, MustVerifyEmail, Notifiable, PasskeyAuthenticatable, softDeletes;
 
     /**
      * The attributes that are mass assignable.
@@ -379,6 +415,8 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         'updated_at',
         'last_ip',
         'security_answer',
+        'terms_accepted_at',
+        'terms_accepted_link',
     ];
 
     /**
@@ -393,6 +431,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         'email_verified_at' => 'datetime',
         'password' => 'hashed',
         'last_login' => 'datetime',
+        'terms_accepted_at' => 'datetime',
         'phone' => CustomRawPhoneNumberCast::class.':FR',
         'balance' => 'decimal:2',
     ];
@@ -523,8 +562,19 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         return \Str::limit($this->fullName, $length);
     }
 
+    /**
+     * @return list<string> permissions this customer can share on their services
+     */
+    public function shareableServicePermissions(): array
+    {
+        return CustomerAccountAccess::servicePermissions($this->services(true)->distinct()->orderBy('type')->pluck('type'));
+    }
+
     public function hasServicePermission(Service $service, string $permission)
     {
+        if ($service->status === Service::STATUS_HIDDEN) {
+            return false;
+        }
         if ($service->customer_id == $this->id) {
             return true;
         }
@@ -547,6 +597,9 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
 
     public function hasInvoicePermission(Invoice $invoice, string $permission)
     {
+        if ($invoice->isDraft()) {
+            return false;
+        }
         if ($invoice->customer_id == $this->id) {
             return true;
         }
@@ -614,12 +667,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         });
         if ($reason !== null) {
             $reason = ' '.strtolower(__('global.for')).' '.$reason;
-            if (auth('admin')->check()) {
-                $adminId = auth('admin')->id();
-            } else {
-                $adminId = null;
-            }
-            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, $adminId, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
+            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, current_staff()?->id, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
         }
     }
 
@@ -645,8 +693,7 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         $this->refresh();
         if ($reason !== null) {
             $reason = ' '.strtolower(__('global.for')).' '.$reason;
-            $adminId = auth('admin')->check() ? auth('admin')->id() : null;
-            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, $adminId, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
+            ActionLog::log(ActionLog::BALANCE_CHANGED, self::class, $this->id, current_staff()?->id, $this->id, ['old' => formatted_price($old), 'new' => formatted_price($this->balance), 'reason' => $reason], ['balance' => $old], ['balance' => $this->balance]);
         }
 
         return true;
@@ -800,55 +847,5 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         }
 
         return true;
-    }
-
-    /**
-     * Get the security question associated with the customer.
-     */
-    public function securityQuestion()
-    {
-        return $this->belongsTo(\App\Models\Admin\SecurityQuestion::class, 'security_question_id');
-    }
-
-    /**
-     * Check if the customer has a security question set.
-     */
-    public function hasSecurityQuestion(): bool
-    {
-        return $this->security_question_id !== null && $this->security_answer !== null;
-    }
-
-    /**
-     * Verify the security answer (case insensitive).
-     */
-    public function verifySecurityAnswer(string $answer): bool
-    {
-        if (! $this->hasSecurityQuestion()) {
-            return true;
-        }
-
-        return strtolower(trim($answer)) === strtolower(trim($this->security_answer));
-    }
-
-    /**
-     * Set the security question and answer.
-     */
-    public function setSecurityQuestion(int $questionId, string $answer): void
-    {
-        $this->update([
-            'security_question_id' => $questionId,
-            'security_answer' => strtolower(trim($answer)),
-        ]);
-    }
-
-    /**
-     * Reset the security question.
-     */
-    public function resetSecurityQuestion(): void
-    {
-        $this->update([
-            'security_question_id' => null,
-            'security_answer' => null,
-        ]);
     }
 }

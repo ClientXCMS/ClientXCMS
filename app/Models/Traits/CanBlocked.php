@@ -53,7 +53,7 @@ trait CanBlocked
 
     public function ban(string $reason, bool $suspendServices = true, bool $notify = true, ?Admin $admin = null)
     {
-        $admin = $admin ?? auth('admin')->user();
+        $admin = $admin ?? current_staff();
         $this->attachMetadata('banned', 'true');
         $this->attachMetadata('banned_reason', $reason);
         $this->attachMetadata('banned_at', now()->format('d/m/Y H:i'));
@@ -78,7 +78,7 @@ trait CanBlocked
 
     public function suspend(string $reason, bool $suspendServices = true, bool $notify = true, ?Admin $admin = null)
     {
-        $admin = $admin ?? auth('admin')->user();
+        $admin = $admin ?? current_staff();
         $this->attachMetadata('suspended', 'true');
         $this->attachMetadata('suspended_reason', $reason);
         $this->attachMetadata('suspended_at', now()->format('d/m/Y H:i'));

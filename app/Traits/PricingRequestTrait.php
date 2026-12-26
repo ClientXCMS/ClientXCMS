@@ -29,7 +29,7 @@ trait PricingRequestTrait
             return [];
         }
         $rules = [];
-        $pricing = $this->get('pricing');
+        $pricing = $this->input('pricing');
         if ($required) {
             $rules['pricing'] = [new PricingValidation];
         }
@@ -43,10 +43,10 @@ trait PricingRequestTrait
         return $rules;
     }
 
-    private function prepareForPricing(array $pricing)
+    private function prepareForPricing(mixed $pricing)
     {
         $convertedPricing = [];
-        foreach ($pricing as $key => $value) {
+        foreach (is_array($pricing) ? $pricing : [] as $key => $value) {
             $convertedPricing[$key]['price'] = isset($value['price']) ? str_replace(',', '.', $value['price']) : null;
             $convertedPricing[$key]['setup'] = isset($value['setup']) ? str_replace(',', '.', $value['setup']) : null;
         }

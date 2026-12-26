@@ -23,7 +23,6 @@ use App\Abstracts\SupportRelateItemTrait;
 use App\Contracts\Helpdesk\SupportRelateItemInterface;
 use App\Contracts\Notifications\ProvidesMailData;
 use App\Core\Gateway\BalanceType;
-use App\Core\Gateway\NoneGatewayType;
 use App\DTO\Admin\Invoice\AddProductToInvoiceDTO;
 use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
@@ -32,6 +31,7 @@ use App\Mail\Invoice\InvoiceCreatedEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\Traits\InvoiceStateTrait;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
@@ -108,6 +108,8 @@ use Symfony\Component\HttpFoundation\Response;
  * @property string $paymethod
  * @property float $fees
  * @property string|null $invoice_number
+ * @property \Illuminate\Support\Carbon|null $terms_accepted_at
+ * @property string|null $terms_accepted_link
  * @property \Illuminate\Support\Carbon|null $created_at
  * @property \Illuminate\Support\Carbon|null $updated_at
  * @property \Illuminate\Support\Carbon|null $deleted_at
@@ -165,6 +167,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     const STATUS_CANCELLED = 'cancelled';
 
+    // Read again in the journal of the customer: a change would hide the instalments already paid.
+    public const INSTALMENT_REASON = 'Invoice payment for ';
+
     const STATUS_REFUNDED = 'refunded';
 
     const STATUS_FAILED = 'failed';
@@ -208,6 +213,11 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         'pdf_sha256',
     ];
 
+    protected $hidden = [
+        'terms_accepted_at',
+        'terms_accepted_link',
+    ];
+
     protected $casts = [
         'discount' => 'array',
         'due_date' => 'datetime',
@@ -216,6 +226,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         'billing_address' => 'array',
         'billing_snapshot' => 'array',
         'issued_at' => 'datetime',
+        'balance_returned_at' => 'datetime',
+        'terms_accepted_at' => 'datetime',
     ];
 
     protected $attributes = [
@@ -253,17 +265,55 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function gateway()
     {
-        return $this->belongsTo(Gateway::class, 'paymethod', 'uuid')->withDefault(new NoneGatewayType);
+        return $this->belongsTo(Gateway::class, 'paymethod', 'uuid')->withDefault(
+            // The gateway of an extension that is gone: its invoices still name how they were paid.
+            fn (Gateway $gateway, Invoice $invoice) => $gateway->forceFill(['uuid' => (string) $invoice->paymethod, 'name' => __('client.invoices.paymethod_other')])
+        );
     }
 
+    /**
+     * @throws WrongPaymentException when the service belongs to another customer or the invoice is closed
+     */
+    public function ensureAcceptsService(Service $service): void
+    {
+        if ((int) $service->customer_id !== (int) $this->customer_id) {
+            throw new WrongPaymentException(__('admin.invoices.draft.other_customer'));
+        }
+        if ($service->cancelled_at !== null) {
+            throw new WrongPaymentException(__('provisioning.admin.services.renewals.cancelled'));
+        }
+        if (! $this->isDraft() && ! $this->canPay()) {
+            throw new WrongPaymentException(__('admin.invoices.draft.closed'));
+        }
+    }
+
+    /**
+     * @throws WrongPaymentException when the invoice cannot take the service, or another one is partly paid or still holds its next renewal
+     */
     public function addService(Service $service)
     {
-        InvoiceService::appendServiceOnExistingInvoice($service, $this);
-        if ($service->invoice_id != $this->id && $service->invoice_id != null) {
-            $service->update(['invoice_id' => $this->id]);
-            Invoice::find($service->invoice_id)->cancel();
+        if ($this->isElectronicallyLocked()) {
+            throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
-        $service->update(['invoice_id' => $this->id]);
+        $this->ensureAcceptsService($service);
+        DB::transaction(function () use ($service) {
+            Service::whereKey($service->id)->lockForUpdate()->first();
+            $service->refresh();
+            $previous = $service->invoice_id === $this->id ? null : Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
+            if ($previous?->canPay()) {
+                if ((float) $previous->balance > 0) {
+                    throw new WrongPaymentException(__('admin.invoices.draft.partly_paid', ['id' => $previous->id]));
+                }
+                $previous->cancel();
+                $service->refresh();
+            }
+            $holder = ServiceRenewals::releaseSettledFor($service);
+            if ($holder !== null) {
+                throw new WrongPaymentException(__('admin.invoices.draft.renewal_pending', ['id' => $holder]));
+            }
+            InvoiceService::appendServiceOnExistingInvoice($service, $this);
+            $service->update(['invoice_id' => $this->id]);
+        });
     }
 
     public function addProduct(Product $product, array $validatedData, array $productData)
@@ -362,12 +412,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if (($refusal = $this->refusePayment()) !== null) {
             throw new PaymentRefusedException($refusal);
         }
-        if ($this->total == 0) {
+        if ($this->amountDue() == 0) {
             if ($gateway->uuid != 'none') {
                 $gateway = Gateway::where('uuid', 'none')->first();
             }
         }
-        if ($gateway->minimal_amount > $this->total) {
+        if ($gateway->minimal_amount > $this->amountDue()) {
             throw new WrongPaymentException(__('store.checkout.minimal_amount', ['amount' => $gateway->minimal_amount]));
         }
         InvoiceLog::log($this, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway->uuid]);
@@ -396,9 +446,19 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $this->status == self::STATUS_FAILED;
     }
 
+    // The total of an issued invoice is frozen: the credit applied since then only shows in the balance.
+    public function amountDue(): float
+    {
+        if ($this->issued_at === null || (float) $this->balance <= 0) {
+            return round((float) $this->total, 2);
+        }
+
+        return max(0, round(min((float) $this->total, (float) $this->subtotal + (float) $this->tax - (float) $this->balance), 2));
+    }
+
     public function amountInMinorUnits(): int
     {
-        return (int) round((float) $this->total * 100);
+        return (int) round($this->amountDue() * 100);
     }
 
     public function matchesPayment(int $amountMinor, string $currency): bool
@@ -418,19 +478,18 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function download(): Response
     {
-        if (Storage::disk('local')->exists($this->getPdfPath())) {
+        if ($this->hasFinalPdf()) {
             return Storage::disk('local')->download($this->getPdfPath(), $this->identifier().'.pdf');
         }
 
-        // The stored file is the final document: nothing is kept while the invoice can still change.
-        $pdf = $this->generatePdf($this->issued_at !== null || $this->paid_at !== null);
+        $pdf = $this->generatePdf(! $this->isUnissuedDraft());
 
         return $pdf->download($this->identifier().'.pdf');
     }
 
     public function invoiceOutput(): string
     {
-        if (Storage::disk('local')->exists($this->getPdfPath())) {
+        if ($this->hasFinalPdf()) {
             return Storage::disk('local')->get($this->getPdfPath());
         }
 
@@ -441,7 +500,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function pdf(): Response
     {
-        if (Storage::disk('local')->exists($this->getPdfPath())) {
+        if ($this->hasFinalPdf()) {
             $fullPath = Storage::disk('local')->path($this->getPdfPath());
 
             return response()->file($fullPath, [
@@ -452,6 +511,17 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $pdf = $this->generatePdf(false);
 
         return $pdf->stream($this->identifier().'.pdf');
+    }
+
+    public function isUnissuedDraft(): bool
+    {
+        return $this->isDraft() && $this->issued_at === null;
+    }
+
+    // The content of a draft still changes: a PDF saved for it is never served.
+    private function hasFinalPdf(): bool
+    {
+        return ! $this->isUnissuedDraft() && Storage::disk('local')->exists($this->getPdfPath());
     }
 
     public function getPdfPath(): string
@@ -516,6 +586,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $seller = $snapshot['seller'] ?? [];
         // Snapshots store the seller address as an array, settings as a plain string
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
+        $taxMention = $this->items->firstWhere('tax_category', 'reverse_charge')?->tax_exemption_reason;
 
         return [
             'seller' => array_merge([
@@ -546,7 +617,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 'vat_number' => $buyer['vat_number'] ?? ($legacyBuyer['vat_number'] ?? null),
                 'tax_registration_number' => $buyer['tax_registration_number'] ?? ($legacyBuyer['tax_registration_number'] ?? null),
                 'rna_number' => $buyer['rna_number'] ?? ($legacyBuyer['rna_number'] ?? null),
-                'additional_details' => $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null),
+                // The legal mention goes with the details that the invoices of every theme print.
+                'additional_details' => implode("\n", array_filter([$taxMention, $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null)])) ?: null,
             ],
         ];
     }
@@ -561,23 +633,25 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addCustomProduct(array $validatedData)
     {
-        $id = CustomItem::create([
-            'name' => $validatedData['name'],
-            'description' => $validatedData['description'],
-        ])->id;
-        InvoiceItem::create([
-            'name' => $validatedData['name'],
-            'description' => $validatedData['description'],
-            'quantity' => $validatedData['quantity'],
-            'unit_price_ttc' => $validatedData['unit_price_ttc'],
-            'unit_setup_ttc' => $validatedData['unit_setup_ttc'],
-            'invoice_id' => $this->id,
-            'type' => 'custom_item',
-            'related_id' => $id,
-            'data' => [],
-            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
-            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
-        ]);
+        DB::transaction(function () use ($validatedData) {
+            $id = CustomItem::create([
+                'name' => $validatedData['name'],
+                'description' => $validatedData['description'],
+            ])->id;
+            InvoiceItem::create([
+                'name' => $validatedData['name'],
+                'description' => $validatedData['description'],
+                'quantity' => $validatedData['quantity'],
+                'unit_price_ttc' => $validatedData['unit_price_ttc'],
+                'unit_setup_ttc' => $validatedData['unit_setup_ttc'],
+                'invoice_id' => $this->id,
+                'type' => 'custom_item',
+                'related_id' => $id,
+                'data' => [],
+                'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
+                'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
+            ]);
+        });
     }
 
     protected static function newFactory()
@@ -591,16 +665,33 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $setupfees = 0;
         /** @var InvoiceItem $item */
         foreach ($this->items as $item) {
-            $subtotal += $item->price() - $item->discountTotal();
+            $subtotal += $item->netAmount();
             $setupfees += $item->unit_setup_ht * $item->quantity;
         }
-        $vat = TaxesService::getTaxAmount($subtotal, TaxesService::getVatPercent(null, $this->customer));
+        $vat = round(array_sum($this->lineTaxes()), 2);
         // An instalment is money already paid, so it comes off the tax-inclusive amount: taking it off the subtotal used to drop the tax owed on it.
         $this->total = $subtotal + $vat - $this->balance;
         $this->subtotal = $subtotal;
         $this->tax = $vat;
         $this->setupfees = $setupfees;
         $this->save();
+    }
+
+    /**
+     * The tax of each line, by line id. EN 16931 (BR-CO-17) rounds the tax of a rate once, on its whole base: its lines share that amount.
+     */
+    public function lineTaxes(): array
+    {
+        $bases = [];
+        $taxes = [];
+        foreach ($this->items as $item) {
+            $rate = $item->appliedVatRate();
+            $before = $bases["$rate"] ?? 0;
+            $bases["$rate"] = $before + $item->netAmount();
+            $taxes[$item->id] = round(round($bases["$rate"] * $rate / 100, 2) - round($before * $rate / 100, 2), 2);
+        }
+
+        return $taxes;
     }
 
     public function getDiscountTotal()
@@ -682,58 +773,56 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ($amount < 0.01 || ! $this->canPayWithBalance() || $this->refusePayment() !== null) {
             return false;
         }
-        // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
-        $remaining = round((float) $this->total, 2);
-        $amount = min($amount, $remaining);
-
-        if ($amount < $remaining) {
-            return $this->addInstalment($amount, $remaining);
-        }
-
-        if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
-            return false;
-        }
-
-        $this->update(['paymethod' => 'balance']);
-        if (! $this->complete(reversible: true)) {
-            // Changed, cancelled or already paid by another request since the debit.
-            $this->customer->addFund($amount, 'Payment not used for invoice #'.$this->id);
-
-            return false;
-        }
-
-        return true;
-    }
-
-    /** An instalment lowers the total, which an issued invoice does not allow: it can only be paid in full. */
-    public function acceptsInstalments(): bool
-    {
-        return ! $this->isElectronicallyLocked();
-    }
-
-    /** The debit and the new total are written together or not at all. */
-    private function addInstalment(float $amount, float $remaining): bool
-    {
-        return DB::transaction(function () use ($amount, $remaining) {
-            $current = static::whereKey($this->id)->lockForUpdate()->first();
-            if ($current === null || ! $current->canPay() || ! $current->acceptsInstalments() || round((float) $current->total, 2) !== $remaining) {
-                return false;
-            }
-            if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
-                return false;
-            }
+        $settles = DB::transaction(function () use (&$amount) {
+            static::whereKey($this->id)->lockForUpdate()->first();
             $this->refresh();
-            $this->balance = round((float) $this->balance + $amount, 2);
-            $this->save();
-            $this->recalculate();
+            $remaining = $this->amountDue();
+            $amount = min($amount, $remaining);
+            $paidBefore = $this->balance_returned_at === null ? $this->paidFromBalance() : 0;
+            if (! $this->canPay() || ! $this->customer->tryDeductBalance($amount, self::INSTALMENT_REASON.$this->id)) {
+                return null;
+            }
+            if ($amount >= $remaining) {
+                return true;
+            }
+            $this->paid_from_balance = round($paidBefore + $amount, 2);
+            $this->addInstalment($amount);
 
-            return true;
+            return false;
         });
+
+        return $settles === true ? $this->completeFromBalance($amount) : $settles === false;
+    }
+
+    private function addInstalment(float $amount): void
+    {
+        $this->balance = round((float) $this->balance + $amount, 2);
+        $this->balance_returned_at = null;
+        $this->save();
+        if ($this->issued_at === null) {
+            $this->recalculate();
+        }
+    }
+
+    // Completing delivers the services, so it stays out of the transaction: the debit is given back unless it is the payment that settled the invoice.
+    private function completeFromBalance(float $amount): bool
+    {
+        try {
+            static::whereKey($this->id)->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED])->update(['paymethod' => 'balance']);
+            $this->setAttribute('paymethod', 'balance')->syncOriginalAttribute('paymethod');
+            $this->settle();
+        } finally {
+            if (! $this->settledByThisPayment) {
+                $this->customer->addFund($amount, 'Unrecorded payment of invoice '.$this->id);
+            }
+        }
+
+        return $this->settledByThisPayment;
     }
 
     public function getBillingAddressAttribute(): array
     {
-        $address = $this->getBillingAddressArray();
+        $address = $this->getBillingAddressArray() + array_fill_keys(['company_name', 'email', 'address', 'address2', 'region', 'city', 'zipcode', 'country'], null);
         $lines = [];
         if ($address['company_name'] != null && $address['company_name'] != '') {
             $lines[] = $address['company_name'];

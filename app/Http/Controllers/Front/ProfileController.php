@@ -34,7 +34,9 @@ use App\Services\Account\GdprExportService;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\PersonalAccessToken;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
 class ProfileController extends \App\Http\Controllers\Controller
@@ -75,6 +77,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             'providers' => $providers,
             'passkeysEnabled' => (bool) setting('passkeys_enabled', false),
             'passkeys' => setting('passkeys_enabled', false) ? $user->passkeys()->latest()->get() : collect(),
+            'apiAccesses' => $this->apiAccesses($user),
             'qrcode' => $qrcode,
             'code' => $request->session()->get('2fa_secret'),
             'ownedAccountAccesses' => $user->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get(),
@@ -82,7 +85,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             'accountInvitations' => $user->pendingAccountInvitations()->with('services')->orderBy('created_at', 'desc')->get(),
             'subuserServices' => $user->services()->where('status', 'active')->orderBy('name')->get(),
             'subuserPermissions' => [
-                'services' => CustomerAccountAccess::SERVICE_PERMISSIONS,
+                'services' => $user->shareableServicePermissions(),
                 'invoices' => CustomerAccountAccess::INVOICE_PERMISSIONS,
             ],
         ]);
@@ -104,6 +107,7 @@ class ProfileController extends \App\Http\Controllers\Controller
     public function password(ProfilePasswordRequest $request)
     {
         $request->user('web')->changePassword($request->password);
+        ActionLog::log(ActionLog::PASSWORD_CHANGED, Customer::class, $request->user('web')->id, null, $request->user('web')->id);
         try {
             \Auth::guard('web')->logoutOtherDevices($request->password);
         } catch (AuthenticationException $e) {
@@ -159,6 +163,27 @@ class ProfileController extends \App\Http\Controllers\Controller
         return redirect()->route('front.profile.index')->with('success', __('client.profile.2fa.trusted_devices_revoked_all'));
     }
 
+    private function apiAccesses(Customer $customer): Collection
+    {
+        $limit = (int) config('sanctum.expiration');
+
+        // A key that waits for the second factor opens nothing yet.
+        return $customer->tokens()->whereJsonDoesntContain('abilities', '2fa:pending')->latest('id')->get()
+            // Shown only, never saved: a key without a written end follows the limit in force.
+            ->each(fn (PersonalAccessToken $token) => $token->expires_at ??= $limit > 0 ? $token->created_at->addMinutes($limit) : null)
+            ->reject(fn (PersonalAccessToken $token) => $token->expires_at?->isPast());
+    }
+
+    public function revokeApiAccess(Request $request, int $access): RedirectResponse
+    {
+        $customer = $request->user('web');
+        $token = $customer->tokens()->findOrFail($access);
+        $token->delete();
+        ActionLog::log(ActionLog::RESOURCE_DELETED, PersonalAccessToken::class, $token->id, null, $customer->id, ['name' => $token->name]);
+
+        return redirect()->to(route('front.profile.index').'#pane-security')->with('success', __('client.profile.api_accesses.revoked'));
+    }
+
     public function downloadCodes(Request $request)
     {
         $codes = \Auth::user()->twoFactorRecoveryCodes();
@@ -183,7 +208,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
-            return redirect()->route('front.index')
+            return redirect()->route('login')
                 ->with('success', __('client.profile.delete.success'));
         } catch (AccountDeletionException $e) {
             $message = $e->getMessage();
@@ -210,6 +235,7 @@ class ProfileController extends \App\Http\Controllers\Controller
             (int) $request->security_question_id,
             $request->security_answer
         );
+        ActionLog::log(ActionLog::SECURITY_QUESTION_UPDATED, Customer::class, $request->user('web')->id, null, $request->user('web')->id);
 
         return redirect()->route('front.profile.index')
             ->with('success', __('client.profile.security_question_saved'));

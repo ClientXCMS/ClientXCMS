@@ -18,6 +18,9 @@
 ?>
 
 @php
+    $__key = form_field_key($name);
+    $__sent = form_field_value($name);
+    $__isSent = is_scalar($__sent) && collect($options)->has($__sent);
     $hsSelectConfig = [
         'hasSearch' => true,
         'searchPlaceholder' => $searchPlaceholder ?? __('global.search'),
@@ -40,11 +43,11 @@
     <select name="{{ $name }}" id="{{ $name }}" data-hs-select="{{ json_encode($hsSelectConfig, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}" class="hidden {{ $attributes['class'] ?? '' }}" @foreach($attributes ?? [] as $k => $v) @if($k !== 'class') {{ $k }}="{{ $v }}" @endif @endforeach>
 
         @foreach($options as $_value => $option)
-            <option value="{{ $_value }}"{{ $value == $_value || old($name) == $_value ? ' selected' : '' }}>{{ $option }}</option>
+            <option value="{{ $_value }}"{{ ($__isSent ? (string) $__sent === (string) $_value : $value == $_value) ? ' selected' : '' }}>{{ $option }}</option>
         @endforeach
     </select>
     {!! $buttonHTML ?? '' !!}
-    @error($name)
+    @error($__key)
     <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>
