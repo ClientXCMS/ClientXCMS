@@ -63,13 +63,13 @@ class SavedSecretFieldsTest extends TestCase
     #[DataProvider('settingPages')]
     public function test_a_settings_page_says_a_secret_is_saved_without_showing_it(string $card, string $uuid, array $fields): void
     {
-        $empty = $this->page($card, $uuid);
+        $empty = $this->page($card, $uuid, fullAdmin: $uuid === 'mail');
         foreach ($fields as $field => $setting) {
             $this->assertStringNotContainsString(__('admin.secret.saved'), $this->fieldOf($empty, $field));
             $this->store($setting, 'saved-value-of-'.$field);
         }
 
-        $page = $this->page($card, $uuid);
+        $page = $this->page($card, $uuid, fullAdmin: $uuid === 'mail');
 
         $this->assertStringNotContainsString('saved-value-of-', $page);
         foreach (array_keys($fields) as $field) {
@@ -240,10 +240,14 @@ class SavedSecretFieldsTest extends TestCase
         }
     }
 
-    private function page(string $card, string $uuid): string
+    private function page(string $card, string $uuid, bool $fullAdmin = false): string
     {
         $this->seed(GatewaySeeder::class);
         $admin = $this->createAdminWithPermissions([Permission::MANAGE_SETTINGS, Permission::MANAGE_GATEWAYS]);
+        if ($fullAdmin) {
+            $admin->role->is_admin = true;
+            $admin->role->save();
+        }
         // Their entries are listed at boot, from a database that is still empty here.
         $settings = app('settings');
         if ($settings->getCurrentCard($card) === null) {
@@ -287,9 +291,14 @@ class SavedSecretFieldsTest extends TestCase
         return Setting::where('name', $setting)->first()?->value;
     }
 
-    private function save(string $url, array $payload): TestResponse
+    private function save(string $url, array $payload, bool $fullAdmin = false): TestResponse
     {
-        $this->actingAs($this->createAdminWithPermissions([Permission::MANAGE_SETTINGS, Permission::MANAGE_GATEWAYS]), 'admin');
+        $admin = $this->createAdminWithPermissions([Permission::MANAGE_SETTINGS, Permission::MANAGE_GATEWAYS]);
+        if ($fullAdmin) {
+            $admin->role->is_admin = true;
+            $admin->role->save();
+        }
+        $this->actingAs($admin, 'admin');
 
         return $this->withSession([RequireAdminPassword::SESSION_KEY => time()])->put($url, $payload);
     }
@@ -299,7 +308,7 @@ class SavedSecretFieldsTest extends TestCase
         return $this->save(route('admin.settings.core.email'), $changes + [
             'mail_from_address' => 'test@example.com', 'mail_from_name' => 'test', 'mail_greeting' => 'test', 'mail_salutation' => 'test',
             'mail_domain' => (string) env('APP_URL'), 'mail_smtp_username' => 'user',
-        ]);
+        ], fullAdmin: true);
     }
 
     private function saveSecurity(array $changes): TestResponse

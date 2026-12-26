@@ -84,7 +84,8 @@ class SettingsCoreController extends Controller
         // The mail server and the address of the site carry every password reset link, administrators included: only an administrator role may set them.
         $canSetTransport = (bool) auth('admin')->user()->role->is_admin;
         $transportFields = ['mail_domain', 'mail_disable_mail', 'mail_smtp_enable', 'mail_smtp_host', 'mail_smtp_port', 'mail_smtp_username', 'mail_smtp_password', 'mail_smtp_encryption'];
-        $data = Validator::make(SecretInput::fill($request, ['mail_smtp_password' => runtime_env('MAIL_PASSWORD')]), array_merge([
+        // A role that may not set the transport gets a null placeholder: prohibited refuses a typed value, and the saved secret is never flashed.
+        $data = Validator::make(SecretInput::fill($request, ['mail_smtp_password' => $canSetTransport ? runtime_env('MAIL_PASSWORD') : null]), array_merge([
             'mail_from_address' => 'required|string|max:255',
             'mail_from_name' => 'required|string|max:255',
             // Rendered like a template, so held to the same grammar as one.

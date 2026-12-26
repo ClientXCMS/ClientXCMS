@@ -3,7 +3,9 @@
 namespace Tests\Feature\Security;
 
 use App\Core\Environment\RuntimeEnvironment;
+use App\Http\Middleware\RequireAdminPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -64,10 +66,17 @@ class MailTransportSettingsTest extends TestCase
         $this->assertSame($url, $this->environment()['APP_URL']);
     }
 
+    // This route asks for a confirmed password: the session carries it.
+    private function saveEmail(array $data, array $permissions = ['*']): TestResponse
+    {
+        return $this->withSession([RequireAdminPassword::SESSION_KEY => time()])
+            ->performAdminAction('PUT', route('admin.settings.core.email'), $data, $permissions);
+    }
+
     public function test_limited_role_cannot_change_the_mail_server_nor_the_address_of_the_site(): void
     {
         foreach (self::TRANSPORT + ['mail_disable_mail' => '1'] as $field => $value) {
-            $this->performAdminAction('PUT', route('admin.settings.core.email'), self::TEXTS + [$field => $value], self::LIMITED)
+            $this->saveEmail(self::TEXTS + [$field => $value], self::LIMITED)
                 ->assertJsonValidationErrors($field);
         }
         $this->assertTransport('smtp.shop.example', 'https://shop.example');
@@ -78,7 +87,7 @@ class MailTransportSettingsTest extends TestCase
         $page = $this->performAdminAction('GET', route('admin.settings.show', ['card' => 'core', 'uuid' => 'mail']), [], self::LIMITED)->assertOk();
         $page->assertSee('name="mail_from_name"', false)->assertDontSee('name="mail_smtp', false)->assertDontSee('name="mail_domain"', false)->assertDontSee('stored-smtp-pass');
 
-        $this->performAdminAction('PUT', route('admin.settings.core.email'), self::TEXTS, self::LIMITED)->assertRedirect()->assertSessionHas('success');
+        $this->saveEmail(self::TEXTS, self::LIMITED)->assertRedirect()->assertSessionHas('success');
 
         $this->assertSame('New name', RuntimeEnvironment::get('MAIL_FROM_NAME'));
         $this->assertSame('stored-smtp-pass', RuntimeEnvironment::get('MAIL_PASSWORD'));
@@ -90,7 +99,7 @@ class MailTransportSettingsTest extends TestCase
         $this->performAdminAction('GET', route('admin.settings.show', ['card' => 'core', 'uuid' => 'mail']))->assertOk()
             ->assertSee('name="mail_smtp_host"', false)->assertSee('name="mail_domain"', false);
 
-        $this->performAdminAction('PUT', route('admin.settings.core.email'), self::TEXTS + self::TRANSPORT + ['mail_domain_confirmation' => 'https://other.example'])->assertRedirect()->assertSessionHas('success');
+        $this->saveEmail(self::TEXTS + self::TRANSPORT + ['mail_domain_confirmation' => 'https://other.example'])->assertRedirect()->assertSessionHas('success');
 
         $this->assertTransport('8.8.8.8', 'https://other.example');
     }
@@ -108,7 +117,7 @@ class MailTransportSettingsTest extends TestCase
     #[DataProvider('mistypedAddresses')]
     public function test_a_mistyped_address_of_the_site_is_refused(string $address, ?string $confirmation): void
     {
-        $this->performAdminAction('PUT', route('admin.settings.core.email'), ['mail_domain' => $address, 'mail_domain_confirmation' => $confirmation] + self::TEXTS)
+        $this->saveEmail(['mail_domain' => $address, 'mail_domain_confirmation' => $confirmation] + self::TEXTS)
             ->assertJsonValidationErrors('mail_domain');
 
         $this->assertTransport('smtp.shop.example', 'https://shop.example');
@@ -119,7 +128,7 @@ class MailTransportSettingsTest extends TestCase
         foreach (['https://shop.example', 'shop.example'] as $present) {
             config(['app.url' => $present]);
 
-            $this->performAdminAction('PUT', route('admin.settings.core.email'), ['mail_domain' => $present] + self::TEXTS + self::TRANSPORT)
+            $this->saveEmail(['mail_domain' => $present] + self::TEXTS + self::TRANSPORT)
                 ->assertRedirect()->assertSessionHas('success');
             $this->assertSame($present, $this->environment()['APP_URL']);
         }

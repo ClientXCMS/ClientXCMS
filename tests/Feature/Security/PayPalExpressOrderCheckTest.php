@@ -55,6 +55,7 @@ namespace Tests\Feature\Security {
     use App\Services\Account\AccountDeletionService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Log\Events\MessageLogged;
+    use Illuminate\Support\Facades\Cache;
     use Illuminate\Support\Facades\Event;
     use Tests\TestCase;
 
@@ -364,6 +365,8 @@ namespace Tests\Feature\Security {
 
             $this->returnFromPayPal($customer, $invoice);
             $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => PayPalExpressCheckoutType::UUID]));
+            // The setup token belongs to the customer who started it: only they may finish the setup.
+            Cache::put('paypal_setup_token_'.sha1('SETUP-1'), $customer->id, now()->addDay());
             $this->get(route('gateways.source.return', ['gateway' => PayPalExpressCheckoutType::UUID, 'approval_token_id' => 'SETUP-1']));
             $this->post(route('front.payment-methods.add', ['gateway' => Gateway::firstWhere('uuid', PayPalExpressCheckoutType::UUID)]));
             rescue(fn () => $customer->payInvoiceWithPaymentMethod($invoice->fresh(), $source));
