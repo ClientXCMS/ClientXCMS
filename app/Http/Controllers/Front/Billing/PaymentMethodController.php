@@ -67,7 +67,9 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
             return back()->with('success', __('client.payment-methods.success'));
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
         }
     }
 
@@ -120,7 +122,13 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
         if (! $gateway) {
             return back()->with('error', __('client.payment-methods.errors.not_found'));
         }
-        $gateway->paymentType()->removeSource($source);
+        try {
+            $gateway->paymentType()->removeSource($source);
+        } catch (\Exception $e) {
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
+        }
         try {
             Cache::delete('payment_methods_'.$customer->id);
         } catch (InvalidArgumentException $e) {
@@ -131,21 +139,27 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
     public function pay(Request $request, Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
+        $this->authorize('access', [$invoice, 'invoice.pay']);
+        if (! $invoice->canPay()) {
+            return back()->with('error', __('client.invoices.invoice_not_payable'));
+        }
 
         $source = $request->get('paymentmethod', '');
         try {
-            $source = $invoice->customer->getSourceById($source);
-            $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
+            // Resolved on the signed-in customer, as at checkout: a sub-user never spends the owner's saved means.
+            $source = auth('web')->user()->getSourceById($source);
+            $result = auth('web')->user()->payInvoiceWithPaymentMethod($invoice, $source);
             if ($result->success) {
                 $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
 
                 return back()->with('success', __('admin.invoices.paidsuccess'));
             } else {
-                return back()->with('error', $result->message);
+                return back()->with('error', __('client.alerts.invoice_payment_failed'));
             }
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
         }
     }
 }

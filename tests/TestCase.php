@@ -3,6 +3,7 @@
 namespace Tests;
 
 use App\Models\Account\Customer;
+use App\Models\Account\CustomerAccountAccess;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
@@ -15,33 +16,99 @@ use App\Models\Store\Product;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 
 abstract class TestCase extends BaseTestCase
 {
     use CreatesApplication;
 
-    private ?string $environmentFileSnapshot = null;
+    private ?string $testEnvironmentFile = null;
+
+    private ?string $projectEnvironmentFile = null;
+
+    private string|false $projectEnvironment = false;
+
+    private array $environmentValues = [];
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        $contents = @file_get_contents($this->app->environmentFilePath());
-        $this->environmentFileSnapshot = $contents === false ? null : $contents;
+        // The API and sign-up through it are off by default in production; most API tests assume they are on.
+        // Tests covering the disabled state switch them off explicitly.
+        setting()->set(['api_application_enabled' => true, 'api_client_enabled' => true, 'allow_api_registration' => true]);
+    }
+
+    // A process that is stopped never reaches tearDown(), so the application must not write to the file of the project at all.
+    protected function refreshApplication(): void
+    {
+        parent::refreshApplication();
+
+        if ($this->testEnvironmentFile === null) {
+            $this->watchEnvironmentFile($this->app->environmentFilePath());
+            $this->testEnvironmentFile = tempnam(sys_get_temp_dir(), 'test-environment-');
+        }
+        $this->app->useEnvironmentPath(dirname($this->testEnvironmentFile))->loadEnvironmentFrom(basename($this->testEnvironmentFile));
     }
 
     protected function tearDown(): void
     {
-        if ($this->environmentFileSnapshot !== null) {
-            $path = $this->app->environmentFilePath();
-
-            if (@file_get_contents($path) !== $this->environmentFileSnapshot) {
-                file_put_contents($path, $this->environmentFileSnapshot);
-            }
+        $this->restoreEnvironmentValues();
+        $changed = $this->restoreEnvironmentFile();
+        if ($this->testEnvironmentFile !== null) {
+            @unlink($this->testEnvironmentFile);
         }
 
         parent::tearDown();
+
+        $this->assertFalse($changed, 'This test wrote to the environment file of the project instead of its own.');
+    }
+
+    // A null value removes the variable. May be called before parent::setUp(), for what the application reads when it starts.
+    protected function setEnvValue(string $key, ?string $value): void
+    {
+        $this->environmentValues[$key] ??= [getenv($key), $_ENV[$key] ?? null, $_SERVER[$key] ?? null];
+        $this->writeEnvironmentValue($key, $value ?? false, $value, $value);
+    }
+
+    private function restoreEnvironmentValues(): void
+    {
+        foreach ($this->environmentValues as $key => $values) {
+            $this->writeEnvironmentValue($key, ...$values);
+        }
+        $this->environmentValues = [];
+    }
+
+    private function writeEnvironmentValue(string $key, string|false $process, ?string $env, ?string $server): void
+    {
+        putenv($process === false ? $key : "{$key}={$process}");
+        $_ENV[$key] = $env;
+        $_SERVER[$key] = $server;
+        if ($env === null) {
+            unset($_ENV[$key]);
+        }
+        if ($server === null) {
+            unset($_SERVER[$key]);
+        }
+    }
+
+    protected function watchEnvironmentFile(string $path): void
+    {
+        $this->projectEnvironmentFile = $path;
+        $this->projectEnvironment = @file_get_contents($path);
+    }
+
+    protected function restoreEnvironmentFile(): bool
+    {
+        if ($this->projectEnvironmentFile === null || @file_get_contents($this->projectEnvironmentFile) === $this->projectEnvironment) {
+            return false;
+        }
+        if ($this->projectEnvironment !== false) {
+            file_put_contents($this->projectEnvironmentFile, $this->projectEnvironment);
+        }
+
+        return true;
     }
 
     protected function performAction(string $method, string $url, array $abbilities = ['*'], array $data = []): TestResponse
@@ -56,25 +123,32 @@ abstract class TestCase extends BaseTestCase
 
     protected function performAdminAction(string $method, string $url, array $data = [], array $permissions = ['*']): TestResponse
     {
-        $this->seed(AdminSeeder::class);
         if ($permissions[0] != '*') {
-            $role = Admin::first()->role;
-            $this->seed(PermissionSeeder::class);
-            $permissions = Permission::whereIn('name', $permissions)->pluck('id');
-            $role->permissions()->sync($permissions);
-            $role->is_admin = false;
-            $role->save();
+            $admin = $this->createAdminWithPermissions($permissions);
         } else {
+            $this->seed(AdminSeeder::class);
             $role = Admin::first()->role;
             if ($role->permissions()->count() > 0) {
                 $role->permissions()->detach();
             }
             $role->is_admin = true;
             $role->save();
+            $admin = Admin::first();
         }
-        $admin = Admin::first();
 
         return $this->be($admin, 'admin')->json($method, $url, $data);
+    }
+
+    protected function createAdminWithPermissions(array $permissions): Admin
+    {
+        $this->seed(AdminSeeder::class);
+        $this->seed(PermissionSeeder::class);
+        $admin = Admin::first();
+        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
+        $admin->role->is_admin = false;
+        $admin->role->save();
+
+        return $admin->fresh();
     }
 
     protected function createGroupModel(string $status = 'active', ?int $groupId = null)
@@ -177,9 +251,35 @@ abstract class TestCase extends BaseTestCase
         return Customer::factory()->create();
     }
 
+    protected function createSubUser(Customer|int $owner, array $permissions = CustomerAccountAccess::PERMISSIONS, bool $allServices = true, ?Customer $sub = null): Customer
+    {
+        $ownerId = $owner instanceof Customer ? $owner->id : $owner;
+        $sub ??= $this->createCustomerModel();
+        CustomerAccountAccess::create([
+            'owner_customer_id' => $ownerId,
+            'sub_customer_id' => $sub->id,
+            'created_by_customer_id' => $ownerId,
+            'permissions' => $permissions,
+            'all_services' => $allServices,
+        ]);
+
+        return $sub;
+    }
+
     protected function createAdminModel(): Admin
     {
         return Admin::factory()->create();
+    }
+
+    protected function createCustomerAndAdminWithTheSameId(): array
+    {
+        $id = max(Customer::max('id'), Admin::max('id')) + 1;
+        $customer = Customer::factory()->create();
+        $customer->forceFill(['id' => $id])->save();
+        $admin = Admin::factory()->create();
+        $admin->forceFill(['id' => $id])->save();
+
+        return [$customer->fresh(), $admin->fresh()];
     }
 
     protected function createServiceModel(int $customer_id, string $status = 'active', array $prices = ['monthly' => 10])
@@ -259,5 +359,23 @@ abstract class TestCase extends BaseTestCase
         }
 
         return $coupon;
+    }
+
+    // Opens the sign-up link sent to this address and presses its button; needs Notification::fake() before the sign-up.
+    protected function confirmRegistration(string $email): TestResponse
+    {
+        $token = null;
+        Notification::assertSentOnDemand(\App\Mail\Auth\ConfirmRegistrationEmail::class, function ($notification, $channels, $notifiable) use ($email, &$token) {
+            if (($notifiable->routes['mail'] ?? null) !== strtolower($email)) {
+                return false;
+            }
+            $token = $notification->plainToken;
+
+            return true;
+        });
+
+        $this->get('/register/confirm/'.$token)->assertOk();
+
+        return $this->post('/register/confirm/'.$token);
     }
 }

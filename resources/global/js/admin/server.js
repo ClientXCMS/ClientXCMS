@@ -12,6 +12,8 @@ const registrarSelect = document.querySelector("[data-server-registrar-select]")
 const portContainer = document.getElementById("port-container");
 const portInput = portContainer?.querySelector("input[name=\"port\"]");
 const testModeContainer = document.getElementById("test-mode-container");
+const certificateContainer = document.getElementById("certificate-container");
+const certificateInput = certificateContainer?.querySelector("input[type=\"checkbox\"]");
 const testModeInput = testModeContainer?.querySelector("input[name=\"test_mode\"]");
 
 function updateDomainFields() {
@@ -28,6 +30,8 @@ function updateDomainFields() {
     testModeContainer.classList.toggle("hidden", !isDomain);
     testModeContainer.classList.toggle("flex", isDomain);
     testModeInput.disabled = !isDomain;
+    certificateContainer?.classList.toggle("hidden", isDomain);
+    certificateContainer?.classList.toggle("flex", !isDomain);
 }
 
 const text = button.innerText
@@ -58,6 +62,7 @@ button.addEventListener("click", (e) => {
         port: portInput.disabled ? "" : portInput.value,
         hostname: document.querySelector("[name=\"hostname\"]:not(:disabled)").value,
         test_mode: testModeInput && !testModeInput.disabled && testModeInput.checked ? "1" : "0",
+        accept_unverified_certificate: certificateInput?.checked ? "1" : "0",
     });
 
     e.preventDefault()

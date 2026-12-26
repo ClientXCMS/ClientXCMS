@@ -21,19 +21,22 @@ namespace App\Http\Controllers\Api\Client;
 
 use App\Events\Core\Customer\CustomerRegistering;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
 use App\Models\Account\Customer;
+use App\Models\ActionLog;
 use App\Services\Account\AccountEditService;
+use App\Services\Account\RegistrationService;
 use App\Services\Auth\DummyPasswordHash;
 use App\Services\Auth\MfaConfig;
 use App\Services\Core\LocaleService;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\PasswordReset;
-use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -84,17 +87,17 @@ class AuthController extends Controller
      *     @OA\Response(response=429, description="Too many attempts")
      * )
      */
-    public function login(Request $request): JsonResponse
+    public function login(LoginRequest $request): JsonResponse
     {
-        $request->validate([
-            'email' => ['required', 'string', 'email'],
-            'password' => ['required', 'string'],
-        ]);
-
+        $request->ensureIsNotRateLimited();
         $customer = Customer::where('email', strtolower($request->email))->first();
         $passwordMatches = Hash::check($request->password, $customer?->password ?? DummyPasswordHash::get());
 
         if (! $customer || ! $passwordMatches) {
+            $request->recordFailedAttempt();
+            if ($customer) {
+                event(new Failed('sanctum', $customer, ['email' => $request->email]));
+            }
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
@@ -102,12 +105,14 @@ class AuthController extends Controller
 
         // Check if customer is banned
         if ($customer->isBanned()) {
-            $ban = $customer->getBlockedMessage();
+            $request->recordFailedAttempt();
+            event(new Failed('sanctum', $customer, ['email' => $request->email]));
             throw ValidationException::withMessages([
-                'email' => [$ban],
+                'email' => [$customer->getCustomerBlockedMessage()],
             ]);
         }
 
+        $request->clearFailedAttempts();
         $needs = $customer->twoFactorRequirements('web', $request->ip());
         if ($needs['totp']) {
             return $this->pendingSecondFactorResponse($customer, ['2fa:pending'], $needs['email'] ? 'totp_email' : 'totp');
@@ -186,7 +191,7 @@ class AuthController extends Controller
         $pendingToken = $customer->currentAccessToken();
 
         if ($needs['totp'] && ! $customer->tokenCan('2fa:totp-done')) {
-            $this->assertSecondFactor($customer->verifyDeviceFactor($request->code));
+            $this->assertSecondFactor($customer, $customer->verifyDeviceFactor($request->code));
             $pendingToken->delete();
             if (! $needs['email']) {
                 return $this->fullAccessResponse($customer);
@@ -196,7 +201,7 @@ class AuthController extends Controller
             return $this->pendingSecondFactorResponse($customer, ['2fa:pending', '2fa:totp-done'], 'email');
         }
 
-        $this->assertSecondFactor($needs['email'] && $customer->isValidEmailTwoFactorCode(str_replace(' ', '', $request->code)));
+        $this->assertSecondFactor($customer, $needs['email'] && $customer->isValidEmailTwoFactorCode(str_replace(' ', '', $request->code)));
         $pendingToken->delete();
 
         return $this->fullAccessResponse($customer);
@@ -274,26 +279,30 @@ class AuthController extends Controller
      *     ),
      *
      *     @OA\Response(
-     *         response=201,
-     *         description="Registration successful",
+     *         response=202,
+     *         description="Registration requested: a confirmation link is sent to the address, the account is created when it is opened",
      *
      *         @OA\JsonContent(
      *
-     *             @OA\Property(property="message", type="string"),
-     *             @OA\Property(property="token", type="string"),
-     *             @OA\Property(property="customer", type="object")
+     *             @OA\Property(property="message", type="string")
      *         )
      *     ),
      *
      *     @OA\Response(response=422, description="Validation error"),
-     *     @OA\Response(response=403, description="Registration disabled")
+     *     @OA\Response(response=403, description="Registration disabled, or sign-up through the API not allowed in the security settings")
      * )
      */
-    public function register(Request $request): JsonResponse
+    public function register(Request $request, RegistrationService $registrations): JsonResponse
     {
         if (setting('allow_registration', true) === false) {
             return response()->json([
                 'error' => __('auth.register.error_registration_disabled'),
+            ], 403);
+        }
+
+        if (! setting('allow_api_registration', false)) {
+            return response()->json([
+                'error' => __('auth.register.error_api_registration_disabled'),
             ], 403);
         }
 
@@ -306,13 +315,12 @@ class AuthController extends Controller
         $data['email'] = strtolower($request->email);
         $data['phone'] = $this->formatPhone($request->phone, $request->country ?? '');
 
-        $validator = \Validator::make($data, $rules);
+        $validator = AccountEditService::registrationValidator($data, $rules);
         if ($validator->fails()) {
             throw new ValidationException($validator);
         }
 
-        $bannedEmails = collect(explode(',', setting('banned_emails', '')))->map(fn ($email) => trim($email));
-        if ($bannedEmails->contains($request->email) || $bannedEmails->contains(explode('@', $request->email)[1] ?? '')) {
+        if (AccountEditService::isBannedEmail($request->email)) {
             return response()->json([
                 'error' => __('auth.register.error_banned_email'),
             ], 403);
@@ -326,8 +334,8 @@ class AuthController extends Controller
             ], 403);
         }
 
-        $customer = Customer::create([
-            'email' => strtolower($request->email),
+        $registrations->request([
+            'email' => $data['email'],
             'firstname' => $request->firstname,
             'lastname' => $request->lastname,
             'address' => $request->address,
@@ -337,30 +345,14 @@ class AuthController extends Controller
             'region' => $request->region,
             'phone' => $data['phone'],
             'country' => $request->country,
-            'password' => Hash::make($request->password),
+            'password' => (string) $request->password,
             'locale' => LocaleService::fetchCurrentLocale(),
+            'terms_accepted_link' => setting('register_toslink'),
         ]);
 
-        if (setting('auto_confirm_registration', false) === true) {
-            $customer->markEmailAsVerified();
-        }
-
-        event(new Registered($customer));
-
-        $token = $customer->createToken('client-api', ['client-api']);
-
         return response()->json([
-            'message' => __('auth.register.success'),
-            'token' => $token->plainTextToken,
-            'token_type' => 'Bearer',
-            'customer' => [
-                'id' => $customer->id,
-                'email' => $customer->email,
-                'firstname' => $customer->firstname,
-                'lastname' => $customer->lastname,
-                'email_verified' => $customer->hasVerifiedEmail(),
-            ],
-        ], 201);
+            'message' => __('auth.register.success_check_email'),
+        ], 202);
     }
 
     /**
@@ -459,12 +451,8 @@ class AuthController extends Controller
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function ($user) use ($request) {
-                $user->forceFill([
-                    'password' => Hash::make($request->password),
-                    'remember_token' => Str::random(60),
-                ])->save();
-                $user->tokens()->delete();
-
+                $user->changePassword($request->password);
+                ActionLog::log(ActionLog::PASSWORD_RESET, Customer::class, $user->id, null, $user->id);
                 event(new PasswordReset($user));
             }
         );
@@ -513,9 +501,10 @@ class AuthController extends Controller
         return $request->user()?->currentAccessToken() instanceof PersonalAccessToken;
     }
 
-    private function assertSecondFactor(bool $valid): void
+    private function assertSecondFactor(Customer $customer, bool $valid): void
     {
         if (! $valid) {
+            event(new Failed('sanctum', $customer, []));
             throw ValidationException::withMessages([
                 'code' => [__('auth.2fa.invalid')],
             ]);
@@ -537,6 +526,7 @@ class AuthController extends Controller
 
     private function fullAccessResponse(Customer $customer, array $extra = []): JsonResponse
     {
+        event(new Login('sanctum', $customer, false));
         $token = $customer->createToken('client-api', ['client-api']);
 
         return response()->json($extra + [

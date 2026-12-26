@@ -19,7 +19,9 @@
 
 namespace App\Core\License;
 
+use App\Exceptions\AccountLinkRequiredException;
 use App\Exceptions\LicenseInvalidException;
+use App\Models\Admin\Setting;
 use App\Providers\AppServiceProvider;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ClientException;
@@ -73,10 +75,30 @@ class LicenseGateway
         return rtrim($candidate, '/');
     }
 
+    /**
+     * A linked install has completed the OAuth flow once. Unlinked (standalone)
+     * installs run fully; only marketplace downloads and core updates need the link.
+     */
+    public function isLinked(): bool
+    {
+        return ! empty(setting('app.license.refresh_token'));
+    }
+
+    public function hasOAuthClient(): bool
+    {
+        return ! empty(runtime_env('OAUTH_CLIENT_ID')) && ! empty(runtime_env('OAUTH_CLIENT_SECRET'));
+    }
+
+    public function unlink(): void
+    {
+        Setting::updateSettings(['app_license_refresh_token' => null], null, false);
+        LicenseCache::expireLicense();
+    }
+
     public function getAuthorizationUrl()
     {
         $params = [
-            'client_id' => env('OAUTH_CLIENT_ID'),
+            'client_id' => runtime_env('OAUTH_CLIENT_ID'),
             'redirect_uri' => route('licensing.return'),
             'response_type' => 'code',
             'scope' => '',
@@ -90,8 +112,8 @@ class LicenseGateway
         try {
 
             $params = [
-                'client_id' => env('OAUTH_CLIENT_ID'),
-                'client_secret' => env('OAUTH_CLIENT_SECRET'),
+                'client_id' => runtime_env('OAUTH_CLIENT_ID'),
+                'client_secret' => runtime_env('OAUTH_CLIENT_SECRET'),
                 'redirect_uri' => route('licensing.return'),
                 'code' => $code,
                 'grant_type' => 'authorization_code',
@@ -142,6 +164,9 @@ class LicenseGateway
 
     public function download(string $uuid, $resource)
     {
+        if (! $this->isLinked()) {
+            throw new AccountLinkRequiredException;
+        }
         $license = $this->getLicense(setting('app.license.access_token'), true);
         $token = $this->refreshAccessToken(setting('app.license.refresh_token'), $license);
         $url = $this->apiBaseUrl.'/update';
@@ -166,8 +191,8 @@ class LicenseGateway
         try {
             $params = [
 
-                'client_id' => env('OAUTH_CLIENT_ID'),
-                'client_secret' => env('OAUTH_CLIENT_SECRET'),
+                'client_id' => runtime_env('OAUTH_CLIENT_ID'),
+                'client_secret' => runtime_env('OAUTH_CLIENT_SECRET'),
                 'refresh_token' => $refreshToken,
                 'grant_type' => 'refresh_token',
             ];
@@ -252,6 +277,7 @@ class LicenseGateway
                 $response['downloads']['data'] ?? [],
             );
             $cache->persist($license);
+            ExtensionEntitlements::remember($license->getExtensionsUuids());
             if (! $license->isValid()) {
                 throw new LicenseInvalidException('License is invalid. Please renew your license.');
             }

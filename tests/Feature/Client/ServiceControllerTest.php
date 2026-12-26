@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Client;
 
+use App\Events\Core\Invoice\InvoiceCreated;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Upgrade;
@@ -14,7 +16,7 @@ use Database\Seeders\GatewaySeeder;
 use Database\Seeders\ServerSeeder;
 use Database\Seeders\StoreSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class ServiceControllerTest extends TestCase
@@ -168,6 +170,23 @@ class ServiceControllerTest extends TestCase
         ]);
     }
 
+    public function test_services_upgrade_process_failure_shows_a_generic_message(): void
+    {
+        config()->set('app.debug', false);
+        $this->seed(ServerSeeder::class);
+        $this->seed(StoreSeeder::class);
+        $product = $this->createProductModel();
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id);
+        $service->update(['product_id' => $product->id, 'status' => 'active']);
+        $product = $this->createProductModel();
+        Event::listen(InvoiceCreated::class, fn () => throw new \RuntimeException('SQLSTATE[HY000] /srv/app/storage'));
+
+        $this->actingAs($customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]))
+            ->assertRedirect(route('front.services.upgrade', ['service' => $service->uuid]))
+            ->assertSessionHas('error', __('client.alerts.power_error'));
+    }
+
     public function test_service_show_upgrade_process_service_expiring_soon(): void
     {
         $this->seed(ServerSeeder::class);
@@ -231,6 +250,7 @@ class ServiceControllerTest extends TestCase
 
     public function test_services_change_simple_billing(): void
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->seed(ServerSeeder::class);
         $this->seed(StoreSeeder::class);
         $this->seed(GatewaySeeder::class);
@@ -265,6 +285,7 @@ class ServiceControllerTest extends TestCase
 
     public function test_services_change_billing_and_pay(): void
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->seed(ServerSeeder::class);
         $this->seed(StoreSeeder::class);
         $this->seed(GatewaySeeder::class);
@@ -359,11 +380,22 @@ class ServiceControllerTest extends TestCase
         $this->assertEquals('pending', $invoice->status);
     }
 
-    public function beforeRefreshingDatabase()
+    public function test_a_hidden_service_is_absent_from_the_client_area(): void
     {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        InvoiceItem::truncate();
-        Invoice::truncate();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id, 'hidden');
+        $visible = $this->createServiceModel($customer->id);
+        $this->actingAs($customer);
+
+        foreach (['show', 'options', 'renewal', 'status'] as $page) {
+            $this->get(route('front.services.'.$page, $service))->assertNotFound();
+        }
+        $this->post(route('front.services.name', $service), ['name' => 'Renamed'])->assertNotFound();
+        $this->assertSame('Test Service', $service->fresh()->name);
+
+        $listed = $this->get(route('front.services.index', ['filter' => 'all']))->assertOk()->viewData('services');
+        $this->assertSame([$visible->id], $listed->pluck('id')->all());
+        $this->get(route('front.services.index', ['filter' => 'hidden']))->assertRedirect(route('front.services.index'));
+        $this->get(route('front.services.show', $visible))->assertOk();
     }
 }

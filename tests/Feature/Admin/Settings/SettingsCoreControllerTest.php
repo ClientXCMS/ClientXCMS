@@ -2,12 +2,19 @@
 
 namespace Tests\Feature\Admin\Settings;
 
+use App\Http\Middleware\RequireAdminPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 
 class SettingsCoreControllerTest extends \Tests\TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
+    }
 
     public function test_show_email_settings(): void
     {
@@ -64,7 +71,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo.png'),
         ], ['admin.show_invoices']);
@@ -77,7 +84,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo.png'),
         ]);
@@ -90,7 +97,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo.png'),
         ]);
@@ -100,7 +107,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'app_logo' => UploadedFile::fake()->image('logo2.png'),
         ]);
@@ -114,7 +121,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'app_name' => 'test',
             'app_env' => 'test',
             'app_debug' => true,
-            'app_timezone' => 'test',
+            'app_timezone' => 'Europe/Paris',
             'app_default_locale' => 'fr_FR',
             'remove_logo' => true,
         ]);

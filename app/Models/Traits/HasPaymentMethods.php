@@ -21,7 +21,6 @@ namespace App\Models\Traits;
 
 use App\Abstracts\PaymentMethodSourceDTO;
 use App\Exceptions\WrongPaymentException;
-use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Services\Store\GatewayService;
 use Illuminate\Support\Facades\Cache;
@@ -54,9 +53,13 @@ trait HasPaymentMethods
         });
     }
 
-    public function getPaymentMethodsArray(bool $idOnly = false): \Illuminate\Support\Collection
+    public function getPaymentMethodsArray(bool $idOnly = false, ?string $currency = null): \Illuminate\Support\Collection
     {
         $paymentmethods = $this->paymentMethods();
+        if ($currency !== null) {
+            $accepted = GatewayService::getAvailableFor($currency)->pluck('uuid');
+            $paymentmethods = $paymentmethods->filter(fn (PaymentMethodSourceDTO $sourceDTO) => $accepted->contains($sourceDTO->gateway_uuid));
+        }
         if ($paymentmethods->isNotEmpty()) {
             $paymentmethods = collect(['default' => __('client.payment-methods.default')])->merge($paymentmethods->mapWithKeys(function (PaymentMethodSourceDTO $sourceDTO) use ($idOnly) {
                 return [$sourceDTO->id => $idOnly ? $sourceDTO->id : $sourceDTO->title()];
@@ -68,7 +71,10 @@ trait HasPaymentMethods
 
     public function payInvoiceWithPaymentMethod(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO)
     {
-        $gateway = Gateway::getAvailable()->where('uuid', $sourceDTO->gateway_uuid)->first();
+        if (! $invoice->canPay()) {
+            throw new WrongPaymentException(__('client.invoices.invoice_not_payable'));
+        }
+        $gateway = GatewayService::findAvailableFor($sourceDTO->gateway_uuid, $invoice->currency);
 
         if ($gateway === null) {
             throw new WrongPaymentException(__('store.checkout.gateway_not_found'));
@@ -78,7 +84,13 @@ trait HasPaymentMethods
             throw new WrongPaymentException(__('store.checkout.gateway_not_found'));
         }
 
-        return $paymentType->payInvoice($invoice, $sourceDTO);
+        $result = $paymentType->payInvoice($invoice, $sourceDTO);
+        if (! $result->success) {
+            // The gateway reply can carry provider internals: customers get a generic message, the reply stays here.
+            logger()->warning('Saved payment method charge failed.', ['invoice_id' => $invoice->id, 'gateway' => $gateway->uuid, 'reason' => $result->message]);
+        }
+
+        return $result;
     }
 
     public function getSourceById(string $id): PaymentMethodSourceDTO

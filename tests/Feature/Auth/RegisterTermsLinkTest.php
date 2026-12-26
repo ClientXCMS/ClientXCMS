@@ -3,8 +3,11 @@
 namespace Tests\Feature\Auth;
 
 use App\Core\Auth\PasswordPolicy;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Tests\TestCase;
 
 class RegisterTermsLinkTest extends TestCase
@@ -27,6 +30,25 @@ class RegisterTermsLinkTest extends TestCase
             ->assertSee('name="accept_tos"', false)
             ->assertSee('href="'.self::TERMS_URL.'"', false)
             ->assertSee(__('auth.register.terms'));
+    }
+
+    public function test_terms_checkbox_border_stays_visible_in_both_themes(): void
+    {
+        Setting::updateSettings(['register_toslink' => self::TERMS_URL]);
+
+        $this->assertSame(['border-gray-500', 'dark:border-gray-400'], $this->termsCheckboxBorders($this->get('/register')->getContent()));
+    }
+
+    public function test_terms_checkbox_error_is_announced_with_the_field(): void
+    {
+        Setting::updateSettings(['register_toslink' => self::TERMS_URL]);
+        $errors = (new ViewErrorBag)->put('default', new MessageBag(['accept_tos' => ['terms-error']]));
+
+        $page = $this->withSession(['errors' => $errors])->get('/register')->assertOk()->getContent();
+
+        $this->assertSame(['border-red-500'], $this->termsCheckboxBorders($page));
+        $this->assertMatchesRegularExpression('/<input[^>]*name="accept_tos"[^>]*aria-invalid="true"[^>]*aria-describedby="accept_tos-error"/', $page);
+        $this->assertMatchesRegularExpression('/<p[^>]*id="accept_tos-error"[^>]*>\s*terms-error/', $page);
     }
 
     public function test_security_settings_page_shows_the_terms_link_field(): void
@@ -56,9 +78,16 @@ class RegisterTermsLinkTest extends TestCase
         }
     }
 
+    private function termsCheckboxBorders(string $page): array
+    {
+        preg_match('/<input[^>]*name="accept_tos"[^>]*class="([^"]*)"/', $page, $match);
+
+        return array_values(array_filter(explode(' ', $match[1] ?? ''), fn (string $class) => preg_match('/^(dark:)?border-(gray|red)-\d+$/', $class) === 1));
+    }
+
     private function saveSecurity(array $data): \Illuminate\Testing\TestResponse
     {
-        return $this->performAdminAction('PUT', route('admin.settings.security.security'), $data + [
+        return $this->withSession([RequireAdminPassword::SESSION_KEY => time()])->performAdminAction('PUT', route('admin.settings.security.security'), $data + [
             'hash_driver' => config('hashing.driver'),
             'admin_prefix' => admin_prefix(),
             'captcha_driver' => 'none',

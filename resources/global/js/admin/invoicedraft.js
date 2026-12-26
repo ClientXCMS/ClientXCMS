@@ -64,17 +64,21 @@ if (addItemBtn) {
         console.log(checkboxes);
         checkboxes.forEach(function (checkbox) {
             if (checkbox.checked) {
-                const pricing = JSON.parse(checkbox.dataset.pricing);
+                const pricing = JSON.parse(checkbox.dataset.pricing ?? 'null');
                 updateSummary(pricing, checkbox.form);
             }
             checkbox.addEventListener('change', function () {
-                const pricing = JSON.parse(checkbox.dataset.pricing);
+                const pricing = JSON.parse(checkbox.dataset.pricing ?? 'null');
                 updateSummary(pricing, checkbox.form);
             });
         });
     }
 
+    // Without a price in the currency of the invoice, the amount typed stays.
     function updateSummary(pricing, form) {
+        if (!pricing) {
+            return;
+        }
         const unitPriceTTC = form.querySelector('input[name="unit_price_ttc"]');
         const unitSetupTTC = form.querySelector('input[name="unit_setup_ttc"]');
         unitSetupTTC.value = pricing.setup_ttc;

@@ -19,10 +19,12 @@
 
 namespace App\Http\Controllers\Api\Provisioning;
 
+use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Http\Controllers\Api\AbstractApiController;
 use App\Http\Resources\Provisioning\ServiceCollection;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ServiceController extends AbstractApiController
@@ -169,8 +171,8 @@ class ServiceController extends AbstractApiController
     }
 
     /**
-     * @OA\delete(
-     *      path="/application/expire/{id}",
+     * @OA\Post(
+     *      path="/application/services/{id}/expire",
      *      operationId="expireServiceById",
      *      tags={"Services"},
      *      summary="expire service",
@@ -207,7 +209,11 @@ class ServiceController extends AbstractApiController
      *          response=200,
      *          description="Successful operation",
      *
-     *          @OA\JsonContent(ref="#/components/schemas/ProvisioningService")
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService"),
+     *              @OA\Property(property="result")
+     *          )
      *       ),
      *
      *      @OA\Response(
@@ -218,18 +224,22 @@ class ServiceController extends AbstractApiController
      *          response=404,
      *          description="service not found"
      *      ),
+     *      @OA\Response(
+     *          response=422,
+     *          description="The change was refused, error tells why"
+     *      ),
      * )
      */
     public function expire(Request $request, Service $service)
     {
-        $result = ServiceService::changeServiceStatus($request, $service, 'expired');
+        [$result] = ServiceService::changeServiceStatus($request, $service, 'expire');
 
-        return response()->json(['data' => $service, 'result' => $result]);
+        return $this->stateChangeResponse($service, $result, [$result, 'expired']);
     }
 
     /**
-     * @OA\Put(
-     *      path="/application/suspend/{id}",
+     * @OA\Post(
+     *      path="/application/services/{id}/suspend",
      *      operationId="suspendServiceById",
      *      tags={"Services"},
      *      summary="suspend service",
@@ -270,7 +280,11 @@ class ServiceController extends AbstractApiController
      *          response=200,
      *          description="Successful operation",
      *
-     *          @OA\JsonContent(ref="#/components/schemas/ProvisioningService")
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService"),
+     *              @OA\Property(property="result")
+     *          )
      *       ),
      *
      *      @OA\Response(
@@ -281,18 +295,23 @@ class ServiceController extends AbstractApiController
      *          response=404,
      *          description="service not found"
      *      ),
+     *      @OA\Response(
+     *          response=422,
+     *          description="The change was refused, error tells why"
+     *      ),
      * )
      */
     public function suspend(Request $request, Service $service)
     {
-        $result = ServiceService::changeServiceStatus($request, $service, 'suspended');
+        $request->validate(['reason' => 'nullable|string|max:255']);
+        [$result] = ServiceService::changeServiceStatus($request, $service, 'suspend');
 
-        return response()->json(['data' => $service, 'result' => $result]);
+        return $this->stateChangeResponse($service, $result, [$result, 'suspended']);
     }
 
     /**
-     * @OA\Put(
-     *      path="/application/unsuspend/{id}",
+     * @OA\Post(
+     *      path="/application/services/{id}/unsuspend",
      *      operationId="unsuspendServiceById",
      *      tags={"Services"},
      *      summary="unsuspend service",
@@ -313,7 +332,11 @@ class ServiceController extends AbstractApiController
      *          response=200,
      *          description="Successful operation",
      *
-     *          @OA\JsonContent(ref="#/components/schemas/ProvisioningService")
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService"),
+     *              @OA\Property(property="result")
+     *          )
      *       ),
      *
      *      @OA\Response(
@@ -324,6 +347,10 @@ class ServiceController extends AbstractApiController
      *          response=404,
      *          description="service not found"
      *      ),
+     *      @OA\Response(
+     *          response=422,
+     *          description="The change was refused, error tells why"
+     *      ),
      * )
      */
     public function unsuspend(string $id)
@@ -331,7 +358,14 @@ class ServiceController extends AbstractApiController
         $item = Service::findOrFail($id);
         $result = $item->unsuspend();
 
-        return response()->json(['data' => $item, 'result' => $result]);
+        return $this->stateChangeResponse($item, $result, $result);
+    }
+
+    private function stateChangeResponse(Service $service, ServiceStateChangeDTO $change, ServiceStateChangeDTO|array $result): JsonResponse
+    {
+        $body = ['data' => $service, 'result' => $result];
+
+        return $change->success ? response()->json($body) : response()->json(['error' => $change->message] + $body, 422);
     }
 
     /**
@@ -340,7 +374,7 @@ class ServiceController extends AbstractApiController
      *      operationId="deleteServiceById",
      *      tags={"Services"},
      *      summary="Delete service information",
-     *      description="Delete service data",
+     *      description="Ends the service at its provider, then deletes it",
      *
      *      @OA\Parameter(
      *          name="id",
@@ -368,12 +402,26 @@ class ServiceController extends AbstractApiController
      *          response=404,
      *          description="service not found"
      *      ),
+     *      @OA\Response(
+     *          response=409,
+     *          description="Service kept, its provider refused to end it: message tells why. A service already ended is deleted in any case",
+     *
+     *          @OA\JsonContent(
+     *
+     *              @OA\Property(property="message", type="string"),
+     *              @OA\Property(property="data", ref="#/components/schemas/ProvisioningService")
+     *          )
+     *      ),
      * )
      */
     public function destroy(string $id)
     {
         $item = Service::findOrFail($id);
-        $item->delete();
+        $result = ServiceService::terminateAndDelete($item);
+        $item = $item->withoutRelations();
+        if (! $item->trashed()) {
+            return response()->json(['message' => $result->message, 'data' => $item], 409);
+        }
 
         return response()->json($item);
     }

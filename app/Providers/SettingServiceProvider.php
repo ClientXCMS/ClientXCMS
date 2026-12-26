@@ -31,6 +31,7 @@ use App\Http\Controllers\Admin\Security\UpdateController;
 use App\Http\Controllers\Admin\Settings\SettingsCoreController;
 use App\Http\Controllers\Admin\Settings\SettingsExtensionController;
 use App\Http\Controllers\Admin\Settings\SettingsSecurityController;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Services\Billing\InvoiceService;
@@ -63,6 +64,7 @@ class SettingServiceProvider extends ServiceProvider
             $service->set($this->loadSettings());
             $service->setSavedSettings($this->loadSettings());
             $service->initTranslatedSettings();
+            \App\Core\Environment\RuntimeEnvironment::applyToConfig();
             // Ajout de valeur par default
             $service->setDefaultValue('app_name', config('app.name'));
             $service->setDefaultValue('app_url', config('app.url'));
@@ -83,21 +85,20 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('services_renewal_grace_days', 7);
             $service->setDefaultValue('services_expire_and_delete_after_days', 90);
             $service->setDefaultValue('notifications_expiration_days', '7,5,3,1');
-            $service->setDefaultValue('days_before_subscription_renewal', 7);
             $service->setDefaultValue('allow_add_balance_to_invoices', true);
             $service->setDefaultValue('max_subscription_tries', 7);
             $service->setDefaultValue('app_default_locale', 'fr_FR');
-            $service->setDefaultValue('app_telemetry', env('TELEMETRY_ENABLED', 'true') == 'true');
+            $service->setDefaultValue('app_telemetry', runtime_env('TELEMETRY_ENABLED', 'true') == 'true');
             $service->setDefaultValue('mail_greeting', __('global.mail.greeting'));
             $service->setDefaultValue('mail_salutation', __('global.mail.salutation'));
-            $service->setDefaultValue('mail_fromaddress', env('MAIL_FROM_ADDRESS'));
-            $service->setDefaultValue('mail_fromname', env('MAIL_FROM_NAME'));
-            $service->setDefaultValue('mail_smtp_host', env('MAIL_HOST'));
-            $service->setDefaultValue('mail_smtp_port', env('MAIL_PORT', '587'));
-            $service->setDefaultValue('mail_smtp_username', env('MAIL_USERNAME'));
-            $service->setDefaultValue('mail_smtp_password', env('MAIL_PASSWORD'));
-            $service->setDefaultValue('mail_smtp_encryption', env('MAIL_ENCRYPTION'));
-            $service->setDefaultValue('mail_smtp_enable', env('MAIL_MAILER') == 'smtp');
+            $service->setDefaultValue('mail_fromaddress', runtime_env('MAIL_FROM_ADDRESS'));
+            $service->setDefaultValue('mail_fromname', runtime_env('MAIL_FROM_NAME'));
+            $service->setDefaultValue('mail_smtp_host', runtime_env('MAIL_HOST'));
+            $service->setDefaultValue('mail_smtp_port', runtime_env('MAIL_PORT', '587'));
+            $service->setDefaultValue('mail_smtp_username', runtime_env('MAIL_USERNAME'));
+            $service->setDefaultValue('mail_smtp_password', runtime_env('MAIL_PASSWORD'));
+            $service->setDefaultValue('mail_smtp_encryption', runtime_env('MAIL_ENCRYPTION'));
+            $service->setDefaultValue('mail_smtp_enable', runtime_env('MAIL_MAILER') == 'smtp');
             $service->setDefaultValue('mail_domain', config('app.url'));
             $service->setDefaultValue('theme_footer_description', config('app.name').' You can modify this text in the settings. Powered By CLIENTXCMS');
             $service->setDefaultValue('theme_home_enabled', true);
@@ -109,14 +110,12 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('helpdesk_allow_attachments', true);
             $service->setDefaultValue('helpdesk_attachments_allowed_types', 'jpg,jpeg,png,pdf,doc,docx,xls,xlsx');
             $service->setDefaultValue('helpdesk_reopen_days', 7);
-            $service->setDefaultValue('helpdesk_reply_mailbox', 'support-reply');
-            $service->setDefaultValue('helpdesk_inbound_webhook_token', substr(hash('sha256', (string) env('APP_KEY', 'clientxcms')), 0, 32));
             $service->setDefaultValue('billing_mode', InvoiceService::INVOICE);
+            $service->setDefaultValue('api_application_enabled', false);
+            $service->setDefaultValue('api_client_enabled', false);
             $service->setDefaultValue('allow_registration', true);
-            $service->setDefaultValue('auto_confirm_registration', false);
             $service->setDefaultValue('allow_reset_password', true);
             $service->setDefaultValue('allow_plus_in_email', true);
-            $service->setDefaultValue('force_password_reset', false);
             $service->setDefaultValue('force_login_client', false);
             $service->setDefaultValue('passkeys_enabled', false);
             $service->setDefaultValue('banned_emails', '');
@@ -124,7 +123,6 @@ class SettingServiceProvider extends ServiceProvider
             $service->setDefaultValue('maintenance_enabled', false);
             $service->setDefaultValue('maintenance_message', __('maintenance.in_maintenance_message'));
             $service->setDefaultValue('maintenance_url', '/maintenancebypass/'.md5(\Str::random(12)));
-            $service->setDefaultValue('maintenance_button_link', null);
             $service->setDefaultValue('maintenance_button_text', null);
             $service->setDefaultValue('maintenance_button_icon', 'bi bi-box-arrow-up-right');
             $service->setDefaultValue('email_template_image', 'https://clientxcms.com/Themes/CLIENTXCMS/images/emails/support3.png');
@@ -153,11 +151,14 @@ class SettingServiceProvider extends ServiceProvider
 
     protected function initSettings(SettingsService $service)
     {
-        // $this->app->setLocale(str_replace('_', '-', $service->get('app_default_locale', 'fr_FR')));
-        // Carbon::setLocale(config('app.locale'));
-        // setlocale(LC_ALL, $service->get('app_default_locale', 'fr_FR'));
-        // date_default_timezone_set($service->get('app.timezone', 'Europe/Paris'));
-        config(['auth.password_timeout' => $service->get('password_timeout', 10800)]);
+        Carbon::setLocale($service->get('app_default_locale'));
+        $timezone = $service->get('app_timezone');
+        // Stored dates are Paris wall times: another timezone only takes effect once the settings page has been saved with it.
+        if ($timezone === $service->get('app_timezone_applied') && in_array($timezone, timezone_identifiers_list(), true)) {
+            config(['app.timezone' => $timezone]);
+            date_default_timezone_set($timezone);
+        }
+        config(['auth.password_timeout' => min((int) $service->get('password_timeout', 10800), RequireAdminPassword::MAX_TIMEOUT_SECONDS)]);
     }
 
     protected function loadCards(SettingsService $service)

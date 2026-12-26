@@ -238,7 +238,7 @@
                     @if (!empty($service->description))
                     <div class="px-5 pb-5">
                         <p class="text-xs block font-medium text-gray-800 dark:text-gray-600">
-                            {!! nl2br($service->description) !!}
+                            {!! nl2br(e($service->description)) !!}
                         </p>
                     </div>
                     @endif
@@ -311,7 +311,7 @@
                             </div>
                             <div class="mt-1 flex items-center gap-x-2">
                                 <h3 class="text-xl font-medium text-gray-800 dark:text-gray-200">
-                                    {{ formatted_price($service->getBillingPrice()->displayPrice(), $service->currency) }}
+                                    {{ $service->displayedPriceLabel() }}
                                     <span class="text-gray-500 text-sm">/{{ $service->recurring()['unit'] }}</span>
                                 </h3>
                             </div>

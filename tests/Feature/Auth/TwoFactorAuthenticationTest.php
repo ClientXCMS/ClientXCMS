@@ -57,7 +57,7 @@ class TwoFactorAuthenticationTest extends TestCase
         ]);
 
         $response->assertRedirect('/client');
-        $this->assertTrue(session()->get('2fa_verified'));
+        $this->assertTrue(session()->get('2fa_verified_web'));
         $customer = $customer->fresh();
         $this->assertNull($customer->getMetadata('2fa_email_code'));
         $this->assertContains('127.0.0.1', array_column($customer->twoFactorTrustedIps(), 'ip'));

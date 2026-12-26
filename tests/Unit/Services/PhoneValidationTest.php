@@ -118,9 +118,9 @@ class PhoneValidationTest extends TestCase
     }
 
     /**
-     * Test phone uniqueness validation works correctly.
+     * A phone number may be shared by several accounts (household, switchboard).
      */
-    public function test_phone_uniqueness_validation(): void
+    public function test_phone_number_used_by_another_account_passes_validation(): void
     {
         // Create a customer with a phone number
         $existingCustomer = Customer::create([
@@ -144,11 +144,10 @@ class PhoneValidationTest extends TestCase
         $rules = AccountEditService::rules('FR', email: true);
         $validator = Validator::make($data, $rules);
 
-        $this->assertTrue(
+        $this->assertFalse(
             $validator->fails(),
-            'Validation should fail for duplicate phone number'
+            'Validation should pass for a phone number another account uses. Errors: '.json_encode($validator->errors()->toArray())
         );
-        $this->assertArrayHasKey('phone', $validator->errors()->toArray());
     }
 
     /**

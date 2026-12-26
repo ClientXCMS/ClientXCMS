@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin\Security;
 
 use App\Http\Controllers\Controller;
 use App\Models\ActionLog;
+use App\Models\Admin\Permission;
 use App\Models\FailedQueueJob;
 use App\Models\QueueJob;
 use App\Services\Core\QueueHealthService;
@@ -36,12 +37,13 @@ class QueueMonitorController extends Controller
             'summary' => $health->summary(),
             'status' => $status,
             'jobs' => $jobs,
+            'canManage' => staff_has_permission(Permission::MANAGE_QUEUES),
         ]);
     }
 
     public function action(Request $request, QueueHealthService $health)
     {
-        staff_aborts_permission('admin.show_logs');
+        staff_aborts_permission(Permission::MANAGE_QUEUES);
         abort_unless($health->isManageable(), 409);
         $validated = $request->validate([
             'action' => ['required', Rule::in(['retry_failed', 'delete_failed', 'make_available', 'release', 'delete_pending'])],

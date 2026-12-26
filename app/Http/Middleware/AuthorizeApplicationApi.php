@@ -6,7 +6,6 @@ use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\TransientToken;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -16,13 +15,18 @@ class AuthorizeApplicationApi
     {
         $admin = $request->user();
 
-        if (! $admin instanceof Admin || ! $admin->isActive() || ! $admin->role) {
-            $this->deny($request, 'not_an_active_admin');
+        // The core routes are for the team, whatever ability they name.
+        if (! $admin instanceof Admin) {
+            EnsureApplicationApiPrincipal::deny($request, 'not_a_team_member', $admin);
+        }
+
+        if (! $admin->isActive() || ! $admin->role) {
+            EnsureApplicationApiPrincipal::deny($request, 'not_an_active_admin', $admin);
         }
 
         // A session principal carries a TransientToken that answers true to every ability, and it exists before the second factor is validated: this API is token only.
         if ($admin->currentAccessToken() instanceof TransientToken) {
-            $this->deny($request, 'session_principal');
+            EnsureApplicationApiPrincipal::deny($request, 'session_principal', $admin);
         }
 
         $name = $request->route()?->getName();
@@ -30,7 +34,24 @@ class AuthorizeApplicationApi
         $resource = $parts[2] ?? null;
         $action = $parts[3] ?? null;
 
-        $permissions = match ($resource) {
+        $permissions = self::permissionsFor($resource, $action);
+
+        if ($permissions === [] || ! $admin->role->is_admin && ! $admin->role->hasAnyPermission($permissions)) {
+            EnsureApplicationApiPrincipal::deny($request, 'missing_permission', $admin);
+        }
+
+        return $next($request);
+    }
+
+    /**
+     * Role permissions (any of them) needed for an action on an application API resource.
+     * An empty array means the resource is unknown and is refused.
+     *
+     * @return list<string>
+     */
+    public static function permissionsFor(?string $resource, ?string $action): array
+    {
+        return match ($resource) {
             'health' => [Permission::ALLOWED],
             'license' => [Permission::MANAGE_LICENSE],
             'customers' => in_array($action, ['index', 'show'], true)
@@ -47,7 +68,8 @@ class AuthorizeApplicationApi
                 : [Permission::MANAGE_SERVICES],
             'tickets' => match ($action) {
                 'index', 'show' => [Permission::MANAGE_TICKETS],
-                'close', 'reopen' => [Permission::CLOSE_TICKETS, Permission::MANAGE_TICKETS],
+                'close', 'delete' => [Permission::CLOSE_TICKETS],
+                'reopen' => [Permission::CLOSE_TICKETS, Permission::MANAGE_TICKETS],
                 default => [Permission::MANAGE_TICKETS],
             },
             'departments' => [Permission::MANAGE_DEPARTMENTS],
@@ -60,27 +82,21 @@ class AuthorizeApplicationApi
             'cancellation_reasons' => [Permission::MANAGE_SERVICES],
             default => [],
         };
-
-        if ($permissions === [] || ! $admin->role->is_admin && ! $admin->role->hasAnyPermission($permissions)) {
-            $this->deny($request, 'missing_permission');
-        }
-
-        return $next($request);
     }
 
-    private function deny(Request $request, string $reason): never
+    /**
+     * Whether the token and the role of the admin both allow this action on this
+     * resource, as this middleware and the route "ability:" checks require. Used for
+     * the resources that a request reaches indirectly (eager-loaded includes).
+     */
+    public static function allows(Admin $admin, string $resource, string $action): bool
     {
-        $principal = $request->user();
+        // tokenCan() also answers true for a "*" token, like the routes' "ability:<res>:<action>,*".
+        if (! $admin->tokenCan($resource.':'.$action)) {
+            return false;
+        }
+        $permissions = self::permissionsFor($resource, $action);
 
-        Log::warning('Application API request refused', [
-            'reason' => $reason,
-            'route' => $request->route()?->getName(),
-            'method' => $request->method(),
-            'ip' => $request->ip(),
-            'principal' => $principal ? $principal::class : null,
-            'principal_id' => $principal?->getAuthIdentifier(),
-        ]);
-
-        abort(403);
+        return $permissions !== [] && ($admin->role->is_admin || $admin->role->hasAnyPermission($permissions));
     }
 }

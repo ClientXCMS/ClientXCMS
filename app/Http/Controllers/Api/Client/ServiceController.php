@@ -21,7 +21,9 @@ namespace App\Http\Controllers\Api\Client;
 
 use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Controllers\Controller;
+use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
+use App\Services\Provisioning\ClientServiceFields;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -69,7 +71,7 @@ class ServiceController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = $request->user()->services()
-            ->orderBy('created_at', 'desc');
+            ->orderBy('created_at', 'desc')->orderBy('id', 'desc');
 
         if ($request->has('status')) {
             $query->where('status', $request->status);
@@ -112,17 +114,16 @@ class ServiceController extends Controller
      */
     public function show(Request $request, Service $service): JsonResponse
     {
-        if ($service->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('provisioning.services.not_found')], 404);
-        }
+        $this->authorize('own', $service);
 
         return response()->json([
-            'data' => $this->formatService($service, true),
+            'data' => $this->formatService($service, $request->user()),
         ]);
     }
 
-    private function formatService(Service $service, bool $detailed = false): array
+    private function formatService(Service $service, ?Customer $viewer = null): array
     {
+        $price = $service->displayedPrice();
         $data = [
             'id' => $service->id,
             'name' => $service->name,
@@ -131,8 +132,8 @@ class ServiceController extends Controller
             'status_label' => __('provisioning.services.status.'.$service->status),
             'currency' => $service->currency,
             'billing_cycle' => $service->billing,
-            'price_ht' => $service->getBillingPrice()->priceHT(),
-            'price_ttc' => $service->getBillingPrice()->priceTTC(),
+            'price_ht' => $price?->priceHT(),
+            'price_ttc' => $price?->priceTTC(),
             'expires_at' => $service->expires_at?->toIso8601String(),
             'suspended_at' => $service->suspended_at?->toIso8601String(),
             'cancelled_at' => $service->cancelled_at?->toIso8601String(),
@@ -155,9 +156,9 @@ class ServiceController extends Controller
             ];
         }
 
-        if ($detailed) {
+        if ($viewer !== null) {
             // Add service-specific data
-            $data['data'] = $service->data ?? [];
+            $data['data'] = app(ClientServiceFields::class)->for($service, $viewer);
 
             // Add renewal info
             if ($service->canRenew()) {
@@ -170,7 +171,7 @@ class ServiceController extends Controller
             // Add suspension info if suspended
             if ($service->isSuspended()) {
                 $data['suspension'] = [
-                    'reason' => $service->suspend_reason,
+                    'reason' => $service->suspendReasonLabel(),
                     'suspended_at' => $service->suspended_at?->toIso8601String(),
                 ];
             }

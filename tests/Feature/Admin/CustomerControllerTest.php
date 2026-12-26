@@ -4,10 +4,13 @@ namespace Tests\Feature\Admin;
 
 use App\Mail\Auth\ResetPasswordEmail;
 use App\Models\Account\Customer;
+use App\Models\Provisioning\Service;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class CustomerControllerTest extends TestCase
@@ -300,11 +303,22 @@ class CustomerControllerTest extends TestCase
         $id = $customer->id;
         Notification::fake();
 
-        $response = $this->performAdminAction('get', route('admin.customers.send_password', ['customer' => $id], false));
-        // send_password kept GET intentionally; not part of CSRF migration batch.
+        $response = $this->performAdminAction('post', route('admin.customers.send_password', ['customer' => $id], false));
         $response->assertStatus(302);
         $response->assertSessionHas('success');
         Notification::assertSentTo($customer, ResetPasswordEmail::class);
+    }
+
+    public function test_admin_customer_send_forgot_password_by_get_does_not_send_the_email(): void
+    {
+        $customer = Customer::factory()->create();
+        Notification::fake();
+
+        $response = $this->performAdminAction('get', route('admin.customers.send_password', ['customer' => $customer->id], false));
+
+        Notification::assertNothingSent();
+        $this->assertDatabaseMissing('password_reset_tokens', ['email' => $customer->email]);
+        $this->assertContains($response->status(), [404, 405]);
     }
 
     public function test_admin_customer_autologin()
@@ -395,6 +409,27 @@ class CustomerControllerTest extends TestCase
         $this->assertEquals(1, $customer->fresh()->isBanned());
     }
 
+    public static function blockingActions(): array
+    {
+        return [['suspend', 'active'], ['ban', 'active'], ['reactivate', 'suspended']];
+    }
+
+    #[DataProvider('blockingActions')]
+    public function test_admin_customer_action_hides_an_unexpected_service_failure(string $action, string $serviceStatus): void
+    {
+        config()->set('app.debug', false);
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $this->createServiceModel($customer->id, $serviceStatus)->update(['suspend_reason' => Service::SUSPEND_REASON_CUSTOMER_SUSPENDED]);
+        Event::listen('eloquent.retrieved: '.Service::class, fn () => throw new \RuntimeException('SQLSTATE[HY000] /srv/app/storage'));
+
+        $response = $this->performAdminAction('post', self::API_URL.'/'.$customer->id.'/action/'.$action, ['force' => 1]);
+
+        $response->assertSessionHas('success');
+        $this->assertStringNotContainsString('SQLSTATE', (string) session('error'));
+        $response->assertSessionHas('error', __('global.unexpected_error'));
+    }
+
     public function test_admin_customer_disabled_2fa_customer()
     {
         /** @var Customer $customer */
@@ -416,5 +451,42 @@ class CustomerControllerTest extends TestCase
         $response->assertStatus(302);
         $response->assertSessionHas('success');
         $this->assertEquals(0, $customer->fresh()->twoFactorEnabled());
+    }
+
+    private function customerPayload(Customer $customer, array $overrides = []): array
+    {
+        return array_merge([
+            'id' => $customer->id, 'firstname' => 'Martin', 'lastname' => 'Test', 'email' => $customer->email,
+            'zipcode' => '59100', 'region' => 'Test', 'country' => 'FR', 'city' => 'Test', 'address' => 'Test',
+        ], $overrides);
+    }
+
+    public function test_admin_customer_password_change_revokes_api_tokens_and_trusted_devices(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->createToken('client-api', ['client-api']);
+        $customer->trustTwoFactorIp('192.0.2.10');
+
+        $this->performAdminAction('PUT', self::API_URL.'/'.$customer->id, $this->customerPayload($customer, ['password' => 'Changed-Passw0rd-2026!']))
+            ->assertRedirect();
+
+        $fresh = $customer->fresh();
+        $this->assertTrue(Hash::check('Changed-Passw0rd-2026!', $fresh->password));
+        $this->assertSame(0, $fresh->tokens()->count());
+        $this->assertSame([], $fresh->twoFactorTrustedIps());
+    }
+
+    public function test_admin_customer_update_without_password_keeps_api_tokens_and_trusted_devices(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->createToken('client-api', ['client-api']);
+        $customer->trustTwoFactorIp('192.0.2.10');
+
+        $this->performAdminAction('PUT', self::API_URL.'/'.$customer->id, $this->customerPayload($customer))->assertRedirect();
+
+        $fresh = $customer->fresh();
+        $this->assertSame('Martin', $fresh->firstname);
+        $this->assertSame(1, $fresh->tokens()->count());
+        $this->assertCount(1, $fresh->twoFactorTrustedIps());
     }
 }

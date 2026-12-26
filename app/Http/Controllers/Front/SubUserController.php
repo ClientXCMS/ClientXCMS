@@ -13,6 +13,7 @@ use App\Models\ActionLog;
 use App\Models\Provisioning\Service;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class SubUserController extends Controller
 {
@@ -54,7 +55,7 @@ class SubUserController extends Controller
 
     public function service(Service $service)
     {
-        abort_if($service->customer_id !== auth()->id(), 404);
+        $this->authorize('own', $service);
 
         $accesses = auth()->user()->ownedAccountAccesses()
             ->with(['subCustomer', 'services'])
@@ -70,7 +71,7 @@ class SubUserController extends Controller
             })
             ->orderBy('created_at', 'desc')
             ->get();
-        $servicePermissions = CustomerAccountAccess::SERVICE_PERMISSIONS;
+        $servicePermissions = CustomerAccountAccess::servicePermissions([$service->type]);
         $invoicePermissions = CustomerAccountAccess::INVOICE_PERMISSIONS;
 
         return view('front.provisioning.services.subusers', compact('service', 'accesses', 'invitations', 'servicePermissions', 'invoicePermissions'));
@@ -78,12 +79,12 @@ class SubUserController extends Controller
 
     public function storeService(Request $request, Service $service)
     {
-        abort_if($service->customer_id !== auth()->id(), 404);
+        $this->authorize('own', $service);
 
         $validated = $request->validate([
             'email' => ['required', 'email'],
             'permissions' => ['required', 'array', 'min:1'],
-            'permissions.*' => ['required', 'in:'.implode(',', CustomerAccountAccess::PERMISSIONS)],
+            'permissions.*' => ['required', Rule::in([...CustomerAccountAccess::servicePermissions([$service->type]), ...CustomerAccountAccess::INVOICE_PERMISSIONS])],
         ]);
         if (! collect($validated['permissions'])->contains(fn ($permission) => str_starts_with($permission, 'service.'))) {
             return back()->with('error', __('client.subusers.alerts.service_permission_required'));
@@ -121,7 +122,7 @@ class SubUserController extends Controller
 
     public function update(Request $request, CustomerAccountAccess $access)
     {
-        abort_if($access->owner_customer_id !== auth()->id(), 404);
+        $this->authorize('update', $access);
         $validated = $this->validatePayload($request, auth()->user(), false);
         $access->update([
             'permissions' => $validated['permissions'],
@@ -135,7 +136,7 @@ class SubUserController extends Controller
 
     public function destroy(CustomerAccountAccess $access)
     {
-        abort_if($access->owner_customer_id !== auth()->id() && $access->sub_customer_id !== auth()->id(), 404);
+        $this->authorize('delete', $access);
         $email = $access->subCustomer->email;
         $access->delete();
         $this->log(ActionLog::SUBUSER_ACCESS_REVOKED, $access->id, auth()->id(), $email);
@@ -145,7 +146,7 @@ class SubUserController extends Controller
 
     public function resend(CustomerAccountInvitation $invitation)
     {
-        abort_if($invitation->owner_customer_id !== auth()->id(), 404);
+        $this->authorize('update', $invitation);
         abort_if(! $invitation->isPending(), 404);
         // Rotate token so any leaked old mail 404s once the resend is out.
         $invitation->setFreshToken();
@@ -161,7 +162,7 @@ class SubUserController extends Controller
 
     public function revoke(CustomerAccountInvitation $invitation)
     {
-        abort_if($invitation->owner_customer_id !== auth()->id(), 404);
+        $this->authorize('update', $invitation);
         $invitation->forceFill(['revoked_at' => now()])->save();
         $this->log(ActionLog::SUBUSER_INVITATION_REVOKED, $invitation->id, auth()->id(), $invitation->email);
 
@@ -178,6 +179,8 @@ class SubUserController extends Controller
         }
 
         $invitation->load('owner', 'services');
+        // Names the actions of the modules shared by the owner.
+        $invitation->owner->shareableServicePermissions();
 
         return view('front.subusers.confirm', [
             'invitation' => $invitation,
@@ -203,14 +206,15 @@ class SubUserController extends Controller
 
     public function updateService(Request $request, Service $service)
     {
-        abort_if($service->customer_id !== auth()->id(), 404);
+        $this->authorize('own', $service);
 
+        $offered = CustomerAccountAccess::servicePermissions([$service->type]);
         $validated = $request->validate([
             'access' => ['nullable', 'array'],
             'access.*' => ['integer', 'exists:customer_account_accesses,id'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['array'],
-            'permissions.*.*' => ['in:'.implode(',', CustomerAccountAccess::SERVICE_PERMISSIONS)],
+            'permissions.*.*' => [Rule::in($offered)],
         ]);
 
         $selectedAccessIds = collect($validated['access'] ?? [])->map(fn ($id) => (int) $id);
@@ -228,7 +232,7 @@ class SubUserController extends Controller
                 $access->services()->sync($services->unique()->values()->all());
             }
 
-            $permissions = collect($access->permissions ?? [])->reject(fn ($permission) => str_starts_with($permission, 'service.'));
+            $permissions = collect($access->permissions ?? [])->diff($offered);
             $servicePermissions = collect($validated['permissions'][$access->id] ?? []);
             $access->update(['permissions' => $this->applyPermissionDependencies($permissions->merge($servicePermissions)->all())]);
             $this->log(ActionLog::SUBUSER_ACCESS_UPDATED, $access->id, auth()->id(), $access->subCustomer->email, [
@@ -243,7 +247,7 @@ class SubUserController extends Controller
     {
         $rules = [
             'permissions' => ['required', 'array', 'min:1'],
-            'permissions.*' => ['required', 'in:'.implode(',', CustomerAccountAccess::PERMISSIONS)],
+            'permissions.*' => ['required', Rule::in([...$owner->shareableServicePermissions(), ...CustomerAccountAccess::INVOICE_PERMISSIONS])],
             'all_services' => ['nullable', 'boolean'],
             'services' => ['nullable', 'array'],
             'services.*' => ['integer', 'exists:services,id'],
@@ -260,7 +264,7 @@ class SubUserController extends Controller
             ->values()
             ->all();
 
-        if (! $validated['all_services'] && empty($validated['services']) && collect($validated['permissions'])->contains(fn ($permission) => str_starts_with($permission, 'service.'))) {
+        if (! $validated['all_services'] && empty($validated['services']) && collect($validated['permissions'])->diff(CustomerAccountAccess::INVOICE_PERMISSIONS)->isNotEmpty()) {
             abort(422, __('client.subusers.alerts.service_required'));
         }
 

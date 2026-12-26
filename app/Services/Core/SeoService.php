@@ -97,7 +97,13 @@ class SeoService
 
     public function head(string $context = 'front', ?string $append = null): string
     {
-        return $this->get('seo_head_'.$context, $this->generateHead($append)).$append;
+        return $this->themeColors().$this->get('seo_head_'.$context, $this->generateHead($append)).$append;
+    }
+
+    /** The compiled styles of every theme read these colors, and not every theme defines them. With :where(), a color defined by the theme wins. */
+    private function themeColors(): string
+    {
+        return view('shared.theme-color-vars', ['colorSelector' => ':where(:root)'])->render();
     }
 
     public function foot(string $context = 'front', ?string $append = null): string
@@ -112,20 +118,21 @@ class SeoService
 
     public function favicon(): string
     {
-        return '<link rel="icon" type="image/png" href="'.setting('app_favicon').'">';
+        return '<link rel="icon" type="image/png" href="'.e(setting('app_favicon')).'">';
     }
 
     private function generateHead(?string $append = null): string
     {
         $head = '';
         if (setting('seo_description') && ! str_contains((string) $append, '<meta name="description"')) {
-            $head .= '<meta name="description" content="'.setting('seo_description').'">';
+            $head .= '<meta name="description" content="'.e(setting('seo_description')).'">';
         }
         if (setting('seo_keywords')) {
-            $head .= '<meta name="keywords" content="'.setting('seo_keywords').'">';
+            $head .= '<meta name="keywords" content="'.e(setting('seo_keywords')).'">';
         }
-        if (setting('seo_theme_color')) {
-            $head .= '<meta name="theme-color" content="'.setting('seo_theme_color').'">';
+        $themeColor = setting('seo_themecolor');
+        if ($themeColor && validator(['color' => $themeColor], ['color' => 'hex_color'])->passes()) {
+            $head .= '<meta name="theme-color" content="'.e($themeColor).'">';
         }
         if (setting('seo_headscripts')) {
             $head .= setting('seo_headscripts');

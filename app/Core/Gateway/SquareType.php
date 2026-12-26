@@ -20,9 +20,9 @@
 namespace App\Core\Gateway;
 
 use App\Abstracts\AbstractGatewayType;
+use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
-use App\Helpers\EnvEditor;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use Illuminate\Http\Request;
@@ -53,10 +53,10 @@ class SquareType extends AbstractGatewayType
                     'quick_pay' => [
                         'name' => __('global.invoice').' #'.$invoice->id,
                         'price_money' => [
-                            'amount' => (int) ($invoice->total * 100),
+                            'amount' => $invoice->amountInMinorUnits(),
                             'currency' => strtoupper($invoice->currency),
                         ],
-                        'location_id' => env('SQUARE_LOCATION_ID'),
+                        'location_id' => runtime_env('SQUARE_LOCATION_ID'),
                     ],
                     'checkout_options' => [
                         'redirect_url' => $dto->returnUri,
@@ -64,8 +64,7 @@ class SquareType extends AbstractGatewayType
                 ]);
 
             if ($response->failed()) {
-                $errors = $response->json('errors');
-                throw new WrongPaymentException('Square error: '.json_encode($errors));
+                throw new WrongPaymentException('Square refused the payment link', $response->status());
             }
 
             $paymentLink = $response->json('payment_link');
@@ -73,7 +72,7 @@ class SquareType extends AbstractGatewayType
 
             return redirect($paymentLink['url'], 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('Square payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -96,6 +95,11 @@ class SquareType extends AbstractGatewayType
                         if ($orderResponse->successful()) {
                             $order = $orderResponse->json('order');
                             if (($order['state'] ?? null) === 'COMPLETED') {
+                                // The payment link may predate a change of the invoice total: only settle it for the exact amount.
+                                $money = $order['total_money'] ?? [];
+                                if (! $invoice->matchesPayment((int) ($money['amount'] ?? -1), (string) ($money['currency'] ?? ''))) {
+                                    return $this->rejectUnsettledPayment($invoice, 'Square order does not settle the invoice');
+                                }
                                 $invoice->complete();
 
                                 return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));
@@ -104,7 +108,7 @@ class SquareType extends AbstractGatewayType
                     }
                 }
             } catch (\Exception $e) {
-                logger()->error('Square processPayment error: '.$e->getMessage());
+                $this->logProviderError('processPayment', $e, ['invoice_id' => $invoice->id]);
             }
         }
 
@@ -121,9 +125,14 @@ class SquareType extends AbstractGatewayType
         ];
     }
 
+    public function savedSecrets(): array
+    {
+        return ['access_token' => runtime_env('SQUARE_ACCESS_TOKEN'), 'webhook_signature_key' => runtime_env('SQUARE_WEBHOOK_SIGNATURE_KEY')];
+    }
+
     public function saveConfig(array $data)
     {
-        EnvEditor::updateEnv([
+        RuntimeEnvironment::put([
             'SQUARE_ACCESS_TOKEN' => $data['access_token'],
             'SQUARE_LOCATION_ID' => $data['location_id'],
             'SQUARE_ENVIRONMENT' => $data['environment'],
@@ -138,14 +147,14 @@ class SquareType extends AbstractGatewayType
 
     private function getApiUrl(): string
     {
-        $environment = env('SQUARE_ENVIRONMENT', 'sandbox');
+        $environment = runtime_env('SQUARE_ENVIRONMENT', 'sandbox');
 
         return $environment === 'production' ? self::API_URL_PRODUCTION : self::API_URL_SANDBOX;
     }
 
     private function getHeaders(): array
     {
-        $accessToken = env('SQUARE_ACCESS_TOKEN');
+        $accessToken = runtime_env('SQUARE_ACCESS_TOKEN');
         if (! $accessToken) {
             throw new WrongPaymentException('Square access token not configured');
         }
@@ -160,7 +169,7 @@ class SquareType extends AbstractGatewayType
     public function getPaymentDetailsUrl(Invoice $invoice): ?string
     {
         if ($invoice->external_id) {
-            $environment = env('SQUARE_ENVIRONMENT', 'sandbox');
+            $environment = runtime_env('SQUARE_ENVIRONMENT', 'sandbox');
             $baseUrl = $environment === 'production'
                 ? 'https://squareup.com/dashboard/sales/transactions/'
                 : 'https://squareupsandbox.com/dashboard/sales/transactions/';

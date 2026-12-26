@@ -20,12 +20,14 @@
 namespace App\Models\Provisioning;
 
 use App\Abstracts\SupportRelateItemTrait;
+use App\Casts\TransferCodeDataCast;
 use App\Contracts\Notifications\HasNotifiableVariablesInterface;
 use App\Contracts\Notifications\ProvidesMailData;
 use App\Contracts\Store\ProductTypeInterface;
 use App\Core\NoneProductType;
 use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductPriceDTO;
+use App\Exceptions\WrongPaymentException;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
@@ -37,15 +39,19 @@ use App\Models\Store\Coupon;
 use App\Models\Store\DomainTld;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
+use App\Models\Traits\EncryptsTransferCode;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HidesSecretData;
 use App\Models\Traits\Loggable;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
+use App\Support\ServerMessage;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -80,6 +86,7 @@ use Illuminate\Support\Str;
  * @property string $currency
  * @property string $suspend_reason
  * @property bool $is_cancelled
+ * @property bool|null $holds_stock
  * @property string $description
  * @property Carbon $created_at
  * @property Carbon $updated_at
@@ -138,7 +145,7 @@ use Illuminate\Support\Str;
  */
 class Service extends Model implements HasNotifiableVariablesInterface, ProvidesMailData
 {
-    use HasFactory, HasMetadata, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
+    use EncryptsTransferCode, HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\HoldsStockTrait, Traits\ServerTypeTrait;
     use PricingInteractTrait {
         pricingAvailable as private traitPricingAvailable;
         getPriceByCurrency as private traitGetPriceByCurrency;
@@ -150,6 +157,17 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     const STATUS_SUSPENDED = 'suspended';
 
+    /** Suspension reason stored by services:expire (a translation key, translated on display). */
+    const SUSPEND_REASON_EXPIRED = 'client.alerts.suspended_reason_expired';
+
+    /** Suspension reasons stored when the customer is banned or suspended, lifted by its reactivation only. */
+    const SUSPEND_REASON_CUSTOMER_BANNED = 'Customer banned';
+
+    const SUSPEND_REASON_CUSTOMER_SUSPENDED = 'Customer suspended';
+
+    /** Stored when staff suspends without giving a reason (a translation key, translated on display): a renewal never lifts it. */
+    const SUSPEND_REASON_UNSPECIFIED = 'client.alerts.reason_not_specified';
+
     const STATUS_CANCELLED = 'cancelled';
 
     const STATUS_PENDING = 'pending';
@@ -157,6 +175,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     const STATUS_EXPIRED = 'expired';
 
     const STATUS_HIDDEN = 'hidden';
+
+    const ENDED_STATUSES = [self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_HIDDEN];
 
     const FILTERS = [
         'all' => 'all',
@@ -345,9 +365,12 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         'suspended_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'trial_ends_at' => 'datetime',
-        'data' => 'array',
+        'data' => TransferCodeDataCast::class,
         'cancellation_reason_id' => 'integer',
+        'holds_stock' => 'boolean',
     ];
+
+    protected $hidden = ['holds_stock'];
 
     protected $attributes = [
         'status' => self::STATUS_PENDING,
@@ -364,6 +387,12 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     {
         parent::boot();
         self::observe(\App\Observers\ServiceObserver::class);
+    }
+
+    /** Every write path, extensions included, keeps the reason of the server and nothing that opens it. */
+    public function setDeliveryErrorsAttribute(?string $message): void
+    {
+        $this->attributes['delivery_errors'] = $message === null ? null : ServerMessage::clean($message);
     }
 
     public static function getStatuses()
@@ -416,6 +445,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->leftJoin('subscriptions', 'services.id', '=', 'subscriptions.service_id')
             ->whereNotNull('subscriptions.id')
             ->whereNull('subscriptions.cancelled_at')
+            ->whereNull('services.cancelled_at')
             ->whereNotNull('invoice_id')
             ->where('subscriptions.state', 'active')
             ->whereRaw('subscriptions.billing_day = DAY(CURDATE())')
@@ -479,6 +509,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
                         ->whereColumn('customer_account_accesses.owner_customer_id', 'services.customer_id')
                         ->where('customer_account_accesses.sub_customer_id', $customer->id)
                         ->whereJsonContains('customer_account_accesses.permissions', $permission)
+                        ->tap(fn ($accesses) => \App\Models\Account\CustomerAccountAccess::whereOwnerNotBlocked($accesses))
                         ->where(function ($accessQuery) {
                             $accessQuery->where('customer_account_accesses.all_services', true)
                                 ->orWhereExists(function ($serviceQuery) {
@@ -520,7 +551,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             fn (ProductPriceDTO $price) => $price->recurring === $billing
         );
         if ($price === null) {
-            throw new \App\Exceptions\WrongPaymentException('Domain renewal price is not configured for this TLD, currency and billing period');
+            throw new WrongPaymentException('Domain renewal price is not configured for this TLD, currency and billing period');
         }
 
         return $price;
@@ -584,62 +615,73 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $pricing;
     }
 
+    /**
+     * Price to invoice. getBillingPrice() keeps answering with the price of another currency, for the themes that show it.
+     *
+     * @throws WrongPaymentException when the service has no price in its currency
+     */
+    public function renewalPrice(?string $billing = null): ProductPriceDTO
+    {
+        if ($this->type !== ProductTypeInterface::DOMAIN && $this->ownPricing() === null && ! $this->product?->isPricedIn($this->currency)) {
+            throw new WrongPaymentException(__('provisioning.admin.services.renewals.no_price', ['currency' => $this->currency]));
+        }
+
+        return $this->getBillingPrice($billing);
+    }
+
+    /** Price to display: null when the service has no renewal price for its currency (and its billing period, for a domain). */
+    public function displayedPrice(?string $billing = null): ?ProductPriceDTO
+    {
+        try {
+            return $this->renewalPrice($billing);
+        } catch (WrongPaymentException) {
+            return null;
+        }
+    }
+
+    public function displayedPriceLabel(): string
+    {
+        $price = $this->displayedPrice();
+
+        return $price === null ? __('client.services.price_unavailable') : formatted_price($price->displayPrice(), $this->currency);
+    }
+
     public function getPricing(): Pricing
     {
-        if ($this->id == null) {
-            if ($this->product_id != null) {
-                $pricing = PricingService::for($this->product_id, 'product')->first();
-                if ($pricing) {
-                    return new Pricing($pricing);
-                }
-            }
+        return new Pricing($this->pricingRow() ?? ['related_type' => $this->pricing_key, 'related_id' => $this->id, 'currency' => $this->currency]);
+    }
 
-            return new Pricing(['related_type' => $this->pricing_key, 'currency' => $this->currency]);
-        } else {
-            $pricing = PricingService::for($this->id, 'service')->first();
-            if ($pricing != null) {
-                return new Pricing($pricing);
-            }
-            if ($this->product_id != null) {
-                $pricing = PricingService::for($this->product_id, 'product')->first();
-                if ($pricing) {
-                    return new Pricing($pricing);
-                }
-            }
+    private function ownPricing(): ?array
+    {
+        return $this->id === null ? null : PricingService::for($this->id, $this->pricing_key)->first();
+    }
 
-            return new Pricing(['related_type' => $this->pricing_key, 'related_id' => $this->id, 'currency' => $this->currency]);
+    /** Amounts in the currency of the service: its own whatever their label, which is the currency of the store, else those of its product. */
+    private function pricingRow(): ?array
+    {
+        $row = $this->ownPricing() ?? $this->product?->getAllPricingCurrency($this->product_id, $this->currency);
+        if ($row === null && $this->product?->isPricedIn($this->currency)) {
+            $row = $this->product->getAllPricing($this->product_id)->first();
         }
+
+        return $row === null ? null : ['currency' => $this->currency] + $row;
     }
 
     public function allowedBillingsLabels()
     {
-        return collect($this->pricingAvailable())->mapWithKeys(function (ProductPriceDTO $price) {
-            return [$price->recurring => $price->recurring()['translate']];
-        });
+        // The current period stays in the list without a price, for the form to be sent.
+        return collect($this->pricingAvailable())->pluck('recurring')->push($this->billing)->filter()->unique()
+            ->mapWithKeys(fn (string $billing) => [$billing => app(RecurringService::class)->get($billing)['translate']]);
     }
 
     private function getAllPricing(int $related_id)
     {
-        $pricing = PricingService::for($related_id, $this->pricing_key);
-        if ($pricing->isNotEmpty()) {
-            return $pricing;
-        }
-        if ($this->product_id != null) {
-            return $this->product->getAllPricing($this->product_id);
-        }
-        throw new \Exception('Service Pricing not found for #'.$this->id);
+        return collect([$this->pricingRow()])->filter();
     }
 
     private function getAllPricingCurrency(int $related_id, string $currency)
     {
-        $pricing = PricingService::forCurrency($related_id, $this->pricing_key, $currency);
-        if ($pricing != null) {
-            return $pricing;
-        }
-        if ($this->product_id != null) {
-            return $this->product->getAllPricingCurrency($related_id, $this->pricing_key, $currency);
-        }
-        throw new \Exception('Service Pricing not found for #'.$this->id);
+        return $currency === $this->currency ? $this->pricingRow() : null;
     }
 
     public function pendingInvoiceItems()
@@ -710,7 +752,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        return true;
+        return $this->cancelled_at === null || $this->cancelled_at->isFuture();
     }
 
     public function excerptName(int $length = 24)
@@ -771,9 +813,46 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $this->belongsTo(CancellationReason::class, 'cancellation_reason_id');
     }
 
+    /**
+     * Whether the stored suspension reason is the one set by services:expire.
+     * Older rows stored that reason translated in the locale of the install,
+     * so the translations of every installed locale are accepted too.
+     */
+    public function isSuspendedForExpiry(): bool
+    {
+        $reason = $this->suspend_reason;
+        if ($reason === self::SUSPEND_REASON_EXPIRED) {
+            return true;
+        }
+        if ($reason === null || $reason === '') {
+            return false;
+        }
+        foreach (glob(lang_path('*'), GLOB_ONLYDIR) ?: [] as $directory) {
+            if ($reason === trans(self::SUSPEND_REASON_EXPIRED, [], basename($directory))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The suspension reason as shown to people: the expiry reason is stored as a
+     * translation key and is translated here.
+     */
+    public function suspendReasonLabel(?string $locale = null): ?string
+    {
+        return self::translateSuspendReason($this->suspend_reason, $locale);
+    }
+
+    public static function translateSuspendReason(?string $reason, ?string $locale = null): ?string
+    {
+        return in_array($reason, [self::SUSPEND_REASON_EXPIRED, self::SUSPEND_REASON_UNSPECIFIED], true) ? __($reason, [], $locale) : $reason;
+    }
+
     public function canRenew()
     {
-        if ($this->pack_id !== null) {
+        if ($this->pack_id !== null || $this->cancelled_at !== null) {
             return false;
         }
         if ($this->expires_at == null) {
@@ -790,7 +869,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        if ($this->status == self::STATUS_SUSPENDED && $this->suspend_reason !== 'client.alerts.suspended_reason_expired') {
+        if ($this->status == self::STATUS_SUSPENDED && ! $this->isSuspendedForExpiry()) {
             return false;
         }
 
@@ -810,7 +889,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public function isFree()
     {
-        return $this->getBillingPrice()->price == 0;
+        $price = $this->displayedPrice();
+
+        return $price !== null && $price->price == 0;
     }
 
     public function canManage()
@@ -890,21 +971,29 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return null;
         }
 
-        return $coupon->discountArray($this->getBillingPrice()->price_ht, 0, $this->billing);
+        $price = $this->displayedPrice();
+
+        return $price === null ? null : $coupon->discountArray($price->price_ht, 0, $this->billing);
     }
 
     public function discountAmount()
     {
-        if (! $this->couponId()) {
-            return 0;
-        }
-        /** @var Coupon $coupon */
-        $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
-            return 0;
+        return $this->discountedPrice() ?? 0;
+    }
+
+    // Null when no coupon applies or without a price: zero is the price of a coupon that covers everything.
+    public function discountedPrice(?string $billing = null): ?float
+    {
+        $billing ??= $this->billing;
+        /** @var Coupon|null $coupon */
+        $coupon = $this->couponId() ? Coupon::find($this->couponId()) : null;
+        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this, $billing)) {
+            return null;
         }
 
-        return $coupon->applyAmount($this->getBillingPrice()->price_ht, $this->billing, BasketRow::PRICE);
+        $price = $this->displayedPrice($billing);
+
+        return $price === null ? null : $coupon->applyAmount($price->price_ht, $billing, BasketRow::PRICE);
     }
 
     public function relatedName(): string
@@ -938,7 +1027,17 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        return $this->product->getUpgradeProducts()->count() != 0;
+        return $this->upgradeProducts()->isNotEmpty();
+    }
+
+    /** The products this service can move to: sold in its currency, never at the amount of another one. */
+    public function upgradeProducts(): Collection
+    {
+        if ($this->displayedPrice() === null) {
+            return collect();
+        }
+
+        return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => $product->hasPricesForCurrency($this->currency))->values();
     }
 
     public function getOptionValue(string $key, $default = null)
@@ -977,15 +1076,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
                 'quantity' => $_item->quantity(),
                 'expires_at' => $_item->getExpiresAt($this->currency, $this->billing),
             ]);
-            $pricing = $_item->option->getPricing();
-            if ($pricing != null) {
-                $pricing->replicate([
-                    'related_id' => $created->id,
-                    'related_type' => 'config_options_service',
-                ])->save();
-                PricingService::forgot();
-            }
-
+            $created->keepPriceOf($_item->option, $this->currency);
             $description .= $_item->getBillingDescription().' | ';
         }
         $this->description = $description;

@@ -86,7 +86,7 @@ class ConfigOptionDTO
             'option' => $this->option,
             'value' => $this->value,
             'options' => $options,
-            'pricing' => $this->pricing(),
+            'pricing' => $this->pricing(currency()),
             'options_attributes' => $options_attributes,
         ])->render();
     }
@@ -338,7 +338,7 @@ class ConfigOptionDTO
             if (! $this->expiresAt) {
                 $this->expiresAt = Carbon::now();
             }
-            $expiresAt = $expiresAt ?? ($this->expiresAt ? $this->expiresAt->format('d-m-y H:i') : app(RecurringService::class)->addFrom(clone $this->expiresAt, $billing)->format('d-m-y H:i'));
+            $expiresAt = ($expiresAt ?? $this->expiresAt)->format('d-m-y H:i');
         }
 
         return [

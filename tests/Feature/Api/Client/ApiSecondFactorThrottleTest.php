@@ -33,6 +33,24 @@ class ApiSecondFactorThrottleTest extends TestCase
         $this->assertSame(429, $statuses[6], 'statuses: '.json_encode($statuses));
     }
 
+    public function test_recovery_codes_reading_is_throttled(): void
+    {
+        $customer = Customer::factory()->create();
+        $secret = (new Google2FA)->generateSecretKey();
+        $customer->twoFactorEnable($secret);
+        $current = (new Google2FA)->getCurrentOtp($secret);
+        $wrong = $current === '000000' ? '111111' : '000000';
+        $headers = ['Authorization' => 'Bearer '.$customer->createToken('client-api', ['*'])->plainTextToken, 'Accept' => 'application/json'];
+
+        $statuses = [];
+        for ($i = 1; $i <= 7; $i++) {
+            $statuses[] = $this->withHeaders($headers)->postJson('/api/client/profile/2fa/recovery-codes', ['code' => $wrong])->status();
+        }
+
+        $this->assertSame(422, $statuses[5], 'sixth attempt should still be a plain rejection: '.json_encode($statuses));
+        $this->assertSame(429, $statuses[6], 'statuses: '.json_encode($statuses));
+    }
+
     public function test_email_code_resend_is_throttled(): void
     {
         Notification::fake();

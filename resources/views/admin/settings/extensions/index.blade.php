@@ -31,6 +31,11 @@ $popularExtensions = $allExtensions->filter(fn($ext) => isset($ext->api['tags'])
 
 @section('setting')
 <div class="container mx-auto px-4 sm:px-6 lg:px-8  ">
+    @unless ($catalogAvailable)
+        <div class="alert text-yellow-800 bg-yellow-100 mb-4" role="alert">
+            <i class="bi bi-wifi-off mr-2"></i>{{ __('extensions.settings.catalog_unavailable') }}
+        </div>
+    @endunless
     <div class="relative overflow-hidden rounded-2xl bg-primary to-pink-500 p-8 mb-8 shadow-2xl">
         <div class="absolute inset-0 bg-black/10"></div>
         <div class="absolute -top-24 -right-24 w-96 h-96 bg-white/10 rounded-full blur-3xl"></div>
@@ -287,7 +292,6 @@ $popularExtensions = $allExtensions->filter(fn($ext) => isset($ext->api['tags'])
 </div>
 
 <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2"></div>
-<script src="https://cdn.jsdelivr.net/npm/marked/lib/marked.umd.js"></script>
 <script src="{{ Vite::asset('resources/global/js/admin/extensions.js') }}"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
@@ -306,6 +310,7 @@ $popularExtensions = $allExtensions->filter(fn($ext) => isset($ext->api['tags'])
                 installed: '{{ __("extensions.settings.installed") }}',
                 success: '{{ __("extensions.bulk.success") }}',
                 error: '{{ __("extensions.settings.processing_error") }}',
+                moreDetails: '{{ __("extensions.settings.more_details") }}',
                 version: '{{ __("extensions.modal.version") }}',
                 author: '{{ __("extensions.modal.author") }}',
                 price: '{{ __("extensions.modal.price") }}',

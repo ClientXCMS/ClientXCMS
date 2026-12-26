@@ -4,6 +4,7 @@ namespace Tests\Feature\Api\Application;
 
 use App\Models\Account\Customer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class CustomerControllerTest extends TestCase
@@ -261,5 +262,39 @@ class CustomerControllerTest extends TestCase
         $this->assertSame(['panel_username'], array_column($keys, 'key'));
         $this->assertStringNotContainsString('refresh-token-value', $response->getContent());
         $this->assertStringNotContainsString('autologin-value', $response->getContent());
+    }
+
+    public function test_api_application_customer_password_change_revokes_api_tokens_and_trusted_devices(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->createToken('client-api', ['client-api']);
+        $customer->trustTwoFactorIp('192.0.2.10');
+
+        $this->performAction('POST', self::API_URL.'/'.$customer->id, [self::ABILITY_UPDATE], [
+            'firstname' => 'Martin', 'lastname' => 'Test', 'email' => $customer->email, 'zipcode' => '59100',
+            'region' => 'Test', 'country' => 'FR', 'city' => 'Test', 'address' => 'Test', 'password' => 'Changed-Passw0rd-2026!',
+        ])->assertOk();
+
+        $fresh = $customer->fresh();
+        $this->assertTrue(Hash::check('Changed-Passw0rd-2026!', $fresh->password));
+        $this->assertSame(0, $fresh->tokens()->count());
+        $this->assertSame([], $fresh->twoFactorTrustedIps());
+    }
+
+    public function test_api_application_customer_update_without_password_keeps_api_tokens_and_trusted_devices(): void
+    {
+        $customer = Customer::factory()->create();
+        $customer->createToken('client-api', ['client-api']);
+        $customer->trustTwoFactorIp('192.0.2.10');
+
+        $this->performAction('POST', self::API_URL.'/'.$customer->id, [self::ABILITY_UPDATE], [
+            'firstname' => 'Martin', 'lastname' => 'Test', 'email' => $customer->email, 'zipcode' => '59100',
+            'region' => 'Test', 'country' => 'FR', 'city' => 'Test', 'address' => 'Test',
+        ])->assertOk();
+
+        $fresh = $customer->fresh();
+        $this->assertSame('Martin', $fresh->firstname);
+        $this->assertSame(1, $fresh->tokens()->count());
+        $this->assertCount(1, $fresh->twoFactorTrustedIps());
     }
 }

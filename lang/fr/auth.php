@@ -3,6 +3,10 @@
 return [
   'failed' => 'Ces identifiants ne correspondent pas à nos enregistrements.',
   'password' => 'Le mot de passe est incorrect',
+  'captcha' => [
+    'invalid' => 'La vérification anti-robot n\'a pas abouti. Recommencez-la, puis renvoyez le formulaire.',
+    'unavailable' => 'Le service de vérification anti-robot ne répond pas pour le moment. Réessayez dans quelques instants.',
+  ],
   'throttle' => 'Tentatives de connexion trop nombreuses. Veuillez essayer de nouveau dans :seconds secondes.',
   'signed_in_as' => 'Connecté en tant que',
   'login' => [
@@ -20,6 +24,7 @@ return [
     'title' => 'Confirmer le mot de passe',
     'heading' => 'Confirmer le mot de passe',
     'subheading' => 'Pour des raisons de sécurité, veuillez confirmer votre mot de passe pour continuer.',
+    'not_saved' => 'Votre demande n\'a pas été enregistrée. Confirmez votre mot de passe, puis recommencez.',
   ],
   'confirm_register' => [
     'heading' => 'Vérification de l\'adresse e-mail',
@@ -54,6 +59,15 @@ return [
     'success_validation_done' => 'Votre compte a bien été validé.',
     'error_banned_email' => 'Votre adresse email est bannie. Veuillez contacter le support.',
     'error_registration_disabled' => 'L\'inscription est désactivée pour le moment.',
+    'error_api_registration_disabled' => 'L\'inscription par l\'API est désactivée : créez votre compte depuis le site.',
+    'success_check_email' => 'Si cette adresse peut être utilisée, un lien de confirmation vient d\'y être envoyé. Cliquez dessus pour créer votre compte.',
+    'confirm_title' => 'Confirmer la création de votre compte',
+    'confirm_description' => 'Votre adresse est vérifiée par ce lien. Cliquez sur le bouton pour créer votre compte, puis connectez-vous avec le mot de passe choisi à l\'inscription.',
+    'confirm_btn' => 'Créer mon compte',
+    'confirm_invalid' => 'Ce lien de confirmation n\'est pas valide ou a expiré. Recommencez votre inscription.',
+    'confirm_done' => 'Votre adresse est confirmée et votre compte est créé. Vous pouvez vous connecter.',
+    'confirm_already' => 'Cette inscription est déjà confirmée. Vous pouvez vous connecter.',
+    'confirm_email_taken' => 'Un compte existe déjà avec cette adresse. Connectez-vous, ou utilisez « Mot de passe oublié » sur la page de connexion.',
   ],
   'forgot' => [
     'btn' => 'Envoyer le lien de réinitialisation',

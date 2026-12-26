@@ -56,6 +56,9 @@ class PhoneRule implements Rule, ValidatorAwareRule
         if (empty($value)) {
             return true; // Nullable is handled separately
         }
+        if (! is_scalar($value) && ! $value instanceof \Stringable) {
+            return false;
+        }
 
         $countries = PhoneNumberCountry::sanitize($this->countries);
         $phoneUtil = PhoneNumberUtil::getInstance();

@@ -87,7 +87,7 @@
                 @include("admin/shared/select", [
                     "label" => __("admin.settings.core.security.fields.hash_driver"),
                     "name" => "hash_driver",
-                    "value" => env('HASH_DRIVER', 'bcrypt'),
+                    "value" => runtime_env('HASH_DRIVER', 'bcrypt'),
                     "options" => $drivers,
                     "help" => __("admin.settings.core.security.fields.hash_driver_help")
                 ])
@@ -105,13 +105,6 @@
             ])
 
             @include('admin/shared/input', [
-                    'label' => __('admin.settings.core.security.fields.register_toslink'),
-                    'name' => 'register_toslink',
-                    'value' => setting('register_toslink'),
-                    'help' => __('admin.settings.core.security.fields.register_toslink_help'),
-            ])
-
-            @include('admin/shared/input', [
                     'label' => __('admin.settings.core.security.fields.gdpr_purge_inactive_days'),
                     'name' => 'gdpr_purge_inactive_days',
                     'value' => setting('gdpr_purge_inactive_days', 0),
@@ -119,9 +112,61 @@
                     'min' => 0,
                     'help' => __('admin.settings.core.security.fields.gdpr_purge_inactive_days_help')
             ])
+            {{-- Ticked for a first use only: a number of days saved before the task existed waits for the staff. --}}
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.gdpr_purge_scheduled'),
+                'name' => 'gdpr_purge_scheduled',
+                'checked' => setting('gdpr_purge_scheduled', (int) setting('gdpr_purge_inactive_days', 0) === 0),
+                'help' => __('admin.settings.core.security.fields.gdpr_purge_scheduled_help'),
+            ])
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.purge_deleted_records'),
+                'name' => 'purge_deleted_records',
+                'checked' => setting('purge_deleted_records', false),
+                'help' => __('admin.settings.core.security.fields.purge_deleted_records_help', ['years' => \App\Services\Core\RetentionSchedule::CONTRACT_YEARS]),
+            ])
+            <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 my-2">{{ __('admin.settings.core.security.registration') }}</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.allow_registration'),
+                'name' => 'allow_registration',
+                'checked' => setting('allow_registration'),
+            ])
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.allow_api_registration'),
+                'name' => 'allow_api_registration',
+                'checked' => setting('allow_api_registration'),
+                'help' => __('admin.settings.core.security.fields.allow_api_registration_help'),
+            ])
+            @include('admin/shared/checkbox', [
+                'label' => __('admin.settings.core.security.fields.allow_plus_in_email'),
+                'name' => 'allow_plus_in_email',
+                'checked' => setting('allow_plus_in_email', true),
+            ])
+            </div>
+            @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.security.fields.banned_emails'),
+                    'name' => 'banned_emails',
+                    'value' => setting('banned_emails'),
+                    'help' => __('admin.settings.core.security.fields.banned_emails_help')
+            ])
+            @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.security.fields.register_toslink'),
+                    'name' => 'register_toslink',
+                    'value' => setting('register_toslink'),
+                    'help' => __('admin.settings.core.security.fields.register_toslink_help'),
+                    'attributes' => ['aria-describedby' => 'register_toslink_other'],
+            ])
+            <p id="register_toslink_other" class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                {{ __('admin.settings.page_link_help') }}
+                {{ __('admin.settings.core.security.fields.register_toslink_other') }}
+                <a class="underline" href="{{ route('admin.settings.show', ['card' => 'billing', 'uuid' => 'billing']) }}">{{ __('billing.admin.settings.title') }}</a>
+            </p>
+
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mt-2">{{ __('admin.settings.core.security.captcha.title') }}</h3>
 
-            <div class="grid grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                 @include('admin/shared/select', [
                     'label' => __('admin.settings.core.security.captcha.fields.driver'),
@@ -135,13 +180,14 @@
                     'label' => __('admin.settings.core.security.captcha.fields.site_key'),
                     'name' => 'captcha_site_key',
                     'value' => setting('captcha_site_key'),
+                    'keepSent' => true,
                 ])
                 </div>
                 <div>
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.captcha.fields.secret_key'),
                     'name' => 'captcha_secret_key',
-                    'value' => setting('captcha_secret_key'),
+                    'savedSecret' => filled(setting('captcha_secret_key')),
                 ])
                 </div>
             </div>
@@ -154,7 +200,7 @@
             
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mt-2">{{ __('admin.settings.core.security.sms.title') }}</h3>
 
-            <div class="grid grid-cols-4 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div>
                 @include('admin/shared/select', [
                     'label' => __('admin.settings.core.security.sms.fields.driver'),
@@ -168,13 +214,14 @@
                     'label' => __('admin.settings.core.security.sms.fields.twilio_sid'),
                     'name' => 'mfa_sms_twilio_sid',
                     'value' => setting('mfa_sms_twilio_sid'),
+                    'keepSent' => true,
                 ])
                 </div>
                 <div class="sms-twilio-field">
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.sms.fields.twilio_token'),
                     'name' => 'mfa_sms_twilio_token',
-                    'value' => setting('mfa_sms_twilio_token'),
+                    'savedSecret' => filled(setting('mfa_sms_twilio_token')),
                 ])
                 </div>
                 <div class="sms-twilio-field">
@@ -197,20 +244,21 @@
                     'label' => __('admin.settings.core.security.sms.fields.ovh_application_key'),
                     'name' => 'mfa_sms_ovh_application_key',
                     'value' => setting('mfa_sms_ovh_application_key'),
+                    'keepSent' => true,
                 ])
                 </div>
                 <div class="sms-ovh-field">
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.sms.fields.ovh_application_secret'),
                     'name' => 'mfa_sms_ovh_application_secret',
-                    'value' => setting('mfa_sms_ovh_application_secret'),
+                    'savedSecret' => filled(setting('mfa_sms_ovh_application_secret')),
                 ])
                 </div>
                 <div class="sms-ovh-field">
                 @include('admin/shared/password', [
                     'label' => __('admin.settings.core.security.sms.fields.ovh_consumer_key'),
                     'name' => 'mfa_sms_ovh_consumer_key',
-                    'value' => setting('mfa_sms_ovh_consumer_key'),
+                    'savedSecret' => filled(setting('mfa_sms_ovh_consumer_key')),
                 ])
                 </div>
                 <div class="sms-ovh-field">
@@ -245,24 +293,7 @@
                     'value' => setting('password_timeout', config('auth.password_timeout')),
                     'help' => __('admin.settings.core.security.fields.password_timeout_help')
                     ])
-            @include('admin/shared/input', [
-                    'label' => __('admin.settings.core.security.fields.banned_emails'),
-                    'name' => 'banned_emails',
-                    'value' => setting('banned_emails'),
-                    'help' => __('admin.settings.core.security.fields.banned_emails_help')
-            ])
-            <div class="grid grid-cols-2 gap-4">
-
-            @include('admin/shared/checkbox', [
-                'label' => __('admin.settings.core.security.fields.allow_registration'),
-                'name' => 'allow_registration',
-                'checked' => setting('allow_registration'),
-            ])
-            @include('admin/shared/checkbox', [
-                'label' => __('admin.settings.core.security.fields.auto_confirm_registration'),
-                'name' => 'auto_confirm_registration',
-                'checked' => setting('auto_confirm_registration'),
-            ])
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             @include('admin/shared/checkbox', [
                 'label' => __('admin.settings.core.security.fields.force_login_client'),
                 'name' => 'force_login_client',
@@ -288,11 +319,23 @@
                 'name' => 'allow_reset_password',
                 'checked' => setting('allow_reset_password'),
             ])
-            @include('admin/shared/checkbox', [
-                'label' => __('admin.settings.core.security.fields.allow_plus_in_email'),
-                'name' => 'allow_plus_in_email',
-                'checked' => setting('allow_plus_in_email', true),
-            ])
+            </div>
+
+            <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 my-2">{{ __('admin.settings.core.security.mfa.title') }}</h3>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            @foreach (\App\Services\Auth\MfaConfig::LIMITS as $name => [, $lowest, $highest])
+                <div>
+                @include('admin/shared/input', [
+                    'label' => __('admin.settings.core.security.mfa.fields.'.$name),
+                    'name' => $name,
+                    'type' => 'number',
+                    'min' => $lowest,
+                    'value' => \App\Services\Auth\MfaConfig::limit($name),
+                    'attributes' => ['max' => $highest],
+                ])
+                </div>
+            @endforeach
             </div>
             @method('PUT')
             <button type="submit" class="btn btn-primary mt-2">{{ __('global.save') }}</button>

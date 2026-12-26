@@ -202,12 +202,12 @@
             const submitBtn = document.getElementById('social-drawer-submit');
 
             const id = li.dataset.socialId;
-            const updateUrl = @json(route($routePath . '.update', ['social' => '__ID__']));
+            const updateUrl = @js(route($routePath . '.update', ['social' => '__ID__']));
             form.action = updateUrl.replace('__ID__', id);
             methodInput.value = 'PUT';
             methodInput.disabled = false;
 
-            title.textContent = @json(__($translatePrefix . '.show.title', ['name' => '__NAME__']));
+            title.textContent = @js(__($translatePrefix . '.show.title', ['name' => '__NAME__']));
             title.textContent = title.textContent.replace('__NAME__', li.dataset.socialName);
             submitBtn.textContent = @json(__('admin.updatedetails'));
 

@@ -55,10 +55,10 @@ class CreateAdminCommand extends Command
 
             return;
         }
-        Admin::insert([
+        Admin::create([
             'username' => $username,
             'email' => $this->option('email') ?? $this->ask('Admin email'),
-            'password' => \Hash::make($this->option('password') ?? $this->secret('Admin password')),
+            'password' => $this->option('password') ?? $this->secret('Admin password'),
             'firstname' => $this->option('firstname') ?? $this->ask('Admin firstname'),
             'lastname' => $this->option('lastname') ?? $this->ask('Admin lastname'),
             'role_id' => $role->id,

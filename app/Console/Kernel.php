@@ -19,7 +19,11 @@
 
 namespace App\Console;
 
+use App\Console\Commands\Purge\PurgeDeletedRecordsCommand;
+use App\Console\Commands\Purge\PurgeInactiveAccountsCommand;
+use App\Models\Account\PendingRegistration;
 use App\Models\Admin\Setting;
+use App\Models\Billing\InvoiceItem;
 use App\Services\Core\QueueHealthService;
 use App\Services\Core\ScheduledTasksHealthService;
 use Illuminate\Console\Scheduling\Schedule;
@@ -48,10 +52,13 @@ class Kernel extends ConsoleKernel
         $schedule->call(function () {
             app(ScheduledTasksHealthService::class)->pruneHistory();
         })->name('clientxcms:scheduler-history-prune')->dailyAt('00:30');
+        $schedule->command('model:prune', ['--model' => [PendingRegistration::class]])
+            ->name('clientxcms:prune-pending-registrations')->dailyAt('00:45');
 
         $schedule->command('invoices:delivery')
             ->name('invoices:delivery')->sentryMonitor()
             ->sendOutputTo(storage_path('logs/invoices-delivery.log'))
+            ->withoutOverlapping(InvoiceItem::DELIVERY_RESERVATION_MINUTES)
             ->everyMinute();
         $schedule->command('services:expire')
             ->everyMinute()
@@ -61,6 +68,10 @@ class Kernel extends ConsoleKernel
             ->everyThreeHours()->sentryMonitor()
             ->name('services:renewals')
             ->sendOutputTo(storage_path('logs/services-renewals.log'));
+        $schedule->command('services:domain-transfers')
+            ->hourly()->sentryMonitor()
+            ->name('services:domain-transfers')
+            ->sendOutputTo(storage_path('logs/services-domain-transfers.log'));
         $schedule->command('clientxcms:helpdesk-close')
             ->daily()->at('12:00')->sentryMonitor()
             ->name('clientxcms:helpdesk-close')
@@ -81,10 +92,28 @@ class Kernel extends ConsoleKernel
             ->weekly()->thursdays()
             ->name('clientxcms:purge-basket')
             ->sendOutputTo(storage_path('logs/purge-basket.log'))->sentryMonitor();
+        $schedule->command('clientxcms:purge-api-keys')
+            ->dailyAt('01:15')
+            ->name('clientxcms:purge-api-keys')
+            ->sendOutputTo(storage_path('logs/purge-api-keys.log'))->sentryMonitor();
+        $schedule->command('purge:inactive-accounts')
+            ->dailyAt('02:15')->withoutOverlapping()
+            ->when(fn () => PurgeInactiveAccountsCommand::isTurnedOn())
+            ->name('purge:inactive-accounts')
+            ->sendOutputTo(storage_path('logs/purge-inactive-accounts.log'));
+        $schedule->command('purge:deleted-records')
+            ->dailyAt('02:45')->withoutOverlapping()
+            ->when(fn () => PurgeDeletedRecordsCommand::isTurnedOn())
+            ->name('purge:deleted-records')
+            ->sendOutputTo(storage_path('logs/purge-deleted-records.log'));
         $schedule->command('clientxcms:telemetry')
             ->daily()->at('00:00')
             ->name('clientxcms:telemetry')
             ->sendOutputTo(storage_path('logs/telemetry.log'))->sentryMonitor();
+        $schedule->command('payments:retry-removals')
+            ->hourly()->withoutOverlapping()
+            ->name('payments:retry-removals')
+            ->sendOutputTo(storage_path('logs/payments-retry-removals.log'));
         $schedule->command('einvoicing:process')
             ->hourly()->withoutOverlapping()->name('einvoicing:process');
         $schedule->command('einvoicing:reconcile')

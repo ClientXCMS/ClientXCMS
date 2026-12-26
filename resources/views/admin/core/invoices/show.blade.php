@@ -86,6 +86,7 @@
                                             <i class="bi bi-database mr-2"></i>
                                             {{ __('admin.metadata.title') }}
                                         </button>
+                                        @if (staff_has_permission('admin.manage_invoices'))
                                         <form method="POST"
                                             action="{{ route($routePath . '.regenerate_pdf', ['invoice' => $invoice]) }}"
                                             class="contents">
@@ -95,12 +96,15 @@
                                                 {{ __($translatePrefix . '.regenerate_pdf') }}
                                             </button>
                                         </form>
-                                        <a href="{{ route($routePath . '.notify', ['invoice' => $invoice]) }}"
-                                            class="w-full flex items-center gap-x-3.5 py-2 px-3 rounded-lg text-sm text-gray-800 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-gray-700">
-                                            <i class="bi bi-envelope-check-fill mr-2"></i>
-                                            {{ __($translatePrefix . '.notify') }}
-                                        </a>
-                                        @if (staff_has_permission('admin.manage_invoices'))
+                                        <form method="POST"
+                                            action="{{ route($routePath . '.notify', ['invoice' => $invoice]) }}"
+                                            class="contents">
+                                            @csrf
+                                            <button type="submit" class="w-full flex items-center gap-x-3.5 py-2 px-3 rounded-lg text-sm text-gray-800 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-gray-700 text-left">
+                                                <i class="bi bi-envelope-check-fill mr-2"></i>
+                                                {{ __($translatePrefix . '.notify') }}
+                                            </button>
+                                        </form>
                                             <button class="w-full flex items-center gap-x-3.5 py-2 px-3 rounded-lg text-sm text-gray-800 hover:bg-gray-100 dark:text-neutral-400 dark:hover:bg-gray-700 text-left cursor-pointer" type="button"
                                                 data-hs-overlay="#credit-note-overlay">
                                                 <i class="bi bi-file-earmark-diff mr-2"></i>
@@ -287,7 +291,7 @@
                     </form>
 
                 </div>
-                @if ($customer && $customer->paymentMethods()->isNotEmpty() && $invoice->status == $invoice::STATUS_PENDING)
+                @if ($customer && $customer->getPaymentMethodsArray(currency: $invoice->currency)->isNotEmpty() && $invoice->status == $invoice::STATUS_PENDING)
                     <div class="card card-body mt-3">
                         <h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
                             {{ __($translatePrefix . '.payinvoicetitle') }}</h2>
@@ -298,7 +302,7 @@
                             @include('admin/shared/select', [
                                 'name' => 'source',
                                 'label' => __('client.payment-methods.paymentmethod'),
-                                'options' => $customer->getPaymentMethodsArray(),
+                                'options' => $customer->getPaymentMethodsArray(currency: $invoice->currency),
                                 'value' => $invoice->paymethod,
                             ])
                             <button class="btn btn-secondary mt-2">

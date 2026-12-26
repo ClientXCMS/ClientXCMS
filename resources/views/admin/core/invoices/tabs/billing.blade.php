@@ -15,5 +15,6 @@
         </div>
         @endforeach
     </div>
+    @error('billing_address')<span class="mt-2 text-sm text-red-500">{{ $message }}</span>@enderror
     <button class="btn btn-primary mt-4 w-full">{{ __('global.save') }}</button>
 </form>

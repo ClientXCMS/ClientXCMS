@@ -21,15 +21,22 @@ namespace App\Http\Controllers\Admin\Settings;
 
 use App\Core\Auth\MigratingHashManager;
 use App\Core\Auth\PasswordPolicy;
-use App\Helpers\EnvEditor;
+use App\Core\Environment\RuntimeEnvironment;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
+use App\Services\Auth\CaptchaVerifier;
+use App\Services\Auth\MfaConfig;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\RequiredIf;
 
 class SettingsSecurityController
 {
+    private const SMS_SECRETS = ['mfa_sms_twilio_token', 'mfa_sms_ovh_application_secret', 'mfa_sms_ovh_consumer_key'];
+
     public function showSecuritySettings()
     {
         // Offering a driver this PHP build cannot produce would break every password write
@@ -68,41 +75,49 @@ class SettingsSecurityController
             'hash_driver' => ['required', 'string', Rule::in(MigratingHashManager::availableDrivers())],
             'allow_reset_password' => 'nullable|string|in:true,false',
             'allow_registration' => 'nullable|string|in:true,false',
-            'auto_confirm_registration' => 'nullable|string|in:true,false',
+            'allow_api_registration' => 'nullable|string|in:true,false',
             'force_login_client' => 'nullable|string|in:true,false',
             'force_2fa_client' => 'nullable|string|in:true,false',
             'force_2fa_admin' => 'nullable|string|in:true,false',
             'passkeys_enabled' => 'nullable|string|in:true,false',
             'allow_plus_in_email' => 'nullable|string|in:true,false',
-            'password_timeout' => 'nullable|integer',
+            'password_timeout' => 'nullable|integer|min:0|max:'.RequireAdminPassword::MAX_TIMEOUT_SECONDS,
             PasswordPolicy::SETTING => ['required', 'string', Rule::in(PasswordPolicy::LEVELS)],
             'banned_emails' => 'nullable|string',
-            'captcha_driver' => 'required|string',
+            'captcha_driver' => ['required', 'string', Rule::in(['none', ...CaptchaVerifier::drivers()])],
             'admin_prefix' => 'required|string',
             'captcha_site_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'captcha_secret_key' => [new RequiredIf($request->captcha_driver != 'none')],
             'gdrp_cookies_privacy_link' => ['nullable', 'string', 'url'],
-            'register_toslink' => ['nullable', 'string', 'url:http,https'],
+            'register_toslink' => ['nullable', 'string', 'page_link'],
             'gdpr_purge_inactive_days' => ['nullable', 'integer', 'min:0'],
+            'gdpr_purge_scheduled' => 'nullable|string|in:true,false',
+            'purge_deleted_records' => 'nullable|string|in:true,false',
             'mfa_sms_driver' => 'required|string',
-        ];
+        ] + MfaConfig::rules();
 
-        $data = $request->validate(array_merge($rules, $smsRules));
+        // A secret of a provider that is not in use can still be replaced or removed.
+        $rules += array_fill_keys(self::SMS_SECRETS, 'nullable|string');
+        $data = Validator::make(SecretInput::fillSettings($request, ['captcha_secret_key', ...self::SMS_SECRETS]), array_merge($rules, $smsRules))->validate();
 
-        EnvEditor::updateEnv([
+        $pendingEnv = RuntimeEnvironment::put([
             'HASH_DRIVER' => $data['hash_driver'],
             'ADMIN_PREFIX' => $data['admin_prefix'],
         ]);
         $data['allow_reset_password'] = $data['allow_reset_password'] ?? 'false';
         $data['allow_registration'] = $data['allow_registration'] ?? 'false';
-        $data['auto_confirm_registration'] = $data['auto_confirm_registration'] ?? 'false';
+        $data['allow_api_registration'] = $data['allow_api_registration'] ?? 'false';
         $data['force_login_client'] = $data['force_login_client'] ?? 'false';
         $data['force_2fa_client'] = $data['force_2fa_client'] ?? 'false';
         $data['force_2fa_admin'] = $data['force_2fa_admin'] ?? 'false';
         $data['passkeys_enabled'] = $data['passkeys_enabled'] ?? 'false';
         $data['allow_plus_in_email'] = $data['allow_plus_in_email'] ?? 'false';
+        $data['gdpr_purge_scheduled'] = $data['gdpr_purge_scheduled'] ?? 'false';
+        $data['purge_deleted_records'] = $data['purge_deleted_records'] ?? 'false';
         Setting::updateSettings($data);
 
-        return redirect()->back()->with('success', __('admin.settings.core.security.success'));
+        return redirect()->back()
+            ->with('success', __('admin.settings.core.security.success'))
+            ->with('warning', RuntimeEnvironment::pendingWarning($pendingEnv));
     }
 }

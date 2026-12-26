@@ -19,14 +19,20 @@
 
 namespace App\DTO\Store;
 
+use App\Events\Core\Service\ServiceUpgradePricing;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
+use App\Services\Store\RecurringService;
+use App\Services\Store\TaxesService;
 use Carbon\Carbon;
 
 class UpgradeDTO
 {
     private Service $service;
+
+    /** @var array<int, ProductPriceDTO> */
+    private array $targetPrices = [];
 
     const MODE_NO_INVOICE = 'no_invoice';
 
@@ -49,51 +55,93 @@ class UpgradeDTO
         if ($service->trial_ends_at != null) {
             return true;
         }
-        $datetime = new \DateTime;
-        $diff = $datetime->diff($service->expires_at);
-        $diffInDays = $diff->d;
 
-        return $diffInDays <= setting('minimum_days_to_force_renewal_with_upgrade', 3);
+        return self::remainingDays($service) <= setting('minimum_days_to_force_renewal_with_upgrade', 3);
+    }
+
+    /**
+     * Whole days left before the service expires (0 once it has expired).
+     * Uses the total length of the interval: the y/m/d components of a
+     * DateInterval would drop the full years and months.
+     */
+    private static function remainingDays(Service $service): int
+    {
+        return max(0, (int) floor(Carbon::now()->diffInDays($service->expires_at, false)));
     }
 
     public function generatePrice(Product $product): ProductPriceDTO
+    {
+        return $this->pricedForCustomer(fn () => $this->upgradePrice($product));
+    }
+
+    /**
+     * Price of the product the service is upgraded to, for the billing cycle the upgrade is charged on.
+     * Everything that shows or charges an upgrade reads it, so that both amounts agree.
+     */
+    public function targetPrice(Product $product): ProductPriceDTO
+    {
+        return $this->targetPrices[$product->id] ??= $this->pricedForCustomer(function () use ($product) {
+            $billing = $this->isPaidOnce() ? 'onetime' : $this->service->billing;
+            $pricing = new ServiceUpgradePricing($this->service, $product, $billing, $product->storePrice($this->service->currency, $billing));
+            event($pricing);
+
+            return $pricing->price();
+        });
+    }
+
+    private function isPaidOnce(): bool
+    {
+        return $this->service->billing == 'onetime' || $this->service->expires_at == null;
+    }
+
+    private function pricedForCustomer(callable $price): ProductPriceDTO
+    {
+        // A soft-deleted customer still owns the invoice: the upgrade line follows the rate of its header.
+        $customer = $this->service->customer ?? $this->service->customer()->withTrashed()->first();
+
+        return TaxesService::withCustomer($customer, $price)->forCustomer($customer);
+    }
+
+    private function upgradePrice(Product $product): ProductPriceDTO
     {
         // Le prix de l'upgrade est nulle car le service va être renouvelé avec le mustForceRenewal
         if ($this->service->trial_ends_at != null) {
             return new ProductPriceDTO(0, 0, $this->service->currency, $this->service->billing, 0);
         }
         $billing = $this->service->billing;
-        if ($billing == 'onetime' || $this->service->expires_at == null) {
-            return $product->getPriceByCurrency($this->service->currency, 'onetime');
+        $price = $this->targetPrice($product);
+        if ($this->isPaidOnce()) {
+            return $this->withUpgradeSetup($price);
         }
-        if ($billing == 'weekly' && $product->hasBilling('weekly')) {
-            return $product->getPriceByCurrency($this->service->currency, 'weekly');
-        }
-        if ($this->service->isOneTime()) {
-            return $product->getPriceByCurrency($this->service->currency, $billing);
-        }
-        $price = $product->getPriceByCurrency($this->service->currency, $billing);
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
-        $diffInMonths = $diff->m;
-        $diffInDays = $diff->d;
-        if ($diffInMonths == 0) {
-            $prorata = round(($diffInDays / $datetime->format('t')) * ($price->price_ht - $this->service->getBillingPrice()->price_ht), 2);
+        $diffInDays = self::remainingDays($this->service);
+        $periodDifference = $price->price_ht - $this->service->renewalPrice()->price_ht;
+        if ($billing === 'weekly' && $price->recurring === 'weekly') {
+            return $this->withUpgradeSetup($price, round($diffInDays / 7 * $periodDifference, 2));
+        }
+        // The price difference is per billing period: spread it over the months of that period.
+        $periodMonths = max(1, (float) (app(RecurringService::class)->get($billing)['months'] ?? 1));
+        $priceDifference = $periodDifference / $periodMonths;
+        if ($diff->invert || ($diff->y == 0 && $diff->m == 0)) {
+            $prorata = round(($diffInDays / $datetime->format('t')) * $priceDifference, 2);
         } else {
-            $prorata = round(($diffInMonths * 30 + $diffInDays) / 30 * ($price->price_ht - $this->service->getBillingPrice()->price_ht), 2);
+            $prorata = round($diffInDays / 30 * $priceDifference, 2);
         }
-        $firstpayment = $prorata;
-        if ($diffInDays <= setting('minimum_days_to_force_renewal_with_upgrade', 3)) {
-            $firstpayment = $prorata + $price->price_ht;
-        }
-        $setupHt = setting('add_setupfee_on_upgrade', 'true') == 'true' ? $price->setupHT() : 0.0;
 
+        // When the renewal is forced, the next period is charged (and credited to the
+        // service) by the renewal line that createInvoiceFromUpgrade adds to the invoice.
+        return $this->withUpgradeSetup($price, $prorata);
+    }
+
+    private function withUpgradeSetup(ProductPriceDTO $price, ?float $prorataHt = null): ProductPriceDTO
+    {
         return new ProductPriceDTO(
             recurringprice: $price->priceHT(),
-            setup: $setupHt,
+            setup: setting('add_setupfee_on_upgrade', 'true') == 'true' ? $price->setupHT() : 0.0,
             currency: $price->currency,
             recurring: $price->recurring,
-            firstpayment: $firstpayment,
+            firstpayment: $prorataHt,
             mode: $price->mode,
             amountsAreHt: true,
         );
@@ -111,11 +159,11 @@ class UpgradeDTO
 
     public function getUpgradeName(Product $newProduct)
     {
-        if ($this->service->billing == 'onetime') {
+        if ($this->isPaidOnce()) {
             return __('client.services.upgrade.upgrade_to2', ['product' => $newProduct->name]);
         }
         $current = Carbon::now();
-        $expiresAt = $expiresAt ?? $this->service->expires_at;
+        $expiresAt = $this->service->expires_at;
 
         return __('client.services.upgrade.upgrade_to2', ['product' => $newProduct->name])." ({$current->format('d/m/y')} - {$expiresAt->format('d/m/y')})";
     }
@@ -128,13 +176,15 @@ class UpgradeDTO
     public function toInvoiceItem(Product $newProduct, Upgrade $upgrade)
     {
         $price = $this->generatePrice($newProduct);
+        // Without a prorata, the first payment includes the setup fees, which the line carries apart.
+        $prorated = $price->firstpayment_ht !== null;
 
         return [
             'name' => $this->getUpgradeName($newProduct),
             'description' => $this->getUpgradeDescription($newProduct),
             'quantity' => 1,
-            'unit_price_ttc' => $price->firstPaymentTTC(),
-            'unit_price_ht' => $price->firstPaymentHT(),
+            'unit_price_ttc' => $prorated ? $price->firstPaymentTTC() : $price->priceTTC(),
+            'unit_price_ht' => $prorated ? $price->firstPaymentHT() : $price->priceHT(),
             'unit_setup_ttc' => $price->setupTTC(),
             'unit_setup_ht' => $price->setupHT(),
             'type' => 'upgrade',

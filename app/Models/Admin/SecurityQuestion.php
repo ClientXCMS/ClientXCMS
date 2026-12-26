@@ -50,6 +50,11 @@ class SecurityQuestion extends Model
         'sort_order' => 'integer',
     ];
 
+    public static function translationPermission(): string
+    {
+        return Permission::MANAGE_SETTINGS;
+    }
+
     /**
      * Scope to get only active questions.
      */

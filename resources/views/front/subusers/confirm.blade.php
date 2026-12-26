@@ -71,7 +71,7 @@
                         @foreach ($invitation->permissions as $permission)
                             <li>
                                 <span class="inline-flex items-center rounded-full bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
-                                    {{ __('client.subusers.permissions.'.$permission) }}
+                                    {{ __('permissions.subusers.'.str_replace('.', '_', $permission)) }}
                                 </span>
                             </li>
                         @endforeach

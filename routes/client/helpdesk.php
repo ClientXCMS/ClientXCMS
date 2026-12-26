@@ -23,10 +23,10 @@ Route::prefix('/client')->name('front.')->group(function () {
     Route::prefix('/support')->name('support')->middleware('auth')->group(function () {
         Route::get('/', [SupportController::class, 'index'])->name('.index');
         Route::get('/create', [SupportController::class, 'create'])->name('.create');
-        Route::post('/create', [SupportController::class, 'store'])->middleware('throttle:6,1');
-        Route::delete('/{ticket}/close', [SupportController::class, 'close'])->name('.close');
-        Route::post('/{ticket}/reopen', [SupportController::class, 'reopen'])->name('.reopen');
-        Route::post('/{ticket}/reply', [SupportController::class, 'reply'])->name('.reply')->middleware('throttle:6,1');
+        Route::post('/create', [SupportController::class, 'store'])->middleware('throttle:ticket-message');
+        Route::delete('/{ticket}/close', [SupportController::class, 'close'])->name('.close')->middleware('throttle:ticket-status');
+        Route::post('/{ticket}/reopen', [SupportController::class, 'reopen'])->name('.reopen')->middleware('throttle:ticket-status');
+        Route::post('/{ticket}/reply', [SupportController::class, 'reply'])->name('.reply')->middleware('throttle:ticket-message');
         Route::get('/{ticket}', [SupportController::class, 'show'])->name('.show');
         Route::post('/{ticket}/messages/{message}/update', [SupportController::class, 'updateMessage'])->name('.messages.update')->middleware('throttle:6,1');
         Route::delete('/{ticket}/messages/{message}/delete', [SupportController::class, 'destroyMessage'])->name('.messages.destroy')->middleware('throttle:6,1');

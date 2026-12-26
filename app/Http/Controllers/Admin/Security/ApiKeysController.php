@@ -20,10 +20,14 @@
 namespace App\Http\Controllers\Admin\Security;
 
 use App\Http\Controllers\Admin\AbstractCrudController;
+use App\Models\ActionLog;
 use App\Models\Admin\Permission;
+use App\Services\Core\ApiAccessService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\RequiredIf;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class ApiKeysController extends AbstractCrudController
 {
@@ -52,11 +56,11 @@ class ApiKeysController extends AbstractCrudController
                 'groups:delete' => __('global.delete'),
             ],
             __('admin.products.tariff').'s' => [
-                'pricing:index' => __('global.listing'),
-                'pricing:store' => __('global.store'),
-                'pricing:show' => __('global.show'),
-                'pricing:update' => __('global.update'),
-                'pricing:delete' => __('global.delete'),
+                'pricings:index' => __('global.listing'),
+                'pricings:store' => __('global.store'),
+                'pricings:show' => __('global.show'),
+                'pricings:update' => __('global.update'),
+                'pricings:delete' => __('global.delete'),
             ],
             __('global.invoices') => [
                 'invoices:index' => __('global.listing'),
@@ -112,11 +116,19 @@ class ApiKeysController extends AbstractCrudController
                 'services:delete' => __('global.delete'),
                 'services:suspend' => __('global.suspend'),
                 'services:unsuspend' => __('global.unsuspend'),
-                'services:terminate' => __('global.terminate'),
+                'services:expire' => __('global.terminate'),
+            ],
+            __('provisioning.admin.cancellation_reasons.title') => [
+                'cancellation_reasons:index' => __('global.listing'),
+                'cancellation_reasons:store' => __('global.store'),
+                'cancellation_reasons:show' => __('global.show'),
+                'cancellation_reasons:update' => __('global.update'),
+                'cancellation_reasons:delete' => __('global.delete'),
+                'cancellation_reasons:analytics' => __('provisioning.admin.cancellation_reasons.analytics.title'),
             ],
             __('actionslog.settings.title') => [
-                'actionlogs:index' => __('global.listing'),
-                'actionlogs:show' => __('global.show'),
+                'logs:index' => __('global.listing'),
+                'logs:show' => __('global.show'),
             ],
         ];
     }
@@ -139,6 +151,8 @@ class ApiKeysController extends AbstractCrudController
             'translatePrefix' => 'admin.api_keys',
             'routePath' => 'admin.api-keys',
             'items' => auth('admin')->user()->tokens()->get(),
+            'apiAccess' => collect(ApiAccessService::SCOPES)->mapWithKeys(fn (string $scope) => [$scope => app(ApiAccessService::class)->isEnabled($scope)])->all(),
+            'apiMissing' => app(ApiAccessService::class)->missingRequirements(),
             'current_card' => $card,
             'current_item' => $item,
         ]);
@@ -182,8 +196,21 @@ class ApiKeysController extends AbstractCrudController
         }
         $expiresAt = isset($validated['expires_at']) ? Carbon::parse($validated['expires_at']) : null;
         $token = auth('admin')->user()->createToken($validated['name'], $validated['permissions'], $expiresAt);
+        $this->logToken(ActionLog::RESOURCE_CREATED, $token->accessToken);
 
         return redirect()->route('admin.api-keys.index')->with('success', __('admin.api_keys.created', ['name' => $validated['name'], 'key' => $token->plainTextToken]));
+    }
+
+    public function updateAccess(Request $request)
+    {
+        staff_aborts_permission(Permission::MANAGE_API_KEYS);
+        $validated = $request->validate([
+            'scope' => ['required', Rule::in(ApiAccessService::SCOPES)],
+            'enabled' => 'required|boolean',
+        ]);
+        app(ApiAccessService::class)->setEnabled($validated['scope'], (bool) $validated['enabled']);
+
+        return redirect()->route('admin.api-keys.index')->with('success', __('admin.api_keys.access.updated'));
     }
 
     public function destroy($id)
@@ -191,6 +218,7 @@ class ApiKeysController extends AbstractCrudController
         staff_aborts_permission(Permission::MANAGE_API_KEYS);
         $token = auth('admin')->user()->tokens()->findOrFail($id);
         $token->delete();
+        $this->logToken(ActionLog::RESOURCE_DELETED, $token);
 
         return redirect()->route('admin.api-keys.index')->with('success', __($this->flashs['deleted']));
     }
@@ -202,9 +230,21 @@ class ApiKeysController extends AbstractCrudController
         if (in_array('*', (array) $token->abilities, true)) {
             abort_if(! auth('admin')->user()->role?->is_admin, 403);
         }
-        $newToken = auth('admin')->user()->createToken($token->name, $token->abilities, $token->expires_at);
+        $expiresAt = $token->expires_at;
+        if ($expiresAt?->isPast()) {
+            $expiresAt = now()->addSeconds((int) $token->created_at->diffInSeconds($expiresAt));
+        }
+        $newToken = auth('admin')->user()->createToken($token->name, $token->abilities, $expiresAt);
         $token->delete();
+        $this->logToken(ActionLog::RESOURCE_DELETED, $token);
+        $this->logToken(ActionLog::RESOURCE_CREATED, $newToken->accessToken);
 
         return redirect()->route('admin.api-keys.index')->with('success', __('admin.api_keys.created', ['name' => $token->name, 'key' => $newToken->plainTextToken]));
+    }
+
+    // Name and abilities only: the token value is never written to the log.
+    private function logToken(string $action, PersonalAccessToken $token): void
+    {
+        ActionLog::log($action, PersonalAccessToken::class, $token->id, auth('admin')->id(), null, ['name' => $token->name, 'abilities' => $token->abilities]);
     }
 }

@@ -23,7 +23,6 @@ use App\Http\Controllers\Api\Client\PaymentMethodController;
 use App\Http\Controllers\Api\Client\ProfileController;
 use App\Http\Controllers\Api\Client\ServiceController;
 use App\Http\Controllers\Api\Client\TicketController;
-use App\Http\Controllers\Webhook\HelpdeskInboundEmailController;
 use App\Http\Middleware\AuthorizeClientApi;
 use Illuminate\Support\Facades\Route;
 
@@ -40,20 +39,18 @@ use Illuminate\Support\Facades\Route;
 
 // Public authentication routes (no auth required)
 
-Route::post('/webhooks/helpdesk/inbound-email', HelpdeskInboundEmailController::class)->middleware('throttle:30,1')->name('helpdesk.inbound-email');
-
 Route::prefix('auth')->name('auth.')->middleware('throttle:10,1')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->name('login');
-    Route::post('/register', [AuthController::class, 'register'])->name('register');
-    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->name('forgot-password');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('reset-password');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register')->name('register');
+    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-email')->name('forgot-password');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-store')->name('reset-password');
 });
 
 // Protected routes (auth required)
 Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function () {
     // Auth
     Route::post('/auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
-    Route::middleware(['abilities:2fa:pending', 'throttle:6,1,api-2fa-verify'])
+    Route::middleware(['abilities:2fa:pending', 'throttle:profile-secret'])
         ->post('/auth/2fa/verify', [AuthController::class, 'verify2fa'])
         ->name('auth.2fa.verify');
     Route::middleware(['abilities:2fa:pending', 'throttle:3,1,api-2fa-email'])
@@ -66,23 +63,23 @@ Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function (
             Route::get('/', [ProfileController::class, 'show'])->name('show');
             Route::put('/', [ProfileController::class, 'update'])->name('update');
             Route::put('/fiscal', [ProfileController::class, 'updateFiscal'])->name('fiscal.update');
-            Route::put('/password', [ProfileController::class, 'password'])->name('password');
+            Route::put('/password', [ProfileController::class, 'password'])->middleware('throttle:profile-secret')->name('password');
             Route::get('/2fa/setup', [ProfileController::class, 'setup2fa'])->name('2fa.setup');
-            Route::post('/2fa', [ProfileController::class, 'toggle2fa'])->name('2fa');
-            Route::get('/2fa/recovery-codes', [ProfileController::class, 'recoveryCodes'])->name('2fa.recovery-codes');
-            Route::post('/security-question', [ProfileController::class, 'saveSecurityQuestion'])->name('security-question');
-            Route::delete('/', [ProfileController::class, 'deleteAccount'])->name('delete');
+            Route::post('/2fa', [ProfileController::class, 'toggle2fa'])->middleware('throttle:profile-secret')->name('2fa');
+            Route::post('/2fa/recovery-codes', [ProfileController::class, 'recoveryCodes'])->middleware('throttle:profile-secret')->name('2fa.recovery-codes');
+            Route::post('/security-question', [ProfileController::class, 'saveSecurityQuestion'])->middleware('throttle:profile-secret')->name('security-question');
+            Route::delete('/', [ProfileController::class, 'deleteAccount'])->middleware('throttle:profile-secret')->name('delete');
         });
 
         // Tickets
         Route::prefix('tickets')->name('tickets.')->group(function () {
             Route::get('/', [TicketController::class, 'index'])->name('index');
-            Route::post('/', [TicketController::class, 'store'])->name('store');
+            Route::post('/', [TicketController::class, 'store'])->middleware('throttle:ticket-message')->name('store');
             Route::get('/departments', [TicketController::class, 'departments'])->name('departments');
             Route::get('/{ticket}', [TicketController::class, 'show'])->name('show');
-            Route::post('/{ticket}/reply', [TicketController::class, 'reply'])->name('reply');
-            Route::post('/{ticket}/close', [TicketController::class, 'close'])->name('close');
-            Route::post('/{ticket}/reopen', [TicketController::class, 'reopen'])->name('reopen');
+            Route::post('/{ticket}/reply', [TicketController::class, 'reply'])->middleware('throttle:ticket-message')->name('reply');
+            Route::post('/{ticket}/close', [TicketController::class, 'close'])->middleware('throttle:ticket-status')->name('close');
+            Route::post('/{ticket}/reopen', [TicketController::class, 'reopen'])->middleware('throttle:ticket-status')->name('reopen');
             Route::get('/{ticket}/attachments/{attachment}', [TicketController::class, 'downloadAttachment'])->name('attachment');
         });
 
@@ -106,7 +103,7 @@ Route::middleware(['auth:sanctum', AuthorizeClientApi::class])->group(function (
         Route::prefix('payment-methods')->name('payment-methods.')->group(function () {
             Route::get('/', [PaymentMethodController::class, 'index'])->name('index');
             Route::get('/gateways', [PaymentMethodController::class, 'gateways'])->name('gateways');
-            Route::post('/{gateway}', [PaymentMethodController::class, 'add'])->name('add');
+            Route::post('/{gateway}', [PaymentMethodController::class, 'add'])->middleware('throttle:payment-method-add')->name('add');
             Route::put('/{source}/default', [PaymentMethodController::class, 'setDefault'])->name('default');
             Route::delete('/{source}', [PaymentMethodController::class, 'delete'])->name('delete');
         });

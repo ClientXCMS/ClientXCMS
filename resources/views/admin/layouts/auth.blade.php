@@ -27,7 +27,6 @@
     @vite('resources/themes/default/css/app.scss')
     @include('shared.theme-color-vars')
 @include('shared.a11y-styles')
-    {!! app('seo')->head() !!}
     {!! app('seo')->favicon() !!}
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

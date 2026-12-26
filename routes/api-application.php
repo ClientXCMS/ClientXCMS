@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
+// A second ability on a route is the name that keys created before v2.18 carry.
 Route::middleware(['ability:health,*'])->get('/health', [ApiController::class, 'health'])->name('health');
 Route::middleware(['ability:license,*'])->get('/license', [ApiController::class, 'license'])->name('license');
 
@@ -51,8 +52,8 @@ Route::middleware(['ability:customers:store,*'])->post('/customers', [CustomerCo
 Route::middleware(['ability:customers:show,*'])->get('/customers/{customer}', [CustomerController::class, 'show'])->name('customers.show');
 Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}', [CustomerController::class, 'update'])->name('customers.update');
 Route::middleware(['ability:customers:delete,*'])->delete('/customers/{customer}', [CustomerController::class, 'destroy'])->name('customers.delete');
-Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/resend_confirmation', [CustomerController::class, 'resendConfirmation'])->name('customers.resend_confirmation');
-Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/send_password', [CustomerController::class, 'sendForgotPassword'])->name('customers.send_password');
+Route::middleware(['ability:customers:update,*', 'throttle:api-email'])->post('/customers/{customer}/resend_confirmation', [CustomerController::class, 'resendConfirmation'])->name('customers.resend_confirmation');
+Route::middleware(['ability:customers:update,*', 'throttle:api-email'])->post('/customers/{customer}/send_password', [CustomerController::class, 'sendForgotPassword'])->name('customers.send_password');
 Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/confirm', [CustomerController::class, 'confirm'])->name('customers.confirm');
 Route::middleware(['ability:customers:update,*'])->post('/customers/{customer}/action/{action}', [CustomerController::class, 'action'])->name('customers.action');
 
@@ -66,32 +67,35 @@ Route::middleware(['ability:products:update,*'])->put('/products/{product}/confi
 
 Route::middleware(['ability:groups:index,*'])->get('/groups', [GroupController::class, 'index'])->name('groups.index');
 Route::middleware(['ability:groups:store,*'])->post('/groups', [GroupController::class, 'store'])->name('groups.store');
-Route::middleware(['ability:groups:show,*'])->get('/groups/{product}', [GroupController::class, 'show'])->name('groups.show');
+Route::middleware(['ability:groups:show,*'])->get('/groups/{group}', [GroupController::class, 'show'])->name('groups.show');
 Route::middleware(['ability:groups:update,*'])->post('/groups/{group}', [GroupController::class, 'update'])->name('groups.update');
 Route::middleware(['ability:groups:delete,*'])->delete('/groups/{group}', [GroupController::class, 'destroy'])->name('groups.delete');
 
-Route::middleware(['ability:pricings:index,*'])->get('/pricings', [PricingController::class, 'index'])->name('pricings.index');
-Route::middleware(['ability:pricings:store,*'])->post('/pricings', [PricingController::class, 'store'])->name('pricings.store');
-Route::middleware(['ability:pricings:show,*'])->get('/pricings/{pricing}', [PricingController::class, 'show'])->name('pricings.show');
-Route::middleware(['ability:pricings:update,*'])->post('/pricings/{pricing}', [PricingController::class, 'update'])->name('pricings.update');
-Route::middleware(['ability:pricings:delete,*'])->delete('/pricings/{pricing}', [PricingController::class, 'destroy'])->name('pricings.delete');
+Route::middleware(['ability:pricings:index,pricing:index,*'])->get('/pricings', [PricingController::class, 'index'])->name('pricings.index');
+Route::middleware(['ability:pricings:store,pricing:store,*'])->post('/pricings', [PricingController::class, 'store'])->name('pricings.store');
+Route::middleware(['ability:pricings:show,pricing:show,*'])->get('/pricings/{pricing}', [PricingController::class, 'show'])->name('pricings.show');
+Route::middleware(['ability:pricings:update,pricing:update,*'])->post('/pricings/{pricing}', [PricingController::class, 'update'])->name('pricings.update');
+Route::middleware(['ability:pricings:delete,pricing:delete,*'])->delete('/pricings/{pricing}', [PricingController::class, 'destroy'])->name('pricings.delete');
 
 Route::middleware(['ability:services:index,*'])->get('/services', [ServiceController::class, 'index'])->name('services.index');
 Route::middleware(['ability:services:show,*'])->get('/services/{service}', [ServiceController::class, 'show'])->name('services.show');
 Route::middleware(['ability:services:delete,*'])->delete('/services/{service}', [ServiceController::class, 'destroy'])->name('services.delete');
-Route::middleware(['ability:services:expire,*'])->post('/services/{service}/expire', [ServiceController::class, 'expire'])->name('services.expire');
+Route::middleware(['ability:services:expire,services:terminate,*'])->post('/services/{service}/expire', [ServiceController::class, 'expire'])->name('services.expire');
 Route::middleware(['ability:services:unsuspend,*'])->post('/services/{service}/unsuspend', [ServiceController::class, 'unsuspend'])->name('services.unsuspend');
 Route::middleware(['ability:services:suspend,*'])->post('/services/{service}/suspend', [ServiceController::class, 'suspend'])->name('services.suspend');
 
 Route::middleware(['ability:invoices:index,*'])->get('/invoices', [InvoiceController::class, 'index'])->name('invoices.index');
 Route::middleware(['ability:invoices:store,*'])->post('/invoices', [InvoiceController::class, 'store'])->name('invoices.store');
+Route::middleware(['ability:invoices:index,*', 'throttle:api-export'])->post('/invoices/export', [InvoiceController::class, 'export'])->name('invoices.export.all');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
-Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
+Route::middleware(['ability:invoices:update,*'])->match(['post', 'put'], '/invoices/{invoice}', [InvoiceController::class, 'update'])->name('invoices.update');
 Route::middleware(['ability:invoices:delete,*'])->delete('/invoices/{invoice}', [InvoiceController::class, 'destroy'])->name('invoices.delete');
-Route::middleware(['ability:invoices:update,*'])->get('/invoices/{invoice}/notify', [InvoiceController::class, 'notify'])->name('invoices.notify');
+// GET is deprecated since v2.18 and is removed in the next version.
+Route::middleware(['ability:invoices:update,*', 'throttle:api-email'])->match(['get', 'post'], '/invoices/{invoice}/notify', [InvoiceController::class, 'notify'])->name('invoices.notify');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
 Route::middleware(['ability:invoices:show,*'])->get('/invoices/{invoice}/download', [InvoiceController::class, 'download'])->name('invoices.download');
-Route::middleware(['ability:invoices:index,*'])->post('/invoices/{invoice}/export', [InvoiceController::class, 'excel'])->name('invoices.export');
+// Deprecated since v2.18 for POST /invoices/export and removed in the next version.
+Route::middleware(['ability:invoices:index,*', 'throttle:api-export'])->post('/invoices/{invoice}/export', [InvoiceController::class, 'excel'])->name('invoices.export');
 Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/validate', [InvoiceController::class, 'validate'])->name('invoices.validate');
 Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/edit', [InvoiceController::class, 'edit'])->name('invoices.edit');
 
@@ -99,14 +103,14 @@ Route::middleware(['ability:invoices:update,*'])->post('/invoices/{invoice}/edit
 Route::middleware(['ability:departments:index,*'])->get('/departments', [DepartmentController::class, 'index'])->name('departments.index');
 Route::middleware(['ability:departments:store,*'])->post('/departments', [DepartmentController::class, 'store'])->name('departments.store');
 Route::middleware(['ability:departments:show,*'])->get('/departments/{department}', [DepartmentController::class, 'show'])->name('departments.show');
-Route::middleware(['ability:departments:update,*'])->post('/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
+Route::middleware(['ability:departments:update,*'])->match(['post', 'put'], '/departments/{department}', [DepartmentController::class, 'update'])->name('departments.update');
 Route::middleware(['ability:departments:delete,*'])->delete('/departments/{department}', [DepartmentController::class, 'destroy'])->name('departments.delete');
 
 // Tickets
 Route::middleware(['ability:tickets:index,*'])->get('/tickets', [TicketController::class, 'index'])->name('tickets.index');
 Route::middleware(['ability:tickets:store,*'])->post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
 Route::middleware(['ability:tickets:show,*'])->get('/tickets/{ticket}', [TicketController::class, 'show'])->name('tickets.show');
-Route::middleware(['ability:tickets:update,*'])->post('/tickets/{ticket}', [TicketController::class, 'update'])->name('tickets.update');
+Route::middleware(['ability:tickets:update,*'])->match(['post', 'put'], '/tickets/{ticket}', [TicketController::class, 'update'])->name('tickets.update');
 Route::middleware(['ability:tickets:delete,*'])->delete('/tickets/{ticket}', [TicketController::class, 'destroy'])->name('tickets.delete');
 Route::middleware(['ability:tickets:reply,*'])->post('/tickets/{ticket}/reply', [TicketController::class, 'reply'])->name('tickets.reply');
 Route::middleware(['ability:tickets:close,*'])->post('/tickets/{ticket}/close', [TicketController::class, 'close'])->name('tickets.close');
@@ -116,26 +120,26 @@ Route::middleware(['ability:tickets:reopen,*'])->post('/tickets/{ticket}/reopen'
 Route::middleware(['ability:coupons:index,*'])->get('/coupons', [CouponController::class, 'index'])->name('coupons.index');
 Route::middleware(['ability:coupons:store,*'])->post('/coupons', [CouponController::class, 'store'])->name('coupons.store');
 Route::middleware(['ability:coupons:show,*'])->get('/coupons/{coupon}', [CouponController::class, 'show'])->name('coupons.show');
-Route::middleware(['ability:coupons:update,*'])->post('/coupons/{coupon}', [CouponController::class, 'update'])->name('coupons.update');
+Route::middleware(['ability:coupons:update,*'])->match(['post', 'put'], '/coupons/{coupon}', [CouponController::class, 'update'])->name('coupons.update');
 Route::middleware(['ability:coupons:delete,*'])->delete('/coupons/{coupon}', [CouponController::class, 'destroy'])->name('coupons.delete');
 
 // Servers
 Route::middleware(['ability:servers:index,*'])->get('/servers', [ServerController::class, 'index'])->name('servers.index');
 Route::middleware(['ability:servers:store,*'])->post('/servers', [ServerController::class, 'store'])->name('servers.store');
-Route::middleware(['ability:servers:show,*'])->get('/servers/{server}', [ServerController::class, 'show'])->name('servers.show');
-Route::middleware(['ability:servers:update,*'])->post('/servers/{server}', [ServerController::class, 'update'])->name('servers.update');
-Route::middleware(['ability:servers:delete,*'])->delete('/servers/{server}', [ServerController::class, 'destroy'])->name('servers.delete');
 Route::middleware(['ability:servers:test,*'])->post('/servers/test', [ServerController::class, 'test'])->name('servers.test');
+Route::middleware(['ability:servers:show,*'])->get('/servers/{server}', [ServerController::class, 'show'])->name('servers.show');
+Route::middleware(['ability:servers:update,*'])->match(['post', 'put'], '/servers/{server}', [ServerController::class, 'update'])->name('servers.update');
+Route::middleware(['ability:servers:delete,*'])->delete('/servers/{server}', [ServerController::class, 'destroy'])->name('servers.delete');
 
 // Action Logs (read-only)
-Route::middleware(['ability:logs:index,*'])->get('/logs', [ActionLogController::class, 'index'])->name('logs.index');
-Route::middleware(['ability:logs:show,*'])->get('/logs/{log}', [ActionLogController::class, 'show'])->name('logs.show');
+Route::middleware(['ability:logs:index,actionlogs:index,*'])->get('/logs', [ActionLogController::class, 'index'])->name('logs.index');
+Route::middleware(['ability:logs:show,actionlogs:show,*'])->get('/logs/{log}', [ActionLogController::class, 'show'])->name('logs.show');
 
 // Subdomain Hosts
 Route::middleware(['ability:subdomains:index,*'])->get('/subdomains', [SubdomainHostController::class, 'index'])->name('subdomains.index');
 Route::middleware(['ability:subdomains:store,*'])->post('/subdomains', [SubdomainHostController::class, 'store'])->name('subdomains.store');
 Route::middleware(['ability:subdomains:show,*'])->get('/subdomains/{subdomain}', [SubdomainHostController::class, 'show'])->name('subdomains.show');
-Route::middleware(['ability:subdomains:update,*'])->post('/subdomains/{subdomain}', [SubdomainHostController::class, 'update'])->name('subdomains.update');
+Route::middleware(['ability:subdomains:update,*'])->match(['post', 'put'], '/subdomains/{subdomain}', [SubdomainHostController::class, 'update'])->name('subdomains.update');
 Route::middleware(['ability:subdomains:delete,*'])->delete('/subdomains/{subdomain}', [SubdomainHostController::class, 'destroy'])->name('subdomains.delete');
 
 // Cancellation Reasons

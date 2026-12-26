@@ -21,6 +21,7 @@ namespace App\Http\Requests\Store;
 
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
+use App\Rules\MaxBytes;
 use App\Services\Content\SafeHtml;
 use App\Services\Store\PricingService;
 use App\Traits\PricingRequestTrait;
@@ -58,7 +59,7 @@ class StoreProductRequest extends FormRequest
 
         return array_merge([
             'name' => 'required|string|max:255',
-            'description' => ['string', 'required', 'max:65535'],
+            'description' => ['string', 'required', new MaxBytes],
             'status' => 'required|string|in:active,hidden,unreferenced',
             'group_id' => 'required|integer|exists:groups,id',
             'stock' => 'required|integer',

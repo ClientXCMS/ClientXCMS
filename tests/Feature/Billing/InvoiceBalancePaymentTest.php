@@ -5,12 +5,21 @@ namespace Tests\Feature\Billing;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class InvoiceBalancePaymentTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+    }
 
     public function test_an_invoice_can_be_paid_in_two_instalments(): void
     {
@@ -72,7 +81,7 @@ class InvoiceBalancePaymentTest extends TestCase
     {
         [$customer, $invoice] = $this->invoiceOf(100.0, 500.0);
         $total = (float) $invoice->total;
-        $second = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PENDING]);
+        $second = Invoice::factory()->create(['customer_id' => $customer->id, 'status' => Invoice::STATUS_PENDING, 'currency' => 'EUR']);
         InvoiceItem::factory()->create([
             'invoice_id' => $second->id,
             'unit_price_ht' => 100.0,
@@ -111,6 +120,7 @@ class InvoiceBalancePaymentTest extends TestCase
         $invoice = Invoice::factory()->create([
             'customer_id' => $customer->id,
             'status' => Invoice::STATUS_PENDING,
+            'currency' => 'EUR',
         ]);
         InvoiceItem::factory()->create([
             'invoice_id' => $invoice->id,

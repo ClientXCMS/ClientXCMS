@@ -20,6 +20,7 @@
 namespace App\Http\Requests\Store;
 
 use App\Models\Store\Pricing;
+use App\Rules\MaxBytes;
 use App\Services\Content\SafeHtml;
 use App\Services\Store\PricingService;
 use App\Traits\PricingRequestTrait;
@@ -91,7 +92,7 @@ class UpdateProductRequest extends FormRequest
 
         return array_merge([
             'name' => 'string|max:255',
-            'description' => ['string'],
+            'description' => ['string', new MaxBytes],
             'status' => 'string|in:active,hidden,unreferenced',
             'group_id' => 'integer|exists:groups,id',
             'stock' => 'integer',

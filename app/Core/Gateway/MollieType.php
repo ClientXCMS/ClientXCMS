@@ -21,15 +21,16 @@ namespace App\Core\Gateway;
 
 use App\Abstracts\AbstractGatewayType;
 use App\Abstracts\PaymentMethodSourceDTO;
+use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
-use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Mollie\Api\Exceptions\ApiException;
 use Mollie\Laravel\Facades\Mollie;
 
 class MollieType extends AbstractGatewayType
@@ -51,7 +52,7 @@ class MollieType extends AbstractGatewayType
             $payment = Mollie::api()->payments->create([
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
-                    'value' => number_format($invoice->total, 2, '.', ''),
+                    'value' => number_format($invoice->amountDue(), 2, '.', ''),
                 ],
                 'description' => __('global.invoice').' #'.$invoice->id,
                 'redirectUrl' => $dto->returnUri,
@@ -66,7 +67,7 @@ class MollieType extends AbstractGatewayType
 
             return redirect($payment->getCheckoutUrl(), 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('Mollie payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -87,7 +88,7 @@ class MollieType extends AbstractGatewayType
         try {
             $payment = Mollie::api()->payments->get($paymentId);
         } catch (\Exception $e) {
-            logger()->error('Mollie webhook error: '.$e->getMessage());
+            $this->logProviderError('notification', $e);
 
             return response()->json(['error' => 'Payment not found'], 404);
         }
@@ -100,6 +101,14 @@ class MollieType extends AbstractGatewayType
         $invoice = Invoice::find($invoiceId);
         if (! $invoice) {
             return response()->json(['error' => 'Invoice not found'], 404);
+        }
+
+        if ($invoice->status === Invoice::STATUS_PAID) {
+            if ($payment->isPaid()) {
+                $invoice->reportExtraPayment($payment->id, self::UUID);
+            }
+
+            return response()->json(['success' => true, 'message' => 'Invoice already paid']);
         }
 
         $invoice->update(['external_id' => $payment->id]);
@@ -131,9 +140,14 @@ class MollieType extends AbstractGatewayType
         ];
     }
 
+    public function savedSecrets(): array
+    {
+        return ['api_key' => runtime_env('MOLLIE_KEY')];
+    }
+
     public function saveConfig(array $data)
     {
-        EnvEditor::updateEnv([
+        RuntimeEnvironment::put([
             'MOLLIE_KEY' => $data['api_key'],
             'MOLLIE_TEST_MODE' => $data['test_mode'] === 'test' ? 'true' : 'false',
         ]);
@@ -155,7 +169,7 @@ class MollieType extends AbstractGatewayType
 
     private function initMollie(): void
     {
-        $apiKey = env('MOLLIE_KEY');
+        $apiKey = runtime_env('MOLLIE_KEY');
         if (! $apiKey) {
             throw new WrongPaymentException('Mollie API key not configured');
         }
@@ -205,9 +219,7 @@ class MollieType extends AbstractGatewayType
 
             return redirect($payment->getCheckoutUrl(), 303);
         } catch (\Exception $e) {
-            logger()->error('Mollie add source error: '.$e->getMessage());
-
-            return null;
+            throw $this->providerFailure('addSource', $e);
         }
     }
 
@@ -227,15 +239,39 @@ class MollieType extends AbstractGatewayType
         $this->initMollie();
 
         try {
-            /** @var Customer $customer */
-            $customer = Auth::guard('web')->user();
-            $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+            $mollieCustomerId = Customer::find($sourceDTO->customerId)?->getMetadata('mollie_customer_id');
 
             if ($mollieCustomerId) {
                 Mollie::api()->mandates->revokeForId($mollieCustomerId, $sourceDTO->id);
             }
         } catch (\Exception $e) {
-            logger()->error('Mollie remove source error: '.$e->getMessage());
+            throw $this->providerFailure('removeSource', $e);
+        }
+    }
+
+    public function forgetCustomer(Customer $customer): void
+    {
+        $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+        if (! $mollieCustomerId) {
+            return;
+        }
+        $this->removeEach([$mollieCustomerId], fn (string $id) => $this->forgetReference($id, $customer->id));
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        $this->initMollie();
+        try {
+            // The stored id is editable metadata: only the Mollie customer created for this account is deleted.
+            $mollieCustomer = Mollie::api()->customers->get($reference);
+            if ((string) ($mollieCustomer->metadata->customer_id ?? '') === (string) $customerId) {
+                // Mollie revokes the mandates of a deleted customer.
+                Mollie::api()->customers->delete($reference);
+            }
+        } catch (ApiException $e) {
+            if (! in_array($e->getCode(), [404, 410], true)) {
+                throw $e;
+            }
         }
     }
 
@@ -251,7 +287,7 @@ class MollieType extends AbstractGatewayType
         try {
             $mandates = Mollie::api()->mandates->listForId($mollieCustomerId);
         } catch (\Exception $e) {
-            logger()->error('Mollie get sources error: '.$e->getMessage());
+            $this->logProviderError('getSources', $e, ['customer_id' => $customer->id]);
 
             return [];
         }
@@ -289,7 +325,7 @@ class MollieType extends AbstractGatewayType
             $payment = Mollie::api()->payments->create([
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
-                    'value' => number_format($invoice->total, 2, '.', ''),
+                    'value' => number_format($invoice->amountDue(), 2, '.', ''),
                 ],
                 'customerId' => $mollieCustomerId,
                 'sequenceType' => 'recurring',
@@ -313,16 +349,16 @@ class MollieType extends AbstractGatewayType
 
             return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$payment->status, $invoice, $sourceDTO);
         } catch (\Exception $e) {
-            logger()->error('Mollie payInvoice error: '.$e->getMessage());
+            $this->logProviderError('payInvoice', $e, ['invoice_id' => $invoice->id]);
 
-            return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+            return new GatewayPayInvoiceResultDTO(false, $this->providerFailure('payInvoice', $e)->getMessage(), $invoice, $sourceDTO);
         }
     }
 
     public function getPaymentDetailsUrl(Invoice $invoice): ?string
     {
         if ($invoice->external_id) {
-            $testMode = env('MOLLIE_TEST_MODE', 'true') === 'true';
+            $testMode = RuntimeEnvironment::flag('MOLLIE_TEST_MODE', true);
             $baseUrl = $testMode
                 ? 'https://my.mollie.com/dashboard/org_1/payments/'
                 : 'https://my.mollie.com/dashboard/payments/';

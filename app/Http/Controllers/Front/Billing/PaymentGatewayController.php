@@ -43,7 +43,11 @@ class PaymentGatewayController extends Controller
 
     public function cancel(Invoice $invoice)
     {
-        abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+        $this->authorize('access', [$invoice, 'invoice.pay']);
+        // Only an invoice that is still payable can be cancelled from here.
+        if (! $invoice->canPay()) {
+            return redirect()->route('front.invoices.show', $invoice);
+        }
 
         $invoice->cancel();
 
@@ -53,7 +57,7 @@ class PaymentGatewayController extends Controller
     public function return(Request $request, Invoice $invoice, string $gateway)
     {
         try {
-            abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+            $this->authorize('access', [$invoice, 'invoice.pay']);
             if ($invoice->status !== Invoice::STATUS_PENDING) {
                 return redirect()->route('front.invoices.show', $invoice);
             }
@@ -62,7 +66,8 @@ class PaymentGatewayController extends Controller
             abort_if(! $gateway, 404);
             abort_if($gateway->status === 'hidden' && $gateway->uuid != 'none', 403);
             abort_if($invoice->paymethod !== $gateway->uuid, 403);
-            if ($gateway->minimal_amount > 0 && $invoice->total < $gateway->minimal_amount) {
+            abort_unless(auth('web')->user()->canPayInvoiceWithGateway($invoice, $gateway->uuid), 403);
+            if ($gateway->minimal_amount > 0 && $invoice->amountDue() < $gateway->minimal_amount) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
             }
 

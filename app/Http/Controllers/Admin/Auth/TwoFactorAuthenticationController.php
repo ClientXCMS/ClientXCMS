@@ -19,8 +19,10 @@
 
 namespace App\Http\Controllers\Admin\Auth;
 
+use App\Models\Admin\Admin;
 use App\Rules\Valid2FACodeInput;
 use App\Services\Auth\MfaConfig;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -41,7 +43,7 @@ class TwoFactorAuthenticationController
         }
 
         $needs = $user->twoFactorFactors('admin', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified', false);
+        $totpDone = $request->session()->get(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), false);
 
         if ($needs['totp'] && ! $totpDone) {
             return view('admin.auth.2fa', [
@@ -88,7 +90,7 @@ class TwoFactorAuthenticationController
 
     public function reset(Request $request): RedirectResponse
     {
-        $request->session()->forget('2fa_totp_verified');
+        $request->session()->forget(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'));
 
         return redirect()->route('admin.auth.2fa');
     }
@@ -107,7 +109,7 @@ class TwoFactorAuthenticationController
 
         $code = $request->input('2fa');
         $needs = $user->twoFactorFactors('admin', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified', false);
+        $totpDone = $request->session()->get(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), false);
 
         if ($needs['totp'] && ! $totpDone) {
             return $this->handleDeviceStep($request, $user, $code, $needs['email']);
@@ -143,10 +145,12 @@ class TwoFactorAuthenticationController
     private function handleDeviceStep(Request $request, $user, string $code, bool $emailWillFollow): RedirectResponse
     {
         if (! $user->verifyDeviceFactor($code)) {
+            event(new Failed('admin', $user, []));
+
             return redirect()->route('admin.auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 
-        $request->session()->put('2fa_totp_verified', true);
+        $request->session()->put(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'), true);
 
         if (! $emailWillFollow) {
             return $this->completeFlow($request, $user);
@@ -158,6 +162,8 @@ class TwoFactorAuthenticationController
     private function handleEmailStep(Request $request, $user, string $code): RedirectResponse
     {
         if (! $user->isValidEmailTwoFactorCode(str_replace(' ', '', $code))) {
+            event(new Failed('admin', $user, []));
+
             return redirect()->route('admin.auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 
@@ -167,8 +173,8 @@ class TwoFactorAuthenticationController
     private function completeFlow(Request $request, $user): RedirectResponse
     {
         session()->regenerate();
-        \Session::put('2fa_verified', true);
-        $request->session()->forget('2fa_totp_verified');
+        \Session::put(Admin::twoFactorSessionKeyFor('admin'), true);
+        $request->session()->forget(Admin::twoFactorSessionKeyFor('admin', 'totp_verified'));
 
         if ($request->boolean('trust_device')) {
             $user->trustTwoFactorIp($request->ip(), $request->userAgent());

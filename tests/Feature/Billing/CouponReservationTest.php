@@ -103,7 +103,7 @@ class CouponReservationTest extends TestCase
         $basket = $this->basketWithCoupon($this->createCustomerModel(), null);
 
         $this->assertFalse($basket->applyCoupon($coupon->code));
-        $this->assertSame(__('coupon.coupon_max_uses'), Session::get('error'));
+        $this->assertSame(__('coupon.invalid_or_not_applicable'), Session::get('error'));
         $this->assertNull($basket->fresh()->coupon_id);
     }
 
@@ -121,6 +121,7 @@ class CouponReservationTest extends TestCase
 
     public function test_checkout_does_not_pay_when_the_discount_was_dropped(): void
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->seed(GatewaySeeder::class);
         $this->seed(EmailTemplateSeeder::class);
         Setting::updateSettings(['checkout.toslink' => 'https://example.com/tos']);
@@ -198,6 +199,7 @@ class CouponReservationTest extends TestCase
 
     public function test_a_coupon_worth_nothing_still_goes_to_payment(): void
     {
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->seed(GatewaySeeder::class);
         $this->seed(EmailTemplateSeeder::class);
         Setting::updateSettings(['checkout.toslink' => 'https://example.com/tos']);

@@ -21,7 +21,9 @@ namespace App\Http\Controllers\Admin\Billing;
 
 use App\DTO\Admin\MassActionDTO;
 use App\DTO\Store\ProductDataDTO;
+use App\DTO\Store\ProductPriceDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
+use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Billing\ExportInvoiceRequest;
@@ -29,6 +31,7 @@ use App\Http\Requests\Billing\InvoiceDraftRequest;
 use App\Http\Requests\Billing\StoreInvoiceRequest;
 use App\Http\Requests\Billing\UpdateInvoiceRequest;
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -37,6 +40,7 @@ use App\Models\Store\Coupon;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\InvoiceExporterService;
+use App\Services\Store\GatewayService;
 use App\Services\Store\RecurringService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
@@ -130,25 +134,40 @@ class InvoiceController extends AbstractCrudController
     {
         return [
             new MassActionDTO('delete', __('global.delete'), function (Invoice $invoice) {
-                if (! $invoice->canDelete()) {
-                    return;
-                }
+                abort_if(! $invoice->canDelete(), 409, __('admin.invoices.mass.not_deletable'));
                 $invoice->items()->delete();
                 $invoice->delete();
             }),
             new MassActionDTO('complete', __('admin.invoices.mass.complete'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_PAID);
                 $invoice->complete(false, allowClosed: true);
             }),
             new MassActionDTO('cancel', __('admin.invoices.mass.cancel'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_CANCELLED);
+                $this->abortIfCreditSpent($invoice);
                 $invoice->cancel();
             }),
             new MassActionDTO('refund', __('admin.invoices.mass.refund'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_REFUNDED);
+                $this->abortIfCreditSpent($invoice);
                 $invoice->refund();
             }),
             new MassActionDTO('fail', __('admin.invoices.mass.fail'), function (Invoice $invoice) {
+                $this->abortIfAlready($invoice, Invoice::STATUS_FAILED);
                 $invoice->fail();
             }),
         ];
+    }
+
+    private function abortIfAlready(Invoice $invoice, string $status): void
+    {
+        abort_if($invoice->status === $status, 409, __('admin.invoices.mass.already_done'));
+    }
+
+    // The page of the invoice says what will be missing before it is closed; the list cannot.
+    private function abortIfCreditSpent(Invoice $invoice): void
+    {
+        abort_if($invoice->creditToTakeBack()[1] > 0, 409, __('admin.invoices.mass.credit_spent'));
     }
 
     public function store(StoreInvoiceRequest $request)
@@ -163,24 +182,38 @@ class InvoiceController extends AbstractCrudController
     public function deliver(Invoice $invoice, InvoiceItem $invoiceItem)
     {
         $this->checkPermission('update');
+        staff_aborts_permission(Permission::DELIVER_SERVICES);
+        $this->ensureItemOf($invoice, $invoiceItem);
+        if (! $invoiceItem->setRelation('invoice', $invoice)->isDeliverable()) {
+            return back()->with('error', __('admin.invoices.not_deliverable'));
+        }
         try {
-            $invoiceItem->tryDeliver();
+            if (! $invoiceItem->tryDeliver()) {
+                return back()->with('error', __('admin.invoices.not_delivered'));
+            }
 
             return back()->with('success', __('admin.invoices.deliveredsuccess'));
-        } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
     }
 
     public function draft(Invoice $invoice, InvoiceDraftRequest $request)
     {
         $this->checkPermission('update');
+        if ($invoice->isElectronicallyLocked()) {
+            return back()->with('error', __('admin.invoices.draft.notallowed'));
+        }
         $validatedData = $request->validated();
         $related = $validatedData['related'];
         $relatedId = $validatedData['related_id'];
         if ($related == 'service') {
             $service = Service::find($relatedId);
-            $invoice->addService($service);
+            try {
+                $invoice->addService($service);
+            } catch (WrongPaymentException $e) {
+                return back()->with('error', $e->getMessage());
+            }
         } elseif ($related == 'product') {
             $product = Product::find($relatedId);
             if ($product->productType()->data($product) != null) {
@@ -206,6 +239,7 @@ class InvoiceController extends AbstractCrudController
     public function deleteItem(Invoice $invoice, InvoiceItem $invoiceItem)
     {
         $this->checkPermission('update');
+        $this->ensureItemOf($invoice, $invoiceItem);
         if (! $invoice->isDraft()) {
             return back()->with('error', __('admin.invoices.draft.notallowed'));
         }
@@ -218,8 +252,14 @@ class InvoiceController extends AbstractCrudController
     public function cancelItem(Invoice $invoice, InvoiceItem $invoiceItem)
     {
         $this->checkPermission('update');
+        $this->ensureItemOf($invoice, $invoiceItem);
+        if (! $invoiceItem->setRelation('invoice', $invoice)->isCancellable()) {
+            return back()->with('error', __('admin.invoices.not_cancellable'));
+        }
         $invoiceItem->cancel();
-        $invoice->recalculate();
+        if (! $invoice->isElectronicallyLocked()) {
+            $invoice->recalculate();
+        }
 
         return back()->with('success', __('admin.invoices.itemcancelled'));
     }
@@ -227,6 +267,7 @@ class InvoiceController extends AbstractCrudController
     public function updateItem(Invoice $invoice, InvoiceItem $invoiceItem, Request $request)
     {
         $this->checkPermission('update');
+        $this->ensureItemOf($invoice, $invoiceItem);
         if (! $invoice->isDraft()) {
             return back()->with('error', __('admin.invoices.draft.notallowed'));
         }
@@ -243,11 +284,15 @@ class InvoiceController extends AbstractCrudController
         ];
 
         $product = null;
+        // What the form does not ask stays on the line: the period of a renewal, the end date of an option.
+        $kept = $invoiceItem->data ?? [];
         if ($invoiceItem->relatedType() instanceof Product) {
             $product = $invoiceItem->relatedType();
             $productType = $product->productType();
             if ($productType->data($product) !== null) {
-                $rules = array_merge($rules, $productType->data($product)->validate());
+                $productRules = $productType->data($product)->validate();
+                $rules = array_merge($rules, $productRules);
+                $kept = array_diff_key($kept, $productRules);
             }
             $configOptions = $product->configoptions()->orderBy('sort_order')->get();
             foreach ($configOptions as $configOption) {
@@ -256,6 +301,9 @@ class InvoiceController extends AbstractCrudController
         }
 
         $validatedData = $request->validate($rules);
+        if (($validatedData['billing'] ?? null) === null) {
+            unset($validatedData['billing']);
+        }
 
         if ($product !== null) {
             if ($product->productType()->data($product) != null) {
@@ -267,10 +315,12 @@ class InvoiceController extends AbstractCrudController
             if (array_key_exists('error', $data)) {
                 return back()->with('error', $data['error']);
             }
-            $data['options'] = $this->processConfigOptions($product, $validatedData['options'] ?? []);
-            $validatedData['data'] = $data;
+            if (array_key_exists('options', $validatedData)) {
+                $data['options'] = $this->processConfigOptions($product, $validatedData['options']);
+            }
+            $validatedData['data'] = $data + $kept;
         } else {
-            $validatedData['data'] = [];
+            $validatedData['data'] = $kept;
         }
 
         if (array_key_exists('billing', $validatedData)) {
@@ -281,7 +331,7 @@ class InvoiceController extends AbstractCrudController
             /** @var Coupon $coupon */
             $coupon = Coupon::find($validatedData['coupon_id']);
             if ($coupon != null) {
-                $validatedData['discount'] = $coupon->discountArray($validatedData['unit_price_ht'], $validatedData['unit_setup_ht'], $invoiceItem->billing());
+                $validatedData['discount'] = $coupon->discountArray($validatedData['unit_price_ht'] * $validatedData['quantity'], $validatedData['unit_setup_ht'] * $validatedData['quantity'], $validatedData['billing'] ?? $invoiceItem->billing());
             } else {
                 $validatedData['discount'] = [];
             }
@@ -297,7 +347,7 @@ class InvoiceController extends AbstractCrudController
     public function show(Invoice $invoice)
     {
         $this->checkPermission('show');
-        $invoice->load(['logs' => function ($query) {
+        $invoice->load(['items.invoice', 'logs' => function ($query) {
             $query->with(['staff', 'customer'])->latest();
         }]);
         $params['item'] = $invoice;
@@ -305,7 +355,7 @@ class InvoiceController extends AbstractCrudController
         $params['customer'] = $invoice->customer;
         $params['address'] = $invoice->billing_address;
         $params['fiscalParties'] = $invoice->fiscalPartiesForPdf();
-        $params['gateways'] = $this->gateways();
+        $params['gateways'] = $this->gateways($invoice);
         $params['countries'] = Countries::names();
         $params['logs'] = $invoice->logs;
         if ($invoice->isDraft()) {
@@ -345,9 +395,9 @@ class InvoiceController extends AbstractCrudController
             $dataHTML = '';
         }
         if ($product != null) {
-            $available = $product->pricingAvailable(currency());
-            if ($product->getPriceByCurrency(currency(), $billing)->price == 0 && count($available) > 0) {
-                $billing = $available[0]->recurring;
+            $available = collect($product->pricingIn($invoice->currency));
+            if (! $available->contains(fn (ProductPriceDTO $price) => $price->recurring === $billing && $price->price > 0)) {
+                $billing = $available->first()?->recurring ?? $billing;
             }
         }
         $coupons = $this->coupons();
@@ -420,7 +470,7 @@ class InvoiceController extends AbstractCrudController
 
     public function export(ExportInvoiceRequest $request): \Symfony\Component\HttpFoundation\BinaryFileResponse|\Illuminate\Http\RedirectResponse
     {
-        $this->checkPermission('export');
+        $this->checkPermission(Permission::EXPORT_INVOICES);
 
         return $request->export();
     }
@@ -431,9 +481,17 @@ class InvoiceController extends AbstractCrudController
         $validatedData = $request->validate([
             'source' => 'required|string|max:255',
         ]);
-        $source = $validatedData['source'];
+        if (! $invoice->canPay()) {
+            return back()->with('error', __('client.invoices.invoice_not_payable'));
+        }
         try {
-            $source = $invoice->customer->getSourceById($source);
+            $source = $invoice->customer->getSourceById($validatedData['source']);
+        } catch (WrongPaymentException) {
+            return back()->with('error', __('store.checkout.payment_method_not_found'));
+        } catch (\Exception $e) {
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
+        }
+        try {
             $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
             if ($result->success) {
                 $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
@@ -443,7 +501,7 @@ class InvoiceController extends AbstractCrudController
                 return back()->with('error', $result->message);
             }
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
     }
 
@@ -477,7 +535,7 @@ class InvoiceController extends AbstractCrudController
 
     public function notify(Invoice $invoice)
     {
-        $this->checkPermission('show');
+        $this->checkPermission('update');
         $invoice->notifyCustomer();
 
         return back()->with('success', __('admin.invoices.notified'));
@@ -503,11 +561,13 @@ class InvoiceController extends AbstractCrudController
         return $products;
     }
 
-    private function gateways()
+    private function gateways(Invoice $invoice)
     {
-        return Gateway::getAvailable(true)->pluck('name', 'uuid')->mapWithKeys(function ($name, $uuid) {
+        return Gateway::getAvailable(true)->get()->filter(function (Gateway $gateway) use ($invoice) {
+            return $gateway->uuid === $invoice->paymethod || GatewayService::accepts($gateway->paymentType(), $invoice->currency);
+        })->pluck('name', 'uuid')->mapWithKeys(function ($name, $uuid) {
             return [$uuid => $name];
-        })->toArray();
+        })->put($invoice->paymethod, $invoice->gateway->name)->toArray();
     }
 
     private function coupons()
@@ -538,5 +598,11 @@ class InvoiceController extends AbstractCrudController
         }
 
         return $saved;
+    }
+
+    // The state checks are made on {invoice}: the item must belong to it.
+    private function ensureItemOf(Invoice $invoice, InvoiceItem $invoiceItem): void
+    {
+        abort_if((int) $invoiceItem->invoice_id !== (int) $invoice->id, 404);
     }
 }

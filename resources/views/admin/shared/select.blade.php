@@ -34,13 +34,19 @@
     </div>
 @endif
 <div class="mt-2">
-    @php $__selected = old($name, $value ?? null); @endphp
+    @php
+        $__key = form_field_key($name);
+        $__selected = form_field_value($name, $value ?? null);
+        if (! is_scalar($__selected) || ! collect($options)->has($__selected)) {
+            $__selected = $value ?? null;
+        }
+    @endphp
     <select name="{{ $name }}" id="{{ $id ?? $name }}" class="input-text" @foreach($attributes ?? [] as $k => $v) {{ $k }}="{{ $v }}"@endforeach >
         @foreach($options as $_value => $option)
             <option value="{{ $_value }}"{{ is_scalar($__selected) && (string) $__selected === (string) $_value ? ' selected' : '' }} @foreach($options_attributes[$_value] ?? [] as $k => $v) {{ $k }}="{{ $v }}"@endforeach >{{ $option }}</option>
         @endforeach
     </select>
-    @error($name)
+    @error($__key)
     <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>

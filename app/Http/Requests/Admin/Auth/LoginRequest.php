@@ -19,17 +19,18 @@
 
 namespace App\Http\Requests\Admin\Auth;
 
+use App\Http\Requests\Concerns\LimitsFailedSignIns;
 use App\Models\Admin\Admin;
+use App\Services\Auth\DummyPasswordHash;
 use Illuminate\Auth\Events\Failed;
-use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    use LimitsFailedSignIns;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -60,61 +61,41 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
         $admin = Admin::where('email', $this->input('email'))->first();
+        $passwordMatches = \Hash::check($this->input('password'), $admin?->password ?? DummyPasswordHash::get());
         if (! $admin) {
-            RateLimiter::hit($this->throttleKey());
+            $this->recordFailedAttempt();
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
         }
-        if (\Hash::check($this->input('password'), $admin->password) && ($admin->expires_at == null || $admin->expires_at > now())) {
+        if ($passwordMatches && ($admin->expires_at == null || $admin->expires_at > now())) {
             if (\Hash::needsRehash($admin->password)) {
-                $admin->forceFill(['password' => \Hash::make($this->input('password'))])->save();
+                $admin->forceFill(['password' => $this->input('password')])->save();
             }
             Auth::guard('admin')->login($admin, $this->boolean('remember'));
         } else {
             event(new Failed('admin', $admin, ['email' => $this->input('email')]));
-            RateLimiter::hit($this->throttleKey());
+            $this->recordFailedAttempt();
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
         }
-        RateLimiter::clear($this->throttleKey());
+        $this->recordSuccessfulAttempt();
     }
 
-    /**
-     * Ensure the login request is not rate limited.
-     *
-     * @throws \Illuminate\Validation\ValidationException
-     */
-    public function ensureIsNotRateLimited(): void
+    protected static function accountThrottlePrefix(): string
     {
-        if (! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
-            return;
-        }
-
-        event(new Lockout($this));
-
-        $seconds = RateLimiter::availableIn($this->throttleKey());
-
-        throw ValidationException::withMessages([
-            'email' => trans('auth.throttle', [
-                'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
-            ]),
-        ]);
+        return 'admin-login-account';
     }
 
-    /**
-     * Get the rate limiting throttle key for the request.
-     */
-    public function throttleKey(): string
+    protected static function signInGuard(): string
     {
-        return Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
+        return 'admin';
     }
 
     protected function getRedirectUrl()
     {
-        if ($this->has('redirect')) {
+        if (is_local_url($this->get('redirect'))) {
             return $this->get('redirect');
         }
 

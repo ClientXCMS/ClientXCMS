@@ -52,7 +52,8 @@ class LogsReaderService
 
     public function setFolder(string $folder): void
     {
-        if (! str_contains($folder, 'storage/logs') || $this->isValidFolder($folder)) {
+        $path = app('files')->exists($folder) ? $folder : $this->storage_path.'/'.$folder;
+        if (! $this->isInside($path, $this->storage_path) || $this->isValidFolder($folder)) {
             throw new \Exception('No such log file: '.$folder);
         }
         if (app('files')->exists($folder)) {
@@ -99,40 +100,28 @@ class LogsReaderService
      */
     public function pathToLogFile(string $file): string
     {
-
-        if (app('files')->exists($file)) { // try the absolute path
-
-            return $file;
-        }
-        if (is_array($this->storage_path)) {
-
-            foreach ($this->storage_path as $folder) {
-                if (app('files')->exists($folder.'/'.$file)) { // try the absolute path
-                    $file = $folder.'/'.$file;
-                    break;
-                }
-            }
-
-            return $file;
-        }
-
         $logsPath = $this->storage_path;
-        $logsPath .= ($this->folder) ? '/'.$this->folder : '';
-        $file = $logsPath.'/'.$file;
+        if (! app('files')->exists($file)) { // an absolute path is kept, a name is looked up in the logs folder
+            $logsPath .= ($this->folder) ? '/'.$this->folder : '';
+            $file = $logsPath.'/'.$file;
+        }
         // Defense-in-depth: reject symlinks anywhere in the chain and
         // require the real path to stay strictly under the logs root.
         // Without this, an admin who can plant a symlink under storage/logs
         // can read /etc/passwd or another tenant's volume on a shared FS.
-        $realFile = realpath($file);
-        $realRoot = realpath($logsPath);
-        if ($realFile === false || $realRoot === false || ! str_starts_with($realFile, $realRoot.DIRECTORY_SEPARATOR)) {
-            throw new \Exception('No such log file: '.$file);
-        }
-        if (is_link($file) || is_link($logsPath)) {
+        if (! $this->isInside($file, $logsPath) || is_link($file) || is_link($logsPath)) {
             throw new \Exception('No such log file: '.$file);
         }
 
         return $file;
+    }
+
+    private function isInside(string $path, string $root): bool
+    {
+        $realPath = realpath($path);
+        $realRoot = realpath($root);
+
+        return $realPath !== false && $realRoot !== false && str_starts_with($realPath, $realRoot.DIRECTORY_SEPARATOR);
     }
 
     public function all(): ?array
@@ -225,32 +214,6 @@ class LogsReaderService
         return array_reverse($log);
     }
 
-    /**Creates a multidimensional array
-     * of subdirectories and files
-     *
-     * @param null $path
-     *
-     * @return array
-     */
-    public function foldersAndFiles($path = null): array
-    {
-        $contents = [];
-        $dir = $path ? $path : $this->storage_path;
-        foreach (scandir($dir) as $node) {
-            if ($node == '.' || $node == '..' || $node == '.gitignore') {
-                continue;
-            }
-            $path = $dir.'\\'.$node;
-            if (is_dir($path)) {
-                $contents[$path] = $this->foldersAndFiles($path);
-            } else {
-                $contents[] = $path;
-            }
-        }
-
-        return $contents;
-    }
-
     /**Returns an array of
      * all subdirectories of specified directory
      *
@@ -291,7 +254,7 @@ class LogsReaderService
         );
 
         foreach ($listObject as $fileinfo) {
-            if (! $fileinfo->isDir() && strtolower(pathinfo($fileinfo->getRealPath(), PATHINFO_EXTENSION)) == explode('.', $pattern)[1]) {
+            if (! $fileinfo->isDir() && strtolower(pathinfo($fileinfo->getRealPath(), PATHINFO_EXTENSION)) == explode('.', $pattern)[1] && $this->isInside($fileinfo->getRealPath(), $this->storage_path)) {
                 $files[] = $basename ? basename($fileinfo->getRealPath()) : $fileinfo->getRealPath();
             }
         }
@@ -301,40 +264,24 @@ class LogsReaderService
         return array_values($files);
     }
 
-    public static function directoryTreeStructure(string $storage_path, array $array): void
+    /** @return array{folders: array<string, array>, files: list<array{name: string, path: string}>} */
+    public function tree(): array
     {
-        foreach ($array as $k => $v) {
-            if (is_dir($k)) {
-
-                $exploded = explode('\\', $k);
-                $show = last($exploded);
-
-                echo '<div class="inline-flex items-center gap-x-3.5 py-3 px-4 text-sm font-medium bg-white border border-gray-200 text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
-				    <a href="?f='.\Illuminate\Support\Facades\Crypt::encrypt($k).'">
-					    <i
-						    class="bi bi-archive mr-2"></i> '.$show.'
-				    </a>
-			    </div>';
-
-                if (is_array($v)) {
-                    self::directoryTreeStructure($storage_path, $v);
-                }
-
-            } else {
-
-                $exploded = explode('\\', $v);
-                $show2 = last($exploded);
-                $folder = str_replace($storage_path, '', rtrim(str_replace($show2, '', $v), '\\'));
-                $file = $v;
-
-                echo '<div class="inline-flex items-center gap-x-3.5 py-3 px-4 text-sm font-medium bg-white border border-gray-200 text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
-				    <a href="?l='.\Illuminate\Support\Facades\Crypt::encrypt($file).'&f='.\Illuminate\Support\Facades\Crypt::encrypt($folder).'">
-					   <i class="bi bi-file-earmark mr-2"></i> '.$show2.'
-				    </a>
-			    </div>';
-
+        $tree = ['folders' => [], 'files' => []];
+        $root = realpath($this->storage_path);
+        foreach ($this->getFiles() as $path) {
+            $folders = explode(DIRECTORY_SEPARATOR, substr($path, strlen($root) + 1));
+            $name = array_pop($folders);
+            $node = &$tree;
+            foreach ($folders as $folder) {
+                $node['folders'][$folder] ??= ['folders' => [], 'files' => []];
+                $node = &$node['folders'][$folder];
             }
+            $node['files'][] = ['name' => $name, 'path' => $path];
+            unset($node);
         }
+
+        return $tree;
     }
 
     public function getStoragePath(): string
@@ -350,6 +297,11 @@ class LogsReaderService
     public function getFolderName(): string
     {
         return $this->folder;
+    }
+
+    public function getFilePath(): string
+    {
+        return $this->file;
     }
 
     public function getFileName(): string

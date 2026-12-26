@@ -41,17 +41,11 @@ class TaxesService
 
     const PRICE_TTC = 'tax_included';
 
+    private static ?array $named = null;
+
+    // The price is always without tax here, whatever the mode of the store.
     public static function getTaxAmount(float $price, float $taxPercent, ?string $mode = null): float
     {
-        if ($mode == null) {
-            $mode = config('store_mode_tax', self::MODE_TAX_EXCLUDED);
-        }
-        if ($price != 0) {
-            if ($mode === self::MODE_TAX_INCLUDED) {
-                return store_round(($price * ($taxPercent / 100)), 2);
-            }
-        }
-
         return store_round($price * ($taxPercent / 100), 2);
     }
 
@@ -82,85 +76,42 @@ class TaxesService
         return $ttc / (1 + (self::getVatPercent($iso, $customer) / 100));
     }
 
-    /**
-     * Without a country, the rate follows the given customer, or the logged-in one when none is given:
-     * a renewal built by the scheduler or an invoice edited by staff has no logged-in customer.
-     */
     public static function getVatPercent(?string $iso = null, ?Customer $customer = null)
     {
-        $enabled = setting('store_vat_enabled', true);
-        if (! $enabled) {
-            return 0;
-        }
-        if ($iso == null) {
-            if (env('STORE_FIXED_VAT_RATE') != null && env('STORE_FIXED_VAT_RATE') != 0) {
-                return env('STORE_FIXED_VAT_RATE');
-            }
-            $customer ??= auth()->user() instanceof Customer ? auth()->user() : null;
-            if ($customer != null) {
-                if ($customer->getMetadata(self::VAT_PERCENT_METADATA_KEY)) {
-                    return floatval($customer->getMetadata(self::VAT_PERCENT_METADATA_KEY));
-                }
-                if ($customer->getMetadata(self::VAT_DISABLED_METADATA_KEY)) {
-                    return 0;
-                }
-            }
-            $iso = self::resolveVatCountry($customer);
-        }
-
-        return self::arrayVatPercents()[strtoupper($iso)] ?? 20;
+        return app(TaxRateResolver::class)->percentFor($customer ?? self::sessionCustomer(), $iso);
     }
 
-    /**
-     * The country whose rate applies: a paying company may be taxed in its own country rather than the account's one.
-     */
     public static function resolveVatCountry(?Customer $customer): string
     {
-        if ($customer == null) {
-            return env('STORE_VAT_COUNTRY') ?: 'FR';
-        }
-        if (setting('store_vat_rate') === self::VAT_RATE_BY_COMPANY_COUNTRY
-            && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)) {
-            // Set from the VAT number VIES confirmed when the profile is saved, or by staff; never deduced here.
-            if (filled($customer->company_country)) {
-                return $customer->company_country;
-            }
-        }
+        return app(TaxRateResolver::class)->countryFor($customer);
+    }
 
-        return $customer->country ?: 'FR';
+    // An invoice writer names its customer for everything priced inside, however deep; given back even when it fails.
+    public static function withCustomer(?Customer $customer, callable $callback): mixed
+    {
+        $previous = self::$named;
+        self::$named = [$customer];
+
+        try {
+            return $callback();
+        } finally {
+            self::$named = $previous;
+        }
+    }
+
+    // Store views and extensions name no customer: they mean the one an invoice writer named, else the one browsing; the session is read nowhere else.
+    public static function sessionCustomer(): ?Customer
+    {
+        if (self::$named !== null) {
+            return self::$named[0];
+        }
+        $user = auth()->user();
+
+        return $user instanceof Customer ? $user : null;
     }
 
     public static function arrayVatPercents(): array
     {
-        return [
-            'AT' => 20,
-            'BE' => 21,
-            'BG' => 20,
-            'HR' => 25,
-            'CY' => 19,
-            'CZ' => 21,
-            'DK' => 25,
-            'EE' => 20,
-            'DE' => 19,
-            'GR' => 24,
-            'FI' => 24,
-            'FR' => 20,
-            'HU' => 27,
-            'IE' => 23,
-            'IT' => 22,
-            'LV' => 21,
-            'LT' => 21,
-            'LU' => 17,
-            'MT' => 18,
-            'NL' => 21,
-            'PL' => 23,
-            'PT' => 23,
-            'RO' => 19,
-            'SK' => 20,
-            'SI' => 22,
-            'ES' => 21,
-            'SE' => 25,
-            'GB' => 20,
-        ];
+        return array_map(fn (array $line) => $line['rate'], app(VatRateTable::class)->inForce());
     }
 }

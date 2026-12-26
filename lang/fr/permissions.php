@@ -17,6 +17,7 @@ return [
   'send_email_messages' => 'Envoyer des emails',
   'dashboard_last_login' => 'Dernière connexion à l\'espace client',
   'show_logs' => 'Voir l\'historique des actions',
+  'manage_queues' => 'Relancer, libérer et supprimer les tâches des files d\'attente',
   'show_customers' => 'Voir les clients',
   'manage_customers' => 'Gérer les clients',
   'manage_staff' => 'Gérer le personnel',
@@ -52,6 +53,7 @@ return [
   'staff_permissions' => 'Permissions du personnel',
   'manage_api_keys' => 'Gérer les clés API',
   'manage_subdomains_hosts' => 'Gérer les sous-domaines hôtes',
+  'manage_domain_tlds' => 'Gérer les extensions de domaines',
   'manage_update' => 'Mettre à jour CLIENTXCMS',
   'manage_backups' => 'Gérer les sauvegardes',
   'subusers' => [

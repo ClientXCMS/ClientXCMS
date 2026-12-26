@@ -5,6 +5,8 @@ namespace Tests\Unit\Services\Provisioning;
 use App\Exceptions\CustomTargetRequiresCredentialsException;
 use App\Models\Provisioning\Server;
 use App\Services\Provisioning\ServerConnectionTestPayload;
+use Illuminate\Support\Facades\Http;
+use Tests\Fixtures\RecordingServerType;
 use Tests\TestCase;
 
 class ServerConnectionTestPayloadTest extends TestCase
@@ -15,6 +17,18 @@ class ServerConnectionTestPayloadTest extends TestCase
     {
         parent::setUp();
         $this->payload = new ServerConnectionTestPayload;
+    }
+
+    public function test_a_connection_test_keeps_the_global_http_options_set_before_it(): void
+    {
+        Http::globalOptions(['timeout' => 7]);
+
+        $during = ServerConnectionTestPayload::withoutRedirects(new RecordingServerType, fn () => Http::withHeaders([])->getOptions());
+
+        $this->assertFalse($during['allow_redirects'], 'the connection test never follows a redirect');
+        $this->assertSame(7, $during['timeout'], 'the options set before the test still apply during it');
+        $this->assertSame(7, Http::withHeaders([])->getOptions()['timeout'] ?? null, 'the options set before the test apply again after it');
+        $this->assertArrayNotHasKey('allow_redirects', Http::withHeaders([])->getOptions());
     }
 
     public function test_it_returns_the_input_untouched_without_a_stored_server(): void
@@ -83,6 +97,27 @@ class ServerConnectionTestPayloadTest extends TestCase
         $this->assertFalse($this->payload->requiresCredentials([], $server));
         $this->assertFalse($this->payload->requiresCredentials(['address' => '', 'hostname' => '  '], $server));
         $this->assertFalse($this->payload->requiresCredentials(['address' => '  Panel.Example.COM ', 'hostname' => 'PANEL.example.com', 'port' => 22], $server));
+    }
+
+    public function test_it_borrows_the_stored_credentials_for_the_stored_port(): void
+    {
+        $resolved = $this->payload->resolve(['address' => 'panel.example.com', 'port' => '8006', 'password' => ''], $this->storedServer());
+
+        $this->assertSame('stored-secret', $resolved['password']);
+    }
+
+    public function test_it_refuses_to_send_the_stored_credentials_to_another_port(): void
+    {
+        $this->expectException(CustomTargetRequiresCredentialsException::class);
+
+        $this->payload->resolve(['address' => 'panel.example.com', 'port' => '22', 'password' => ''], $this->storedServer());
+    }
+
+    public function test_it_refuses_to_send_the_stored_credentials_with_a_port_that_is_not_a_number(): void
+    {
+        $this->expectException(CustomTargetRequiresCredentialsException::class);
+
+        $this->payload->resolve(['address' => 'panel.example.com', 'port' => '8006@elsewhere.example.net', 'password' => ''], $this->storedServer());
     }
 
     public function test_credentials_are_not_required_when_the_server_stores_none(): void

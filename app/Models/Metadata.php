@@ -19,6 +19,7 @@
 
 namespace App\Models;
 
+use App\Models\Admin\Permission;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -55,11 +56,23 @@ class Metadata extends Model
         '2fa_email_code',
         '2fa_sms_code',
         'autologin_key',
+        // Holds the private SSH key of a pending post-install script.
+        'post_install_ssh_executor',
     ];
 
+    // Keys that trigger an action guarded by a permission: only staff holding it may write them.
+    private const PERMISSION_KEYS = [
+        'must_created_manually' => Permission::DELIVER_SERVICES,
+        'awaiting_delivery' => Permission::DELIVER_SERVICES,
+    ];
+
+    // Internal sign-in state: kept from staff, but it is data about the person, so the data export keeps it.
     private const HIDDEN_PREFIXES = ['2fa_', 'social_', 'autologin_', 'signup_social'];
 
-    private const HIDDEN_FRAGMENTS = ['password', 'token', 'secret'];
+    private const SECRET_FRAGMENTS = ['password', 'token', 'secret', 'key', 'code'];
+
+    // Counters and dates named after a code: no secret in them, so the data export keeps them.
+    private const NOT_SECRET_KEYS = ['2fa_email_code_attempts', '2fa_email_code_expires_at', '2fa_sms_code_expires_at'];
 
     protected $fillable = [
         'model_type',
@@ -68,13 +81,23 @@ class Metadata extends Model
         'value',
     ];
 
-    public static function isHiddenFromSerialization(string $key): bool
+    public static function isSecret(string $key): bool
     {
         $key = strtolower($key);
 
-        return in_array($key, self::CREDENTIAL_KEYS, true)
-            || Str::startsWith($key, self::HIDDEN_PREFIXES)
-            || Str::contains($key, self::HIDDEN_FRAGMENTS);
+        return ! in_array($key, self::NOT_SECRET_KEYS, true) && (in_array($key, self::CREDENTIAL_KEYS, true) || Str::contains($key, self::SECRET_FRAGMENTS));
+    }
+
+    public static function isHiddenFromSerialization(string $key): bool
+    {
+        return self::isSecret($key) || Str::startsWith(strtolower($key), self::HIDDEN_PREFIXES);
+    }
+
+    public static function isEditableByCurrentStaff(string $key): bool
+    {
+        $permission = self::PERMISSION_KEYS[$key] ?? null;
+
+        return $permission === null || staff_has_permission($permission);
     }
 
     public function newCollection(array $models = []): MetadataCollection

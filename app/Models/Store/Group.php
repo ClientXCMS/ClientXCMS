@@ -20,10 +20,12 @@
 namespace App\Models\Store;
 
 use App\DTO\Store\ProductPriceDTO;
+use App\Models\Admin\Permission;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Models\Traits\ModelStatutTrait;
 use App\Models\Traits\Translatable;
+use App\Rules\SafeUrl;
 use App\Services\Store\CurrencyService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -185,6 +187,11 @@ class Group extends Model
 
     protected $with = ['groups', 'products'];
 
+    public static function translationPermission(): string
+    {
+        return Permission::MANAGE_GROUPS;
+    }
+
     public static function boot()
     {
         parent::boot();
@@ -236,29 +243,23 @@ class Group extends Model
         foreach ($this->groups as $group) {
             $products = array_merge($products, $group->products->where('status', 'active')->all());
         }
-        $prices = [];
-        /** @var Product $product */
-        foreach ($products as $product) {
-            if ($product->isPersonalized()) {
-                continue;
-            }
-            $price = $product->getPriceByCurrency($currency, $recurring);
-            if ($price->price == 0) {
-                $price = $product->getFirstPrice();
-            }
-            $prices[] = $price->price;
-            $currency = $price->currency;
-            $recurring = $price->recurring;
+        // Amounts only compare within one currency: a group not sold in the one asked for starts at its price in another one.
+        $products = collect($products)->reject(fn (Product $product) => $product->isPersonalized());
+        $sold = $products->filter(fn (Product $product) => $product->pricingIn($currency) !== []);
+        if ($sold->isEmpty()) {
+            $currency = $products->flatMap(fn (Product $product) => $product->pricingAvailable())->first()?->currency ?? $currency;
+            $sold = $products->filter(fn (Product $product) => $product->pricingIn($currency) !== []);
         }
-        sort($prices);
+        $price = $sold->map(fn (Product $product) => $product->getPriceByCurrency($currency, $recurring))
+            ->sortBy('price')->first();
 
-        return new ProductPriceDTO($prices[0] ?? 0, 0, $currency, $recurring);
+        return new ProductPriceDTO($price->price ?? 0, 0, $currency, $price->recurring ?? $recurring);
     }
 
     public function route(bool $absolute = true)
     {
 
-        if ($this->hasMetadata('group_url')) {
+        if ($this->hasMetadata('group_url') && SafeUrl::isSafe($this->getMetadata('group_url'))) {
             return $this->getMetadata('group_url');
         }
         if ($this->parent_id) {

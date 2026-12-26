@@ -34,15 +34,15 @@ class HistoryController extends Controller
         try {
 
             if ($request->input('f')) {
-                $reader->setFolder(Crypt::decrypt($request->input('f')));
+                $reader->setFolder(Crypt::decryptString($request->input('f')));
                 $folderFiles = $reader->getFolderFiles(true);
             }
 
             if ($request->input('l')) {
-                $reader->setFile(Crypt::decrypt($request->input('l')));
+                $reader->setFile(Crypt::decryptString($request->input('l')));
             }
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         $data = [
             'folders' => $reader->getFolders(),
@@ -50,8 +50,9 @@ class HistoryController extends Controller
             'folder_files' => $folderFiles,
             'files' => $reader->getFiles(true),
             'current_file' => $reader->getFileName(),
+            'current_path' => $reader->getFilePath(),
             'standardFormat' => true,
-            'structure' => $reader->foldersAndFiles(),
+            'structure' => $reader->tree(),
             'storage_path' => $reader->getStoragePath(),
             'content' => $reader->get(),
         ];
@@ -70,11 +71,16 @@ class HistoryController extends Controller
             return back()->with('error', 'Invalid download link');
         }
         try {
-            $file = Crypt::decrypt($request->input('dl'));
+            $file = Crypt::decryptString($request->input('dl'));
         } catch (\Illuminate\Contracts\Encryption\DecryptException $e) {
             abort(400, 'Invalid download link');
         }
+        try {
+            $path = (new LogsReaderService)->pathToLogFile($file);
+        } catch (\Exception $e) {
+            abort(404);
+        }
 
-        return response()->download((new LogsReaderService)->pathToLogFile($file));
+        return response()->download($path);
     }
 }

@@ -74,7 +74,7 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->user->attachMetadata('2fa_verified', true);
         $this->user->attachMetadata('2fa_secret', 'SOMESECRET2FAKEY');
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
         $response = $this->post(route('front.profile.password'), [
             'password' => 'newpassword456',
             'confirm_password' => 'newpassword456',
@@ -90,7 +90,7 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->user->attachMetadata('2fa_verified', true);
         $this->user->attachMetadata('2fa_secret', 'SOMESECRET2FAKEY');
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
 
         $response = $this->post(route('front.profile.password'), [
             'password' => 'newpassword456',
@@ -107,7 +107,7 @@ class ProfileControllerTest extends \Tests\TestCase
         \Session::put('2fa_secret', 'SOMESECRET2FAKEY');
 
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
         $response = $this->post(route('front.profile.2fa'), [
             '2fa' => app(\PragmaRX\Google2FA\Google2FA::class)->getCurrentOtp('SOMESECRET2FAKEY'),
         ]);
@@ -121,7 +121,7 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->user->attachMetadata('2fa_verified', true);
         $this->user->attachMetadata('2fa_secret', 'SOMESECRET2FAKEY');
         // pour bypass le middleware
-        \Session::put('2fa_verified', true);
+        \Session::put('2fa_verified_web', true);
         $response = $this->post(route('front.profile.2fa'), [
             '2fa' => app(\PragmaRX\Google2FA\Google2FA::class)->getCurrentOtp('SOMESECRET2FAKEY'),
         ]);
@@ -130,12 +130,43 @@ class ProfileControllerTest extends \Tests\TestCase
         $this->assertNull($this->user->getMetadata('2fa_secret'));
     }
 
+    public function test_two_factor_options_require_a_recent_password_confirmation()
+    {
+        $this->user->setTwoFactorEmailOnNewIp(true);
+
+        $this->withSession(['2fa_verified_web' => true])
+            ->post(route('front.profile.2fa_options'))
+            ->assertRedirect(route('password.confirm'));
+
+        $this->assertTrue($this->user->fresh()->twoFactorEmailOnNewIpEnabled());
+        $this->assertEmpty($this->user->fresh()->twoFactorTrustedIps());
+    }
+
+    public function test_two_factor_options_are_saved_after_a_password_confirmation()
+    {
+        $this->withSession(['auth.password_confirmed_at' => time()])
+            ->post(route('front.profile.2fa_options'), ['2fa_email_new_ip' => 'on'])
+            ->assertRedirect(route('front.profile.index'));
+
+        $this->assertEmpty($this->user->fresh()->twoFactorTrustedIps());
+        $this->assertTrue($this->user->fresh()->twoFactorEmailOnNewIpEnabled());
+    }
+
+    public function test_recovery_codes_require_a_recent_password_confirmation()
+    {
+        $this->user->twoFactorEnable('SOMESECRET2FAKEY');
+
+        $this->withSession(['2fa_verified_web' => true])
+            ->get(route('front.profile.2fa_codes'))
+            ->assertRedirect(route('password.confirm'));
+    }
+
     public function test_downloads_recovery_codes()
     {
         $this->user->attachMetadata('2fa_verified', true);
         $codes = $this->user->twoFactorRecoveryCodes();
 
-        $response = $this->get(route('front.profile.2fa_codes'));
+        $response = $this->withSession(['auth.password_confirmed_at' => time()])->get(route('front.profile.2fa_codes'));
 
         $response->assertStatus(200);
         $response->assertHeader('Content-Disposition', 'attachment; filename=2fa_recovery_codes_'.\Str::slug(config('app.name')).'.txt');

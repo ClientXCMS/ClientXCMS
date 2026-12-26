@@ -19,10 +19,23 @@
 
 namespace App\Models\Traits;
 
+use App\Http\Middleware\WithoutCredentials;
 use App\Models\ActionLog;
 
 trait Loggable
 {
+    /** Values before the first save of each attribute changed since the last log. */
+    private array $unloggedPrevious = [];
+
+    // One request may save the model several times and log it once.
+    public function syncChanges()
+    {
+        parent::syncChanges();
+        $this->unloggedPrevious += $this->getPrevious() + array_fill_keys(array_keys($this->getChanges()), null);
+
+        return $this;
+    }
+
     public function getLogData(string $event): array
     {
         return [];
@@ -48,14 +61,18 @@ trait Loggable
             return;
         }
 
-        foreach ($this->getChanges() as $attribute => $value) {
-            $original = $this->getOriginal($attribute);
+        $previous = $this->unloggedPrevious;
+        $this->unloggedPrevious = [];
+        $logged = (new static)->setRawAttributes($previous + $this->getAttributes(), true)->setRawAttributes($this->getAttributes());
 
-            if ($this->shouldLogAttribute($attribute) && $this->isValidLogType($original) && $this->isValidLogType($value)) {
+        foreach ($logged->getDirty() as $attribute => $value) {
+            // The raw values are written, the cast ones tell a structured value, which is left out.
+            if ($this->shouldLogAttribute($attribute) && $this->isValidLogType($logged->getOriginal($attribute)) && $this->isValidLogType($this->getOriginal($attribute))) {
+                $masked = WithoutCredentials::namesCredential($attribute);
                 $log->entries()->create([
                     'attribute' => $attribute,
-                    'old_value' => $original,
-                    'new_value' => $value,
+                    'old_value' => $masked ? 'Encrypted' : $previous[$attribute],
+                    'new_value' => $masked ? 'Encrypted' : $value,
                 ]);
             }
         }
@@ -63,23 +80,24 @@ trait Loggable
 
     public function isValidLogType($value): bool
     {
-        return $value === null || is_bool($value)
+        return $value === null || $value instanceof \DateTimeInterface || is_bool($value)
             || is_string($value) || is_numeric($value);
     }
 
+    // The journal keeps identifiers as text: compared with a number, they are read without their index.
     public function getLogsAction($actions = null): mixed
     {
         if (is_string($actions)) {
             $actions = [$actions];
         }
         if ($actions === null) {
-            return ActionLog::where('model_id', $this->id)
+            return ActionLog::where('model_id', (string) $this->id)
                 ->orderBy('created_at', 'desc')
                 ->where('model', get_class($this));
         }
         $model = $this;
 
-        return ActionLog::where('model_id', $model->id)
+        return ActionLog::where('model_id', (string) $model->id)
             ->orderBy('created_at', 'desc')
             ->where('model', get_class($model))
             ->whereIn('action', $actions);

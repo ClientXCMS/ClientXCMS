@@ -27,6 +27,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Group;
 use App\Models\Store\Product;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 class IntelligentSearchDTO
 {
@@ -50,7 +51,14 @@ class IntelligentSearchDTO
 
     public function toArray()
     {
-        return $this->items->toArray();
+        // Titles contain customer-controlled text (service name, ticket subject): never let markup through.
+        return $this->items->map(function ($item) {
+            if (is_array($item) && isset($item['title'])) {
+                $item['title'] = str_replace(['<', '>'], '', (string) $item['title']);
+            }
+
+            return $item;
+        })->values()->toArray();
     }
 
     private function searchCustomers()
@@ -108,9 +116,10 @@ class IntelligentSearchDTO
     private function searchSettings()
     {
         $cards = app('settings')->getCards();
+        $query = Str::transliterate($this->query);
         foreach ($cards as $card) {
             foreach ($card->items as $item) {
-                if (str_contains(__($item->name), $this->query)) {
+                if ($item->isActive() && Str::contains(Str::transliterate(__($item->name)), $query, ignoreCase: true)) {
                     $this->items->push([
                         'title' => __($item->name).' - '.__($card->name),
                         'link' => $item->url(),

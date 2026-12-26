@@ -53,6 +53,7 @@
                     <form method="POST" action="{{ route('admin.queues.action') }}"
                         onsubmit="return confirm(@js(__('admin.queues.confirm_action')))" class="space-y-4">
                         @csrf
+                        @if ($canManage)
                         <div class="flex flex-wrap gap-2">
                             @if ($status === 'failed')
                             <button name="action" value="retry_failed" class="btn btn-primary"><i class="bi bi-arrow-repeat"></i> {{ __('admin.queues.actions.retry') }}</button>
@@ -65,15 +66,19 @@
                             <button name="action" value="delete_pending" class="btn btn-danger"><i class="bi bi-trash"></i> {{ __('admin.queues.actions.delete') }}</button>
                             @endif
                         </div>
+                        @endif
 
                         <div class="border rounded-lg overflow-hidden dark:border-gray-700">
                             <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
                                 <thead>
                                     <tr>
+                                        @if ($canManage)
                                         <th scope="col" class="px-6 py-3 text-start">
-                                            <input type="checkbox" class="shrink-0 border-gray-300 rounded text-blue-600 focus:ring-blue-500 dark:bg-slate-900 dark:border-gray-600"
+                                            <input type="checkbox" class="shrink-0 border-gray-500 rounded text-blue-600 focus:ring-blue-500 dark:bg-slate-900 dark:border-gray-500"
+                                                aria-label="{{ __('admin.queues.select_all') }}"
                                                 onclick="document.querySelectorAll('[name=\'ids[]\']').forEach(el => el.checked = this.checked)">
                                         </th>
+                                        @endif
                                         @foreach ([__('global.id'), __('admin.queues.job'), __('admin.queues.queue'), __('admin.queues.attempts'), __('admin.queues.date')] as $heading)
                                         <th scope="col" class="px-6 py-3 text-start">
                                             <span class="text-xs font-semibold uppercase tracking-wide text-gray-800 dark:text-gray-200">{{ $heading }}</span>
@@ -89,10 +94,13 @@
                                 <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
                                     @forelse ($jobs as $job)
                                     <tr class="bg-white hover:bg-gray-50 dark:bg-slate-900 dark:hover:bg-slate-800">
+                                        @if ($canManage)
                                         <td class="h-px w-px whitespace-nowrap px-6 py-3">
-                                            <input type="checkbox" name="ids[]" class="shrink-0 border-gray-300 rounded text-blue-600 focus:ring-blue-500 dark:bg-slate-900 dark:border-gray-600"
+                                            <input type="checkbox" name="ids[]" class="shrink-0 border-gray-500 rounded text-blue-600 focus:ring-blue-500 dark:bg-slate-900 dark:border-gray-500"
+                                                aria-label="{{ __('admin.queues.select_job', ['id' => $status === 'failed' ? $job->uuid : $job->id]) }}"
                                                 value="{{ $status === 'failed' ? $job->uuid : $job->id }}">
                                         </td>
+                                        @endif
                                         <td class="h-px w-px px-6 py-3"><span class="text-sm text-gray-600 dark:text-gray-400 break-all">{{ $status === 'failed' ? $job->uuid : $job->id }}</span></td>
                                         <td class="h-px px-6 py-3"><span class="text-sm font-medium text-gray-800 dark:text-gray-200">{{ $health->displayName($job->payload) }}</span></td>
                                         <td class="h-px w-px whitespace-nowrap px-6 py-3"><span class="py-1 px-2 inline-flex text-xs font-medium rounded-full bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200">{{ $job->queue }}</span></td>
@@ -106,7 +114,7 @@
                                     </tr>
                                     @empty
                                     <tr class="bg-white hover:bg-gray-50 dark:bg-slate-900 dark:hover:bg-slate-800">
-                                        <td colspan="{{ $status === 'failed' ? 7 : 6 }}" class="px-6 py-4 whitespace-nowrap text-center">
+                                        <td colspan="{{ 5 + ($status === 'failed' ? 1 : 0) + ($canManage ? 1 : 0) }}" class="px-6 py-4 whitespace-nowrap text-center">
                                             <div class="flex flex-auto flex-col justify-center items-center p-2 md:p-3">
                                                 <i class="bi bi-inbox text-2xl text-gray-400 mb-2"></i>
                                                 <p class="text-sm text-gray-800 dark:text-gray-400">{{ __('admin.queues.empty') }}</p>

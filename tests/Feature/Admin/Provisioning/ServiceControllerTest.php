@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Admin\Provisioning;
 
+use App\Exceptions\ProductConfigNotFoundException;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Server;
 use Database\Seeders\AdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Fixtures\RecordingProductType;
+use Tests\Fixtures\RecordingServerType;
 use Tests\TestCase;
 
 class ServiceControllerTest extends TestCase
@@ -257,6 +260,33 @@ class ServiceControllerTest extends TestCase
         $response->assertStatus(200);
     }
 
+    public function test_admin_service_create_part_hides_an_unexpected_server_lookup_failure(): void
+    {
+        $response = $this->createPartWithFailingServerLookup(new \RuntimeException('SQLSTATE[HY000] /srv/app/storage'));
+
+        $this->assertStringNotContainsString('SQLSTATE', (string) session('error'));
+        $response->assertSessionHas('error', __('global.unexpected_error'));
+    }
+
+    public function test_admin_service_create_part_explains_a_missing_product_configuration(): void
+    {
+        $this->createPartWithFailingServerLookup(new ProductConfigNotFoundException('No recording config found for product Test Product'))
+            ->assertSessionHas('error', 'No recording config found for product Test Product');
+    }
+
+    private function createPartWithFailingServerLookup(\Exception $failure)
+    {
+        config()->set('app.debug', false);
+        $driver = new RecordingServerType;
+        $driver->lookupFailure = $failure;
+        app('extension')->addProductType(new RecordingProductType($driver));
+        $customer = $this->createCustomerModel();
+        $product = $this->createProductModel();
+        $product->update(['type' => RecordingServerType::UUID]);
+
+        return $this->performAdminAction('GET', self::API_URL.'/create?customer_id='.$customer->id.'&product_id='.$product->id.'&type='.RecordingServerType::UUID);
+    }
+
     public function test_admin_service_store_without_product(): void
     {
         $this->seed(AdminSeeder::class);
@@ -295,6 +325,45 @@ class ServiceControllerTest extends TestCase
             'monthly' => 10,
             'setup_monthly' => 0,
         ]);
+    }
+
+    private function storeToCreate(array $permissions): array
+    {
+        $customer = $this->createCustomerModel();
+        $response = $this->performAdminAction('POST', self::API_URL, [
+            'name' => 'Manual service',
+            'customer_id' => $customer->id,
+            'type' => 'none',
+            'currency' => 'USD',
+            'product_id' => 'none',
+            'server_id' => 'none',
+            'billing' => 'monthly',
+            'create' => true,
+            'pricing' => ['monthly' => ['price' => 10, 'setup' => 0]],
+        ], $permissions);
+
+        return [$response, \App\Models\Provisioning\Service::where('customer_id', $customer->id)->first()];
+    }
+
+    public function test_admin_service_store_to_create_without_the_delivery_permission_leaves_it_pending(): void
+    {
+        [$response, $service] = $this->storeToCreate(['admin.manage_services']);
+
+        $this->assertNotNull($service);
+        $this->assertNull($service->getMetadata('must_created_manually'));
+        $this->artisan('invoices:delivery');
+        $this->assertSame(\App\Models\Provisioning\Service::STATUS_PENDING, $service->fresh()->status);
+        $response->assertRedirect()->assertSessionHas('success', __('provisioning.admin.services.create.created_pending'));
+    }
+
+    public function test_admin_service_store_to_create_is_provisioned_with_the_delivery_permission(): void
+    {
+        [$response, $service] = $this->storeToCreate(['admin.manage_services', 'admin.deliver_services']);
+
+        $response->assertSessionHas('success', __('provisioning.admin.services.create.created'));
+        $this->assertNotNull($service);
+        $this->artisan('invoices:delivery');
+        $this->assertSame(\App\Models\Provisioning\Service::STATUS_ACTIVE, $service->fresh()->status);
     }
 
     public function test_admin_service_store_with_product(): void

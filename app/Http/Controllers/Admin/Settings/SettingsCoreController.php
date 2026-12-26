@@ -19,7 +19,7 @@
 
 namespace App\Http\Controllers\Admin\Settings;
 
-use App\Helpers\EnvEditor;
+use App\Core\Environment\RuntimeEnvironment;
 use App\Http\Controllers\Concerns\ManagesSettingUploads;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Settings\AppSettingsRequest;
@@ -28,7 +28,9 @@ use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Rules\NotContainRule;
 use App\Services\Core\LocaleService;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 class SettingsCoreController extends Controller
@@ -45,7 +47,11 @@ class SettingsCoreController extends Controller
         $locales = LocaleService::getLocalesNames();
         $timezones = collect(timezone_identifiers_list())->mapWithKeys(fn ($timezone) => [$timezone => $timezone])->toArray();
 
-        return view('admin.settings.core.app', compact('locales', 'timezones'));
+        $currentTimezone = config('app.timezone');
+        $savedTimezone = setting('app_timezone');
+        $pendingTimezone = isset($timezones[$savedTimezone]) && $savedTimezone !== $currentTimezone ? $savedTimezone : null;
+
+        return view('admin.settings.core.app', compact('locales', 'timezones', 'pendingTimezone', 'currentTimezone'));
     }
 
     public function showMaintenanceSettings()
@@ -75,7 +81,7 @@ class SettingsCoreController extends Controller
     public function storeEmailSettings(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
-        $data = $this->validate($request, [
+        $data = Validator::make(SecretInput::fill($request, ['mail_smtp_password' => runtime_env('MAIL_PASSWORD')]), [
             'mail_from_address' => 'required|string|max:255',
             'mail_from_name' => 'required|string|max:255',
             // Rendered like a template, so held to the same grammar as one.
@@ -87,13 +93,13 @@ class SettingsCoreController extends Controller
             'mail_smtp_username' => 'nullable|string|max:1000',
             'mail_smtp_password' => ['nullable', 'string', 'max:1000', new NotContainRule(['"'])],
             'mail_smtp_encryption' => [Rule::requiredIf($request->boolean('mail_smtp_enable')), 'nullable', 'string', 'in:tls,ssl,none'],
-        ]);
+        ])->validate();
 
         $mailer = $request->boolean('mail_disable_mail')
             ? 'log'
             : ($request->boolean('mail_smtp_enable') ? 'smtp' : 'sendmail');
 
-        EnvEditor::updateEnv([
+        $pendingEnv = RuntimeEnvironment::put([
             'MAIL_MAILER' => $mailer,
             'MAIL_FROM_ADDRESS' => $data['mail_from_address'],
             'MAIL_FROM_NAME' => $data['mail_from_name'],
@@ -106,7 +112,9 @@ class SettingsCoreController extends Controller
         ]);
         Setting::updateSettings($request->only('mail_greeting', 'mail_salutation'));
 
-        return redirect()->back()->with('success', __('admin.settings.core.mail.success'));
+        return redirect()->back()
+            ->with('success', __('admin.settings.core.mail.success'))
+            ->with('warning', RuntimeEnvironment::pendingWarning($pendingEnv));
     }
 
     public function testmail(Request $request)
@@ -115,7 +123,7 @@ class SettingsCoreController extends Controller
         try {
             $request->user('admin')->notify(new MailTested($request->user('admin')));
         } catch (\Exception $exception) {
-            return response($exception->getMessage(), 500);
+            return response($exception->getMessage(), 500, ['Content-Type' => 'text/plain']);
         }
 
         return response('', 204);
@@ -148,15 +156,18 @@ class SettingsCoreController extends Controller
             ->map(fn ($field) => array_key_exists($field, $data) ? $data[$field] : \setting($field))
             ->filter()
             ->all());
-        EnvEditor::updateEnv([
+        $pendingEnv = RuntimeEnvironment::put([
             'APP_NAME' => $data['app_name'],
             'APP_ENV' => $data['app_env'] == 'production' ? 'production' : 'local',
             'APP_DEBUG' => $data['app_debug'] == 'true' ? 'true' : 'false',
             'TELEMETRY_ENABLED' => $data['app_telemetry'] ?? 'false',
         ]);
         unset($data['app_env'], $data['app_debug'], $data['app_telemetry']);
+        $data['app_timezone_applied'] = $data['app_timezone'];
         Setting::updateSettings($data);
 
-        return redirect()->back()->with('success', __('admin.settings.core.app.success'));
+        return redirect()->back()
+            ->with('success', __('admin.settings.core.app.success'))
+            ->with('warning', RuntimeEnvironment::pendingWarning($pendingEnv));
     }
 }

@@ -24,7 +24,7 @@
     $step = $factorStep ?? 'totp';
     $isTwoStep = ($requiresEmailAfter ?? false) || ($requiresTotpBefore ?? false);
     $isTotpStep = $step === 'totp';
-    $trustDays = (int) setting('trust_device_days', 30);
+    $trustDays = \App\Services\Auth\MfaConfig::trustedDeviceLifetimeDays();
 @endphp
 <div class="p-4 sm:p-7">
     <header class="text-center">
@@ -124,7 +124,7 @@
 
             <label class="mt-4 flex cursor-pointer items-start gap-3 select-none">
                 <input type="checkbox" name="trust_device" value="1"
-                       class="mt-0.5 h-5 w-5 flex-shrink-0 rounded border-gray-300 text-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 dark:border-gray-600 dark:bg-gray-800">
+                       class="mt-0.5 h-5 w-5 flex-shrink-0 rounded border-gray-500 text-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 dark:border-gray-400 dark:bg-gray-800">
                 <span class="text-sm text-gray-700 dark:text-gray-300">
                     {{ __('client.profile.2fa.trust_device', ['days' => $trustDays]) }}
                 </span>

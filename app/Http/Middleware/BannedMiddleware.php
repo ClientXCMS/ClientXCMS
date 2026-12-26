@@ -65,13 +65,13 @@ class BannedMiddleware
             if ($user->isBanned()) {
                 auth()->logout();
 
-                return redirect()->route('login')->with('error', __('client.alerts.account_blocked', ['reason' => $user->getMetadata('banned_reason')]));
+                return redirect()->route('login')->with('error', $user->getCustomerBlockedMessage());
             }
             if ($user->isSuspended()) {
                 if (! self::allowsSuspendedAccess($request->route()->getName())) {
-                    return redirect()->route('front.support.index')->with('warning', __('client.alerts.account_suspended', ['reason' => $user->getMetadata('suspended_reason')]));
+                    return redirect()->route('front.support.index')->with('warning', $user->getCustomerSuspendedMessage());
                 }
-                session()->flash('warning', __('client.alerts.account_suspended', ['reason' => $user->getMetadata('suspended_reason')]));
+                session()->flash('warning', $user->getCustomerSuspendedMessage());
             }
         }
 

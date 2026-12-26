@@ -19,13 +19,16 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\Auth\CaptchaVerifier;
 use Closure;
 use Illuminate\Http\Request;
-use ReCaptcha\ReCaptcha;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
 
 class RecaptchaMiddleware
 {
+    public function __construct(private CaptchaVerifier $verifier) {}
+
     /**
      * Handle an incoming request.
      *
@@ -33,51 +36,23 @@ class RecaptchaMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $driver = setting('captcha_driver', 'none');
         if (! $this->isCaptchaIsUsable($request)) {
             return $next($request);
-        } else {
-            if (! $this->verifyIsValidate($request, $driver)) {
-                return back()->with('error', 'Invalid captcha');
-            }
         }
-        if ($driver == 'recaptcha') {
-            $recaptcha = new ReCaptcha(setting('captcha_secret_key'));
-            $response = $recaptcha->verify($request->input('g-recaptcha-response'), $request->ip());
-            if (! $response->isSuccess()) {
-                return back()->with('error', 'Invalid captcha');
-            }
-        }
-        if ($driver == 'hcaptcha' || $driver == 'cloudflare') {
-            if (! $this->verifyCaptcha($request)) {
-                return back()->with('error', 'Invalid captcha');
-            }
+        $driver = (string) setting('captcha_driver');
+        $field = CaptchaVerifier::field($driver);
+        $token = $field === null ? null : $request->input($field);
+        $verified = is_string($token) && $token !== '' ? $this->verifier->verify($driver, $token, $request->ip()) : false;
+        if ($verified !== true) {
+            return back()->with('error', __($verified === null ? 'auth.captcha.unavailable' : 'auth.captcha.invalid'));
         }
 
         return $next($request);
     }
 
-    private function verifyCaptcha(Request $request)
-    {
-        $key = setting('captcha_secret_key');
-        $postKey = $key == 'hcaptcha' ? 'h-captcha-response' : 'cf-turnstile-response';
-        $url = $key == 'hcaptcha' ? 'hcaptcha.com' : 'challenges.cloudflare.com/turnstile/v0';
-
-        $code = $request->input($postKey);
-        if (! $code) {
-            return false;
-        }
-        $response = \Http::asForm()->post("https://$url/siteverify", [
-            'secret' => $key,
-            'response' => $code,
-        ]);
-
-        return $response->successful() && $response->json('success');
-    }
-
     private function getProtectedUrls()
     {
-        return [
+        return array_merge([
             route('login'),
             route('register'),
             route('password.request'),
@@ -86,7 +61,7 @@ class RecaptchaMiddleware
             route('admin.password.request'),
             route('admin.auth.2fa'),
             route('front.store.basket.checkout'),
-        ] + app('extension')->getProtectedRoutes()->toArray();
+        ], app('extension')->getProtectedRoutes()->all());
     }
 
     private function isCaptchaIsUsable(Request $request): bool
@@ -97,24 +72,17 @@ class RecaptchaMiddleware
         if ($request->method() == 'GET') {
             return false;
         }
-        if (! in_array($request->url(), $this->getProtectedUrls())) {
+        // A declared route name protects its URI, so the form posting back to a declared page is covered too.
+        $declaredUris = app('extension')->getProtectedRoutes()->map(fn ($name) => Route::getRoutes()->getByName($name)?->uri())->filter();
+        if ($declaredUris->containsStrict($request->route()?->uri())) {
+            return true;
+        }
+        // Paths only: generated URLs follow APP_URL, whatever Host or scheme the request carries.
+        $protectedPaths = array_map(fn ($url) => parse_url($url, PHP_URL_PATH), $this->getProtectedUrls());
+        if (! in_array(rawurldecode(parse_url($request->url(), PHP_URL_PATH)), $protectedPaths, true)) {
             return false;
         }
 
         return true;
-    }
-
-    private function verifyIsValidate(Request $request, string $driver)
-    {
-        if ($driver == 'recaptcha') {
-            return $request->has('g-recaptcha-response');
-        }
-        if ($driver == 'hcaptcha' || $driver == 'cloudflare') {
-            $key = $driver == 'hcaptcha' ? 'h-captcha-response' : 'cf-turnstile-response';
-
-            return $request->has($key);
-        }
-
-        return false;
     }
 }

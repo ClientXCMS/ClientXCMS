@@ -109,12 +109,19 @@ class DomainServerType extends AbstractServerType implements ServerTypeInterface
 
     public function onRenew(Service $service): ServiceStateChangeDTO
     {
+        // Only a paid renewal (Service::renew()) is forwarded to the registrar, for the period of the paid
+        // invoice item, and only once: a staff edit of the expiry date (or added/removed days) and the
+        // customer-editable service billing cycle must never trigger a (longer) renewal at the registrar.
+        $billing = $service->renewingBilling;
+        if ($billing === null) {
+            return new ServiceStateChangeDTO($service, true, 'No paid renewal in progress, the registrar is not called');
+        }
         $registrar = app(DomainRegistrarManager::class)->fromService($service);
         if ($registrar === null) {
             return new ServiceStateChangeDTO($service, false, 'Domain registrar not found');
         }
-
-        $months = app(RecurringService::class)->get($service->billing)['months'] ?? 12;
+        $service->renewingBilling = null;
+        $months = app(RecurringService::class)->get($billing)['months'] ?? 12;
         $years = max(1, (int) ceil($months / 12));
         $result = $registrar->renew($service, $years);
         if ($result->success) {

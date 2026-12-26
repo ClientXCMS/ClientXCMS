@@ -20,9 +20,9 @@
 namespace App\Core\Gateway;
 
 use App\Abstracts\AbstractGatewayType;
+use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
-use App\Helpers\EnvEditor;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use Illuminate\Http\Request;
@@ -48,16 +48,15 @@ class SumUpType extends AbstractGatewayType
             $response = Http::withHeaders($this->getHeaders())
                 ->post(self::API_URL.'/checkouts', [
                     'checkout_reference' => 'INV-'.$invoice->id.'-'.uniqid(),
-                    'amount' => (float) $invoice->total,
+                    'amount' => $invoice->amountDue(),
                     'currency' => strtoupper($invoice->currency),
-                    'merchant_code' => env('SUMUP_MERCHANT_CODE'),
+                    'merchant_code' => runtime_env('SUMUP_MERCHANT_CODE'),
                     'description' => __('global.invoice').' #'.$invoice->id,
                     'return_url' => $dto->returnUri,
                 ]);
 
             if ($response->failed()) {
-                $error = $response->json('error_message') ?? $response->body();
-                throw new WrongPaymentException('SumUp error: '.$error);
+                throw new WrongPaymentException('SumUp refused the checkout', $response->status());
             }
 
             $checkout = $response->json();
@@ -70,7 +69,7 @@ class SumUpType extends AbstractGatewayType
 
             return redirect($checkoutUrl, 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('SumUp payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -87,6 +86,11 @@ class SumUpType extends AbstractGatewayType
                     $status = $checkout['status'] ?? null;
 
                     if ($status === 'PAID') {
+                        // The checkout may predate a change of the invoice total: only settle it for the exact amount.
+                        $amountMinor = (int) round((float) ($checkout['amount'] ?? 0) * 100);
+                        if (! $invoice->matchesPayment($amountMinor, (string) ($checkout['currency'] ?? ''))) {
+                            return $this->rejectUnsettledPayment($invoice, 'SumUp checkout does not settle the invoice');
+                        }
                         $transactionId = $checkout['transaction_id'] ?? null;
                         if ($transactionId) {
                             $invoice->update(['external_id' => $transactionId]);
@@ -97,7 +101,7 @@ class SumUpType extends AbstractGatewayType
                     }
                 }
             } catch (\Exception $e) {
-                logger()->error('SumUp processPayment error: '.$e->getMessage());
+                $this->logProviderError('processPayment', $e, ['invoice_id' => $invoice->id]);
             }
         }
 
@@ -112,9 +116,14 @@ class SumUpType extends AbstractGatewayType
         ];
     }
 
+    public function savedSecrets(): array
+    {
+        return ['api_key' => runtime_env('SUMUP_API_KEY')];
+    }
+
     public function saveConfig(array $data)
     {
-        EnvEditor::updateEnv([
+        RuntimeEnvironment::put([
             'SUMUP_API_KEY' => $data['api_key'],
             'SUMUP_MERCHANT_CODE' => $data['merchant_code'],
         ]);
@@ -127,7 +136,7 @@ class SumUpType extends AbstractGatewayType
 
     private function getHeaders(): array
     {
-        $apiKey = env('SUMUP_API_KEY');
+        $apiKey = runtime_env('SUMUP_API_KEY');
         if (! $apiKey) {
             throw new WrongPaymentException('SumUp API key not configured');
         }

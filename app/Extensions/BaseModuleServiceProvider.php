@@ -20,6 +20,11 @@
 namespace App\Extensions;
 
 use App\Http\Kernel;
+use App\Http\Middleware\isAdminMiddleware;
+use App\Http\Middleware\ReportApiCredentials;
+use App\Http\Middleware\RequirePermission;
+use App\Http\Middleware\WithoutCredentials;
+use App\Services\Core\ApiAccessService;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
 use Illuminate\Routing\Router;
@@ -66,11 +71,64 @@ abstract class BaseModuleServiceProvider extends ServiceProvider
 
     private Router $router;
 
+    private int $routesBeforeBoot = 0;
+
     public function __construct(Application $app)
     {
         parent::__construct($app);
 
         $this->router = $app[Router::class];
+        $this->booting(fn () => $this->routesBeforeBoot = count($this->router->getRoutes()->getRoutes()));
+        $this->booted(function () {
+            $this->declareAdminPermission();
+            $this->declareApiCredentials();
+        });
+    }
+
+    /**
+     * The permission every administration route registered while this provider boots requires. With several, holding one is enough.
+     * A route that declares its own with the "permission" middleware keeps it. Null: each route declares its own.
+     *
+     * @return string|array<int, string>|null
+     */
+    protected function adminPermission()
+    {
+        return null;
+    }
+
+    /**
+     * Whether every API route registered while this provider boots answers without its credentials, at any depth.
+     * A route that returns one on purpose opts out: ->withoutMiddleware(WithoutCredentials::class).
+     */
+    protected function apiWithoutCredentials(): bool
+    {
+        return false;
+    }
+
+    private function declareApiCredentials(): void
+    {
+        $middleware = $this->apiWithoutCredentials() ? WithoutCredentials::class : ReportApiCredentials::class;
+        foreach (array_slice($this->router->getRoutes()->getRoutes(), $this->routesBeforeBoot) as $route) {
+            $declared = $route->middleware();
+            if ((in_array('api', $declared, true) || app(ApiAccessService::class)->scopeForPath($route->uri()) !== null)
+                && ! in_array(WithoutCredentials::class, [...$declared, ...$route->excludedMiddleware()], true)) {
+                $route->middleware($middleware);
+            }
+        }
+    }
+
+    private function declareAdminPermission(): void
+    {
+        $permissions = (array) $this->adminPermission();
+        if ($permissions === []) {
+            return;
+        }
+        foreach (array_slice($this->router->getRoutes()->getRoutes(), $this->routesBeforeBoot) as $route) {
+            $middleware = $this->router->resolveMiddleware($route->middleware(), $route->excludedMiddleware());
+            if (in_array(isAdminMiddleware::class, $middleware, true) && ! RequirePermission::declaredIn($middleware)) {
+                $route->middleware('permission:'.implode('|', $permissions));
+            }
+        }
     }
 
     /**

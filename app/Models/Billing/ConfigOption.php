@@ -20,10 +20,12 @@
 namespace App\Models\Billing;
 
 use App\DTO\Store\ConfigOptionDTO;
-use App\Models\Billing\Traits\PricingInteractTrait;
+use App\Models\Account\Customer;
+use App\Models\Billing\Traits\OptionPricingTrait;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Services\Store\PricingService;
+use App\Services\Store\RecurringService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -83,7 +85,7 @@ use Str;
 class ConfigOption extends Model
 {
     use HasFactory;
-    use PricingInteractTrait;
+    use OptionPricingTrait;
     use softDeletes;
 
     protected string $pricing_key = 'config_option';
@@ -196,6 +198,27 @@ class ConfigOption extends Model
         return $this->hasMany(ConfigOptionsOption::class)->orderBy('sort_order');
     }
 
+    /** A list option is priced on its chosen value, any other on itself. */
+    public function pricedBy(?string $value): self|ConfigOptionsOption
+    {
+        if (! in_array($this->type, [self::TYPE_RADIO, self::TYPE_DROPDOWN], true)) {
+            return $this;
+        }
+
+        return $this->options->firstWhere('value', $value) ?? $this;
+    }
+
+    /** This option, with only the values that can be sold in the currency, or null when nothing of it can. */
+    public function soldIn(string $currency): ?self
+    {
+        if (! in_array($this->type, [self::TYPE_RADIO, self::TYPE_DROPDOWN], true)) {
+            return $this->isPricedIn($currency) ? $this : null;
+        }
+        $values = $this->options->filter(fn (ConfigOptionsOption $value) => $value->isPricedIn($currency))->values();
+
+        return $values->isEmpty() ? null : (clone $this)->setRelation('options', $values);
+    }
+
     public function pricing()
     {
         return $this->hasMany(Pricing::class, 'related_id')->where('related_type', 'config_option');
@@ -229,6 +252,25 @@ class ConfigOption extends Model
         }
 
         return PricingService::for($this->id, 'config_option')->toArray();
+    }
+
+    /**
+     * One line per priced item (each choice of a list has its own price), as shown to the given customer: prices[currency][recurring].
+     */
+    public function getPriceLines(?Customer $customer = null): array
+    {
+        $isList = $this->type == self::TYPE_RADIO || $this->type == self::TYPE_DROPDOWN;
+        $suffix = $this->type == self::TYPE_SLIDER ? ' ('.trim(__('store.per').' '.$this->step.' '.$this->unit).')' : '';
+        $recurrings = app(RecurringService::class)->getRecurringTypes();
+
+        return ($isList ? $this->options : collect([$this]))->map(fn (self|ConfigOptionsOption $priced) => [
+            'name' => $isList ? $this->name.' - '.$priced->friendly_name : $this->name,
+            'prices' => currencies()->map(fn (array $currency) => collect($recurrings)->mapWithKeys(fn (string $recurring) => [
+                $recurring => $priced->isPricedIn($currency['code'])
+                    ? $priced->getPriceByCurrency($currency['code'], $recurring)->forCustomer($customer)->pricingMessage().$suffix
+                    : __('client.services.price_unavailable'),
+            ]))->toArray(),
+        ])->values()->all();
     }
 
     public function addOption(string $friendly_name, string $value)

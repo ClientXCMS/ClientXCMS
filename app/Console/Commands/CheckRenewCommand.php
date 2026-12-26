@@ -42,6 +42,11 @@ class CheckRenewCommand extends Command
      */
     public function handle()
     {
+        if (! app('license')->isLinked()) {
+            $this->info('No CLIENTXCMS account linked, nothing to check.');
+
+            return self::SUCCESS;
+        }
         $this->info('Checking renew...');
         $license = app('license')->getLicense(null, true);
         if (! $license->isValid()) {

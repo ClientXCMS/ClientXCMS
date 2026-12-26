@@ -36,8 +36,22 @@
                 <h2 class="font-semibold">{{ __('provisioning.admin.domain_tlds.tools.dns_status') }}</h2>
                 <p>{{ __('provisioning.admin.domain_tlds.tools.state_' . ($item->data['dns_initialization']['status'] ?? 'pending')) }}</p>
                 @if (!empty($item->data['dns_initialization']['error']))<p class="text-red-600">{{ $item->data['dns_initialization']['error'] }}</p>@endif
-                @if (auth('admin')->user()->can('admin.manage_domain_tlds') && ($item->data['dns_initialization']['status'] ?? '') !== 'completed' && !empty($item->data['registrar_id']))
+                @if (config('features.domain_management') && auth('admin')->user()->can('admin.manage_domain_tlds') && ($item->data['dns_initialization']['status'] ?? '') !== 'completed' && !empty($item->data['registrar_id']))
                     <form method="POST" action="{{ route('admin.domain_tlds.tools.retry-dns', $item) }}">@csrf<button class="btn btn-primary mt-3">{{ __('provisioning.admin.domain_tlds.tools.retry_dns') }}</button></form>
+                @endif
+            </div>
+        @endif
+        @if ($refusedRenewal = $item->refusedServerRenewal())
+            @php $refusedText = $translatePrefix . '.renewals.refused.' . ($refusedRenewal['billings'] === [] ? 'end_date_' : ''); @endphp
+            <div class="card mb-4">
+                <h2 class="font-semibold text-gray-800 dark:text-gray-200">{{ __($refusedText . 'title') }}</h2>
+                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __($refusedText . 'help') }}</p>
+                <p class="mt-2 text-red-700 dark:text-red-400 break-words">{{ __($refusedText . 'reason', ['date' => $refusedRenewal['failed_at'], 'count' => count($refusedRenewal['billings']), 'error' => $refusedRenewal['message']]) }}</p>
+                @if ($item->canRetryServerRenewal() && staff_has_permission('admin.deliver_services'))
+                    <form method="POST" action="{{ route('admin.services.retry_renewal', ['service' => $item]) }}">
+                        @csrf
+                        <button class="btn btn-primary mt-3">{{ __($refusedText . 'retry') }}</button>
+                    </form>
                 @endif
             </div>
         @endif
@@ -120,7 +134,13 @@
                             <div class="flex flex-col">
                                 @include('/admin/shared/select', ['name' => 'type', 'label' => __('provisioning.admin.services.show.type'), 'options' => $types, 'value' => $item->type])
                                 @include('/admin/shared/input', ['name' => 'max_renewals', 'label' => __('provisioning.admin.services.show.max_renewals'), 'value' => $item->max_renewals, 'type' => 'number', 'help' => __('admin.blanktonolimit')])
-                                @include('/admin/shared/select', ['name' => 'status', 'label' => __('global.state'), 'options' => $item::getStatuses(), 'value' => $item->status])
+                                @php
+                                    $canActivate = $item->status === $item::STATUS_ACTIVE || staff_has_permission('admin.deliver_services');
+                                @endphp
+                                @include('/admin/shared/select', ['name' => 'status', 'label' => __('global.state'), 'options' => $canActivate ? $item::getStatuses() : \Illuminate\Support\Arr::except($item::getStatuses(), [$item::STATUS_ACTIVE]), 'value' => $item->status, 'attributes' => $canActivate ? [] : ['aria-describedby' => 'status-help']])
+                                @unless ($canActivate)
+                                    <p id="status-help" class="mt-1 text-sm text-gray-600 dark:text-gray-400">{{ __('provisioning.admin.services.show.activate_requires_delivery') }}</p>
+                                @endunless
 
                             </div>
                             <div class="flex flex-col">
@@ -135,6 +155,9 @@
                             </div>
 
                             <input type="hidden" name="customer_id" value="{{ $item->customer_id }}">
+                            @error('customer_id')
+                                <p class="text-sm text-red-700 dark:text-red-400" role="alert">{{ $message }}</p>
+                            @enderror
 
                         </div>
                         <div>
@@ -159,7 +182,7 @@
                     </form>
                 @endif
 
-                <nav class="relative z-0 flex mb-3 border rounded-xl overflow-hidden dark:border-slate-700 flex-col md:flex-row" aria-label="Tabs" role="tablist">
+                <nav class="relative z-0 flex mb-3 border rounded-xl overflow-hidden dark:border-slate-700 flex-col md:flex-row" aria-label="{{ __('provisioning.admin.services.show.tabs_label') }}" role="tablist">
                     @if (!empty($panel_html))
                         <button type="button" class="active hs-tab-active:border-b-blue-600 hs-tab-active:text-gray-900 dark:hs-tab-active:text-white relative dark:hs-tab-active:border-b-blue-600 min-w-0 flex-1 bg-white first:border-s-0 border-s border-b-2 py-4 px-4 text-gray-500 hover:text-gray-700 text-sm font-medium text-center overflow-hidden hover:bg-gray-50 focus:z-10 focus:outline-none focus:text-blue-600 disabled:opacity-50 disabled:pointer-events-none dark:bg-slate-800 dark:border-l-slate-700 dark:border-b-slate-700 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-400" id="service-title-panel" data-hs-tab="#service-tab-panel" aria-controls="service-tab-panel" role="tab">
                             <i class="bi bi-box"></i>
@@ -288,7 +311,7 @@
                                                 </td>
                                                 <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->start_date->format('d/m/y') }} - {{ $renewal->end_date ? $renewal->end_date->format('d/m/y') : 'Undefined' }}</span>
+                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->periodText() }}</span>
                     </span>
                                                 </td>
                                                 <td class="h-px w-px whitespace-nowrap">
@@ -674,10 +697,10 @@
                                     {{ __('provisioning.admin.services.upgrade.makeupgrade') }}
                                 </h3>
                                 <div class="flex flex-col">
-                                    @include('/admin/shared/select', ['name' => 'product_id', 'label' => __('provisioning.admin.upgrade_services.new_product'), 'options' => $upgrade_products, 'value' => old('product_id')])
+                                    @include('/admin/shared/select', ['name' => 'product_id', 'id' => 'upgrade_product_id', 'label' => __('provisioning.admin.upgrade_services.new_product'), 'options' => $upgrade_products, 'value' => old('product_id')])
                                 </div>
                                 <div>
-                                    @include('/admin/shared/select', ['name' => 'type', 'label' => __('provisioning.admin.services.upgrade.upgrade_type'), 'options' => __('provisioning.admin.services.upgrade.upgrade_types'), 'value' => old('type')])
+                                    @include('/admin/shared/select', ['name' => 'type', 'id' => 'upgrade_type', 'label' => __('provisioning.admin.services.upgrade.upgrade_type'), 'options' => __('provisioning.admin.services.upgrade.upgrade_types'), 'value' => old('type')])
                                 </div>
                                 <div class="mt-2">
                                     <button class="btn btn-primary"> <i class="bi bi-arrow-up-right mr-2"></i>  {{ __('provisioning.admin.services.upgrade.makeupgrade') }}</button>
@@ -723,7 +746,8 @@
                                         {{ __('provisioning.admin.services.delivery.btn') }}
                                     </button>
                                 </form>
-                            @else
+                            @endif
+                            @if ($item->isPending() && $item->delivery_attempts > 0)
                                 <form method="POST" action="{{ route('admin.services.reinstall', ['service' => $item]) }}">
                                     @csrf
                                     <button type="submit" class="btn btn-success w-full mb-2 text-left" onclick="return confirmation();">
@@ -854,12 +878,12 @@
 
                     @csrf
                     @if ($item->isActivated())
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason', $item->suspend_reason)])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason')])
                         <div class="mt-2">
                             @include('/admin/shared/checkbox', ['name' => 'notify', 'label' => __('provisioning.admin.services.suspend.notify')])
                         </div>
                     @elseif ($item->suspended_at != null)
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => $item->suspend_reason, 'disabled' => true])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => $item->suspendReasonLabel(), 'disabled' => true])
                         @include('/admin/shared/input', ['name' => 'suspend_at', 'label' => __('provisioning.admin.services.suspend.suspend_at'), 'disabled' => true,'value' => $item->suspended_at->format('d/m/y H:i')])
                     @endif
                     @if ($item->isActivated())
@@ -885,7 +909,7 @@
             <div class="p-4">
                 <form method="POST" action="{{ route('admin.services.update_data', ['service' => $item]) }}#metadata">
                     @csrf
-                    @include('/admin/shared/textarea', ['name' => 'data', 'label' => __('provisioning.admin.services.data.orderdata'), 'value' => old('data', json_encode($item->data, JSON_PRETTY_PRINT)), 'rows' => 10])
+                    @include('/admin/shared/textarea', ['name' => 'data', 'label' => __('provisioning.admin.services.data.orderdata'), 'value' => old('data', json_encode(\App\Models\Billing\InvoiceItem::withoutSecrets($item->data), JSON_PRETTY_PRINT)), 'rows' => 10])
                     <button class="btn btn-primary w-full mt-2"> <i class="bi bi-check mr-2"></i>  {{ __('global.save') }}</button>
                 </form>
             </div>

@@ -19,9 +19,14 @@
 
 namespace App\Services\Account;
 
+use App\Abstracts\AbstractGatewayType;
+use App\Core\Gateway\PaymentTypeNotFoundType;
+use App\Exceptions\PaymentProviderRemovalException;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
+use App\Models\Billing\Gateway;
 use App\Models\Provisioning\Service;
+use App\Services\Billing\PaymentProviderRemovalService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -78,11 +83,12 @@ class AccountDeletionService
             );
         }
 
+        $leftAtProviders = $this->forgetPaymentProviders($customer);
         $this->cancelScheduledServices($customer);
 
-        return DB::transaction(function () use ($customer, $reason) {
+        return DB::transaction(function () use ($customer, $reason, $leftAtProviders) {
             $customerId = $customer->id;
-            $staffId = auth('admin')->id();
+            $staffId = current_staff()?->id;
 
             $customer->tickets()
                 ->where('status', 'open')
@@ -106,6 +112,10 @@ class AccountDeletionService
             $customer->metadata()->delete();
             $customer->delete();
 
+            foreach ($leftAtProviders as [$gateway, $references, $error]) {
+                app(PaymentProviderRemovalService::class)->record($gateway, $customerId, $references, $error);
+            }
+
             // Logged after the deletion: the observer wipes the logs of the account it is deleting.
             ActionLog::log(
                 ActionLog::ACCOUNT_DELETED,
@@ -118,6 +128,34 @@ class AccountDeletionService
 
             return true;
         });
+    }
+
+    // Runs before the transaction: providers find the customer through its metadata, and no lock is held during their calls.
+    private function forgetPaymentProviders(Customer $customer): array
+    {
+        $left = [];
+        foreach (Gateway::all() as $gateway) {
+            $type = null;
+            try {
+                $type = $gateway->paymentType();
+                if ($type instanceof AbstractGatewayType) {
+                    $type->forgetCustomer($customer);
+                }
+            } catch (\Throwable $e) {
+                // The provider message can echo the customer details: only the exception class is kept.
+                logger()->warning('Payment provider data could not be removed on account deletion.', [
+                    'gateway' => $gateway->uuid,
+                    'customer_id' => $customer->id,
+                    'error' => $e::class,
+                ]);
+                // A type that is not loaded cannot tell whether it ever held anything: the warning is all there is.
+                if (! $type instanceof PaymentTypeNotFoundType) {
+                    $left[] = [$gateway->uuid, $e instanceof PaymentProviderRemovalException ? $e->references : [], AbstractGatewayType::errorSummary($e)];
+                }
+            }
+        }
+
+        return $left;
     }
 
     private function cancelScheduledServices(Customer $customer): void

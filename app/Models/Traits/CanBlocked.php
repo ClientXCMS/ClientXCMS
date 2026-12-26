@@ -23,6 +23,7 @@ use App\Events\Core\Customer\CustomerBanned;
 use App\Events\Core\Customer\CustomerReactivated;
 use App\Events\Core\Customer\CustomerSuspended;
 use App\Models\Admin\Admin;
+use App\Models\Provisioning\Service;
 use App\Notifications\CustomerBlockMail;
 
 trait CanBlocked
@@ -52,7 +53,7 @@ trait CanBlocked
 
     public function ban(string $reason, bool $suspendServices = true, bool $notify = true, ?Admin $admin = null)
     {
-        $admin = $admin ?? auth('admin')->user();
+        $admin = $admin ?? current_staff();
         $this->attachMetadata('banned', 'true');
         $this->attachMetadata('banned_reason', $reason);
         $this->attachMetadata('banned_at', now()->format('d/m/Y H:i'));
@@ -63,21 +64,21 @@ trait CanBlocked
             if ($suspendServices) {
                 $servicesOnlines = $this->services()->where('status', 'active')->get();
                 foreach ($servicesOnlines as $service) {
-                    $service->suspend('Customer banned');
+                    $service->suspend(Service::SUSPEND_REASON_CUSTOMER_BANNED);
                 }
             }
             if ($notify) {
                 $this->notify(new CustomerBlockMail($reason, 'customer_banned'));
             }
         } catch (\Exception $e) {
-            \Session::flash('error', $e->getMessage());
+            \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         event(new CustomerBanned($this, $reason, $admin));
     }
 
     public function suspend(string $reason, bool $suspendServices = true, bool $notify = true, ?Admin $admin = null)
     {
-        $admin = $admin ?? auth('admin')->user();
+        $admin = $admin ?? current_staff();
         $this->attachMetadata('suspended', 'true');
         $this->attachMetadata('suspended_reason', $reason);
         $this->attachMetadata('suspended_at', now()->format('d/m/Y H:i'));
@@ -89,14 +90,14 @@ trait CanBlocked
             if ($suspendServices) {
                 $servicesOnlines = $this->services()->where('status', 'active')->get();
                 foreach ($servicesOnlines as $service) {
-                    $service->suspend('Customer suspended');
+                    $service->suspend(Service::SUSPEND_REASON_CUSTOMER_SUSPENDED);
                 }
             }
             if ($notify) {
                 $this->notify(new CustomerBlockMail($reason, 'customer_suspended'));
             }
         } catch (\Exception $e) {
-            \Session::flash('error', $e->getMessage());
+            \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         event(new CustomerSuspended($this, $reason, $admin));
     }
@@ -113,7 +114,10 @@ trait CanBlocked
         $this->detachMetadata('suspended_at');
         $this->detachMetadata('suspended_by');
         try {
-            $servicesSuspended = $this->services()->where('status', 'suspended')->get();
+            $servicesSuspended = $this->services()->where('status', 'suspended')
+                ->whereIn('suspend_reason', [Service::SUSPEND_REASON_CUSTOMER_BANNED, Service::SUSPEND_REASON_CUSTOMER_SUSPENDED])
+                ->where(fn ($query) => $query->whereNull('cancelled_at')->orWhere('cancelled_at', '>', now()))
+                ->get();
             foreach ($servicesSuspended as $service) {
                 $service->unsuspend();
             }
@@ -121,21 +125,42 @@ trait CanBlocked
                 $this->notify(new CustomerBlockMail('', 'customer_reactivated'));
             }
         } catch (\Exception $e) {
-            \Session::flash('error', $e->getMessage());
+            \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         event(new CustomerReactivated($this, $wasBanned));
 
     }
 
+    // What the customer reads: the reason only, never the staff member or the date of getBlockedMessage().
+    public function getCustomerBlockedMessage(): string
+    {
+        $reason = $this->getMetadata('banned_reason');
+
+        return filled($reason) ? __('client.alerts.account_blocked', ['reason' => $reason]) : __('client.alerts.account_blocked_without_reason');
+    }
+
+    public function getCustomerSuspendedMessage(): string
+    {
+        $reason = $this->getMetadata('suspended_reason');
+
+        return filled($reason) ? __('client.alerts.account_suspended', ['reason' => $reason]) : __('client.alerts.account_suspended_without_reason');
+    }
+
     public function getBlockedMessage()
     {
         if ($this->isBanned()) {
-            return __('admin.customers.show.is_banned', ['reason' => $this->getMetadata('banned_reason'), 'username' => $this->getMetadata('banned_by'), 'date' => $this->getMetadata('banned_at')]);
+            return __('admin.customers.show.is_banned', ['reason' => self::reasonOrNotSpecified($this->getMetadata('banned_reason')), 'username' => $this->getMetadata('banned_by'), 'date' => $this->getMetadata('banned_at')]);
         }
         if ($this->isSuspended()) {
-            return __('admin.customers.show.is_suspended', ['reason' => $this->getMetadata('suspended_reason'), 'username' => $this->getMetadata('suspended_by'), 'date' => $this->getMetadata('suspended_at')]);
+            return __('admin.customers.show.is_suspended', ['reason' => self::reasonOrNotSpecified($this->getMetadata('suspended_reason')), 'username' => $this->getMetadata('suspended_by'), 'date' => $this->getMetadata('suspended_at')]);
         }
 
         return null;
+    }
+
+    // A block without a reason stays empty in storage, so each reader words it in its own locale.
+    public static function reasonOrNotSpecified(?string $reason, ?string $locale = null): string
+    {
+        return filled($reason) ? $reason : __('client.alerts.reason_not_specified', [], $locale);
     }
 }

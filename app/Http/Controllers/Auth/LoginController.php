@@ -27,7 +27,7 @@ class LoginController extends Controller
     public function showForm(Request $request)
     {
         $redirect = $request->query('redirect');
-        if (is_string($redirect) && str_starts_with($redirect, '/') && ! str_starts_with($redirect, '//')) {
+        if (is_local_url($redirect)) {
             $request->session()->put('url.intended', url($redirect));
         }
         if (app('extension')->extensionIsEnabled('socialauth')) {

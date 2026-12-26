@@ -70,6 +70,18 @@ class InvoiceLog extends Model
 
     const PAID_INVOICE = 'paid_invoice';
 
+    const EXTRA_PAYMENT = 'extra_payment';
+
+    const PARTIAL_PAYMENT = 'partial_payment';
+
+    const BALANCE_RETURNED = 'balance_returned';
+
+    const CREDIT_TAKEN_BACK = 'credit_taken_back';
+
+    const CANCELLED_SERVICE_RENEWED = 'cancelled_service_renewed';
+
+    const RENEWAL_DROPPED = 'renewal_dropped';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';
@@ -116,7 +128,7 @@ class InvoiceLog extends Model
             'status' => $status,
             'context' => $context,
             'customer_id' => auth('web')->id(),
-            'staff_id' => auth('admin')->id(),
+            'staff_id' => current_staff()?->id,
         ]);
     }
 }

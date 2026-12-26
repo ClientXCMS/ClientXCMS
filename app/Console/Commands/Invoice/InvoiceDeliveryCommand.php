@@ -59,6 +59,8 @@ class InvoiceDeliveryCommand extends Command
         $services->each(function (Service $service) use (&$successful) {
             try {
                 if (! $service->isPending()) {
+                    // Already delivered: the flag goes, so a later return to pending is not provisioned again.
+                    $service->attachMetadata('must_created_manually', '0');
                     $this->info("Service {$service->id} is not pending, skipping delivery.");
 
                     return;
@@ -68,12 +70,15 @@ class InvoiceDeliveryCommand extends Command
                     $service->attachMetadata('must_created_manually', '0');
                     $this->info("Service {$service->id} delivered : ".$result->message);
                 } else {
-                    //$successful = false;
+                    // $successful = false;
                     $this->error("Service {$service->id} delivery failed Error : ".$result->message);
                 }
             } catch (\Exception $e) {
                 $successful = false;
                 $this->error("Service {$service->id} delivery failed : ".$e->getMessage());
+            } catch (\Error $e) {
+                $successful = false;
+                $this->reportError("Service {$service->id} delivery failed : ", $e);
             }
         });
 
@@ -92,18 +97,31 @@ class InvoiceDeliveryCommand extends Command
 
                     return;
                 }
-                if ($item->tryDeliver()) {
+                $delivered = $item->tryDeliver(whenBusy: null);
+                if ($delivered === null) {
+                    $this->info("Invoice item {$item->id} is already being delivered, skipping.");
+                } elseif ($delivered) {
                     $this->info("Service delivered for invoice item {$item->id}");
                 } else {
                     $successful = false;
                     $this->error("Service delivery failed for invoice item {$item->id} (item not supported)");
                 }
             } catch (\Exception $e) {
-                //$successful = false;
+                // $successful = false;
                 $this->error("Service delivery failed for invoice item {$item->id} : ".$e->getMessage());
+            } catch (\Error $e) {
+                $successful = false;
+                $this->reportError("Service delivery failed for invoice item {$item->id} : ", $e);
             }
         });
 
         return $successful;
+    }
+
+    // The run goes on to the next deliveries, so the error is logged here instead of ending it.
+    private function reportError(string $subject, \Error $e): void
+    {
+        report($e);
+        $this->error($subject.$e->getMessage());
     }
 }

@@ -25,8 +25,10 @@ use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
 use App\Models\Personalization\MenuLink;
 use App\Services\Content\SafeHtml;
+use App\Services\Core\TranslatableSettings;
 use App\Theme\ThemeManager;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class SettingsPersonalizationController extends Controller
 {
@@ -121,7 +123,7 @@ class SettingsPersonalizationController extends Controller
     {
         staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
         $this->validate($request, [
-            'theme_footer_description' => ['required', 'string', 'max:1000'],
+            'theme_footer_description' => 'required|'.TranslatableSettings::rules('theme_footer_description'),
             'theme_footer_topheberg' => ['nullable', 'string', 'max:1000'],
         ]);
         // Both are rendered without escaping by the themes, so they are cleaned
@@ -137,20 +139,25 @@ class SettingsPersonalizationController extends Controller
     public function storeSeoSettings(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
+        // Scripts run on every public page, administrators included: only an administrator role may set them.
+        $canSetScripts = (bool) auth('admin')->user()->role->is_admin;
         $data = $this->validate($request, [
-            'seo_headscripts' => 'nullable|string|max:65535',
+            'seo_headscripts' => ['nullable', 'string', 'max:65535', Rule::prohibitedIf(! $canSetScripts)],
             'seo_description' => 'nullable|string|max:1000',
             'seo_keywords' => 'nullable|string|max:1000',
-            'seo_footscripts' => 'nullable|string|max:65535',
-            'seo_themecolor' => 'nullable|string|max:1000',
+            'seo_footscripts' => ['nullable', 'string', 'max:65535', Rule::prohibitedIf(! $canSetScripts)],
+            'seo_themecolor' => 'nullable|hex_color',
             'seo_disablereferencement' => 'in:true,false',
-            'seo_site_title' => 'required|string|max:1000',
+            'seo_site_title' => 'required|'.TranslatableSettings::rules('seo_site_title'),
             'seo_og_title' => 'nullable|string|max:200',
             'seo_og_description' => 'nullable|string|max:300',
             'seo_og_image' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:2048',
             'seo_twitter_handle' => 'nullable|string|max:50',
         ]);
         $data['seo_disablereferencement'] = $data['seo_disablereferencement'] ?? 'false';
+        if (! $canSetScripts) {
+            unset($data['seo_headscripts'], $data['seo_footscripts']);
+        }
 
         if ($request->hasFile('seo_og_image')) {
             $currentFile = setting('seo_og_image');
@@ -188,11 +195,11 @@ class SettingsPersonalizationController extends Controller
     {
         staff_aborts_permission(Permission::MANAGE_PERSONALIZATION);
         $data = $this->validate($request, [
-            'theme_home_title' => 'required|string|max:255',
-            'theme_home_subtitle' => 'required|string|max:255',
+            'theme_home_title' => 'required|'.TranslatableSettings::rules('theme_home_title'),
+            'theme_home_subtitle' => 'required|'.TranslatableSettings::rules('theme_home_subtitle'),
             'theme_home_image' => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
             'theme_home_enabled' => 'in:true,false',
-            'theme_home_title_meta' => 'required|string|max:255',
+            'theme_home_title_meta' => 'required|'.TranslatableSettings::rules('theme_home_title_meta'),
             'theme_home_redirect_route' => 'nullable|string|max:255',
         ]);
         if ($request->hasFile('theme_home_image')) {
@@ -248,9 +255,6 @@ class SettingsPersonalizationController extends Controller
             '900' => '#362f78',
         ];
         file_put_contents($file, json_encode($theme));
-        Setting::updateSettings([
-            'theme_switch_mode' => $request->get('theme_switch_mode'),
-        ]);
 
         // No Tailwind rebuild needed: colors resolve at request time via shared.theme-color-vars.
         return redirect()->back()->with('success', __('personalization.config.success'));

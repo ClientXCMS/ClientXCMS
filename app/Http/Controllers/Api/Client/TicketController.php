@@ -21,13 +21,13 @@ namespace App\Http\Controllers\Api\Client;
 
 use App\Http\Controllers\Concerns\BoundsApiPageSize;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Helpdesk\ReplyTicketRequest;
+use App\Http\Requests\Helpdesk\ReplyOwnTicketRequest;
 use App\Http\Requests\Helpdesk\SubmitTicketRequest;
 use App\Models\Helpdesk\SupportDepartment;
 use App\Models\Helpdesk\SupportTicket;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
  * @OA\Tag(
@@ -75,7 +75,7 @@ class TicketController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = SupportTicket::where('customer_id', $request->user()->id)
-            ->orderBy('created_at', 'desc');
+            ->orderBy('created_at', 'desc')->orderBy('id', 'desc');
 
         if ($request->has('filter') && in_array($request->filter, array_keys(SupportTicket::FILTERS))) {
             $query->where('status', $request->filter);
@@ -144,6 +144,7 @@ class TicketController extends Controller
      * @OA\Post(
      *     path="/client/tickets",
      *     summary="Create a new ticket",
+     *     description="Files are sent as attachments[] in multipart/form-data.",
      *     tags={"Customer Tickets"},
      *     security={{"bearerAuth": {}}},
      *
@@ -157,8 +158,8 @@ class TicketController extends Controller
      *             @OA\Property(property="subject", type="string"),
      *             @OA\Property(property="content", type="string"),
      *             @OA\Property(property="priority", type="string", enum={"low", "medium", "high"}),
-     *             @OA\Property(property="related_id", type="integer"),
-     *             @OA\Property(property="related_type", type="string")
+     *             @OA\Property(property="related_id", type="integer", nullable=true, description="Service or invoice of the customer"),
+     *             @OA\Property(property="related_type", type="string", nullable=true, enum={"service", "invoice"}, description="Required with related_id")
      *         )
      *     ),
      *
@@ -167,7 +168,9 @@ class TicketController extends Controller
      *         description="Ticket created",
      *
      *         @OA\JsonContent(type="object")
-     *     )
+     *     ),
+     *
+     *     @OA\Response(response=422, description="Invalid value")
      * )
      */
     public function store(SubmitTicketRequest $request): JsonResponse
@@ -219,9 +222,7 @@ class TicketController extends Controller
      */
     public function show(Request $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
+        $this->authorize('own', $ticket);
 
         $ticket->readMessages();
 
@@ -234,6 +235,7 @@ class TicketController extends Controller
      * @OA\Post(
      *     path="/client/tickets/{ticket}/reply",
      *     summary="Reply to a ticket",
+     *     description="Files are sent as attachments[] in multipart/form-data.",
      *     tags={"Customer Tickets"},
      *     security={{"bearerAuth": {}}},
      *
@@ -258,20 +260,20 @@ class TicketController extends Controller
      *     @OA\Response(
      *         response=200,
      *         description="Reply added"
-     *     )
+     *     ),
+     *     @OA\Response(response=400, description="Closed ticket"),
+     *     @OA\Response(response=429, description="Too many messages, or sent less than 10 seconds after the previous one, see Retry-After")
      * )
      */
-    public function reply(ReplyTicketRequest $request, SupportTicket $ticket): JsonResponse
+    public function reply(ReplyOwnTicketRequest $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
-
         if ($ticket->isClosed()) {
             return response()->json(['error' => __('helpdesk.support.ticket_closed_reply')], 400);
         }
 
-        $ticket->addMessage($request->content, $request->user()->id);
+        if (! $ticket->addMessage($request->content, $request->user()->id)) {
+            return response()->json(['error' => __('helpdesk.support.ticket_reply_too_soon')], 429, ['Retry-After' => SupportTicket::REPLY_DELAY]);
+        }
 
         if ($request->hasFile('attachments')) {
             foreach ($request->file('attachments', []) as $attachment) {
@@ -303,16 +305,20 @@ class TicketController extends Controller
      *     @OA\Response(
      *         response=200,
      *         description="Ticket closed"
+     *     ),
+     *     @OA\Response(
+     *         response=409,
+     *         description="Ticket already closed"
      *     )
      * )
      */
     public function close(Request $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
+        $this->authorize('own', $ticket);
 
-        $ticket->close('customer', $request->user()->id);
+        if (! $ticket->close('customer', $request->user()->id)) {
+            return response()->json(['error' => __('helpdesk.support.ticket_already_closed')], 409);
+        }
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_closed'),
@@ -341,14 +347,16 @@ class TicketController extends Controller
      *     @OA\Response(
      *         response=400,
      *         description="Cannot reopen (too old)"
+     *     ),
+     *     @OA\Response(
+     *         response=409,
+     *         description="Ticket is not closed"
      *     )
      * )
      */
     public function reopen(Request $request, SupportTicket $ticket): JsonResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('helpdesk.support.not_found')], 404);
-        }
+        $this->authorize('own', $ticket);
 
         $days = setting('support_ticket_reopen_days', 7);
         if ($ticket->closed_at && $ticket->closed_at->diffInDays(now()) > $days && $days > 0) {
@@ -357,7 +365,9 @@ class TicketController extends Controller
             ], 400);
         }
 
-        $ticket->reopen();
+        if (! $ticket->reopen()) {
+            return response()->json(['error' => __('helpdesk.support.ticket_not_closed')], 409);
+        }
 
         return response()->json([
             'message' => __('helpdesk.support.ticket_reopened'),
@@ -393,16 +403,12 @@ class TicketController extends Controller
      *     )
      * )
      */
-    public function downloadAttachment(Request $request, SupportTicket $ticket, $attachment): Response
+    public function downloadAttachment(Request $request, SupportTicket $ticket, $attachment): BinaryFileResponse
     {
-        if ($ticket->customer_id !== $request->user()->id) {
-            abort(404);
-        }
+        $this->authorize('own', $ticket);
 
         $attachment = $ticket->attachments()->where('id', $attachment)->first();
-        if (! $attachment || $attachment->ticket_id !== $ticket->id) {
-            abort(404);
-        }
+        abort_if(! $attachment, 404);
 
         return response()->download(storage_path('app/'.$attachment->path), $attachment->name);
     }

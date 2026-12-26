@@ -74,7 +74,7 @@ class InvoiceController extends Controller
     {
         $query = Invoice::where('customer_id', $request->user()->id)
             ->where('status', '!=', Invoice::STATUS_DRAFT)
-            ->orderBy('created_at', 'desc');
+            ->orderBy('created_at', 'desc')->orderBy('id', 'desc');
 
         if ($request->has('filter') && in_array($request->filter, array_keys(Invoice::FILTERS))) {
             $query->where('status', $request->filter);
@@ -111,22 +111,30 @@ class InvoiceController extends Controller
      *
      *     @OA\Response(
      *         response=200,
-     *         description="Invoice details with items"
+     *         description="Invoice details with items",
+     *
+     *         @OA\JsonContent(@OA\Property(property="data", type="object",
+     *
+     *             @OA\Property(property="total", type="number"),
+     *             @OA\Property(property="balance", type="number", description="Part already paid from the balance"),
+     *             @OA\Property(property="amount_due", type="number", description="What is left to pay"),
+     *             @OA\Property(property="items", type="array", @OA\Items(
+     *                 @OA\Property(property="name", type="string"),
+     *                 @OA\Property(property="quantity", type="integer"),
+     *                 @OA\Property(property="unit_price", type="number", description="Without tax"),
+     *                 @OA\Property(property="total", type="number", description="Without tax, setup fees and discount included")
+     *             ))
+     *         ))
      *     ),
+     *
      *     @OA\Response(response=404, description="Invoice not found")
      * )
      */
     public function show(Request $request, Invoice $invoice): JsonResponse
     {
-        if ($invoice->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
-        if ($invoice->isDraft()) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
-
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($invoice->currency);
 
         return response()->json([
             'data' => $this->formatInvoice($invoice, true),
@@ -161,9 +169,7 @@ class InvoiceController extends Controller
      */
     public function pdf(Request $request, Invoice $invoice)
     {
-        if ($invoice->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         return $invoice->pdf();
     }
@@ -191,9 +197,7 @@ class InvoiceController extends Controller
      */
     public function download(Request $request, Invoice $invoice)
     {
-        if ($invoice->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         return $invoice->download();
     }
@@ -237,14 +241,12 @@ class InvoiceController extends Controller
      */
     public function pay(Request $request, Invoice $invoice, string $gateway): JsonResponse
     {
-        if ($invoice->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
-        if ($invoice->total == 0) {
+        if ($invoice->amountDue() == 0) {
             $gatewayModel = Gateway::where('uuid', 'none')->first();
         } else {
-            $gatewayModel = Gateway::getAvailable()->where('uuid', $gateway)->first();
+            $gatewayModel = GatewayService::findAvailableFor($gateway, $invoice->currency);
             if ($gatewayModel === null) {
                 return response()->json([
                     'error' => __('store.checkout.gateway_not_found'),
@@ -253,7 +255,7 @@ class InvoiceController extends Controller
         }
 
         try {
-            if ($gatewayModel->minimal_amount > $invoice->total) {
+            if ($gatewayModel->minimal_amount > $invoice->amountDue()) {
                 return response()->json([
                     'error' => __('store.checkout.minimal_amount', ['amount' => formatted_price($gatewayModel->minimal_amount)]),
                 ], 400);
@@ -277,7 +279,6 @@ class InvoiceController extends Controller
 
             return response()->json([
                 'message' => __('client.invoices.payment_initiated'),
-                'data' => $result,
             ]);
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
@@ -317,22 +318,24 @@ class InvoiceController extends Controller
      *         response=200,
      *         description="Balance added"
      *     ),
-     *     @OA\Response(response=400, description="Insufficient balance")
+     *     @OA\Response(response=400, description="Insufficient balance, or invoice not in the store currency")
      * )
      */
     public function balance(Request $request, Invoice $invoice): JsonResponse
     {
-        if ($invoice->customer_id !== $request->user()->id) {
-            return response()->json(['error' => __('client.invoices.not_found')], 404);
-        }
+        $this->authorize('own', $invoice);
 
         if (! setting('allow_add_balance_to_invoices')) {
             return response()->json(['error' => __('client.invoices.balance.disabled')], 403);
         }
 
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0',
+            'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
+
+        if (! $invoice->canPayWithBalance()) {
+            return response()->json(['error' => __('client.invoices.balance.currency_mismatch')], 400);
+        }
 
         $customer = $request->user();
         if ($validated['amount'] > $customer->balance) {
@@ -341,7 +344,7 @@ class InvoiceController extends Controller
             ], 400);
         }
 
-        if ($validated['amount'] > $invoice->total) {
+        if ($validated['amount'] > $invoice->amountDue()) {
             return response()->json([
                 'error' => __('client.invoices.balance.exceeds_total'),
             ], 400);
@@ -371,6 +374,7 @@ class InvoiceController extends Controller
             'tax' => $invoice->tax,
             'total' => $invoice->total,
             'balance' => $invoice->balance,
+            'amount_due' => $invoice->amountDue(),
             'formatted_subtotal' => formatted_price($invoice->subtotal, $invoice->currency),
             'formatted_tax' => formatted_price($invoice->tax, $invoice->currency),
             'formatted_total' => formatted_price($invoice->total, $invoice->currency),
@@ -388,10 +392,10 @@ class InvoiceController extends Controller
                 'name' => $item->name,
                 'description' => $item->description,
                 'quantity' => $item->quantity,
-                'unit_price' => $item->unit_price,
-                'total' => $item->total,
-                'formatted_unit_price' => formatted_price($item->unit_price, $invoice->currency),
-                'formatted_total' => formatted_price($item->total, $invoice->currency),
+                'unit_price' => $item->unit_price_ht,
+                'total' => $item->price() - $item->discountTotal(),
+                'formatted_unit_price' => formatted_price($item->unit_price_ht, $invoice->currency),
+                'formatted_total' => formatted_price($item->price() - $item->discountTotal(), $invoice->currency),
             ]);
 
             $data['billing_address'] = $invoice->billing_address;

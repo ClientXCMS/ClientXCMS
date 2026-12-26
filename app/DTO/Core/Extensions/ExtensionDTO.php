@@ -19,9 +19,12 @@
 
 namespace App\DTO\Core\Extensions;
 
+use App\Core\License\ExtensionEntitlements;
 use App\Core\License\LicenseCache;
 use App\Extensions\ExtensionType;
+use App\Services\Content\SafeHtml;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Support\Str;
 
 class ExtensionDTO implements Arrayable
 {
@@ -96,7 +99,16 @@ class ExtensionDTO implements Arrayable
             'installed' => $this->installed,
             'enabled' => $this->enabled,
             'api' => $this->api,
+            'description_html' => $this->_descriptionHtml(),
         ];
+    }
+
+    // The admin modal inserts the marketplace Markdown as HTML: it is rendered and sanitized here.
+    private function _descriptionHtml(): string
+    {
+        $markdown = ($this->api['description'] ?? null) ?: ($this->api['short_description'] ?? '');
+
+        return (string) app(SafeHtml::class)->sanitize(Str::markdown(is_string($markdown) ? $markdown : ''));
     }
 
     public function isUnofficial()
@@ -236,14 +248,11 @@ class ExtensionDTO implements Arrayable
             return true;
         }
         $extensions = LicenseCache::get()?->getExtensionsUuids();
-        if ($extensions == null) {
-            return false;
-        }
         if (is_array($extensions) && in_array($this->uuid, $extensions)) {
             return true;
         }
 
-        return false;
+        return ExtensionEntitlements::has($this->uuid);
     }
 
     public function canBeEnabled(): bool

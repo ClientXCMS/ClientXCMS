@@ -19,6 +19,8 @@
 
 namespace App\Http\Requests\Provisioning;
 
+use App\Models\Provisioning\Server;
+use App\Services\Provisioning\ServerConnectionTestPayload;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -27,7 +29,7 @@ use Illuminate\Validation\Rule;
  *     schema="StoreServerRequest",
  *     title="Provisioning Server Store",
  *     description="Fields required to create a new provisioning server.",
- *     required={"name", "hostname", "address", "type"},
+ *     required={"name", "hostname", "address", "type", "username", "password"},
  *
  *     @OA\Property(property="name", type="string", example="Node-Paris-01"),
  *     @OA\Property(property="ip", type="string", example="192.168.0.10"),
@@ -38,7 +40,8 @@ use Illuminate\Validation\Rule;
  *     @OA\Property(property="address", type="string", example="node1.clientx.local", description="The provisioning connection address"),
  *     @OA\Property(property="type", type="string", example="pterodactyl", description="Type of server (e.g., pterodactyl, proxmox)"),
  *     @OA\Property(property="status", type="string", enum={"active", "hidden", "unreferenced"}, example="active", description="Status of the server"),
- *     @OA\Property(property="maxaccounts", type="integer", nullable=true, example=50, description="Maximum number of services allowed on this server")
+ *     @OA\Property(property="maxaccounts", type="integer", nullable=true, example=50, description="Maximum number of services allowed on this server"),
+ *     @OA\Property(property="accept_unverified_certificate", type="boolean", nullable=true, example=false, description="Accept a certificate of the panel that cannot be verified, such as a self-signed one")
  * )
  */
 class StoreServerRequest extends FormRequest
@@ -64,18 +67,19 @@ class StoreServerRequest extends FormRequest
             return $k->uuid();
         })->merge(['none']);
 
-        return [
-            'name' => ['string', 'max:255', Rule::unique('servers', 'name')->ignore($this->id)],
+        return array_merge_recursive([
+            'name' => ['required', 'string', 'max:255', Rule::unique('servers', 'name')->ignore($this->id)],
             'ip' => ['string', 'max:255', Rule::unique('servers', 'ip')->ignore($this->id)],
             'port' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'numeric', 'min:1', 'max:65535'],
-            'username' => ['string'],
-            'password' => ['string'],
+            'username' => ['required', 'string'],
+            'password' => ['required', 'string'],
             'status' => ['string', Rule::in(['active', 'hidden', 'unreferenced'])],
-            'type' => ['string', Rule::in($types)],
+            'type' => ['required', 'string', Rule::in($types)],
             'hostname' => ['string', 'required'],
             'address' => [Rule::requiredIf($this->input('type') !== 'domain'), 'nullable', 'string'],
             'maxaccounts' => ['numeric', 'min:0', 'nullable'],
             'test_mode' => ['nullable'],
-        ];
+            Server::UNVERIFIED_CERTIFICATE_METADATA_KEY => ['nullable', 'boolean'],
+        ], ServerConnectionTestPayload::savedTargetRules($this->all()));
     }
 }

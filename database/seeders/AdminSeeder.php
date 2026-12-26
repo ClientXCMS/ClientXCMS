@@ -16,9 +16,9 @@ class AdminSeeder extends Seeder
         if (Admin::count() > 0) {
             return;
         }
-        Admin::insert([
+        Admin::create([
             'email' => 'admin@localhost',
-            'password' => \Hash::make('password'),
+            'password' => 'password',
             'firstname' => 'Admin',
             'lastname' => 'Admin',
             'username' => 'Admin',

@@ -20,13 +20,24 @@
 namespace App\Services\Core;
 
 use App\Models\Admin\Setting;
+use App\Rules\MaxBytes;
+use App\Rules\SafeUrl;
+use App\Services\Content\SafeHtml;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\ValidationException;
 
 class LocaleService
 {
+    /**
+     * Settings whose translation is rendered without escaping by the themes
+     * (the same ones SettingsPersonalizationController::storeBottomMenu cleans).
+     */
+    const RAW_HTML_SETTINGS = ['theme_footer_description', 'theme_footer_topheberg'];
+
     /**
      * Raw file hosting, not the REST API: the latter caps unauthenticated
      * callers at 60 requests per hour and per IP, which a shared host burns
@@ -149,7 +160,7 @@ class LocaleService
      */
     protected static function referenceModules(): array
     {
-        return collect(File::files(base_path('lang/fr')))
+        return collect(File::files(lang_path('fr')))
             ->filter(fn ($file) => $file->getExtension() === 'php')
             ->map(fn ($file) => $file->getFilenameWithoutExtension())
             ->values()
@@ -229,7 +240,7 @@ class LocaleService
 
     private static function isLocaleDownloaded(string $key): bool
     {
-        return file_exists(base_path('lang/'.$key));
+        return file_exists(lang_path($key));
     }
 
     private static function isLocaleDefault(string $key): bool
@@ -246,35 +257,67 @@ class LocaleService
 
     public static function storeTranslations(string $model, int $model_id, array $translations)
     {
-        collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
+        // Translated link targets (menu links) are printed into an href like the base value:
+        // refuse unsafe schemes before anything is written.
+        foreach ($translations as $locale => $values) {
+            foreach ((array) $values as $key => $value) {
+                if ($key === 'url' && $value !== null && (! is_string($value) || ! SafeUrl::isSafe($value))) {
+                    throw ValidationException::withMessages([
+                        "translations.{$locale}.{$key}" => __('validation.url', ['attribute' => $key]),
+                    ]);
+                }
+            }
+        }
+        DB::transaction(fn () => collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
             $translations = collect($array)->filter(function ($key, $array) {
                 return $key != null;
             })->toArray();
             $model = $model::find($model_id);
+            $keys = $model->translatableKeys();
             foreach ($translations as $key => $value) {
+                // "editor" fields are rendered as HTML, like the base value they override:
+                // clean them the same way the model's own form does.
+                if (($keys[$key] ?? null) === 'editor') {
+                    $value = app(SafeHtml::class)->sanitize($value);
+                }
+                self::refuseOversized($locale, $key, $value);
                 $model->saveTranslation($key, $locale, $value);
             }
-        });
+        }));
+    }
+
+    private static function refuseOversized(string $locale, string $key, string $value): void
+    {
+        if (strlen($value) > MaxBytes::TEXT_COLUMN) {
+            throw ValidationException::withMessages([
+                "translations.{$locale}.{$key}" => __('validation.max_bytes', ['attribute' => $key, 'max' => MaxBytes::TEXT_COLUMN]),
+            ]);
+        }
     }
 
     public static function storeSettingsTranslations(array $translations)
     {
         $settings = new Setting;
-        foreach ($translations as $locale => $values) {
-            foreach ($values as $key => $value) {
-                if ($value == null) {
-                    continue;
+        DB::transaction(function () use ($translations, $settings) {
+            foreach ($translations as $locale => $values) {
+                foreach ($values as $key => $value) {
+                    if ($value == null) {
+                        continue;
+                    }
+                    $model = Setting::where('name', $key)->first();
+                    if (! $model) {
+                        continue;
+                    }
+                    if (in_array($key, self::RAW_HTML_SETTINGS, true)) {
+                        $value = app(SafeHtml::class)->sanitize($value);
+                    }
+                    self::refuseOversized($locale, $key, $value);
+                    $settings->id = $model->id;
+                    $settings->saveTranslation($key, $locale, $value);
+                    \Cache::forget('translations_setting_'.$key);
                 }
-                $model = Setting::where('name', $key)->first();
-                if (! $model) {
-                    continue;
-                }
-                $settings->id = $model->id;
-                $settings->saveTranslation($key, $locale, $value);
-                \Cache::forget('translations_setting_'.$key);
             }
-        }
-
+        });
     }
 
     private static function getLocalesFromLocal()

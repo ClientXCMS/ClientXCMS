@@ -23,6 +23,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\SecurityQuestion;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
@@ -34,6 +35,7 @@ class SecurityQuestionTest extends TestCase
     {
         parent::setUp();
         $this->seed(EmailTemplateSeeder::class);
+        Notification::fake();
     }
 
     // ==========================================
@@ -129,7 +131,8 @@ class SecurityQuestionTest extends TestCase
             'security_answer' => 'Blue',
         ]);
 
-        $this->assertAuthenticated();
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com');
 
         $customer = Customer::where('email', 'test@example.com')->first();
         $this->assertNotNull($customer);
@@ -156,7 +159,8 @@ class SecurityQuestionTest extends TestCase
             'password_confirmation' => 'a-strong-test-password',
         ]);
 
-        $this->assertAuthenticated();
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test2@example.com');
 
         $customer = Customer::where('email', 'test2@example.com')->first();
         $this->assertNotNull($customer);

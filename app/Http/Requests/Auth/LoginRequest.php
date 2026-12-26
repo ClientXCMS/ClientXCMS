@@ -19,16 +19,15 @@
 
 namespace App\Http\Requests\Auth;
 
-use Illuminate\Auth\Events\Failed;
-use Illuminate\Auth\Events\Lockout;
+use App\Http\Requests\Concerns\LimitsFailedSignIns;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    use LimitsFailedSignIns;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -58,66 +57,40 @@ class LoginRequest extends FormRequest
     public function authenticate(): void
     {
         $this->ensureIsNotRateLimited();
-        if (! Auth::guard('web')->attempt($this->only('email', 'password'), $this->boolean('remember'))) {
-            RateLimiter::hit($this->throttleKey());
-            $customer = \App\Models\Account\Customer::where('email', $this->input('email'))->first();
-            if ($customer) {
-                event(new Failed('web', $customer, ['email' => $this->input('email')]));
-            }
+        // The callback runs only once the password is right: a banned account fails like a wrong password, without a Login event.
+        $banned = null;
+        if (! Auth::guard('web')->attemptWhen($this->only('email', 'password'), function ($customer) use (&$banned) {
+            $banned = $customer->isBanned() ? $customer : null;
+
+            return $banned === null;
+        }, $this->boolean('remember'))) {
+            // The guard has already dispatched the Failed event that writes the log line.
+            $this->recordFailedAttempt();
             throw ValidationException::withMessages([
-                'email' => __('auth.failed'),
+                'email' => $banned?->getCustomerBlockedMessage() ?? __('auth.failed'),
             ]);
         }
         $customer = auth('web')->user();
         if (\Hash::needsRehash($customer->password)) {
             $customer->forceFill(['password' => \Hash::make($this->input('password'))])->save();
         }
-        if ($customer->isBanned()) {
-            $reason = $customer->getMetadata('banned_reason');
-            Auth::guard('web')->logout();
-            RateLimiter::hit($this->throttleKey());
-            throw ValidationException::withMessages([
-                'email' => __('client.alerts.account_blocked', ['reason' => $reason]),
-            ]);
-        }
 
-        RateLimiter::clear($this->throttleKey());
+        $this->recordSuccessfulAttempt();
     }
 
-    /**
-     * Ensure the login request is not rate limited.
-     *
-     * @throws \Illuminate\Validation\ValidationException
-     */
-    public function ensureIsNotRateLimited(): void
+    protected static function accountThrottlePrefix(): string
     {
-        if (! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
-            return;
-        }
-
-        event(new Lockout($this));
-
-        $seconds = RateLimiter::availableIn($this->throttleKey());
-
-        throw ValidationException::withMessages([
-            'email' => trans('auth.throttle', [
-                'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
-            ]),
-        ]);
+        return 'login-account';
     }
 
-    /**
-     * Get the rate limiting throttle key for the request.
-     */
-    public function throttleKey(): string
+    protected static function signInGuard(): string
     {
-        return Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
+        return 'web';
     }
 
     protected function getRedirectUrl()
     {
-        if ($this->has('redirect')) {
+        if (is_local_url($this->get('redirect'))) {
             return $this->get('redirect');
         }
 

@@ -66,7 +66,7 @@ class AdminLocalesController extends Controller
 
             return back()->with('success', __('admin.locales.download_success'));
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
     }
 

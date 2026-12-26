@@ -3,9 +3,12 @@
 namespace App\Http\Controllers\Front;
 
 use App\Core\Domain\Nameserver;
+use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Exceptions\ExternalApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Provisioning\Service;
 use App\Services\Domain\DomainRegistrarManager;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class DomainManagementController extends Controller
@@ -27,7 +30,7 @@ class DomainManagementController extends Controller
         ]);
         $result = app(DomainRegistrarManager::class)->fromService($service)->updateNameservers($service, $validated['nameservers']);
 
-        return back()->with($result->success ? 'success' : 'error', $result->message);
+        return $this->answer($result);
     }
 
     public function storeDns(Request $request, Service $service)
@@ -41,7 +44,7 @@ class DomainManagementController extends Controller
         ]);
         $result = app(DomainRegistrarManager::class)->fromService($service)->createDnsRecord($service, $validated);
 
-        return back()->with($result->success ? 'success' : 'error', $result->message);
+        return $this->answer($result);
     }
 
     public function destroyDns(Service $service, string $record)
@@ -49,13 +52,28 @@ class DomainManagementController extends Controller
         $this->authorizeService($service);
         $result = app(DomainRegistrarManager::class)->fromService($service)->deleteDnsRecord($service, $record);
 
-        return back()->with($result->success ? 'success' : 'error', $result->message);
+        return $this->answer($result);
     }
 
+    private function answer(ServiceStateChangeDTO $result): RedirectResponse
+    {
+        if ($result->success) {
+            return back()->with('success', $result->message);
+        }
+        report_failure(new ExternalApiException($result->message));
+
+        return back()->with('error', __('client.alerts.power_error'));
+    }
+
+    /**
+     * Every action of this controller changes the domain at the registrar: viewing the service is not enough.
+     * A sub-user needs the "manage the service options" permission, and the service must be active (a suspended,
+     * expired or cancelled domain must not be re-pointed by its owner).
+     */
     private function authorizeService(Service $service): void
     {
-        if (! auth('web')->user()->hasServicePermission($service, 'service.show') || $service->type !== 'domain') {
-            abort(404);
-        }
+        $this->authorize('access', [$service, 'service.show']);
+        abort_if($service->type !== 'domain', 404);
+        abort_if(! auth('web')->user()->can('access', [$service, 'service.options']) || ! $service->isActivated(), 403);
     }
 }

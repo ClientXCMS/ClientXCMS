@@ -36,5 +36,5 @@ Route::post('/configoptions/{config_option}/options', [\App\Http\Controllers\Adm
 Route::delete('/configoptions/{config_option}/options/{option}', [\App\Http\Controllers\Admin\Provisioning\ConfigOptionController::class, 'destroyOption'])->name('configoptions.destroy_option');
 
 Route::name('settings.')->prefix('settings')->middleware('admin')->group(function () {
-    Route::put('/store/gateway/{gateway}', [GatewayController::class, 'saveConfig'])->name('store.gateways.save');
+    Route::put('/store/gateway/{gateway}', [GatewayController::class, 'saveConfig'])->name('store.gateways.save')->middleware('password.confirm.admin');
 });

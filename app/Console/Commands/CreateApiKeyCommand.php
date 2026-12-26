@@ -64,7 +64,7 @@ class CreateApiKeyCommand extends Command
             }
             $token = $customer->createToken(
                 $this->argument('name'),
-                ! empty($this->option('permissions')) ? $this->option('permissions') : ['customer:*']
+                ! empty($this->option('permissions')) ? $this->option('permissions') : ['client-api']
             );
         }
         $this->info('API key created successfully');

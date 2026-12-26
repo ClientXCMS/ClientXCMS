@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Admin\Core;
 
 use App\Events\Resources\ResourceUpdatedEvent;
 use App\Http\Controllers\Admin\AbstractCrudController;
+use App\Http\Middleware\RequireAdminPassword;
 use App\Http\Requests\Admin\Staff\StoreStaffRequest;
 use App\Http\Requests\Admin\Staff\UpdateStaffRequest;
 use App\Http\Requests\Profile\AvatarUploadRequest;
@@ -29,6 +30,7 @@ use App\Models\Admin\Admin;
 use App\Models\Admin\Role;
 use App\Models\Admin\SecurityQuestion;
 use App\Services\Account\AvatarService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -74,22 +76,25 @@ class AdminController extends AbstractCrudController
     public function update(UpdateStaffRequest $request, Admin $staff)
     {
         $this->checkPermission('update', $staff);
+        $this->ensureCanManageStaff($staff);
         $validated = $request->validated();
-        if ($request->password != null) {
-            $validated['password'] = \Hash::make($request->password);
-        } else {
-            unset($validated['password']);
-        }
+        unset($validated['password']);
         if ($role = Role::find($request->role_id)) {
-            if ($role->level > auth('admin')->user()->role->level) {
+            if (! $this->canAssignRole($role)) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
+        }
+        if ($staff->is($request->user('admin')) && ($request->password != null || $this->changesAddress($staff, $validated['email']))) {
+            $this->requirePasswordConfirmation($request);
         }
 
         if ($request->remove_expires_at) {
             $validated['expires_at'] = null;
         }
         $staff->update($validated);
+        if ($request->password != null) {
+            $staff->changePassword($request->password);
+        }
 
         return $this->updateRedirect($staff);
     }
@@ -99,12 +104,11 @@ class AdminController extends AbstractCrudController
         $this->checkPermission('create');
         $validated = $request->validated();
         if ($request->password == null) {
-            $validated['password'] = \Str::uuid();
+            $validated['password'] = \Str::uuid()->toString();
         }
-        $validated['password'] = \Hash::make($validated['password']);
 
         if ($role = Role::find($request->role_id)) {
-            if ($role->level > auth('admin')->user()->role->level) {
+            if (! $this->canAssignRole($role)) {
                 return back()->with('error', __('admin.roles.error_update'));
             }
         }
@@ -119,9 +123,43 @@ class AdminController extends AbstractCrudController
     public function destroy(Admin $staff)
     {
         $this->checkPermission('delete', $staff);
+        $this->ensureCanManageStaff($staff);
         $staff->delete();
 
         return $this->deleteRedirect($staff);
+    }
+
+    /**
+     * A staff member may only edit, delete or change the avatar of staff members
+     * whose role is not ranked above their own: not a higher level, not a full
+     * admin role unless they hold one themselves, and no permission they lack.
+     * Full admins can manage every staff member, whatever their level.
+     */
+    private function ensureCanManageStaff(Admin $staff): void
+    {
+        if (auth('admin')->user()->role?->is_admin || $staff->role === null || $this->canAssignRole($staff->role)) {
+            return;
+        }
+
+        throw new HttpResponseException(back()->with('error', __('admin.roles.error_higher_account')));
+    }
+
+    private function changesAddress(Admin $staff, string $email): bool
+    {
+        return strcasecmp((string) $staff->email, $email) !== 0;
+    }
+
+    private function requirePasswordConfirmation(Request $request): void
+    {
+        $response = app(RequireAdminPassword::class)->handle($request, fn () => null);
+        if ($response !== null) {
+            throw new HttpResponseException($response);
+        }
+    }
+
+    private function canAssignRole(Role $role): bool
+    {
+        return auth('admin')->user()->role?->canAssign($role) ?? false;
     }
 
     public function profile(Request $request)
@@ -161,7 +199,8 @@ class AdminController extends AbstractCrudController
     public function save2fa(Request $request)
     {
         $request->validate([
-            '2fa' => ['required', 'string', 'size:6', new \App\Rules\Valid2FACodeRule($request->session()->get('2fa_secret_admin'))],
+            // Disabling 2FA is validated against the account's own secret, never against one left in the session.
+            '2fa' => ['required', 'string', 'size:6', $request->user('admin')->twoFactorEnabled() ? \App\Rules\Valid2FACodeRule::forAccount($request->user('admin')) : new \App\Rules\Valid2FACodeRule($request->session()->get('2fa_secret_admin'))],
         ]);
         if ($request->user('admin')->twoFactorEnabled()) {
             $request->user('admin')->twoFactorDisable();
@@ -177,7 +216,6 @@ class AdminController extends AbstractCrudController
     public function save2faOptions(Request $request)
     {
         $request->user('admin')->setTwoFactorEmailOnNewIp($request->has('2fa_email_new_ip'));
-        $request->user('admin')->trustTwoFactorIp($request->ip(), $request->userAgent());
 
         return back()->with('success', __('client.profile.2fa.options_saved'));
     }
@@ -226,6 +264,9 @@ class AdminController extends AbstractCrudController
                 Admin::LAYOUT_VERTICAL,
             ])],
         ]);
+        if ($this->changesAddress($request->user('admin'), $validated['email'])) {
+            $this->requirePasswordConfirmation($request);
+        }
         $request->user('admin')->update($validated);
         event(new ResourceUpdatedEvent($request->user('admin')));
 
@@ -278,16 +319,11 @@ class AdminController extends AbstractCrudController
 
         $request->validate($rules);
 
-        $admin->update([
-            'password' => \Hash::make($request->password),
-            'remember_token' => \Str::random(60),
-        ]);
-        $admin->revokeAllTwoFactorTrust();
+        $admin->changePassword($request->password);
         try {
             \Auth::guard('admin')->logoutOtherDevices($request->password);
         } catch (\Illuminate\Auth\AuthenticationException $e) {
         }
-        $admin->tokens()->delete();
 
         return back()->with('success', __('client.profile.password_updated'));
     }
@@ -298,6 +334,7 @@ class AdminController extends AbstractCrudController
 
         // Si l'admin veut supprimer sa question de sécurité
         if ($request->has('remove_security_question')) {
+            $this->requirePasswordConfirmation($request);
             $admin->resetSecurityQuestion();
 
             return back()->with('success', __('client.profile.security_question_removed'));
@@ -334,6 +371,7 @@ class AdminController extends AbstractCrudController
     public function uploadStaffAvatar(AvatarUploadRequest $request, Admin $staff, AvatarService $avatars): RedirectResponse
     {
         $this->checkPermission('update', $staff);
+        $this->ensureCanManageStaff($staff);
         $avatars->upload($staff, $request->file('avatar'));
 
         return back()->with('success', __('client.profile.avatar.updated'));
@@ -342,6 +380,7 @@ class AdminController extends AbstractCrudController
     public function deleteStaffAvatar(Request $request, Admin $staff, AvatarService $avatars): RedirectResponse
     {
         $this->checkPermission('update', $staff);
+        $this->ensureCanManageStaff($staff);
         $avatars->delete($staff);
 
         return back()->with('success', __('client.profile.avatar.removed'));

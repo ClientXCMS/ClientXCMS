@@ -188,6 +188,8 @@ class ConfigOptionController extends AbstractCrudController
     public function destroyOption(ConfigOption $configOption, ConfigOptionsOption $option)
     {
         $this->checkPermission('update');
+        // The last value check is made on {config_option}: the value must belong to it.
+        abort_if((int) $option->config_option_id !== (int) $configOption->id, 404);
         if ($configOption->options->count() == 1) {
             return redirect()->route($this->routePath.'.show', $configOption->id)->with('error', __($this->translatePrefix.'.option_last'));
         }

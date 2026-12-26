@@ -147,6 +147,8 @@ return [
             'twitter_handle_help' => '@nomdutilisateur',
         ],
         'social_section' => 'Réseaux sociaux / Open Graph',
+        'scripts_reserved' => 'Les scripts ajoutés aux pages du site sont réservés aux rôles administrateurs.',
+        'scripts_refused' => 'La page n\'a pas été enregistrée : elle contenait des scripts, réservés aux rôles administrateurs. Enregistrez-la de nouveau.',
         'success' => 'Les paramètres SEO ont été enregistrés avec succès.',
     ],
     'primary' => [
@@ -184,6 +186,7 @@ return [
         'edit_of' => 'Modifier la section :name',
         'more_actions_for' => 'Plus d\'actions pour la section :name',
         'toggle_preview_for' => 'Afficher ou masquer l\'aperçu de la section :name',
+        'preview_title' => 'Aperçu de la section :name',
         'premium_locked' => 'Cette section nécessite une extension premium non activée pour être modifiée.',
         'show' => [
             'title' => 'Modification d\'une section',
