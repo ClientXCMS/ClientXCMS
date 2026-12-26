@@ -8,7 +8,7 @@
     },
     "devDependencies": {
         "autoprefixer": "^10.5.4",
-        "axios": "^1.21.0",
+        "axios": "^1.22.0",
         "laravel-vite-plugin": "^3.2.1",
         "postcss": "^8.5.26",
         "sass": "^1.69.5",
