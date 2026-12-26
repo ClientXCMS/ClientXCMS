@@ -27,6 +27,34 @@ class ServerUpdateCredentialsTest extends TestCase
         $this->assertSame('panel.example.test', $server->hostname);
     }
 
+    public function test_changing_the_type_without_credentials_is_refused(): void
+    {
+        $server = $this->storedServer();
+        $type = $server->type;
+
+        $this->performAction('POST', $this->url($server), ['servers:update'], [
+            'address' => 'panel.example.test',
+            'hostname' => 'panel.example.test',
+            'port' => 443,
+            'type' => 'domain',
+        ])->assertStatus(422)->assertJsonValidationErrors(['password' => __('provisioning.admin.servers.credentials_required')]);
+
+        $this->assertSame($type, $server->fresh()->type);
+    }
+
+    public function test_changing_the_port_without_credentials_is_refused(): void
+    {
+        $server = $this->storedServer();
+
+        $this->performAction('POST', $this->url($server), ['servers:update'], [
+            'address' => 'panel.example.test',
+            'hostname' => 'panel.example.test',
+            'port' => 8443,
+        ])->assertStatus(422)->assertJsonValidationErrors(['password' => __('provisioning.admin.servers.credentials_required')]);
+
+        $this->assertSame(443, (int) $server->fresh()->port);
+    }
+
     public function test_an_update_on_the_same_destination_keeps_the_stored_credentials(): void
     {
         $server = $this->storedServer();
@@ -35,13 +63,13 @@ class ServerUpdateCredentialsTest extends TestCase
             'name' => 'Renamed server',
             'address' => 'panel.example.test',
             'hostname' => 'panel.example.test',
-            'port' => 8443,
+            'port' => 443,
         ]);
 
         $response->assertStatus(200);
         $server->refresh();
         $this->assertSame('Renamed server', $server->name);
-        $this->assertSame(8443, (int) $server->port);
+        $this->assertSame(443, (int) $server->port);
         $this->assertSame('stored-user', $server->username);
         $this->assertSame('stored-secret', $server->password);
     }

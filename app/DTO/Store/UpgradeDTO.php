@@ -129,6 +129,9 @@ class UpgradeDTO
             $prorata = round($diffInDays / 30 * $priceDifference, 2);
         }
 
+        // A cheaper product gives nothing back: a negative line would make the invoice unpayable.
+        $prorata = max(0.0, $prorata);
+
         // When the renewal is forced, the next period is charged (and credited to the
         // service) by the renewal line that createInvoiceFromUpgrade adds to the invoice.
         return $this->withUpgradeSetup($price, $prorata);
@@ -189,7 +192,7 @@ class UpgradeDTO
             'unit_setup_ht' => $price->setupHT(),
             'type' => 'upgrade',
             'related_id' => $upgrade->id,
-            'data' => [],
+            'data' => ['billing' => $this->service->billing],
         ];
     }
 }

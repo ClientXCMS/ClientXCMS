@@ -31,6 +31,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Traits\PricingInteractTrait;
 use App\Models\Billing\Upgrade;
@@ -48,6 +49,7 @@ use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use App\Support\ServerMessage;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -156,6 +158,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     const STATUS_ACTIVE = 'active';
 
     const STATUS_SUSPENDED = 'suspended';
+
+    /** Metadata: paid service that the module could not open again yet, see services:unsuspend-paid. */
+    const UNSUSPENSION_DUE = 'unsuspension_due';
 
     /** Suspension reason stored by services:expire (a translation key, translated on display). */
     const SUSPEND_REASON_EXPIRED = 'client.alerts.suspended_reason_expired';
@@ -435,7 +440,26 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereDoesntHave('metadata', fn ($query) => $query->where('key', 'disable_expiration'))
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($expireAfterDays))
+            ->whereNotIn('services.id', self::renewalsOnTheirWay())
             ->get();
+    }
+
+    /**
+     * Services whose renewal is paid but not applied yet, or being debited: they do not end meanwhile. Not longer than a
+     * payment in progress is trusted, if its answer never comes.
+     */
+    private static function renewalsOnTheirWay(): Builder
+    {
+        $since = now()->subDays(Invoice::PAYMENT_IN_PROGRESS_DAYS);
+
+        return InvoiceItem::query()->select('related_id')
+            ->where('type', 'renewal')
+            ->whereNotNull('related_id')
+            ->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])
+            ->whereHas('invoice', fn ($invoice) => $invoice->where(fn ($query) => $query
+                ->where(fn ($paid) => $paid->where('status', Invoice::STATUS_PAID)->where('paid_at', '>=', $since))
+                ->orWhere(fn ($debited) => $debited->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
+                    ->whereHas('metadata', fn ($metadata) => $metadata->where('key', Invoice::PAYMENT_IN_PROGRESS)->where('updated_at', '>=', $since)))));
     }
 
     public static function getSubscriptionCanBeRenew()
@@ -449,6 +473,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNotNull('invoice_id')
             ->where('subscriptions.state', 'active')
             ->whereRaw('subscriptions.billing_day = DAY(CURDATE())')
+            // The period is being paid already, perhaps with an upgrade: never a second debit for it.
+            ->whereNotIn('services.id', self::renewalsOnTheirWay())
             ->get();
     }
 
@@ -473,6 +499,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNotNull('cancelled_reason')
             ->where('is_cancelled', false)
             ->where('cancelled_at', '<=', now())
+            ->where(fn ($query) => $query->where('status', self::STATUS_CANCELLED)->orWhereNotIn('services.id', self::renewalsOnTheirWay()))
             ->get();
     }
 
@@ -960,14 +987,15 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $price;
     }
 
-    public function discountArray()
+    public function discountArray(?string $billing = null)
     {
+        $billing ??= $this->billing;
         if (! $this->couponId()) {
             return null;
         }
         /** @var Coupon $coupon */
         $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
+        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this, $billing)) {
             return null;
         }
 
@@ -976,7 +1004,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $price === null ? null : $coupon->discountArray($price->price_ht, 0, $this->billing);
     }
 
-    public function discountAmount()
+    /** The renewal price once discounted, for the billed cycle: not always the cycle of the service. */
+    public function discountAmount(?string $billing = null)
     {
         return $this->discountedPrice() ?? 0;
     }
@@ -1030,14 +1059,33 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $this->upgradeProducts()->isNotEmpty();
     }
 
-    /** The products this service can move to: sold in its currency, never at the amount of another one. */
+    /** The products a customer may upgrade to: only those sold for the billing cycle and the currency of the service. */
     public function upgradeProducts(): Collection
     {
         if ($this->displayedPrice() === null) {
             return collect();
         }
+        $billing = $this->expires_at == null ? 'onetime' : $this->billing;
 
-        return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => $product->hasPricesForCurrency($this->currency))->values();
+        return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => $product->hasPriceFor($this->currency, $billing))->values();
+    }
+
+    /**
+     * The cycles a customer may switch to: priced in the currency of the service, for the service and for each of
+     * its recurring options. While a paid upgrade waits for its delivery, the new product must be sold for it too.
+     *
+     * @return ProductPriceDTO[]
+     */
+    public function billingCyclesAvailable(): array
+    {
+        $upgrade = Upgrade::where('service_id', $this->id)->awaitingDelivery()->latest('id')->first();
+
+        return collect($this->pricingAvailable($this->currency))
+            ->filter(fn (ProductPriceDTO $price) => $price->currency === $this->currency)
+            // The current cycle stays: it is how the service is billed today, with a price missing or not.
+            ->reject(fn (ProductPriceDTO $price) => $price->recurring !== $this->billing && $this->configoptions->contains(fn (ConfigOptionService $option) => $option->expires_at !== null && $option->borrowsPriceFor($this->currency, $price->recurring)))
+            ->filter(fn (ProductPriceDTO $price) => $price->recurring === $this->billing || $upgrade?->newProduct === null || $upgrade->newProduct->hasPriceFor($this->currency, $price->recurring))
+            ->values()->all();
     }
 
     public function getOptionValue(string $key, $default = null)

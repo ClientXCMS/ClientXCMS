@@ -407,7 +407,8 @@ class Product extends Model
         return $this->traitGetPriceByCurrency($currency, $recurring);
     }
 
-    public function canAddToBasket(): bool
+    /** @param  int  $quantity  units wanted in all, the ones already in the basket included */
+    public function canAddToBasket(int $quantity = 1): bool
     {
         $option = $this->getMetadata('allow_only_as_much_services');
         if ($option != null) {
@@ -417,13 +418,13 @@ class Product extends Model
             [$type, $number] = explode(':', $option);
             if ($type == 'active') {
                 $service = Service::where('product_id', $this->id)->where('customer_id', auth('web')->id())->where('status', Service::STATUS_ACTIVE)->count();
-                if ($service >= $number) {
+                if ($service + $quantity > (int) $number) {
                     return false;
                 }
             }
             if ($type == 'all') {
                 $service = Service::where('product_id', $this->id)->where('customer_id', auth('web')->id())->count();
-                if ($service >= $number) {
+                if ($service + $quantity > (int) $number) {
                     return false;
                 }
             }

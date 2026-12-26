@@ -22,14 +22,18 @@ namespace App\Services\Provisioning;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\CancellationReason;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ServiceService
@@ -171,7 +175,8 @@ class ServiceService
 
         /** @var Invoice|null $invoice */
         $invoice = Invoice::query()->whereKey($renewal->invoice_id)->lockForUpdate()->first();
-        if ($invoice === null || ! $invoice->canPay()) {
+        // An invoice that also holds an upgrade is not the renewal the customer (or the subscription) asks for.
+        if ($invoice === null || ! $invoice->canPay() || $invoice->items->contains('type', 'upgrade')) {
             return null;
         }
 
@@ -193,6 +198,8 @@ class ServiceService
      * Cancel any pending renewal row + its invoice for this service so a
      * fresh renewal can be created without tripping the partial unique
      * `pending_lock_key`. Safe to call when there is nothing pending.
+     *
+     * @throws PaymentRefusedException when the invoice holds money or something else than this service
      */
     private static function cancelStalePendingRenewals(Service $service, string $requestedBilling): void
     {
@@ -205,8 +212,15 @@ class ServiceService
 
         foreach ($renewals as $renewal) {
             $invoice = Invoice::find($renewal->invoice_id);
-            if ($invoice !== null && $invoice->canPay()) {
-                $invoice->cancel();
+            // Earlier versions gave this row to the invoice of an upgrade: that one stays open, only the row is released.
+            if ($invoice !== null && $invoice->isUnpaid() && ! $invoice->items->contains('type', 'upgrade')) {
+                if ($invoice->canPay() && $invoice->isBeingPaid()) {
+                    throw new PaymentRefusedException(__('client.invoices.service_being_paid', ['number' => $invoice->identifier()]));
+                }
+                if ($invoice->canPay() && $invoice->concernsMoreThan($service)) {
+                    throw new PaymentRefusedException(__('client.invoices.service_on_shared_invoice', ['number' => $invoice->identifier()]));
+                }
+                $invoice->closeFor($service, 'renewal_replaced');
             }
             $renewal->status = ServiceRenewals::STATUS_CANCELLED;
             $renewal->save();
@@ -217,6 +231,69 @@ class ServiceService
             $linked = Invoice::find($service->invoice_id);
             if ($linked === null || ! $linked->canPay()) {
                 $service->update(['invoice_id' => null]);
+            }
+        }
+    }
+
+    /** The open renewal and upgrade invoices of a service, whether or not the service is linked to them. */
+    private static function openInvoices(Service $service, array $types, array $statuses = [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED]): Collection
+    {
+        $upgrades = Upgrade::where('service_id', $service->id)->where('upgraded', false)->select('id');
+        $lines = InvoiceItem::query()
+            ->whereIn('type', $types)
+            ->where(fn ($query) => $query
+                ->where(fn ($query) => $query->where('type', 'renewal')->where('related_id', $service->id))
+                ->orWhere(fn ($query) => $query->where('type', 'upgrade')->whereIn('related_id', $upgrades)));
+
+        return Invoice::whereIn('id', $lines->select('invoice_id'))->whereIn('status', $statuses)->get();
+    }
+
+    /**
+     * An upgrade or a change of cycle puts the open invoices of the service out of date. Refused while the customer is
+     * paying one of them: the money would arrive for an invoice that can no longer be applied. A renewal is never refused
+     * because of an upgrade: a change of cycle that comes with one does not look at the upgrades.
+     *
+     * @throws PaymentRefusedException
+     */
+    public static function refuseWhileBeingPaid(Service $service, ?Invoice $except = null, bool $withUpgrades = true): void
+    {
+        $invoice = self::openInvoices($service, ['renewal', 'upgrade'])
+            ->first(fn (Invoice $invoice) => $invoice->id !== $except?->id && $invoice->isBeingPaid() && $invoice->canPay()
+                && ($withUpgrades || ! $invoice->items->contains('type', 'upgrade')));
+        if ($invoice !== null) {
+            throw new PaymentRefusedException(__('client.invoices.service_being_paid', ['number' => $invoice->identifier()]));
+        }
+    }
+
+    /**
+     * Tidies up after a payment or the end of a service. No check depends on it: Invoice::canPay() refuses an outdated
+     * invoice whatever its status. Never throws, so that it cannot stop a delivery.
+     */
+    public static function closeOutdatedInvoices(Service $service, string $reason): void
+    {
+        self::closeInvoices(self::openInvoices($service, ['renewal', 'upgrade'])->filter(fn (Invoice $invoice) => $invoice->isOutdated()), $service, $reason);
+    }
+
+    /** To call once the end of a service is saved. One that will end with its period only has useless renewals. */
+    public static function closeInvoicesOfEndedService(Service $service, array $types = ['renewal', 'upgrade']): void
+    {
+        $invoices = self::openInvoices($service, $types, [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED, Invoice::STATUS_DRAFT]);
+        if ($service->invoice_id !== null && ($linked = Invoice::find($service->invoice_id)) !== null) {
+            $invoices = $invoices->push($linked)->unique('id');
+        }
+        self::closeInvoices($invoices, $service, 'service_ended');
+        // The caller goes on with its own copy of the service.
+        $service->invoice_id = Service::withTrashed()->whereKey($service->id)->value('invoice_id');
+        $service->syncOriginalAttribute('invoice_id')->unsetRelation('invoice');
+    }
+
+    private static function closeInvoices(Collection $invoices, Service $service, string $reason): void
+    {
+        foreach ($invoices as $invoice) {
+            try {
+                $invoice->closeFor($service, $reason);
+            } catch (\Exception $e) {
+                report($e);
             }
         }
     }

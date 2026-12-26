@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Security;
 
+use App\Http\Controllers\Admin\Core\MetadataController;
+use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Setting;
+use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Crypt;
@@ -20,6 +23,9 @@ class MetadataEditorScopeTest extends TestCase
 
     private function saveMetadata(array $data, array $permissions = ['admin.manage_metadata'])
     {
+        // The editor also needs the permission that manages the model.
+        $permissions[] = MetadataController::ALLOWED_MODELS[$data['model']] ?? 'admin.manage_metadata';
+
         return $this->performAdminAction('PUT', route('admin.metadata.update'), $data, $permissions);
     }
 
@@ -85,6 +91,37 @@ class MetadataEditorScopeTest extends TestCase
         $fresh = Admin::find($target->id);
         $this->assertSame('x', $fresh->getMetadata('note'));
         $this->assertTrue($fresh->twoFactorEnabled());
+    }
+
+    public function test_a_full_administrator_sets_the_sso_key_of_a_server_without_ever_reading_it(): void
+    {
+        $server = Server::create(['name' => 'panel', 'type' => 'none', 'port' => 443, 'address' => '203.0.113.5', 'hostname' => '203.0.113.5', 'username' => 'a', 'password' => 'b', 'status' => 'active', 'maxaccounts' => 0]);
+        $save = fn (array $values, array $permissions = ['*']) => $this->saveMetadata(['model' => Server::class, 'model_id' => $server->id, 'metadata_key' => array_keys($values), 'metadata_value' => array_values($values)], $permissions);
+
+        $save(['sso_key' => 'FIRST-KEY', 'panel_note' => 'x'])->assertSessionHas('success');
+        $this->assertSame('FIRST-KEY', $server->fresh()->getMetadata('sso_key'));
+        $save(['sso_key' => 'SECOND-KEY', 'panel_note' => 'x'])->assertSessionHas('success');
+        $this->assertSame('SECOND-KEY', $server->fresh()->getMetadata('sso_key'));
+        $this->get(route('admin.servers.show', $server))->assertOk()->assertDontSee('SECOND-KEY')->assertSee(__('admin.metadata.write_only', ['keys' => 'sso_key']));
+
+        // Left out or blank: the stored key stays.
+        $save(['panel_note' => 'y'])->assertSessionHas('success');
+        $save(['sso_key' => '', 'panel_note' => 'y']);
+        $this->assertSame('SECOND-KEY', $server->fresh()->getMetadata('sso_key'));
+
+        $save(['sso_key' => 'x'], ['admin.manage_metadata', 'admin.manage_servers'])->assertForbidden();
+        $this->assertSame('SECOND-KEY', $server->fresh()->getMetadata('sso_key'));
+    }
+
+    public function test_a_protected_key_that_is_not_saved_is_named(): void
+    {
+        $customer = Customer::factory()->create();
+
+        $this->saveMetadata(['model' => Customer::class, 'model_id' => $customer->id, 'metadata_key' => ['autologin_key', 'note'], 'metadata_value' => ['x', 'new']], ['*'])
+            ->assertSessionMissing('success')->assertSessionHas('warning', __('admin.metadata.protected_keys', ['keys' => 'autologin_key']));
+
+        $this->assertNull($customer->fresh()->getMetadata('autologin_key'));
+        $this->assertSame('new', $customer->fresh()->getMetadata('note'));
     }
 
     public function test_awaiting_delivery_marker_is_kept_from_staff_who_cannot_deliver(): void
@@ -174,5 +211,75 @@ class MetadataEditorScopeTest extends TestCase
         $fresh = $product->fresh();
         $this->assertSame('new', $fresh->getMetadata('Legacy Label'));
         $this->assertSame('hot', $fresh->getMetadata('badge_2'));
+    }
+
+    public function test_editor_needs_the_permission_of_the_edited_model(): void
+    {
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id);
+        $server = Server::create(['name' => 'node', 'port' => 443, 'type' => 'none', 'address' => 'node.example.com', 'hostname' => 'node.example.com', 'username' => 'u', 'password' => 'p', 'maxaccounts' => 0, 'status' => 'active']);
+        $save = fn ($model, array $permissions) => $this->performAdminAction('PUT', route('admin.metadata.update'), [
+            'model' => get_class($model), 'model_id' => $model->id, 'metadata_key' => ['panel_note'], 'metadata_value' => ['x'],
+        ], $permissions);
+
+        foreach ([[$customer, 'admin.manage_customers'], [$service, 'admin.manage_services'], [$server, 'admin.manage_servers']] as [$model, $permission]) {
+            $save($model, ['admin.manage_metadata'])->assertForbidden();
+            $save($model, ['admin.manage_metadata', 'admin.manage_coupons'])->assertForbidden();
+            $save($model, [$permission])->assertForbidden();
+            $this->assertNull($model->fresh()->getMetadata('panel_note'));
+            $save($model, ['admin.manage_metadata', $permission])->assertRedirect();
+            $this->assertSame('x', $model->fresh()->getMetadata('panel_note'));
+        }
+    }
+
+    public function test_provisioning_and_gateway_keys_are_written_by_a_full_administrator_only(): void
+    {
+        app('extension')->addReservedMetadataKeys(Service::class, ['panel_box']);
+        app('extension')->addReservedMetadataKeys(Service::class, ['Panel_Quota']);
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id);
+        $server = Server::create(['name' => 'node', 'port' => 443, 'type' => 'none', 'address' => 'node.example.com', 'hostname' => 'node.example.com', 'username' => 'u', 'password' => 'p', 'maxaccounts' => 0, 'status' => 'active']);
+
+        foreach ([
+            [$service, ['vmid' => '105', 'config' => '{"memory":1}', 'linked_servers' => '7', 'panel_box' => 'a', 'panel_quota' => '2']],
+            [$server, ['network' => 'firewall=1', 'accept_unverified_certificate' => 'false']],
+            [$customer, ['stripe_customer_id' => 'cus_own', 'mollie_customer_id' => 'cst_own']],
+        ] as [$model, $reserved]) {
+            $model->attachMetadata('panel_note', 'old');
+            $save = fn (array $values, array $permissions = ['admin.manage_metadata']) => $this->saveMetadata(['model' => get_class($model), 'model_id' => $model->id, 'metadata_key' => array_keys($values), 'metadata_value' => array_values($values)], $permissions);
+            $other = array_map(fn () => 'other', $reserved);
+
+            // A limited role neither adds, changes nor removes them; its other keys are saved.
+            $save(['panel_note' => 'new'] + $other)->assertRedirect();
+            $this->assertEquals(['panel_note' => 'new'], $model->fresh()->getCachedMetadata());
+            foreach ($reserved as $key => $value) {
+                $model->attachMetadata($key, $value);
+            }
+            $save(['panel_note' => 'new'] + $other)->assertRedirect();
+            $save(['panel_note' => 'new'])->assertRedirect();
+            $this->assertEquals(['panel_note' => 'new'] + $reserved, $model->fresh()->getCachedMetadata());
+
+            // A full administrator keeps the editor as it was.
+            $save(['panel_note' => 'new'] + $other, ['*'])->assertRedirect();
+            $this->assertEquals(['panel_note' => 'new'] + $other, $model->fresh()->getCachedMetadata());
+            $save(['panel_note' => 'new'], ['*'])->assertRedirect();
+            $this->assertEquals(['panel_note' => 'new'], $model->fresh()->getCachedMetadata());
+        }
+    }
+
+    public function test_reserved_keys_are_shown_read_only_to_a_limited_role(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id);
+        $service->attachMetadata('vmid', '105');
+        $field = '/<input[^>]*value="vmid"[^>]*>/';
+        $editor = function (array $permissions) use ($service, $field) {
+            $this->saveMetadata(['model' => get_class($service), 'model_id' => $service->id, 'metadata_key' => ['vmid'], 'metadata_value' => ['105']], $permissions);
+            $this->assertSame(1, preg_match($field, (string) $this->view('admin.metadata.table', ['item' => $service->fresh()]), $input));
+
+            return $input[0];
+        };
+
+        $this->assertStringContainsString('disabled', $editor(['admin.manage_metadata']));
+        $this->assertStringNotContainsString('disabled', $editor(['*']));
     }
 }

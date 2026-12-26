@@ -81,7 +81,10 @@
                     <div>
                         @include('admin/shared/select', ['name' => 'coupon_id', 'label' => __('coupon.coupons'), 'options' => $coupons, 'value' => $item->couponId() ?? 'none'])
                     </div>
+            {{-- The product fields are filled with the order data, passwords included: only for staff who may edit them. --}}
+            @if (staff_has_permission('admin.manage_invoices'))
             {!! $item->renderHTML(true) !!}
+            @endif
 
                 <button class="btn btn-primary mt-4">
                     {{ __('admin.invoices.draft.edit') }}

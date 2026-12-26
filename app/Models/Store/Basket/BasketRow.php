@@ -133,7 +133,8 @@ class BasketRow extends Model
 
         return is_string($this->currency) && is_string($this->billing)
             && $this->product->hasPriceFor($this->currency, $this->billing)
-            && collect($this->getOptions())->every(fn (ConfigOptionDTO $selected) => $selected->option->pricedBy($selected->value)->isPricedIn($this->currency));
+            && collect($this->getOptions())->every(fn (ConfigOptionDTO $selected) => $selected->option->pricedBy($selected->value)->isPricedIn($this->currency))
+            && ! collect($this->options)->contains(fn ($option) => $option instanceof ConfigOptionDTO && $option->borrowsPriceFor($this->currency, $this->billing));
     }
 
     public function hasValidDomainPricing(?string $billing = null): bool
@@ -313,13 +314,8 @@ class BasketRow extends Model
                 return false;
             }
         }
-        if ($coupon->products()->count() > 0) {
-            if (! $coupon->products->contains($this->product->id)) {
-                return false;
-            }
-        }
 
-        return true;
+        return $coupon->coversProduct($this->product->id);
     }
 
     public function getDiscountArray()
@@ -329,6 +325,10 @@ class BasketRow extends Model
         }
         /** @var Coupon $coupon */
         $coupon = $this->basket->coupon;
+        // Without this the service of a line that gets no discount would keep the coupon for its renewals.
+        if (! $this->canApplyCoupon($coupon)) {
+            return [];
+        }
 
         return [
             'code' => $coupon->code,
@@ -337,6 +337,7 @@ class BasketRow extends Model
             'applied_month' => $coupon->applied_month,
             'free_setup' => $coupon->free_setup,
             'pricing' => $coupon->pricing()->first(),
+            // Options are not discounted: with their price in it, the invoice would give them away once recalculated.
             'sub_price' => number_format($this->recurringPaymentWithoutCouponWithoutOptions() - $this->recurringPayment() + $this->onetimePaymentWithoutCouponWithoutOptions() - $this->onetimePayment(), 2, '.', ''),
             'sub_setup' => number_format($this->setupWithoutCouponWithoutOptions() - $this->setup(), 2, '.', ''),
             'value_price' => (float) $coupon->getPricingRecurring($this->billing, self::PRICE) ?? 0,

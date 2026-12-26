@@ -33,6 +33,7 @@ use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
@@ -41,6 +42,7 @@ use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
@@ -81,8 +83,9 @@ class InvoiceService
         $acceptance = ['terms_accepted_at' => $acceptedTerms === null ? null : now(), 'terms_accepted_link' => $acceptedTerms];
         $currency = $basket->items->first()->currency;
         if ($basket->getMetadata('invoice') != null) {
-            $invoice = Invoice::find($basket->getMetadata('invoice'));
-            if ($invoice != null) {
+            // Locked: a payment being confirmed at this moment ends first, and its invoice is then left alone.
+            $invoice = Invoice::whereKey($basket->getMetadata('invoice'))->lockForUpdate()->first();
+            if ($invoice != null && ($invoice->status !== Invoice::STATUS_PAID || $invoice->isElectronicallyLocked())) {
                 if ($invoice->isElectronicallyLocked()) {
                     $invoice->update(['paymethod' => $gateway->uuid]);
 
@@ -249,11 +252,16 @@ class InvoiceService
      */
     public static function createInvoiceFromUpgrade(Service $service, Product $newProduct)
     {
-        $dto = new UpgradeDTO($service);
-        if ($dto->targetPrice($newProduct)->currency !== $service->currency) {
-            throw new WrongPaymentException(__('client.alerts.service_upgrade_not_allowed'));
-        }
-        $invoice = DB::transaction(function () use ($service, $newProduct, $dto) {
+        // All or nothing: a failure must not leave a half-built invoice to pay.
+        $invoice = DB::transaction(function () use ($service, $newProduct) {
+            Service::query()->whereKey($service->id)->lockForUpdate()->first();
+            $service->refresh();
+            // An upgrade that is only asked changes nothing: the renewal and the other upgrades are closed once it is paid.
+            ServiceService::refuseWhileBeingPaid($service);
+            $dto = new UpgradeDTO($service);
+            if ($dto->targetPrice($newProduct)->currency !== $service->currency) {
+                throw new WrongPaymentException(__('client.alerts.service_upgrade_not_allowed'));
+            }
             $upgrade = $dto->createUpgrade($newProduct);
             $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
             $invoice = Invoice::create([
@@ -265,9 +273,9 @@ class InvoiceService
                 'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
             ]);
             if (UpgradeDTO::mustForceRenewal($service)) {
-                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct));
+                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct), $newProduct->id);
             }
-            $item = $invoice->items()->create([
+            $invoice->items()->create([
                 'invoice_id' => $invoice->id,
             ] + $dto->toInvoiceItem($newProduct, $upgrade));
             $upgrade->update(['invoice_id' => $invoice->id]);
@@ -295,14 +303,18 @@ class InvoiceService
         }
         $service_label = sprintf('%s #%d (%s)', $service->product ? $service->product->trans('name').' ' : '', $service->uuid, $service->name);
         $description = __('client.invoices.renewal_description', ['month_label' => $months_label, 'service_label' => $service_label]);
-        $invoice = Invoice::create([
-            'customer_id' => $service->customer_id,
-            'due_date' => now()->addDays($days),
-            'currency' => $currency,
-            'invoice_number' => Invoice::generateInvoiceNumber(),
-            'notes' => $description,
-        ]);
-        self::appendServiceOnExistingInvoice($service, $invoice, $billing ?? $service->billing);
+        $invoice = DB::transaction(function () use ($service, $billing, $days, $currency, $description) {
+            $invoice = Invoice::create([
+                'customer_id' => $service->customer_id,
+                'due_date' => now()->addDays($days),
+                'currency' => $currency,
+                'invoice_number' => Invoice::generateInvoiceNumber(),
+                'notes' => $description,
+            ]);
+            self::appendServiceOnExistingInvoice($service, $invoice, $billing ?? $service->billing);
+
+            return $invoice;
+        });
         event(new InvoiceCreated($invoice));
 
         return $invoice;
@@ -365,19 +377,30 @@ class InvoiceService
         return $invoice;
     }
 
-    public static function appendServiceOnExistingInvoice(Service $service, Invoice $invoice, ?string $billing = null, ?ProductPriceDTO $price = null)
+    public static function appendServiceOnExistingInvoice(Service $service, Invoice $invoice, ?string $billing = null, ?ProductPriceDTO $price = null, ?int $productId = null)
     {
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
-        TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer)));
+        // Only an upgrade gives its own price: the period it bills stays optional until it is paid.
+        $status = $price === null ? ServiceRenewals::STATUS_PENDING : ServiceRenewals::STATUS_WITH_UPGRADE;
+        $upgrade = $price === null ? Upgrade::where('service_id', $service->id)->awaitingDelivery()->latest('id')->first() : null;
+        if ($upgrade?->newProduct !== null) {
+            // The upgrade is paid and about to be delivered: the next period is one of the new product.
+            $productId = $upgrade->new_product_id;
+            $price = $upgrade->newProduct->getPriceByCurrency($service->currency, $billing ?? $service->billing);
+        }
+        $productId ??= $service->product_id;
+        // The renewal line and its pending row go together: without the row, the line could be paid at a total never computed.
+        DB::transaction(fn () => TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer), $productId, $status)));
     }
 
-    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price): void
+    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price, ?int $productId, string $status): void
     {
         $price = $price?->price_ht
             ?? $service->discountedPrice($billing)
             ?? $service->renewalPrice($billing ?? $service->billing)->price_ht;
+        self::warnAboutBorrowedPrices($service, $billing ?? $service->billing);
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at->copy(), $billing ?? $service->billing);
         $nextBilling = app(RecurringService::class)->addFrom($expiresAt->copy(), $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));
@@ -398,7 +421,7 @@ class InvoiceService
             'unit_setup_ht' => 0,
             'type' => 'renewal',
             'related_id' => $service->id,
-            'data' => ['months' => $months, 'billing' => $billing ?? $service->billing],
+            'data' => ['months' => $months, 'billing' => $billing ?? $service->billing, 'product_id' => $productId],
         ]);
 
         foreach ($service->configoptions as $configoption) {
@@ -416,11 +439,23 @@ class InvoiceService
             'period' => $service->getAttribute('renewals') + 1,
             'next_billing_on' => $nextBilling,
             'created_at' => Carbon::now(),
-            'status' => ServiceRenewals::STATUS_PENDING,
+            'status' => $status,
         ]);
         $invoice->unsetRelation('items');
         $invoice->recalculate();
         $invoice->refresh();
+    }
+
+    // Refusing would leave the customer without renewal invoice, then without service: staff have to add the missing price.
+    private static function warnAboutBorrowedPrices(Service $service, string $billing): void
+    {
+        if ($service->type === ProductTypeInterface::DOMAIN) {
+            return;
+        }
+        $options = $service->configoptions->filter(fn (ConfigOptionService $option) => $option->expires_at !== null && $option->borrowsPriceFor($service->currency, $billing));
+        if ($options->isNotEmpty() || $service->borrowsPriceFor($service->currency, $billing)) {
+            logger()->warning('Service renewed at the price of another billing cycle: no price is set for its own', ['service_id' => $service->id, 'billing' => $billing, 'options' => $options->pluck('key')->all()]);
+        }
     }
 
     public static function appendProductOnExistingInvoice(AddProductToInvoiceDTO $dto)

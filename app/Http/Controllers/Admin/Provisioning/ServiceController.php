@@ -28,6 +28,7 @@ use App\DTO\Store\UpgradeDTO;
 use App\Events\Resources\ResourceCreatedEvent;
 use App\Events\Resources\ResourceDeletedEvent;
 use App\Exceptions\ExternalApiException;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\ProductConfigNotFoundException;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Admin\AbstractCrudController;
@@ -39,7 +40,6 @@ use App\Models\ActionLog;
 use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Invoice;
-use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
@@ -198,7 +198,7 @@ class ServiceController extends AbstractCrudController
         $params['pricing'] = $service->getPricing();
         $params['recurrings'] = app(RecurringService::class)->getRecurrings();
         $params['upgrade_products'] = $this->upgradeChoices($service);
-        if ($service->delivery_errors != null && $service->status == Service::STATUS_PENDING) {
+        if ($service->delivery_errors != null && ($service->status == Service::STATUS_PENDING || $service->hasMetadata(Service::UNSUSPENSION_DUE))) {
             // Remote error text is escaped when rendered by the admin alerts (AlertSanitizer): not escaped twice here.
             \Session::flash('warning', $service->delivery_errors);
         }
@@ -267,7 +267,7 @@ class ServiceController extends AbstractCrudController
         // Changes the service (and can skip the invoice): manage permission, not read-only.
         $this->checkPermission('update', $service);
         $validated = $request->validated();
-        abort_if(! $service->canUpgrade(), 404);
+        abort_if($service->product === null, 404);
         $product = Product::find($validated['product_id']);
         if (! $service->upgradeProducts()->contains('id', $product->id)) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('client.alerts.service_upgrade_not_allowed'));
@@ -279,6 +279,8 @@ class ServiceController extends AbstractCrudController
             } else {
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
+        } catch (PaymentRefusedException $e) {
+            return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->getMessage());
         } catch (ExternalApiException $e) {
             report($e);
 
@@ -461,7 +463,7 @@ class ServiceController extends AbstractCrudController
         $data = json_decode($validated['data'], true);
         if (is_array($data) && is_array($service->data)) {
             // The form never shows the stored credentials: keep them unless new values are typed in.
-            $data += Arr::only($service->data, InvoiceItem::SECRET_DATA_KEYS);
+            $data += Service::onlySecrets($service->data);
         }
         $service->data = $data;
         $service->save();

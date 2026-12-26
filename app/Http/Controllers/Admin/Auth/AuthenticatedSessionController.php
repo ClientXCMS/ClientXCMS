@@ -118,7 +118,7 @@ class AuthenticatedSessionController extends Controller
             $admin->forgetMetadata('autologin_key');
             $admin->forgetMetadata('autologin_expires_at');
         }
-        \Session::put('autologin', true);
+        \Session::put('autologin_admin', $admin->id);
         Auth::guard('admin')->login($admin);
         if ($admin->admin_layout_prompted_at === null) {
             $request->session()->put('show_admin_layout_prompt', true);

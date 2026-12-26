@@ -120,6 +120,21 @@ trait PricingInteractTrait
         return collect($this->pricingAvailable($currency))->contains(fn ($price) => $price->recurring === $billing);
     }
 
+    /**
+     * Whether getPriceByCurrency() answers this cycle with the price of another recurring cycle. Good enough to
+     * display something, never to charge: a year would cost a month. One-time and free prices fit any cycle.
+     */
+    public function borrowsPriceFor(string $currency, string $billing): bool
+    {
+        $pricing = $this->getAllPricingCurrency($this->id, $currency) ?? $this->getAllPricing($this->id)->first();
+        if ($pricing === null || isset($pricing[$billing])) {
+            return false;
+        }
+        $borrowed = (new Pricing($pricing))->getFirstRecurringType();
+
+        return $borrowed !== null && $borrowed !== 'onetime' && $pricing[$borrowed] > 0;
+    }
+
     public function hasBilling(string $billing): bool
     {
         $pricing = $this->getAllPricing($this->id);

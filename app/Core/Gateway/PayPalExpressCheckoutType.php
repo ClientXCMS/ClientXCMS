@@ -29,8 +29,11 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
+use App\Models\Metadata;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use PayPalCheckoutSdk\Core\PayPalEnvironment;
@@ -142,15 +145,26 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 // The order may predate a change of the invoice total: only settle it for the captured exact amount.
                 $captured = $result->purchase_units[0]->payments->captures[0]->amount ?? null;
                 if ($captured === null || ! $invoice->matchesPayment((int) round((float) $captured->value * 100), (string) $captured->currency_code)) {
+                    $invoice->recordUnappliedPayment($result->purchase_units[0]->payments->captures[0]->id ?? $token, $captured === null ? null : (float) $captured->value, $captured?->currency_code, self::UUID);
+
                     return $this->rejectUnsettledPayment($invoice, 'PayPal capture does not settle the invoice');
                 }
-                $invoice->update(['external_id' => $result->purchase_units[0]->payments->captures[0]->id, 'fees' => $result->purchase_units[0]->payments->captures[0]->seller_receivable_breakdown->paypal_fee->value]);
-                $invoice->complete();
+                $invoice->fill(['external_id' => $result->purchase_units[0]->payments->captures[0]->id, 'fees' => $result->purchase_units[0]->payments->captures[0]->seller_receivable_breakdown->paypal_fee->value]);
+                if (! $invoice->complete()) {
+                    return $this->rejectUnsettledPayment($invoice, 'PayPal capture not applied', ['order' => $token]);
+                }
 
                 return redirect()->route('front.invoices.show', $invoice);
             }
 
             // Order not completed, or capture still pending (review, eCheck...): the invoice stays unpaid.
+            $pending = $result->purchase_units[0]->payments->captures[0] ?? null;
+            if (($pending->status ?? null) === 'PENDING') {
+                // PayPal does not tell this shop how it ends: staff have to look.
+                $invoice->markPaymentInProgress((string) $pending->id);
+                InvoiceLog::log($invoice, InvoiceLog::PAYMENT_UNCONFIRMED, ['gateway' => self::UUID, 'external_id' => $pending->id, 'paid' => $pending->amount->value ?? null]);
+            }
+
             return $this->rejectUnsettledPayment($invoice, 'PayPal payment is not completed', ['order' => $token, 'status' => $result->status ?? null]);
         } catch (WrongPaymentException $e) {
             throw $e;
@@ -230,9 +244,12 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     public function sourceReturn(Request $request)
     {
         $token = $request->query('approval_token_id');
-        if (! $token) {
+        // The link can be opened by anyone: only the customer who started the setup may finish it.
+        $owner = is_string($token) ? Cache::get($this->setupTokenKey($token)) : null;
+        if ($owner === null || (string) $owner !== (string) auth()->id()) {
             return redirect()->route('front.payment-methods.index')->with('error', __('client.payment-methods.errors.not_found'));
         }
+        Cache::forget($this->setupTokenKey($token));
         $req = new HttpRequest('/v3/vault/payment-tokens/', 'POST');
         $req->body = json_encode([
             'approval_token_id' => $token,
@@ -267,6 +284,11 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
             return redirect()->route('front.payment-methods.index')->with('error', __('client.payment-methods.errors.not_found'));
         }
+    }
+
+    private function setupTokenKey(string $token): string
+    {
+        return 'paypal_setup_token_'.sha1($token);
     }
 
     public function removeSource(PaymentMethodSourceDTO $sourceDTO)
@@ -324,6 +346,8 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         try {
             $resp = $this->executeClient($req, 'addSource');
             $approveLink = collect($resp->result->links)->first(fn ($link) => $link->rel === 'approve');
+            // Kept in the cache, not in the session: the client API starts the setup without a session.
+            Cache::put($this->setupTokenKey((string) $resp->result->id), auth()->id(), now()->addDay());
 
             return redirect($approveLink->href);
         } catch (WrongPaymentException $e) {
@@ -387,12 +411,14 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             throw new WrongPaymentException('Missing capture data from PayPal response.');
         }
 
-        $invoice->update([
+        $invoice->fill([
             'external_id' => $capture->id,
             'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? null,
         ]);
         $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-        $invoice->complete();
+        if (! $invoice->complete()) {
+            return new GatewayPayInvoiceResultDTO(false, 'Payment taken but not applied: '.$capture->id, $invoice, $sourceDTO);
+        }
 
         return new GatewayPayInvoiceResultDTO(true, 'Done', $invoice, $sourceDTO);
     }
@@ -415,8 +441,8 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
     public function getSources(Customer $customer): array
     {
-        $customer_id = $customer->getMetadata('paypal_customer_id');
-        if (! $customer_id) {
+        $customer_id = (string) $customer->getMetadata('paypal_customer_id');
+        if ($customer_id === '' || ! $this->ownsPayPalCustomer($customer, $customer_id)) {
             return [];
         }
         try {
@@ -437,6 +463,17 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 $token->payment_source->paypal->email_address
             );
         })->toArray();
+    }
+
+    // The stored id is editable metadata: the one sent to PayPal names its account, any other must belong to a single account.
+    private function ownsPayPalCustomer(Customer $customer, string $paypalCustomerId): bool
+    {
+        if (stripos($paypalCustomerId, 'CLIENTXCMS-') !== false) {
+            return $paypalCustomerId === 'CLIENTXCMS-'.$customer->id;
+        }
+
+        return ! Metadata::where('model_type', Customer::class)->where('model_id', '!=', $customer->id)
+            ->where('key', 'paypal_customer_id')->where('value', $paypalCustomerId)->exists();
     }
 
     private function executeClient(HttpRequest $request, string $operation)

@@ -22,6 +22,7 @@ namespace App\Observers;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use App\Services\Provisioning\ServiceService;
 
 class ServiceObserver
 {
@@ -77,7 +78,8 @@ class ServiceObserver
             }
         }
         if ($model->wasChanged('status') && $model->status == 'active') {
-            if ($model->cancelled_at != null) {
+            // Opening a suspended service again does not undo an end asked for a later date.
+            if ($model->cancelled_at != null && ! ($model->getOriginal('status') === Service::STATUS_SUSPENDED && $model->cancelled_at->isFuture())) {
                 $model->cancelled_at = null;
                 $model->cancelled_reason = null;
                 $model->save();
@@ -120,7 +122,7 @@ class ServiceObserver
         $invoice = $model->invoice;
         if ($invoice != null && ! $invoice->withdrawLinesOf($model)) {
             $active = setting('remove_pending_invoice_type', 'cancel');
-            if ($active === 'delete') {
+            if ($active === 'delete' && ! $invoice->isBeingPaid()) {
                 $invoice->items()->delete();
                 $invoice->delete();
             } else {
@@ -130,6 +132,11 @@ class ServiceObserver
         $model->configoptions()->delete();
         $model->serviceRenewals()->delete();
         $this->cancelSubscriptions($model);
+    }
+
+    public function deleted(Service $model)
+    {
+        ServiceService::closeInvoicesOfEndedService($model);
     }
 
     private function cancelUnpaidRenewals(Service $service): void

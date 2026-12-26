@@ -126,11 +126,13 @@ class ProfileController extends \App\Http\Controllers\Controller
             ActionLog::log(ActionLog::TWO_FACTOR_DISABLED, Customer::class, $request->user()->id, null, $request->user()->id);
 
             $request->user('web')->twoFactorDisable();
+            $request->user('web')->markTwoFactorStep();
 
             return redirect()->route('front.profile.index')->with('success', __('client.profile.2fa.disabled'));
         }
         ActionLog::log(ActionLog::TWO_FACTOR_ENABLED, Customer::class, $request->user()->id, null, $request->user()->id);
         $request->user('web')->twoFactorEnable($request->session()->get('2fa_secret'));
+        $request->user('web')->markTwoFactorStep();
         $request->user('web')->trustTwoFactorIp($request->ip(), $request->userAgent());
 
         return redirect()->route('front.profile.index')->with('success', __('client.profile.2fa.enabled'));

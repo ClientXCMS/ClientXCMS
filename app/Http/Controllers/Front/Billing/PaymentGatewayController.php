@@ -19,10 +19,12 @@
 
 namespace App\Http\Controllers\Front\Billing;
 
+use App\Abstracts\AbstractGatewayType;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 class PaymentGatewayController extends Controller
@@ -45,11 +47,15 @@ class PaymentGatewayController extends Controller
     {
         $this->authorize('access', [$invoice, 'invoice.pay']);
         // Only an invoice that is still payable can be cancelled from here.
-        if (! $invoice->canPay()) {
+        if (! $invoice->isUnpaid()) {
             return redirect()->route('front.invoices.show', $invoice);
         }
+        // Left the page of another gateway while a direct debit is on its way: the money will arrive.
+        if ($invoice->hasPaymentInProgress()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('warning', __('client.invoices.payment_pending'));
+        }
 
-        $invoice->cancel();
+        $invoice->cancelUnpaid();
 
         return redirect()->route('front.invoices.show', $invoice)->with('warning', __('global.invoice_was_cancelled'));
     }
@@ -61,8 +67,10 @@ class PaymentGatewayController extends Controller
             if ($invoice->status !== Invoice::STATUS_PENDING) {
                 return redirect()->route('front.invoices.show', $invoice);
             }
-
             $gateway = Gateway::where('uuid', $gateway)->first();
+            if (! $invoice->canPay()) {
+                return $this->returnToUnpayableInvoice($invoice, $gateway);
+            }
             abort_if(! $gateway, 404);
             abort_if($gateway->status === 'hidden' && $gateway->uuid != 'none', 403);
             abort_if($invoice->paymethod !== $gateway->uuid, 403);
@@ -70,13 +78,41 @@ class PaymentGatewayController extends Controller
             if ($gateway->minimal_amount > 0 && $invoice->amountDue() < $gateway->minimal_amount) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
             }
+            // Before the gateway captures anything. Money already taken is applied as long as the invoice can be paid.
+            if (($refusal = $invoice->refusePayment()) !== null && $this->paymentTaken($invoice, $gateway) === null) {
+                return redirect()->route('front.invoices.show', $invoice)->with('error', $refusal);
+            }
 
             return $gateway->processPayment($invoice, $request);
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $e->customerMessage());
         }
+    }
+
+    /** Closed or outdated while the customer was on the page of the provider, which may have taken the money there. */
+    private function returnToUnpayableInvoice(Invoice $invoice, ?Gateway $gateway): RedirectResponse
+    {
+        $redirect = redirect()->route('front.invoices.show', $invoice);
+        try {
+            $payment = $this->paymentTaken($invoice, $gateway);
+        } catch (\Exception $e) {
+            report($e);
+            $payment = null;
+        }
+        if ($payment !== null && $invoice->recordUnappliedPayment($payment['reference'], $payment['amount'] / 100, $payment['currency'])) {
+            return $redirect->with('error', __('client.invoices.payment_not_applied'));
+        }
+
+        return $invoice->isUnpaid() ? $redirect->with('error', $invoice->refusePayment()) : $redirect;
+    }
+
+    private function paymentTaken(Invoice $invoice, ?Gateway $gateway): ?array
+    {
+        $type = $gateway !== null && $gateway->uuid === $invoice->paymethod ? $gateway->paymentType() : null;
+
+        return $type instanceof AbstractGatewayType ? $type->paymentTakenFor($invoice) : null;
     }
 
     public function sourceReturn(Request $request, string $gateway)

@@ -21,6 +21,7 @@ namespace App\Http\Controllers\Front\Provisioning;
 
 use App\DTO\Provisioning\ProvisioningTabDTO;
 use App\DTO\Store\UpgradeDTO;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
@@ -125,6 +126,8 @@ class ServiceController extends Controller
         }
         try {
             $invoice = InvoiceService::createInvoiceFromUpgrade($service, $product);
+        } catch (PaymentRefusedException $e) {
+            return redirect()->route('front.services.upgrade', ['service' => $service->uuid])->with('error', $e->customerMessage());
         } catch (\Exception $e) {
             report_failure($e);
 
@@ -258,7 +261,7 @@ class ServiceController extends Controller
         if (! $isRecurring($service->billing) || $service->expires_at == null) {
             abort(403);
         }
-        $recurrings = collect($service->pricingAvailable($service->currency))->map(function ($recurring) {
+        $recurrings = collect($service->billingCyclesAvailable())->map(function ($recurring) {
             return $recurring->recurring;
         })->filter($isRecurring)->join(',');
         $gateways = GatewayService::getAvailableFor($service->currency);
@@ -271,6 +274,13 @@ class ServiceController extends Controller
             'billing' => 'required|in:'.$recurrings,
             'gateway' => 'nullable|in:'.$gateways->pluck('uuid')->join(','),
         ]);
+        if ($service->billing !== $request->get('billing')) {
+            try {
+                ServiceService::refuseWhileBeingPaid($service, withUpgrades: ! $request->has('pay'));
+            } catch (PaymentRefusedException $e) {
+                return back()->with('error', $e->customerMessage());
+            }
+        }
         $service->billing = $request->get('billing');
         event(new \App\Events\Core\Service\ServiceChangeBillingEvent($service, $request->get('billing')));
         $service->save();

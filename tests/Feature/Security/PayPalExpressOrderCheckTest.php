@@ -50,10 +50,12 @@ namespace Tests\Feature\Security {
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Models\Billing\InvoiceLog;
     use App\Models\Billing\PaymentProviderRemoval;
     use App\Services\Account\AccountDeletionService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Log\Events\MessageLogged;
+    use Illuminate\Support\Facades\Cache;
     use Illuminate\Support\Facades\Event;
     use Tests\TestCase;
 
@@ -130,6 +132,30 @@ namespace Tests\Feature\Security {
             $fresh = $invoice->fresh();
             $this->assertSame(Invoice::STATUS_PAID, $fresh->status);
             $this->assertSame('CAPTURE-1', $fresh->external_id);
+        }
+
+        public function test_a_capture_that_cannot_be_applied_is_in_the_history_of_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('12.00');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+
+            $this->assertStillPending($invoice);
+            $log = InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole();
+            $this->assertSame('CAPTURE-1', $log->context['external_id']);
+        }
+
+        public function test_a_capture_under_review_is_in_the_history_of_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00', captureStatus: 'PENDING');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+
+            $this->assertStillPending($invoice);
+            $this->assertTrue($invoice->fresh()->hasPaymentInProgress());
+            $this->assertSame(1, InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_UNCONFIRMED)->count());
         }
 
         public function test_order_for_a_smaller_amount_is_neither_captured_nor_settles_the_invoice(): void
@@ -247,6 +273,67 @@ namespace Tests\Feature\Security {
             $this->assertIsInt($errors[0]->context['customer_id'] ?? null);
         }
 
+        public function test_only_the_saved_paypal_accounts_of_the_customer_are_listed(): void
+        {
+            PayPalApiStub::$routes['GET /v3/vault/payment-tokens'] = [200, ['payment_tokens' => [
+                ['id' => 'TOKEN-1', 'payment_source' => ['paypal' => ['email_address' => 'payer@example.com']]],
+            ]]];
+            $owner = $this->createCustomerModel();
+            $other = $this->createCustomerModel();
+            $gateway = app(PayPalExpressCheckoutType::class);
+
+            // The id sent to PayPal, then one that PayPal chose.
+            foreach (['CLIENTXCMS-'.$owner->id => 1, 'PAYER-1' => 0] as $paypalCustomerId => $listedForOwner) {
+                $owner->attachMetadata('paypal_customer_id', $paypalCustomerId);
+                $this->assertCount(1, $gateway->getSources($owner));
+                $other->attachMetadata('paypal_customer_id', $paypalCustomerId);
+                $this->assertSame([], $gateway->getSources($other));
+                $this->assertCount($listedForOwner, $gateway->getSources($owner));
+            }
+            foreach ([' CLIENTXCMS-'.$owner->id, 'clientxcms-'.$owner->id] as $lookalike) {
+                $other->attachMetadata('paypal_customer_id', $lookalike);
+                $this->assertSame([], $gateway->getSources($other));
+            }
+        }
+
+        private function startSavingPayPalAccount($customer, string $token): void
+        {
+            PayPalApiStub::$routes['POST /v3/vault/setup-tokens'] = [201, ['id' => $token, 'links' => [['rel' => 'approve', 'href' => 'https://www.paypal.com/agreements/approve?approval_session_id='.$token]]]];
+            $this->actingAs($customer)->post(route('front.payment-methods.add', Gateway::where('uuid', PayPalExpressCheckoutType::UUID)->first()))->assertRedirectContains('www.paypal.com');
+        }
+
+        private function returnFromSaving($customer, string $token)
+        {
+            PayPalApiStub::$routes['POST /v3/vault/payment-tokens/'] = [200, ['customer' => ['id' => 'CLIENTXCMS-'.$customer->id], 'payment_tokens' => [['id' => 'TOKEN-1']]]];
+
+            return $this->actingAs($customer)->get(route('gateways.source.return', ['gateway' => PayPalExpressCheckoutType::UUID, 'approval_token_id' => $token]));
+        }
+
+        public function test_a_paypal_account_is_saved_by_the_customer_who_asked_for_it(): void
+        {
+            $customer = $this->createCustomerModel();
+            $this->startSavingPayPalAccount($customer, 'SETUP-1');
+
+            $this->returnFromSaving($customer, 'SETUP-1')->assertSessionHas('success');
+
+            $this->assertSame('CLIENTXCMS-'.$customer->id, $customer->fresh()->getMetadata('paypal_customer_id'));
+        }
+
+        public function test_the_return_link_of_another_customer_saves_nothing(): void
+        {
+            $attacker = $this->createCustomerModel();
+            $victim = $this->createCustomerModel();
+            $this->startSavingPayPalAccount($attacker, 'SETUP-1');
+            PayPalApiStub::$calls = [];
+
+            $this->returnFromSaving($victim, 'SETUP-1')->assertSessionHas('error');
+            $this->returnFromSaving($victim, 'SETUP-UNKNOWN')->assertSessionHas('error');
+
+            $this->assertSame([], PayPalApiStub::$calls);
+            $this->assertNull($victim->fresh()->getMetadata('paypal_customer_id'));
+            $this->assertNull($victim->fresh()->getDefaultPaymentMethod());
+        }
+
         public function test_a_saved_paypal_account_left_at_paypal_is_removed_by_a_retry(): void
         {
             $this->deleteAccountWithSavedPayPal(500);
@@ -278,6 +365,8 @@ namespace Tests\Feature\Security {
 
             $this->returnFromPayPal($customer, $invoice);
             $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => PayPalExpressCheckoutType::UUID]));
+            // The setup token belongs to the customer who started it: only they may finish the setup.
+            Cache::put('paypal_setup_token_'.sha1('SETUP-1'), $customer->id, now()->addDay());
             $this->get(route('gateways.source.return', ['gateway' => PayPalExpressCheckoutType::UUID, 'approval_token_id' => 'SETUP-1']));
             $this->post(route('front.payment-methods.add', ['gateway' => Gateway::firstWhere('uuid', PayPalExpressCheckoutType::UUID)]));
             rescue(fn () => $customer->payInvoiceWithPaymentMethod($invoice->fresh(), $source));

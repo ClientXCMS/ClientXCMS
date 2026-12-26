@@ -84,6 +84,7 @@ class Kernel extends HttpKernel
             \Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse::class,
             \Illuminate\Session\Middleware\StartSession::class,
             TrustProxiesMiddleware::class,
+            \App\Http\Middleware\RememberSignedInDevice::class,
             \App\Http\Middleware\AuthenticateGuardSessions::class,
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
             \App\Http\Middleware\VerifyCsrfToken::class,

@@ -101,6 +101,7 @@ class ProfileSecondFactorCheckTest extends TestCase
     {
         $admin = Admin::factory()->create(['password' => Hash::make(self::PASSWORD)]);
         $admin->twoFactorEnable($this->secret);
+        $admin->markTwoFactorStep();
         $this->lock($admin);
 
         $this->actingAs($admin, 'admin')->post('/'.admin_prefix().'/profile/2fa', ['2fa' => $this->rightCode()])
@@ -197,6 +198,7 @@ class ProfileSecondFactorCheckTest extends TestCase
     {
         $customer = Customer::factory()->create(['password' => Hash::make(self::PASSWORD)]);
         $customer->twoFactorEnable($this->secret);
+        $customer->markTwoFactorStep();
 
         return $customer;
     }

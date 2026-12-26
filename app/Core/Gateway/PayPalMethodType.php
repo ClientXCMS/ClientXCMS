@@ -96,10 +96,19 @@ class PayPalMethodType extends AbstractGatewayType
         }
 
         $invoice = Invoice::find($request->input('custom'));
-        if ($invoice === null || $invoice->paymethod !== $gateway->uuid) {
+        if ($invoice === null) {
+            return $this->ignoreNotification('unknown invoice', $paymentId);
+        }
+        $received = fn () => $status === 'Completed' && $invoice->recordUnappliedPayment($paymentId, (float) $amount, $currency, self::UUID);
+        if ($invoice->paymethod !== $gateway->uuid) {
+            // Another method was chosen since, but the PayPal page was paid.
+            $received();
+
             return $this->ignoreNotification('unknown invoice', $paymentId);
         }
         if ($currency !== $invoice->currency) {
+            $received();
+
             return $this->ignoreNotification('currency mismatch', $paymentId);
         }
 
@@ -113,14 +122,23 @@ class PayPalMethodType extends AbstractGatewayType
             return response('', 200);
         }
 
+        if ($status === 'Pending' && $amount >= $invoice->total && $invoice->isUnpaid() && filled($paymentId)) {
+            // Bank payment or review of the whole amount: PayPal sends the result for the same transaction.
+            $invoice->markPaymentInProgress($paymentId);
+        }
+        if (in_array($status, ['Failed', 'Denied', 'Expired', 'Voided'], true) && filled($paymentId)) {
+            $invoice->clearPaymentInProgress($paymentId);
+        }
         if ($status !== 'Completed') {
             return response('', 200);
         }
 
         if ($amount < $invoice->amountDue()) {
+            $received();
+
             return $this->ignoreNotification('amount mismatch', $paymentId);
         }
-        $invoice->update(['external_id' => $paymentId, 'fees' => $request->input('mc_fee')]);
+        $invoice->fill(['external_id' => $paymentId, 'fees' => $request->input('mc_fee')]);
         $invoice->complete();
 
         return response('', 200);

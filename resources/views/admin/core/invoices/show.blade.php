@@ -291,7 +291,7 @@
                     </form>
 
                 </div>
-                @if ($customer && $customer->getPaymentMethodsArray(currency: $invoice->currency)->isNotEmpty() && $invoice->status == $invoice::STATUS_PENDING)
+                @if (staff_has_permission('admin.show_payment_methods') && $customer && $customer->getPaymentMethodsArray(currency: $invoice->currency)->isNotEmpty() && $invoice->status == $invoice::STATUS_PENDING)
                     <div class="card card-body mt-3">
                         <h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200">
                             {{ __($translatePrefix . '.payinvoicetitle') }}</h2>

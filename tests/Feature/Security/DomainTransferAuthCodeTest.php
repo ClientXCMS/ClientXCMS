@@ -122,6 +122,20 @@ class DomainTransferAuthCodeTest extends TestCase
         $this->assertSame(self::CODE, InvoiceItem::revealData(json_decode($raw, true))['auth_code']);
     }
 
+    public function test_order_fields_of_a_draft_are_filled_only_for_staff_who_may_edit_it(): void
+    {
+        $invoice = Invoice::factory()->create(['customer_id' => $this->createCustomerModel()->id, 'status' => Invoice::STATUS_DRAFT, 'currency' => 'USD', 'paymethod' => $this->createGatewayModel()->uuid]);
+        $product = $this->domainProduct();
+        InvoiceItem::create([
+            'invoice_id' => $invoice->id, 'name' => 'Domain', 'description' => 'Domain', 'quantity' => 1, 'type' => 'service', 'related_id' => $product->id,
+            'unit_price_ttc' => 5, 'unit_price_ht' => 5, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'data' => ['domain' => self::DOMAIN],
+        ]);
+        $page = fn (array $permissions) => $this->performAdminAction('GET', route('admin.invoices.show', ['invoice' => $invoice]), [], $permissions)->assertOk()->assertSee('item-', false);
+
+        $page([Permission::SHOW_INVOICES])->assertDontSee('value="'.self::DOMAIN.'"', false);
+        $page([Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertSee('value="'.self::DOMAIN.'"', false);
+    }
+
     public function test_upgrading_encrypts_transfer_codes_saved_in_clear(): void
     {
         $this->assertFileExists(database_path('migrations/'.self::UPGRADE_MIGRATION.'.php'));

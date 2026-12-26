@@ -6,7 +6,6 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Session;
 use PragmaRX\Google2FA\Google2FA;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
@@ -36,7 +35,6 @@ class ClientApiAuthorizationTest extends TestCase
     {
         $customer = Customer::factory()->create();
         $customer->twoFactorEnable(self::TOTP_SECRET);
-        Session::forget('2fa_verified_web');
         $this->assertFalse($customer->twoFactorVerified());
 
         $response = $this->actingAs($customer, 'web')
@@ -51,7 +49,6 @@ class ClientApiAuthorizationTest extends TestCase
     {
         $customer = Customer::factory()->create();
         $customer->twoFactorEnable(self::TOTP_SECRET);
-        Session::forget('2fa_verified_web');
 
         $this->post('/login', ['email' => $customer->email, 'password' => 'password']);
         $this->assertAuthenticatedAs($customer, 'web');
@@ -69,7 +66,7 @@ class ClientApiAuthorizationTest extends TestCase
         $customer = Customer::factory()->create();
 
         $response = $this->actingAs($customer, 'web')
-            ->withSession(['2fa_verified_web' => true])
+            ->withSession(['2fa_verified_web' => $customer->id])
             ->withHeaders($this->statefulHeaders())
             ->getJson('/api/client/profile');
 

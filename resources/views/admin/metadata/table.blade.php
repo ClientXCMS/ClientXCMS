@@ -36,16 +36,18 @@
             @foreach($item->metadata as $metadata)
                 {{-- Credential keys are never editable from this form (see MetadataController). --}}
                 @continue(\App\Models\Metadata::isHiddenFromSerialization($metadata->key))
-                @continue(! \App\Models\Metadata::isEditableByCurrentStaff($metadata->key))
+                @php($editable = \App\Models\Metadata::isEditableByCurrentStaff($metadata->key, get_class($item)))
+                {{-- Reserved keys stay readable: a disabled field is not submitted, and the controller keeps the row. --}}
+                @continue(! $editable && ! \App\Models\Metadata::isReserved($metadata->key, get_class($item)))
                 @if (strlen($metadata->value) < 25)
                     <div class="grid grid-cols-2 gap-1">
                 <span class="block py-2 flex flex-col">
-                    <input type="text" name="metadata_key[{{ $metadata->id }}]" value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
+                    <input type="text" name="metadata_key[{{ $metadata->id }}]" @disabled(! $editable) value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
                 </span>
                         <span class="block py-2 flex flex-col">
                     <div class="flex rounded-lg shadow-sm">
-                        <input type="text" name="metadata_value[{{ $metadata->id }}]" value="{{ $metadata->value }}" class="py-3 px-4 block w-full input-text" placeholder="{{ __('global.value') }}">
-                            <button type="button" onclick="deleteRow{{ $i }}(this)" class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
+                        <input type="text" name="metadata_value[{{ $metadata->id }}]" @disabled(! $editable) value="{{ $metadata->value }}" class="py-3 px-4 block w-full input-text" placeholder="{{ __('global.value') }}">
+                            <button type="button" onclick="deleteRow{{ $i }}(this)" @disabled(! $editable) class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
                                 <span class="btn-action-with-icon btn-action-danger h-full justify-center">
                                     <svg class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                                 </span>
@@ -57,12 +59,12 @@
 
                     <div class="grid grid-cols-12 gap-1">
                 <span class="block py-2 flex flex-col col-span-11">
-                    <input type="text" name="metadata_key[{{ $metadata->id }}]" value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
+                    <input type="text" name="metadata_key[{{ $metadata->id }}]" @disabled(! $editable) value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
                 </span>
-                        @if (staff_has_permission('admin.manage_metadata'))
+                        @if (\App\Http\Controllers\Admin\Core\MetadataController::canEdit(get_class($item)))
                         <span class="block py-2 flex flex-col">
                     <div class="flex rounded-lg shadow-sm">
-                            <button type="button" onclick="deleteRow{{ $i }}(this)" class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
+                            <button type="button" onclick="deleteRow{{ $i }}(this)" @disabled(! $editable) class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
                                 <span class="btn-action-with-icon btn-action-danger h-full justify-center">
                                     <svg class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                                 </span>
@@ -71,7 +73,7 @@
                     </span>
                         @endif
                         <div class="block py-2 flex flex-col col-span-12">
-                            <textarea name="metadata_value[{{ $metadata->id }}]" rows="5" placeholder="{{ __('global.value') }}" class="py-3 px-4 block w-full input-text">{{ json_decode($metadata->value) != null ? json_encode(json_decode($metadata->value), JSON_PRETTY_PRINT) : $metadata->value }}</textarea>
+                            <textarea name="metadata_value[{{ $metadata->id }}]" @disabled(! $editable) rows="5" placeholder="{{ __('global.value') }}" class="py-3 px-4 block w-full input-text">{{ json_decode($metadata->value) != null ? json_encode(json_decode($metadata->value), JSON_PRETTY_PRINT) : $metadata->value }}</textarea>
                         </div>
                     </div>
                 @endif
@@ -80,11 +82,14 @@
         <div class="mb-4 mt-4">
             @csrf
             @method('PUT')
-            @if (staff_has_permission('admin.manage_metadata'))
+            @if (\App\Http\Controllers\Admin\Core\MetadataController::canEdit(get_class($item)))
             <button type="button" class="btn btn-secondary" onclick="addRow{{ $i }}()">{{ __('admin.metadata.add') }}</button>
             <button type="submit" class="btn btn-primary">{{ __('global.save') }}</button>
             @if ($loop->last)
             <p class="text-warning">{{ __('admin.metadata.editwarning') }}</p>
+            @if (auth('admin')->user()?->role?->is_admin && $writeOnly = \App\Http\Controllers\Admin\Core\MetadataController::WRITE_ONLY_KEYS[get_class($item)] ?? [])
+            <p class="text-sm text-gray-600 dark:text-gray-400">{{ __('admin.metadata.write_only', ['keys' => implode(', ', $writeOnly)]) }}</p>
+            @endif
                 @endif
                 @endif
         </div>

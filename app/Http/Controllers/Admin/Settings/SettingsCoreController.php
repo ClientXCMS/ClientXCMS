@@ -81,35 +81,40 @@ class SettingsCoreController extends Controller
     public function storeEmailSettings(Request $request)
     {
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
-        $data = Validator::make(SecretInput::fill($request, ['mail_smtp_password' => runtime_env('MAIL_PASSWORD')]), [
+        // The mail server and the address of the site carry every password reset link, administrators included: only an administrator role may set them.
+        $canSetTransport = (bool) auth('admin')->user()->role->is_admin;
+        $transportFields = ['mail_domain', 'mail_disable_mail', 'mail_smtp_enable', 'mail_smtp_host', 'mail_smtp_port', 'mail_smtp_username', 'mail_smtp_password', 'mail_smtp_encryption'];
+        // A role that may not set the transport gets a null placeholder: prohibited refuses a typed value, and the saved secret is never flashed.
+        $data = Validator::make(SecretInput::fill($request, ['mail_smtp_password' => $canSetTransport ? runtime_env('MAIL_PASSWORD') : null]), array_merge([
             'mail_from_address' => 'required|string|max:255',
             'mail_from_name' => 'required|string|max:255',
             // Rendered like a template, so held to the same grammar as one.
             'mail_salutation' => ['required', 'string', 'max:255', app(\App\Rules\RendersWithTemplateGrammar::class)],
             'mail_greeting' => ['required', 'string', 'max:255', app(\App\Rules\RendersWithTemplateGrammar::class)],
-            'mail_domain' => 'required|string|max:255',
+            'mail_domain' => ['required', 'string', 'max:255', new \App\Rules\SiteAddress($request->input('mail_domain_confirmation'))],
             'mail_smtp_host' => [Rule::requiredIf($request->boolean('mail_smtp_enable')), 'nullable', 'string', 'max:1000', new \App\Rules\PublicSmtpHost],
             'mail_smtp_port' => [Rule::requiredIf($request->boolean('mail_smtp_enable')), 'nullable', 'integer', 'between:1,65535'],
             'mail_smtp_username' => 'nullable|string|max:1000',
             'mail_smtp_password' => ['nullable', 'string', 'max:1000', new NotContainRule(['"'])],
             'mail_smtp_encryption' => [Rule::requiredIf($request->boolean('mail_smtp_enable')), 'nullable', 'string', 'in:tls,ssl,none'],
-        ])->validate();
+        ], $canSetTransport ? [] : array_fill_keys($transportFields, 'prohibited')))->validate();
 
         $mailer = $request->boolean('mail_disable_mail')
             ? 'log'
             : ($request->boolean('mail_smtp_enable') ? 'smtp' : 'sendmail');
 
         $pendingEnv = RuntimeEnvironment::put([
-            'MAIL_MAILER' => $mailer,
             'MAIL_FROM_ADDRESS' => $data['mail_from_address'],
             'MAIL_FROM_NAME' => $data['mail_from_name'],
+        ] + (! $canSetTransport ? [] : [
+            'MAIL_MAILER' => $mailer,
             'APP_URL' => $data['mail_domain'],
             'MAIL_HOST' => $data['mail_smtp_host'] ?? '',
             'MAIL_PORT' => $data['mail_smtp_port'] ?? '',
             'MAIL_USERNAME' => $data['mail_smtp_username'] ?? '',
             'MAIL_PASSWORD' => $data['mail_smtp_password'] ?? '',
             'MAIL_ENCRYPTION' => $data['mail_smtp_encryption'] ?? '',
-        ]);
+        ]));
         Setting::updateSettings($request->only('mail_greeting', 'mail_salutation'));
 
         return redirect()->back()
@@ -158,10 +163,11 @@ class SettingsCoreController extends Controller
             ->all());
         $pendingEnv = RuntimeEnvironment::put([
             'APP_NAME' => $data['app_name'],
+            'TELEMETRY_ENABLED' => $data['app_telemetry'] ?? 'false',
+        ] + (! $request->canSetEnvironment() ? [] : [
             'APP_ENV' => $data['app_env'] == 'production' ? 'production' : 'local',
             'APP_DEBUG' => $data['app_debug'] == 'true' ? 'true' : 'false',
-            'TELEMETRY_ENABLED' => $data['app_telemetry'] ?? 'false',
-        ]);
+        ]));
         unset($data['app_env'], $data['app_debug'], $data['app_telemetry']);
         $data['app_timezone_applied'] = $data['app_timezone'];
         Setting::updateSettings($data);

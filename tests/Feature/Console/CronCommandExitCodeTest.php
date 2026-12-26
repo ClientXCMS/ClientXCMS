@@ -21,6 +21,7 @@ class CronCommandExitCodeTest extends TestCase
         foreach ([
             'invoices:delivery',
             'services:expire',
+            'services:unsuspend-paid',
             'services:renewals',
             'services:notify-expiration',
             'clientxcms:helpdesk-close',

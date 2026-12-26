@@ -74,8 +74,10 @@ class StancerType extends AbstractGatewayType
         if ($stancerId !== null) {
             try {
                 $stancerCustomer = new \Stancer\Customer($stancerId);
-
-                return $stancerCustomer;
+                // The stored id is editable metadata: only the Stancer customer created for this account is used.
+                if ($stancerCustomer->getExternalId() === (string) $customer->id) {
+                    return $stancerCustomer;
+                }
             } catch (\Stancer\Exceptions\NotFoundException $e) {
 
             }
@@ -122,22 +124,29 @@ class StancerType extends AbstractGatewayType
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
+        $payment = $this->paymentTakenFor($invoice);
+        if ($payment !== null) {
+            return $this->settleTakenPayment($invoice, $payment);
+        }
+        $invoice->fail();
+
+        return redirect()->route('front.invoices.show', $invoice);
+    }
+
+    public function paymentTakenFor(Invoice $invoice): ?array
+    {
+        if (! $invoice->external_id) {
+            return null;
+        }
         $this->initStancer();
-        $paymentId = $invoice->external_id;
-
         try {
-            $payment = new Payment($paymentId);
-            if ($payment->isSuccess()) {
-                // The payment may predate a change of the invoice total: only settle it for the exact amount.
-                if (! $invoice->matchesPayment((int) $payment->getAmount(), (string) $payment->getCurrency()?->value)) {
-                    return $this->rejectUnsettledPayment($invoice, 'Stancer payment does not settle the invoice');
-                }
-                $invoice->complete();
-            } else {
-                $invoice->fail();
-            }
+            $payment = new Payment($invoice->external_id);
 
-            return redirect()->route('front.invoices.show', $invoice);
+            return $payment->isSuccess() ? [
+                'reference' => (string) $invoice->external_id,
+                'amount' => (int) $payment->getAmount(),
+                'currency' => (string) $payment->getCurrency()?->value,
+            ] : null;
         } catch (\BadMethodCallException|StancerException $e) {
             throw $this->providerFailure('processPayment', $e);
         }

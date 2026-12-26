@@ -182,7 +182,8 @@ class InvoiceItem extends Model
 
     /**
      * Item data keys holding a third party credential (domain transfer EPP code): kept
-     * encrypted at rest and never serialised (API, exports).
+     * encrypted at rest and never serialised (API, exports). See isSecretDataKey() for the
+     * passwords and the keys declared by the extensions, which are not serialised either.
      */
     public const SECRET_DATA_KEYS = ['auth_code', 'auth_code_encrypted'];
 
@@ -332,6 +333,72 @@ class InvoiceItem extends Model
             && $this->invoice?->status === Invoice::STATUS_PAID;
     }
 
+    /**
+     * True when this unpaid line was priced for a service that has changed since: the cheap plan of a service
+     * upgraded meanwhile, the days that were left on a service renewed meanwhile, the price difference of another
+     * billing cycle, or a service that has ended. What counts is the payment of the other line, not its delivery.
+     */
+    public function isOutdated(): bool
+    {
+        if ($this->isForEndedService()) {
+            return true;
+        }
+        if ($this->type === 'renewal') {
+            return Upgrade::where('service_id', $this->related_id)
+                ->where(fn ($query) => $query->whereNull('invoice_id')->orWhere('invoice_id', '!=', $this->invoice_id))
+                ->where('new_product_id', '!=', $this->data['product_id'] ?? 0)
+                ->where(fn ($query) => $query->awaitingDelivery()
+                    ->orWhere(fn ($query) => $query->where('upgraded', true)->where('updated_at', '>=', $this->created_at ?? now())))
+                ->exists();
+        }
+        if ($this->type === 'upgrade') {
+            $upgrade = Upgrade::find($this->related_id);
+
+            return $upgrade !== null && ($upgrade->old_product_id != $upgrade->service?->product_id
+                // Lines of earlier versions do not name their cycle.
+                || ($this->data['billing'] ?? $upgrade->service->billing) !== $upgrade->service->billing
+                // Another upgrade is paid: it only has to be delivered.
+                || Upgrade::where('service_id', $upgrade->service_id)->whereKeyNot($upgrade->id)->awaitingDelivery()->exists()
+                || self::where('type', 'renewal')
+                    ->where('related_id', $upgrade->service_id)
+                    ->where('invoice_id', '!=', $this->invoice_id)
+                    ->where(fn ($query) => $query->where('delivered_at', '>=', $upgrade->created_at ?? now())
+                        ->orWhere(fn ($query) => $query->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])
+                            ->whereHas('invoice', fn ($invoice) => $invoice->where('status', Invoice::STATUS_PAID))))
+                    ->exists());
+        }
+
+        return false;
+    }
+
+    /** True for the renewal or the upgrade of a service that was cancelled, expired or deleted after this line was written. */
+    public function isForEndedService(): bool
+    {
+        if ($this->type === 'renewal') {
+            $service = Service::withTrashed()->find($this->related_id);
+
+            return $service === null || $service->wasTerminatedSince($this->created_at ?? now());
+        }
+        if ($this->type === 'upgrade') {
+            $upgrade = Upgrade::find($this->related_id);
+
+            return $upgrade !== null && ($upgrade->service === null || $upgrade->service->isTerminated());
+        }
+
+        return false;
+    }
+
+    /** A paid line that is not delivered is written once in the history of its invoice, for staff to act on. */
+    public function logRefusedDelivery(int $serviceId): void
+    {
+        $known = InvoiceLog::where('invoice_id', $this->invoice_id)->where('status', InvoiceLog::DELIVERY_REFUSED)->get()
+            ->contains(fn (InvoiceLog $log) => ($log->context['line'] ?? null) === $this->id);
+        if (! $known) {
+            logger()->error('Paid invoice line not delivered: its service has ended', ['invoice_id' => $this->invoice_id, 'line' => $this->id, 'service_id' => $serviceId]);
+            InvoiceLog::log($this->invoice, InvoiceLog::DELIVERY_REFUSED, ['line' => $this->id, 'name' => $this->name, 'service_id' => $serviceId]);
+        }
+    }
+
     // The customer pays the whole invoice: before the payment, a line is removed from the draft or the invoice is cancelled.
     public function isCancellable(): bool
     {
@@ -438,7 +505,10 @@ class InvoiceItem extends Model
             return 0;
         }
 
-        return $discount->sub_price + $discount->sub_setup;
+        // Older lines may hold "1,000.00".
+        $amount = fn ($value) => (float) str_replace(',', '', (string) $value);
+
+        return $amount($discount->sub_price) + $amount($discount->sub_setup);
     }
 
     // Discounts recorded before 2.18 write a thousands separator. The copy leaves the recorded line as it is.

@@ -169,7 +169,7 @@
                 </div>
                 @endif
 
-                @if (collect($service->pricingAvailable($service->currency))->count() > 1)
+                @if (collect($service->billingCyclesAvailable())->count() > 1)
                 <form method="POST" action="{{ route('front.services.billing', ['service' => $service]) }}">
                     @csrf
 
@@ -177,7 +177,7 @@
                         {{ __('client.services.managerenew') }}
                     </h2>
                         <ul class="{{ $service->type === 'domain' ? 'grid grid-cols-1 sm:grid-cols-3 gap-3 w-full' : 'flex flex-col sm:flex-row w-full' }}">
-                            @foreach(collect($service->pricingAvailable($service->currency)) as $pricing)
+                            @foreach(collect($service->billingCyclesAvailable()) as $pricing)
                                 <li class="inline-flex items-center gap-x-2.5 py-3 px-4 text-sm font-medium bg-white border text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg sm:-ms-px sm:mt-0 sm:first:rounded-se-none sm:first:rounded-es-lg sm:last:rounded-es-none sm:last:rounded-se-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
                                     <div class="relative flex items-start w-full">
                                         <div class="flex items-center h-5">

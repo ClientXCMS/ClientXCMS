@@ -65,6 +65,8 @@ class AccountEditService
                 'lowercase',
                 'email',
                 'max:255',
+                // A quoted local part may hold markup and still be a valid address.
+                self::NO_ANGLE_BRACKETS_RULE,
                 Rule::unique('customers')->ignore($except),
                 function ($attribute, $value, $fail) {
                     if (str_contains($value, '+') && ! setting('allow_plus_in_email', false)) {

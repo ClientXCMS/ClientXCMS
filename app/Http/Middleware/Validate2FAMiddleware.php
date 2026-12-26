@@ -43,28 +43,40 @@ class Validate2FAMiddleware
         }
         $uri = $request->route()?->uri();
 
-        if (auth('web')->user() && ! Session::has('autologin')) {
+        if (auth('web')->user() && ! $this->openedByStaff('autologin_customer', auth('web')->id())) {
             $user = auth('web')->user();
             // Security: enforced on every route (API, OAuth SSO, module actions), not only client/*.
             if ($this->requiresTwoFactorValidation($user, 'web', $request->ip()) && ! in_array($uri, self::WEB_PENDING_ALLOWED, true)) {
                 return $this->pendingResponse($request, 'auth.2fa');
             }
         }
-        if (auth('admin')->user() && ! Session::has('autologin')) {
+        if (auth('admin')->user() && ! $this->openedByStaff('autologin_admin', auth('admin')->id())) {
             $user = auth('admin')->user();
             if ($this->requiresTwoFactorValidation($user, 'admin', $request->ip())) {
                 if ($request->is(admin_prefix('*'))) {
                     if ($uri !== admin_prefix('2fa') && $uri !== admin_prefix('2fa/verify') && $uri !== admin_prefix('2fa/email')) {
                         return redirect()->route('admin.auth.2fa');
                     }
-                } elseif ($request->is('api/*') || ! $request->isMethodSafe()) {
-                    // Security: module actions and the API trust the staff guard, so refuse writes and API calls.
+                } elseif ($request->is('api/*') || ! $request->isMethodSafe() || $this->isStaffRoute($request)) {
+                    // Security: module actions and the API trust the staff guard, so refuse writes, API calls and staff pages.
                     return $this->pendingResponse($request, 'admin.auth.2fa');
                 }
             }
         }
 
         return $next($request);
+    }
+
+    // Staff routes outside the admin prefix. licensing.return is a GET that changes the license and has no "admin" middleware, since the installer uses it too.
+    private function isStaffRoute(Request $request): bool
+    {
+        return $request->routeIs('licensing.return') || in_array('admin', $request->route()?->gatherMiddleware() ?? [], true);
+    }
+
+    // Security: each marker waives the code for the account it names only ("log in as customer", sign-in link of the console).
+    private function openedByStaff(string $marker, int|string|null $id): bool
+    {
+        return Session::has($marker) && (string) Session::get($marker) === (string) $id;
     }
 
     private function pendingResponse(Request $request, string $route): Response

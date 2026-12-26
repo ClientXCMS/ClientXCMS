@@ -94,6 +94,16 @@ class InvoiceLog extends Model
 
     const UPDATE_BALANCE = 'update_balance';
 
+    const OUTDATED_INVOICE = 'outdated_invoice';
+
+    const PAYMENT_IGNORED = 'payment_ignored';
+
+    const PAYMENT_MISMATCH = 'payment_mismatch';
+
+    const PAYMENT_UNCONFIRMED = 'payment_unconfirmed';
+
+    const DELIVERY_REFUSED = 'delivery_refused';
+
     protected $fillable = [
         'invoice_id',
         'status',

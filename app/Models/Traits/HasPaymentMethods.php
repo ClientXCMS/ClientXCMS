@@ -20,6 +20,7 @@
 namespace App\Models\Traits;
 
 use App\Abstracts\PaymentMethodSourceDTO;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
 use App\Services\Store\GatewayService;
@@ -71,8 +72,8 @@ trait HasPaymentMethods
 
     public function payInvoiceWithPaymentMethod(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO)
     {
-        if (! $invoice->canPay()) {
-            throw new WrongPaymentException(__('client.invoices.invoice_not_payable'));
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            throw new PaymentRefusedException($refusal);
         }
         $gateway = GatewayService::findAvailableFor($sourceDTO->gateway_uuid, $invoice->currency);
 

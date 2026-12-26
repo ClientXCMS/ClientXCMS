@@ -24,6 +24,7 @@ use App\Contracts\Helpdesk\SupportRelateItemInterface;
 use App\Contracts\Notifications\ProvidesMailData;
 use App\Core\Gateway\BalanceType;
 use App\DTO\Admin\Invoice\AddProductToInvoiceDTO;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Mail\Invoice\InvoiceCreatedEmail;
@@ -172,6 +173,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     const STATUS_REFUNDED = 'refunded';
 
     const STATUS_FAILED = 'failed';
+
+    // Metadata: reference of a payment that the provider has accepted and not confirmed yet.
+    const PAYMENT_IN_PROGRESS = 'payment_in_progress';
+
+    // Longer than a direct debit or an eCheck takes to be confirmed or refused.
+    const PAYMENT_IN_PROGRESS_DAYS = 15;
 
     const FILTERS = [
         'all' => 'all',
@@ -390,7 +397,10 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return;
         }
 
+        // A file made before the issue shows the draft, not the invoice.
+        Storage::disk('local')->delete($this->getPdfPath());
         $this->forceFill([
+            'pdf_sha256' => null,
             'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this),
             'issued_at' => now(),
         ])->saveQuietly();
@@ -399,6 +409,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function pay(Gateway $gateway, Request $request)
     {
+        if (($refusal = $this->refusePayment()) !== null) {
+            throw new PaymentRefusedException($refusal);
+        }
         if ($this->amountDue() == 0) {
             if ($gateway->uuid != 'none') {
                 $gateway = Gateway::where('uuid', 'none')->first();
@@ -418,7 +431,16 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $this->invoice_number;
     }
 
+    /**
+     * The one rule that says whether money can settle this invoice, before a payment starts and when it is applied:
+     * unpaid, and still priced for the services as they are. Staff can settle any invoice by hand.
+     */
     public function canPay()
+    {
+        return $this->isUnpaid() && ! $this->isOutdated();
+    }
+
+    public function isUnpaid(): bool
     {
         return $this->status == self::STATUS_PENDING ||
             $this->status == self::STATUS_FAILED;
@@ -537,7 +559,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         ]);
         if ($save) {
             $bytes = $pdf->output();
-            Storage::put($filename, $bytes);
+            Storage::disk('local')->put($filename, $bytes);
             try {
                 $this->forceFill(['pdf_sha256' => hash('sha256', $bytes)])->saveQuietly();
             } catch (\Throwable $e) {
@@ -748,7 +770,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         // Work in whole cents: invoices.balance is stored with 2 decimals, so a sub-cent amount would be
         // debited from the customer as is but credited to the invoice rounded up.
         $amount = round($amount, 2);
-        if ($amount < 0.01 || ! $this->canPay() || ! $this->canPayWithBalance()) {
+        if ($amount < 0.01 || ! $this->canPayWithBalance() || $this->refusePayment() !== null) {
             return false;
         }
         $settles = DB::transaction(function () use (&$amount) {
