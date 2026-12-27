@@ -19,6 +19,9 @@
 
 namespace App\Models;
 
+use App\Models\Account\Customer;
+use App\Models\Provisioning\Server;
+use App\Models\Provisioning\Service;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -61,6 +64,19 @@ class Metadata extends Model
 
     private const HIDDEN_FRAGMENTS = ['password', 'token', 'secret'];
 
+    // Keys that name the machine or the payment account of a record: a full administrator edits them.
+    private const RESERVED_KEYS = [
+        Service::class => [
+            'vmid', 'vpsid', 'node', 'type', 'config', 'used_config', 'linked_servers', 'user_id', 'webspace_id', 'reseller_id', 'login', 'username', 'domain',
+            'datastore_id', 'reselling_service_id', 'proxmox_reinstall', 'proxmox_need_reboot', 'proxmox_need_resize_disk', 'proxmox_backup_storage',
+        ],
+        Server::class => [
+            'proxmox_url', 'virtualizor_cloud_url', 'network', 'storage_local', 'searchdomain', 'nameserver', 'proxmox_backup_storage',
+            'accept_unverified_certificate', 'accept_reserved_address',
+        ],
+        Customer::class => ['stripe_customer_id', 'mollie_customer_id', 'paypal_customer_id', 'paypal_vault_id', 'live_stancer_id', 'test_stancer_id', 'default_payment_method'],
+    ];
+
     protected $fillable = [
         'model_type',
         'model_id',
@@ -75,6 +91,11 @@ class Metadata extends Model
         return in_array($key, self::CREDENTIAL_KEYS, true)
             || Str::startsWith($key, self::HIDDEN_PREFIXES)
             || Str::contains($key, self::HIDDEN_FRAGMENTS);
+    }
+
+    public static function isReserved(string $key, string $model): bool
+    {
+        return in_array(strtolower($key), self::RESERVED_KEYS[$model] ?? [], true);
     }
 
     public function newCollection(array $models = []): MetadataCollection

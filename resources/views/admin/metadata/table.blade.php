@@ -26,6 +26,7 @@
         <hr class="my-4">
         <h3 class="font-bold text-gray-800 dark:text-white ml-3">{{ get_class($item) }}  # {{ $item->id }}</h3>
     @endif
+    @php($canEdit = \App\Http\Controllers\Admin\Core\MetadataController::canEdit(get_class($item)))
     <form action="{{ route('admin.metadata.update') }}" method="POST" class="p-4">
         @csrf
         <input type="hidden" name="model" value="{{ get_class($item) }}">
@@ -34,15 +35,17 @@
         @method('PATCH')
         <div id="metadata-container-{{ $i }}" data-count="0">
             @foreach($item->metadata as $metadata)
+                {{-- A disabled field is not submitted, and the controller keeps the row. --}}
+                @php($readOnly = \App\Models\Metadata::isReserved($metadata->key, get_class($item)) && ! auth('admin')->user()?->role?->is_admin)
                 @if (strlen($metadata->value) < 25)
                     <div class="grid grid-cols-2 gap-1">
                 <span class="block py-2 flex flex-col">
-                    <input type="text" name="metadata_key[{{ $metadata->id }}]" value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
+                    <input type="text" name="metadata_key[{{ $metadata->id }}]" @disabled($readOnly) value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
                 </span>
                         <span class="block py-2 flex flex-col">
                     <div class="flex rounded-lg shadow-sm">
-                        <input type="text" name="metadata_value[{{ $metadata->id }}]" value="{{ $metadata->value }}" class="py-3 px-4 block w-full input-text" placeholder="{{ __('global.value') }}">
-                            <button type="button" onclick="deleteRow{{ $i }}(this)" class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
+                        <input type="text" name="metadata_value[{{ $metadata->id }}]" @disabled($readOnly) value="{{ $metadata->value }}" class="py-3 px-4 block w-full input-text" placeholder="{{ __('global.value') }}">
+                            <button type="button" onclick="deleteRow{{ $i }}(this)" @disabled($readOnly) class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
                                 <span class="btn-action-with-icon btn-action-danger h-full justify-center">
                                     <svg class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                                 </span>
@@ -54,12 +57,12 @@
 
                     <div class="grid grid-cols-12 gap-1">
                 <span class="block py-2 flex flex-col col-span-11">
-                    <input type="text" name="metadata_key[{{ $metadata->id }}]" value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
+                    <input type="text" name="metadata_key[{{ $metadata->id }}]" @disabled($readOnly) value="{{ $metadata->key }}" class="input-text" placeholder="{{ __('global.key') }}">
                 </span>
-                        @if (staff_has_permission('admin.manage_metadata'))
+                        @if ($canEdit)
                         <span class="block py-2 flex flex-col">
                     <div class="flex rounded-lg shadow-sm">
-                            <button type="button" onclick="deleteRow{{ $i }}(this)" class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
+                            <button type="button" onclick="deleteRow{{ $i }}(this)" @disabled($readOnly) class="w-[2.875rem] h-[2.875rem] flex-shrink-0 inline-flex justify-center items-center disabled:opacity-50 disabled:pointer-events-none">
                                 <span class="btn-action-with-icon btn-action-danger h-full justify-center">
                                     <svg class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                                 </span>
@@ -68,7 +71,7 @@
                     </span>
                         @endif
                         <div class="block py-2 flex flex-col col-span-12">
-                            <textarea name="metadata_value[{{ $metadata->id }}]" rows="5" placeholder="{{ __('global.value') }}" class="py-3 px-4 block w-full input-text">{{ json_decode($metadata->value) != null ? json_encode(json_decode($metadata->value), JSON_PRETTY_PRINT) : $metadata->value }}</textarea>
+                            <textarea name="metadata_value[{{ $metadata->id }}]" @disabled($readOnly) rows="5" placeholder="{{ __('global.value') }}" class="py-3 px-4 block w-full input-text">{{ json_decode($metadata->value) != null ? json_encode(json_decode($metadata->value), JSON_PRETTY_PRINT) : $metadata->value }}</textarea>
                         </div>
                     </div>
                 @endif
@@ -77,7 +80,7 @@
         <div class="mb-4 mt-4">
             @csrf
             @method('PUT')
-            @if (staff_has_permission('admin.manage_metadata'))
+            @if ($canEdit)
             <button type="button" class="btn btn-secondary" onclick="addRow{{ $i }}()">{{ __('admin.metadata.add') }}</button>
             <button type="submit" class="btn btn-primary">{{ __('global.save') }}</button>
             @if ($loop->last)
