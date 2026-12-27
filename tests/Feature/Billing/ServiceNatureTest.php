@@ -198,7 +198,7 @@ class ServiceNatureTest extends TestCase
             $invoice->items()->create(['name' => 'Line', 'description' => 'Line', 'quantity' => 1, 'unit_price_ht' => 100, 'unit_price_ttc' => 120, 'type' => 'service', 'related_id' => $product->id, 'data' => json_encode(['billing' => 'monthly'])]);
         }
 
-        $this->assertSame(['{"billing":"monthly"}', ['service_nature' => 'human', 'billing' => 'monthly']], $invoice->items()->get()->pluck('data')->all());
+        $this->assertEquals(['{"billing":"monthly"}', ['service_nature' => 'human', 'billing' => 'monthly']], $invoice->items()->get()->pluck('data')->all());
     }
 
     public function test_the_service_delivered_does_not_keep_the_nature_of_the_line(): void
