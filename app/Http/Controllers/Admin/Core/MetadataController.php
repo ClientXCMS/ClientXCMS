@@ -47,11 +47,38 @@ class MetadataController
     // The database compares keys ignoring case, accents and trailing spaces: a new key is canonical so that it names one row only.
     private const NEW_KEY_FORMAT = '/^[a-z0-9_]+\z/';
 
+    // A full administrator also writes the keys that an extension spells its own way, in printable ASCII.
+    private const NEW_KEY_FORMAT_OF_FULL_ADMIN = '/^[ -~]*[!-~]\z/';
+
+    // The one credential that is typed in this editor: a full administrator reads and writes it.
+    private const TYPED_CREDENTIAL = 'sso_key';
+
     public static function canEdit(string $model): bool
     {
         return array_key_exists($model, self::ALLOWED_MODELS)
             && staff_has_permission(Permission::MANAGE_METADATA)
-            && staff_has_permission(self::ALLOWED_MODELS[$model]);
+            && staff_has_permission(self::ALLOWED_MODELS[$model])
+            && ($model !== Admin::class || self::isFullAdmin());
+    }
+
+    /**
+     * The sign-in data is written by its own pages, whatever the role.
+     */
+    public static function isShown(string $key): bool
+    {
+        return ! Metadata::isHiddenFromSerialization($key)
+            || (self::isFullAdmin() && strtolower($key) === self::TYPED_CREDENTIAL);
+    }
+
+    public static function canWrite(string $key, string $model): bool
+    {
+        return self::isShown($key)
+            && (self::isFullAdmin() || ! Metadata::isReserved($key, $model));
+    }
+
+    private static function isFullAdmin(): bool
+    {
+        return (bool) auth('admin')->user()?->role?->is_admin;
     }
 
     public function update(UpdateMetadataRequest $request)
@@ -63,26 +90,22 @@ class MetadataController
         if (! $model) {
             return back()->with('error', 'Model not found');
         }
-        $values = array_combine($metadata['metadata_key'] ?? [], $metadata['metadata_value'] ?? []);
-        if (auth('admin')->user()->role->is_admin) {
-            $model->syncMetadata($values);
-        } else {
-            $this->syncUnreservedMetadata($model, $values);
-        }
+        $this->syncWritableMetadata($model, array_combine($metadata['metadata_key'] ?? [], $metadata['metadata_value'] ?? []));
 
         return back()->with('success', __('admin.metadata.updated'));
     }
 
     /**
-     * Saves the submitted keys like syncMetadata(), and leaves the reserved keys of the model as they are.
+     * Saves the submitted keys like syncMetadata(), and leaves the keys that the staff member does not write as they are.
      */
-    private function syncUnreservedMetadata($model, array $values): void
+    private function syncWritableMetadata($model, array $values): void
     {
-        $rows = $model->metadata()->get()->reject(fn (Metadata $row) => Metadata::isReserved($row->key, $model::class));
-        $values = array_filter($values, fn ($key) => ! Metadata::isReserved((string) $key, $model::class), ARRAY_FILTER_USE_KEY);
+        $rows = $model->metadata()->get()->filter(fn (Metadata $row) => self::canWrite($row->key, $model::class));
+        $values = array_filter($values, fn ($key) => self::canWrite((string) $key, $model::class), ARRAY_FILTER_USE_KEY);
         $created = array_diff_key($values, $rows->pluck('value', 'key')->all());
+        $format = self::isFullAdmin() ? self::NEW_KEY_FORMAT_OF_FULL_ADMIN : self::NEW_KEY_FORMAT;
         foreach (array_keys($created) as $key) {
-            if (! preg_match(self::NEW_KEY_FORMAT, (string) $key)) {
+            if (! preg_match($format, (string) $key)) {
                 throw ValidationException::withMessages(['metadata_key' => __('validation.regex', ['attribute' => $key])]);
             }
         }

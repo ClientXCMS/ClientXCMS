@@ -3,17 +3,19 @@
 namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Admin;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\SubdomainHost;
+use Database\Seeders\AdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
  * The metadata editor is offered to staff who manage the edited record. The keys that name the machine
- * or the payment account of a record are written by a full administrator.
+ * or the payment account of a record are written by a full administrator. The sign-in data stays out of it.
  */
 class MetadataEditorScopeTest extends TestCase
 {
@@ -25,6 +27,7 @@ class MetadataEditorScopeTest extends TestCase
         Server::class => 'admin.manage_servers',
         Invoice::class => 'admin.manage_invoices',
         SubdomainHost::class => 'admin.manage_subdomains_hosts',
+        Admin::class => 'admin.manage_staff',
     ];
 
     private function saveMetadata($model, array $values, ?array $permissions = null)
@@ -35,6 +38,14 @@ class MetadataEditorScopeTest extends TestCase
             'metadata_key' => array_keys($values),
             'metadata_value' => array_values($values),
         ], $permissions ?? ['admin.manage_metadata', self::MANAGERS[$model::class]]);
+    }
+
+    // The signed-in account is the first one.
+    private function createStaffMember(): Admin
+    {
+        $this->seed(AdminSeeder::class);
+
+        return $this->createAdminModel();
     }
 
     private function createServerModel(): Server
@@ -132,6 +143,80 @@ class MetadataEditorScopeTest extends TestCase
         $this->assertEquals(['panel_note' => 'new'] + $other, $model->fresh()->getCachedMetadata());
         $this->saveMetadata($model, ['panel_note' => 'new'], ['*'])->assertRedirect();
         $this->assertEquals(['panel_note' => 'new'], $model->fresh()->getCachedMetadata());
+    }
+
+    public function test_sign_in_data_stays_out_of_the_editor_for_every_role(): void
+    {
+        $customer = $this->createCustomerModel();
+        $keys = ['2fa_secret', '2fa_trusted_ips', 'social_discord', 'signup_social', 'autologin_key', 'pbs_password', 'api_token', 'webhook_secret', 'post_install_ssh_executor'];
+        $stored = array_combine($keys, array_map(fn ($key) => 'stored-'.$key, $keys));
+        $submitted = array_fill_keys($keys, 'other');
+
+        foreach ([[$customer, null], [$customer, ['*']], [$this->createServiceModel($customer->id), ['*']], [$this->createStaffMember(), ['*']]] as [$model, $permissions]) {
+            $model->metadata()->delete();
+            foreach ([$submitted, array_change_key_case($submitted, CASE_UPPER)] as $values) {
+                $this->saveMetadata($model, ['panel_note' => 'old'] + $values, $permissions)->assertRedirect();
+                $this->assertEquals(['panel_note' => 'old'], $model->fresh()->getCachedMetadata());
+            }
+
+            foreach ($stored as $key => $value) {
+                $model->attachMetadata($key, $value);
+            }
+            $this->saveMetadata($model, ['panel_note' => 'new'] + $submitted, $permissions)->assertRedirect();
+            $this->saveMetadata($model, ['panel_note' => 'new'], $permissions)->assertRedirect();
+            $this->assertEquals(['panel_note' => 'new'] + $stored, $model->fresh()->getCachedMetadata());
+
+            $editor = $this->view('admin.metadata.table', ['item' => $model->fresh()])->assertSee('value="panel_note"', false)->assertDontSee('stored-');
+            array_map(fn ($key) => $editor->assertDontSee($key), $keys);
+        }
+    }
+
+    public function test_panel_sign_in_key_of_a_server_is_read_and_written_by_a_full_administrator_only(): void
+    {
+        $server = $this->createServerModel();
+        $server->attachMetadata('sso_key', 'stored-key');
+
+        foreach ([['panel_note' => 'x', 'sso_key' => 'other'], ['panel_note' => 'x']] as $values) {
+            $this->saveMetadata($server, $values)->assertRedirect();
+            $this->assertEquals(['panel_note' => 'x', 'sso_key' => 'stored-key'], $server->fresh()->getCachedMetadata());
+        }
+        $this->view('admin.metadata.table', ['item' => $server->fresh()])->assertSee('value="panel_note"', false)->assertDontSee('sso_key')->assertDontSee('stored-key');
+
+        $this->saveMetadata($server, ['sso_key' => 'new-key'], ['*'])->assertRedirect();
+        $this->assertEquals(['sso_key' => 'new-key'], $server->fresh()->getCachedMetadata());
+        $this->view('admin.metadata.table', ['item' => $server->fresh()])->assertSee('value="sso_key"', false)->assertSee('value="new-key"', false);
+        $this->saveMetadata($server, [], ['*'])->assertRedirect();
+        $this->saveMetadata($server, ['sso_key' => 'typed-key'], ['*'])->assertRedirect();
+        $this->assertEquals(['sso_key' => 'typed-key'], $server->fresh()->getCachedMetadata());
+    }
+
+    public function test_metadata_of_a_staff_account_is_edited_by_a_full_administrator(): void
+    {
+        $member = $this->createStaffMember();
+
+        $this->saveMetadata($member, ['panel_note' => 'x'])->assertForbidden();
+        $this->view('admin.metadata.table', ['item' => $member->fresh()])->assertDontSee(__('admin.metadata.add'));
+        $this->assertNull($member->fresh()->getMetadata('panel_note'));
+
+        $this->saveMetadata($member, ['panel_note' => 'x'], ['*'])->assertRedirect();
+        $this->view('admin.metadata.table', ['item' => $member->fresh()])->assertSee(__('admin.metadata.add'));
+        $this->assertSame('x', $member->fresh()->getMetadata('panel_note'));
+    }
+
+    public function test_new_keys_of_a_full_administrator_are_plain_text_and_existing_keys_keep_their_spelling(): void
+    {
+        $customer = $this->createCustomerModel();
+        $customer->attachMetadata('2fa_secret', 'stored');
+        $customer->metadata()->create(['key' => 'Référence', 'value' => 'old']);
+
+        $this->saveMetadata($customer, ['Référence' => 'new', 'maxServers' => '3', 'My label-2' => 'x'], ['*'])->assertRedirect();
+        $expected = ['2fa_secret' => 'stored', 'Référence' => 'new', 'maxServers' => '3', 'My label-2' => 'x'];
+        $this->assertEquals($expected, $customer->fresh()->getCachedMetadata());
+
+        foreach (['2fá_trusted_ips', "2fa\u{200B}_trusted_ips"] as $key) {
+            $this->saveMetadata($customer, [$key => '7'], ['*'])->assertJsonValidationErrors('metadata_key');
+        }
+        $this->assertEquals($expected, $customer->fresh()->getCachedMetadata());
     }
 
     public function test_new_keys_of_a_limited_role_are_canonical_and_existing_keys_keep_their_spelling(): void

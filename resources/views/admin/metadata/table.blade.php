@@ -35,8 +35,9 @@
         @method('PATCH')
         <div id="metadata-container-{{ $i }}" data-count="0">
             @foreach($item->metadata as $metadata)
-                {{-- A disabled field is not submitted, and the controller keeps the row. --}}
-                @php($readOnly = \App\Models\Metadata::isReserved($metadata->key, get_class($item)) && ! auth('admin')->user()?->role?->is_admin)
+                {{-- A row left out or disabled is not submitted, and the controller keeps it. --}}
+                @continue(! \App\Http\Controllers\Admin\Core\MetadataController::isShown($metadata->key))
+                @php($readOnly = ! \App\Http\Controllers\Admin\Core\MetadataController::canWrite($metadata->key, get_class($item)))
                 @if (strlen($metadata->value) < 25)
                     <div class="grid grid-cols-2 gap-1">
                 <span class="block py-2 flex flex-col">

@@ -23,6 +23,8 @@ class MetadataSerializationTest extends TestCase
         'pbs_password',
         'extension_api_token',
         'webhook_secret',
+        'post_install_ssh_executor',
+        'sso_key',
     ];
 
     private const PUBLIC_KEYS = [
