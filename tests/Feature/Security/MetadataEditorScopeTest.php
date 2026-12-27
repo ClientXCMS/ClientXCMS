@@ -203,6 +203,25 @@ class MetadataEditorScopeTest extends TestCase
         $this->assertSame('x', $member->fresh()->getMetadata('panel_note'));
     }
 
+    public function test_delivery_flags_are_written_with_the_delivery_permission(): void
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id, 'pending');
+        $staff = ['admin.manage_metadata', 'admin.manage_services'];
+        $flags = ['must_created_manually' => '1', 'awaiting_delivery' => '1'];
+        $disabledFields = fn () => preg_match_all('/<input[^>]*\sdisabled/', (string) $this->view('admin.metadata.table', ['item' => $service->fresh()]));
+
+        $this->saveMetadata($service, ['panel_note' => 'x', 'MUST_CREATED_MANUALLY' => '1'] + $flags, $staff)->assertRedirect();
+        $this->assertEquals(['panel_note' => 'x'], $service->fresh()->getCachedMetadata());
+
+        $this->saveMetadata($service, $flags, [...$staff, 'admin.deliver_services'])->assertRedirect();
+        $this->assertEquals($flags, $service->fresh()->getCachedMetadata());
+        $this->assertSame(0, $disabledFields());
+
+        $this->saveMetadata($service, ['panel_note' => 'y', 'must_created_manually' => '0'], $staff)->assertRedirect();
+        $this->assertEquals(['panel_note' => 'y'] + $flags, $service->fresh()->getCachedMetadata());
+        $this->assertSame(4, $disabledFields());
+    }
+
     public function test_new_keys_of_a_full_administrator_are_plain_text_and_existing_keys_keep_their_spelling(): void
     {
         $customer = $this->createCustomerModel();

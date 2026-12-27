@@ -20,6 +20,7 @@
 namespace App\Models;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
@@ -61,6 +62,12 @@ class Metadata extends Model
         'autologin_key',
         'post_install_ssh_executor',
         'sso_key',
+    ];
+
+    // Keys that trigger an action guarded by a permission: only staff holding it may write them.
+    private const PERMISSION_KEYS = [
+        'must_created_manually' => Permission::DELIVER_SERVICES,
+        'awaiting_delivery' => Permission::DELIVER_SERVICES,
     ];
 
     private const HIDDEN_PREFIXES = ['2fa_', 'social_', 'autologin_', 'signup_social'];
@@ -111,6 +118,13 @@ class Metadata extends Model
 
         return in_array($key, self::RESERVED_KEYS[$model] ?? [], true)
             || Str::startsWith($key, self::RESERVED_PREFIXES[$model] ?? []);
+    }
+
+    public static function isEditableByCurrentStaff(string $key): bool
+    {
+        $permission = self::PERMISSION_KEYS[strtolower($key)] ?? null;
+
+        return $permission === null || staff_has_permission($permission);
     }
 
     public function newCollection(array $models = []): MetadataCollection

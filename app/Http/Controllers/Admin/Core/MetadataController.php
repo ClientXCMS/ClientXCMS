@@ -73,6 +73,7 @@ class MetadataController
     public static function canWrite(string $key, string $model): bool
     {
         return self::isShown($key)
+            && Metadata::isEditableByCurrentStaff($key)
             && (self::isFullAdmin() || ! Metadata::isReserved($key, $model));
     }
 
