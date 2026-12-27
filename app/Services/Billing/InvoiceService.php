@@ -259,7 +259,7 @@ class InvoiceService
             // An upgrade that is only asked changes nothing: the renewal and the other upgrades are closed once it is paid.
             ServiceService::refuseWhileBeingPaid($service);
             $dto = new UpgradeDTO($service);
-            if ($dto->targetPrice($newProduct)->currency !== $service->currency) {
+            if (! $dto->isChargeable($newProduct)) {
                 throw new WrongPaymentException(__('client.alerts.service_upgrade_not_allowed'));
             }
             $upgrade = $dto->createUpgrade($newProduct);
@@ -400,7 +400,7 @@ class InvoiceService
         $price = $price?->price_ht
             ?? $service->discountedPrice($billing)
             ?? $service->renewalPrice($billing ?? $service->billing)->price_ht;
-        self::warnAboutBorrowedPrices($service, $billing ?? $service->billing);
+        self::warnAboutABorrowedPrice($service, $billing ?? $service->billing);
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at->copy(), $billing ?? $service->billing);
         $nextBilling = app(RecurringService::class)->addFrom($expiresAt->copy(), $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));
@@ -447,14 +447,10 @@ class InvoiceService
     }
 
     // Refusing would leave the customer without renewal invoice, then without service: staff have to add the missing price.
-    private static function warnAboutBorrowedPrices(Service $service, string $billing): void
+    private static function warnAboutABorrowedPrice(Service $service, string $billing): void
     {
-        if ($service->type === ProductTypeInterface::DOMAIN) {
-            return;
-        }
-        $options = $service->configoptions->filter(fn (ConfigOptionService $option) => $option->expires_at !== null && $option->borrowsPriceFor($service->currency, $billing));
-        if ($options->isNotEmpty() || $service->borrowsPriceFor($service->currency, $billing)) {
-            logger()->warning('Service renewed at the price of another billing cycle: no price is set for its own', ['service_id' => $service->id, 'billing' => $billing, 'options' => $options->pluck('key')->all()]);
+        if ($service->type !== ProductTypeInterface::DOMAIN && $service->borrowsPriceFor($service->currency, $billing)) {
+            logger()->warning('Service renewed at the price of another billing cycle: no price is set for its own', ['service_id' => $service->id, 'billing' => $billing]);
         }
     }
 

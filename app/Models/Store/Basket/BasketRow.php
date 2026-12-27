@@ -133,8 +133,7 @@ class BasketRow extends Model
 
         return is_string($this->currency) && is_string($this->billing)
             && $this->product->hasPriceFor($this->currency, $this->billing)
-            && collect($this->getOptions())->every(fn (ConfigOptionDTO $selected) => $selected->option->pricedBy($selected->value)->isPricedIn($this->currency))
-            && ! collect($this->options)->contains(fn ($option) => $option instanceof ConfigOptionDTO && $option->borrowsPriceFor($this->currency, $this->billing));
+            && collect($this->getOptions())->every(fn (ConfigOptionDTO $selected) => $selected->option->pricedBy($selected->value)->isPricedIn($this->currency));
     }
 
     public function hasValidDomainPricing(?string $billing = null): bool

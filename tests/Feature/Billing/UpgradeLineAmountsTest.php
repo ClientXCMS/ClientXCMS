@@ -210,7 +210,8 @@ class UpgradeLineAmountsTest extends TestCase
 
         $invoice = $this->upgradeAsStaff($service, $product);
 
-        $prorata = round(5 / (int) Carbon::now()->format('t') * 90, 2);
+        // 10 a week against 100 a month: the month of the current product costs 52 weeks out of 12.
+        $prorata = round(5 / (int) Carbon::now()->format('t') * (100 - 10 * 52 / 12), 2);
         $this->assertUpgradeLine($invoice, $prorata, $prorata * 1.19, 10, 11.9, 19);
     }
 

@@ -89,6 +89,15 @@ class UpgradeDTO
         });
     }
 
+    /** Near its end, the service also renews at the price of the product: it takes one for its own period. */
+    public function isChargeable(Product $product): bool
+    {
+        $price = $this->targetPrice($product);
+
+        return $price->currency === $this->service->currency
+            && ($price->recurring === $this->service->billing || ! self::mustForceRenewal($this->service));
+    }
+
     private function isPaidOnce(): bool
     {
         return $this->service->billing == 'onetime' || $this->service->expires_at == null;
@@ -116,12 +125,16 @@ class UpgradeDTO
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
         $diffInDays = self::remainingDays($this->service);
-        $periodDifference = $price->price_ht - $this->service->renewalPrice()->price_ht;
+        // The service counts half a month for a week, which is the length shown and not the one billed.
+        $months = fn (string $period) => $period === 'weekly' ? 12 / 52 : max(1, (float) (app(RecurringService::class)->get($period)['months'] ?? 1));
+        $periodMonths = $months($billing);
+        // Sold for another period only, the product costs its price brought to the length of the one of the service.
+        $newPrice = $price->price_ht * ($price->recurring === 'onetime' ? 1 : $periodMonths / $months($price->recurring));
+        $periodDifference = $newPrice - $this->service->renewalPrice()->price_ht;
         if ($billing === 'weekly' && $price->recurring === 'weekly') {
             return $this->withUpgradeSetup($price, round($diffInDays / 7 * $periodDifference, 2));
         }
         // The price difference is per billing period: spread it over the months of that period.
-        $periodMonths = max(1, (float) (app(RecurringService::class)->get($billing)['months'] ?? 1));
         $priceDifference = $periodDifference / $periodMonths;
         if ($diff->invert || ($diff->y == 0 && $diff->m == 0)) {
             $prorata = round(($diffInDays / $datetime->format('t')) * $priceDifference, 2);

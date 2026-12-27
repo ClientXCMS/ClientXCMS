@@ -20,9 +20,7 @@
 namespace App\DTO\Store;
 
 use App\Models\Billing\ConfigOption;
-use App\Models\Billing\ConfigOptionsOption;
 use App\Models\Provisioning\Service;
-use App\Models\Store\Pricing;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
@@ -123,14 +121,14 @@ class ConfigOptionDTO
         if ($this->option->type == ConfigOption::TYPE_RADIO || $this->option->type == ConfigOption::TYPE_DROPDOWN) {
             $selected = $this->option->options->firstWhere('value', $this->value);
             if ($selected) {
-                return $this->priceOf($selected, $currency, $recurring)->recurringPayment();
+                return $selected->getPriceByCurrency($currency, $recurring)->recurringPayment();
             }
         }
         if ($this->option->type == ConfigOption::TYPE_SLIDER) {
-            return (store_round($this->priceOf($this->option, $currency, $recurring)->recurringPayment(), 2) / $this->option->step) * $quantity;
+            return (store_round($this->option->getPriceByCurrency($currency, $recurring)->recurringPayment(), 2) / $this->option->step) * $quantity;
         }
 
-        return $this->priceOf($this->option, $currency, $recurring)->recurringPayment() * $quantity;
+        return $this->option->getPriceByCurrency($currency, $recurring)->recurringPayment() * $quantity;
     }
 
     public function setup(string $currency, string $recurring, bool $quantity = true)
@@ -142,14 +140,14 @@ class ConfigOptionDTO
         if ($this->option->type == ConfigOption::TYPE_RADIO || $this->option->type == ConfigOption::TYPE_DROPDOWN) {
             $selected = $this->option->options->firstWhere('value', $this->value);
             if ($selected) {
-                return $this->priceOf($selected, $currency, $recurring)->setup();
+                return $selected->getPriceByCurrency($currency, $recurring)->setup();
             }
         }
         if ($this->option->type == ConfigOption::TYPE_SLIDER) {
-            return ($this->priceOf($this->option, $currency, $recurring)->setup() / $this->option->step) * $quantity;
+            return ($this->option->getPriceByCurrency($currency, $recurring)->setup() / $this->option->step) * $quantity;
         }
 
-        return $this->priceOf($this->option, $currency, $recurring)->setup() * $quantity;
+        return $this->option->getPriceByCurrency($currency, $recurring)->setup() * $quantity;
     }
 
     public function onetimePayment(string $currency, string $recurring, bool $quantity = true)
@@ -158,14 +156,14 @@ class ConfigOptionDTO
         if ($this->option->type == ConfigOption::TYPE_RADIO || $this->option->type == ConfigOption::TYPE_DROPDOWN) {
             $selected = $this->option->options->firstWhere('value', $this->value);
             if ($selected) {
-                return $this->priceOf($selected, $currency, $recurring)->onetimePayment();
+                return $selected->getPriceByCurrency($currency, $recurring)->onetimePayment();
             }
         }
         if ($this->option->type == ConfigOption::TYPE_SLIDER) {
-            return ($this->priceOf($this->option, $currency, $recurring)->onetimePayment() / $this->option->step) * $quantity;
+            return ($this->option->getPriceByCurrency($currency, $recurring)->onetimePayment() / $this->option->step) * $quantity;
         }
 
-        return $this->priceOf($this->option, $currency, $recurring)->onetimePayment() * $quantity;
+        return $this->option->getPriceByCurrency($currency, $recurring)->onetimePayment() * $quantity;
     }
 
     public function subtotal(string $currency, string $recurring, bool $quantity = true)
@@ -174,14 +172,14 @@ class ConfigOptionDTO
         if ($this->option->type == ConfigOption::TYPE_RADIO || $this->option->type == ConfigOption::TYPE_DROPDOWN) {
             $selected = $this->option->options->firstWhere('value', $this->value);
             if ($selected) {
-                return $this->priceOf($selected, $currency, $recurring)->firstPayment();
+                return $selected->getPriceByCurrency($currency, $recurring)->firstPayment();
             }
         }
         if ($this->option->type == ConfigOption::TYPE_SLIDER) {
-            return ($this->priceOf($this->option, $currency, $recurring)->firstPayment() / $this->option->step) * $quantity;
+            return ($this->option->getPriceByCurrency($currency, $recurring)->firstPayment() / $this->option->step) * $quantity;
         }
 
-        return $this->priceOf($this->option, $currency, $recurring)->firstPayment() * $quantity;
+        return $this->option->getPriceByCurrency($currency, $recurring)->firstPayment() * $quantity;
     }
 
     public function billableAmount(string $currency, string $recurring, bool $quantity = true)
@@ -190,14 +188,14 @@ class ConfigOptionDTO
         if ($this->option->type == ConfigOption::TYPE_RADIO || $this->option->type == ConfigOption::TYPE_DROPDOWN) {
             $selected = $this->option->options->firstWhere('value', $this->value);
             if ($selected) {
-                return $this->priceOf($selected, $currency, $recurring)->billableAmount();
+                return $selected->getPriceByCurrency($currency, $recurring)->billableAmount();
             }
         }
         if ($this->option->type == ConfigOption::TYPE_SLIDER) {
-            return ($this->priceOf($this->option, $currency, $recurring)->billableAmount() / $this->option->step) * $quantity;
+            return ($this->option->getPriceByCurrency($currency, $recurring)->billableAmount() / $this->option->step) * $quantity;
         }
 
-        return $this->priceOf($this->option, $currency, $recurring)->billableAmount() * $quantity;
+        return $this->option->getPriceByCurrency($currency, $recurring)->billableAmount() * $quantity;
     }
 
     public function tax(string $currency, string $recurring, bool $quantity = true)
@@ -206,30 +204,14 @@ class ConfigOptionDTO
         if ($this->option->type == ConfigOption::TYPE_RADIO || $this->option->type == ConfigOption::TYPE_DROPDOWN) {
             $selected = $this->option->options->firstWhere('value', $this->value);
             if ($selected) {
-                return $this->priceOf($selected, $currency, $recurring)->tax();
+                return $selected->getPriceByCurrency($currency, $recurring)->tax();
             }
         }
         if ($this->option->type == ConfigOption::TYPE_SLIDER) {
-            return ($this->priceOf($this->option, $currency, $recurring)->tax() / $this->option->step) * $quantity;
+            return ($this->option->getPriceByCurrency($currency, $recurring)->tax() / $this->option->step) * $quantity;
         }
 
-        return $this->priceOf($this->option, $currency, $recurring)->tax() * $quantity;
-    }
-
-    // A price list left empty reads as -1: the option is free, it does not take 1.00 off the order.
-    private function priceOf(ConfigOption|ConfigOptionsOption $source, string $currency, string $recurring): ProductPriceDTO
-    {
-        $pricing = $source->getAllPricingCurrency($source->id, $currency);
-        if ($pricing !== null && collect(Pricing::getRecurringTypes())->every(fn (string $type) => ! isset($pricing[$type]))) {
-            return new ProductPriceDTO(0, 0, $currency, $recurring);
-        }
-
-        return $source->getPriceByCurrency($currency, $recurring);
-    }
-
-    public function borrowsPriceFor(string $currency, string $billing): bool
-    {
-        return $this->option->pricedBy($this->value)->borrowsPriceFor($currency, $billing);
+        return $this->option->getPriceByCurrency($currency, $recurring)->tax() * $quantity;
     }
 
     public function quantity()

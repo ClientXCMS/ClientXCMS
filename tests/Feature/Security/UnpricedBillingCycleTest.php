@@ -18,11 +18,12 @@ use App\Services\Store\PricingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
- * A price that does not exist for a billing cycle is displayed with the price of another cycle. It must never
- * be charged that way: a year would be sold at the price of a month.
+ * A billing cycle without a price of its own is never charged the price of another one as it is: that price is brought
+ * to the length of the cycle, and what cannot be is not sold.
  */
 class UnpricedBillingCycleTest extends TestCase
 {
@@ -67,29 +68,20 @@ class UnpricedBillingCycleTest extends TestCase
         return $this->actingAs($this->customer)->post(route('front.services.billing', ['service' => $service]), ['billing' => $billing, 'pay' => 1, 'gateway' => 'bank_transfert']);
     }
 
-    public function test_an_option_without_a_price_for_the_ordered_cycle_is_refused(): void
+    #[TestWith(['text'])]
+    #[TestWith([ConfigOption::TYPE_DROPDOWN])]
+    public function test_an_option_priced_by_the_month_costs_twelve_of_them_for_a_year(string $type): void
     {
-        $this->createBasketForCustomer($this->customer);
+        $basket = $this->createBasketForCustomer($this->customer);
         $product = $this->createProductModel('active', 10, ['monthly' => 10, 'annually' => 100]);
-        $this->createOptionModel('text', 'extra_ram', ['monthly' => 3])->products()->save($product);
-
-        $this->order($product, 'annually', ['extra_ram' => 'yes'])->assertSessionHas('error');
-        $this->assertSame(0, BasketRow::where('product_id', $product->id)->count());
-
-        // The same option is fine for the cycle it is priced for, and the product is fine without it.
-        $this->order($product, 'monthly', ['extra_ram' => 'yes'])->assertSessionMissing('error');
-        $this->order($product, 'annually', [])->assertSessionMissing('error');
-    }
-
-    public function test_the_chosen_value_of_a_list_is_the_one_that_needs_a_price(): void
-    {
-        $this->createBasketForCustomer($this->customer);
-        $product = $this->createProductModel('active', 10, ['monthly' => 10, 'annually' => 100]);
-        $option = $this->createOptionModel(ConfigOption::TYPE_DROPDOWN, 'location', ['monthly' => 3]);
+        $option = $this->createOptionModel($type, 'extra_ram', ['monthly' => 10]);
         $option->products()->save($product);
 
-        $this->order($product, 'annually', ['location' => $option->options()->first()->value])->assertSessionHas('error');
-        $this->order($product, 'monthly', ['location' => $option->options()->first()->value])->assertSessionMissing('error');
+        $this->order($product, 'annually', ['extra_ram' => $option->options()->first()?->value ?? 'yes'])->assertSessionMissing('error');
+
+        $basket = Basket::find($basket->id);
+        $this->assertTrue($basket->checkValid());
+        $this->assertEqualsWithDelta(220, (float) InvoiceService::createInvoiceFromBasket($basket, Gateway::where('uuid', 'balance')->first())->total, 0.001);
     }
 
     public function test_a_one_time_option_is_still_sold_with_any_cycle(): void
@@ -109,43 +101,47 @@ class UnpricedBillingCycleTest extends TestCase
         $this->assertEqualsWithDelta(125, (float) $invoice->total, 0.001);
     }
 
-    public function test_a_basket_filled_before_the_price_was_checked_is_not_ordered(): void
+    /** A year at 50 a month is not a year at 50, and a month at 15 a week is not a month at 15. */
+    #[TestWith(['annually', 60, ['monthly' => 50]])]
+    #[TestWith(['monthly', 5, ['annually' => 600]])]
+    #[TestWith(['monthly', 20, ['weekly' => 15]])]
+    #[TestWith(['weekly', 3, ['monthly' => 58]])]
+    public function test_an_upgrade_reads_the_price_of_a_product_sold_for_another_cycle_over_its_own_length(string $billing, float $current, array $prices): void
     {
-        $basket = $this->createBasketForCustomer($this->customer);
-        $product = $this->createProductModel('active', 10, ['monthly' => 10, 'annually' => 100]);
-        $this->createOptionModel('text', 'extra_ram', ['monthly' => 3])->products()->save($product);
+        $this->travelTo(now()->startOfMinute());
+        $service = $this->service($this->createProductModel('active', 10, [$billing => $current]), $billing);
+        $product = $this->createProductModel('active', 10, $prices);
         PricingService::forgot();
-        $basket->rows()->create(['product_id' => $product->id, 'quantity' => 1, 'billing' => 'annually', 'currency' => 'USD', 'options' => json_encode(['extra_ram' => 'yes'])]);
 
-        $this->assertFalse(Basket::find($basket->id)->checkValid());
+        $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]))->assertSessionMissing('error');
+
+        $prorata = round(20 / (int) now()->format('t') * 45, 2);
+        $this->assertEqualsWithDelta($prorata, (float) Invoice::sole()->total, 0.01);
     }
 
-    public function test_an_upgrade_to_a_product_without_the_cycle_of_the_service_is_refused(): void
+    public function test_an_upgrade_that_renews_the_service_takes_a_product_sold_for_its_cycle(): void
     {
         $small = $this->createProductModel('active', 10, ['monthly' => 5, 'annually' => 50]);
         $monthlyOnly = $this->createProductModel('active', 10, ['monthly' => 50]);
-        $yearly = $this->service($small, 'annually');
-
+        $yearly = $this->service($small, 'annually', 2);
         $this->assertFalse($yearly->canUpgrade(), 'nothing to offer: no upgrade button');
         $big = $this->createProductModel('active', 10, ['monthly' => 60, 'annually' => 600]);
         PricingService::forgot();
         $this->assertTrue($yearly->canUpgrade());
 
-        $this->actingAs($this->customer)
-            ->get(route('front.services.upgrade_process', ['service' => $yearly->uuid, 'product' => $monthlyOnly->id]))
-            ->assertRedirect(route('front.services.upgrade', ['service' => $yearly->uuid]))->assertSessionHas('error');
+        $process = fn (Service $service, Product $product) => $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]));
+        $process($yearly, $monthlyOnly)->assertRedirect(route('front.services.upgrade', ['service' => $yearly->uuid]))->assertSessionHas('error');
         $this->assertDatabaseCount('upgrades', 0);
         $this->assertDatabaseCount('invoices', 0);
         $offered = $this->actingAs($this->customer)->get(route('front.services.upgrade', ['service' => $yearly->uuid]))->assertOk()->viewData('products');
         $this->assertSame([$big->id], $offered->pluck('id')->all());
 
-        $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $yearly->uuid, 'product' => $big->id]))->assertSessionMissing('error');
-        $monthly = $this->service($small, 'monthly');
-        $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $monthly->uuid, 'product' => $monthlyOnly->id]))->assertSessionMissing('error');
+        $process($yearly, $big)->assertSessionMissing('error');
+        $process($this->service($small, 'monthly', 2), $monthlyOnly)->assertSessionMissing('error');
         $this->assertDatabaseCount('upgrades', 2);
     }
 
-    public function test_the_cycle_of_a_service_cannot_change_to_one_its_options_are_not_priced_for(): void
+    public function test_the_options_of_a_service_follow_its_change_of_cycle(): void
     {
         $product = $this->createProductModel('active', 10, ['monthly' => 10, 'quarterly' => 30, 'annually' => 100]);
         $option = $this->createOptionModel('text', 'extra_ram', ['monthly' => 3, 'quarterly' => 9]);
@@ -154,12 +150,11 @@ class UnpricedBillingCycleTest extends TestCase
         $this->createPriceModel($line->id, 'USD', ['monthly' => 3, 'quarterly' => 9], 'config_options_service');
         PricingService::forgot();
 
-        $this->changeCycle($service, 'annually')->assertSessionHasErrors('billing');
-        $this->assertSame('monthly', $service->fresh()->billing);
-        $this->assertDatabaseCount('invoices', 0);
-
         $this->changeCycle($service, 'quarterly')->assertSessionHasNoErrors();
         $this->assertEqualsWithDelta(39, (float) Invoice::firstOrFail()->total, 0.001);
+
+        $this->changeCycle($service, 'annually')->assertSessionHasNoErrors();
+        $this->assertEqualsWithDelta(136, (float) Invoice::latest('id')->firstOrFail()->total, 0.001);
     }
 
     public function test_the_cycle_of_a_service_cannot_change_to_one_priced_in_another_currency_only(): void
@@ -194,19 +189,6 @@ class UnpricedBillingCycleTest extends TestCase
 
         $this->assertEqualsWithDelta(50, (float) $invoice->total, 0.001);
         Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => ($context['service_id'] ?? null) === $service->id)->once();
-    }
-
-    public function test_a_service_whose_option_has_no_price_for_its_cycle_can_still_be_renewed_from_its_page(): void
-    {
-        $service = $this->service($this->createProductModel('active', 10, ['monthly' => 10, 'quarterly' => 30, 'annually' => 100]), 'annually');
-        $option = $this->createOptionModel('text', 'extra_ram', ['monthly' => 3]);
-        $line = $service->configoptions()->create(['config_option_id' => $option->id, 'key' => 'extra_ram', 'value' => 'yes', 'quantity' => 1, 'expires_at' => $service->expires_at]);
-        $this->createPriceModel($line->id, 'USD', ['monthly' => 3], 'config_options_service');
-        PricingService::forgot();
-
-        $this->assertEqualsCanonicalizing(['monthly', 'annually'], collect($service->fresh()->billingCyclesAvailable())->pluck('recurring')->all());
-        $this->changeCycle($service, 'annually')->assertSessionHasNoErrors();
-        $this->assertDatabaseCount('invoices', 1);
     }
 
     public function test_an_upgrade_never_has_a_negative_price(): void

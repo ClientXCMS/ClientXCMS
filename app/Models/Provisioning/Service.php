@@ -27,6 +27,7 @@ use App\Contracts\Store\ProductTypeInterface;
 use App\Core\NoneProductType;
 use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductPriceDTO;
+use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\WrongPaymentException;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Account\Customer;
@@ -987,15 +988,14 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $price;
     }
 
-    public function discountArray(?string $billing = null)
+    public function discountArray()
     {
-        $billing ??= $this->billing;
         if (! $this->couponId()) {
             return null;
         }
         /** @var Coupon $coupon */
         $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this, $billing)) {
+        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
             return null;
         }
 
@@ -1004,8 +1004,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $price === null ? null : $coupon->discountArray($price->price_ht, 0, $this->billing);
     }
 
-    /** The renewal price once discounted, for the billed cycle: not always the cycle of the service. */
-    public function discountAmount(?string $billing = null)
+    public function discountAmount()
     {
         return $this->discountedPrice() ?? 0;
     }
@@ -1059,20 +1058,19 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $this->upgradeProducts()->isNotEmpty();
     }
 
-    /** The products a customer may upgrade to: only those sold for the billing cycle and the currency of the service. */
+    /** The products this service can move to: sold in its currency, never at the amount of another one. */
     public function upgradeProducts(): Collection
     {
         if ($this->displayedPrice() === null) {
             return collect();
         }
-        $billing = $this->expires_at == null ? 'onetime' : $this->billing;
 
-        return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => $product->hasPriceFor($this->currency, $billing))->values();
+        return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => $product->hasPricesForCurrency($this->currency) && (new UpgradeDTO($this))->isChargeable($product))->values();
     }
 
     /**
-     * The cycles a customer may switch to: priced in the currency of the service, for the service and for each of
-     * its recurring options. While a paid upgrade waits for its delivery, the new product must be sold for it too.
+     * The cycles a customer may switch to, priced in the currency of the service. While a paid upgrade waits for its
+     * delivery, the new product must be sold for it too.
      *
      * @return ProductPriceDTO[]
      */
@@ -1083,7 +1081,6 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return collect($this->pricingAvailable($this->currency))
             ->filter(fn (ProductPriceDTO $price) => $price->currency === $this->currency)
             // The current cycle stays: it is how the service is billed today, with a price missing or not.
-            ->reject(fn (ProductPriceDTO $price) => $price->recurring !== $this->billing && $this->configoptions->contains(fn (ConfigOptionService $option) => $option->expires_at !== null && $option->borrowsPriceFor($this->currency, $price->recurring)))
             ->filter(fn (ProductPriceDTO $price) => $price->recurring === $this->billing || $upgrade?->newProduct === null || $upgrade->newProduct->hasPriceFor($this->currency, $price->recurring))
             ->values()->all();
     }
