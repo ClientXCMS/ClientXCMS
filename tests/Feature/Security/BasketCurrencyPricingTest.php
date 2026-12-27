@@ -207,6 +207,14 @@ class BasketCurrencyPricingTest extends TestCase
         $this->assertSame([], $product->pricingIn('CAD'));
     }
 
+    public function test_the_price_set_in_the_store_currency_comes_before_an_older_one_in_another_currency(): void
+    {
+        $product = $this->product([], ['monthly' => 12]);
+        $this->createPriceModel($product->id, 'EUR', ['monthly' => 10]);
+
+        $this->assertEquals([10.0, 'EUR'], [$product->getPriceByCurrency('EUR', 'monthly')->price, $product->getPriceByCurrency('EUR', 'monthly')->currency]);
+    }
+
     public function test_store_currency_with_its_own_pricing_is_still_accepted(): void
     {
         $product = $this->product(['monthly' => 10, 'annually' => 100], ['monthly' => 12]);
