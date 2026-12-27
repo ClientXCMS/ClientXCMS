@@ -106,15 +106,16 @@ class SettingsCoreController extends Controller
         $pendingEnv = RuntimeEnvironment::put([
             'MAIL_FROM_ADDRESS' => $data['mail_from_address'],
             'MAIL_FROM_NAME' => $data['mail_from_name'],
-        ] + (! $canSetTransport ? [] : [
-            'MAIL_MAILER' => $mailer,
-            'APP_URL' => $data['mail_domain'],
-            'MAIL_HOST' => $data['mail_smtp_host'] ?? '',
-            'MAIL_PORT' => $data['mail_smtp_port'] ?? '',
-            'MAIL_USERNAME' => $data['mail_smtp_username'] ?? '',
-            'MAIL_PASSWORD' => $data['mail_smtp_password'] ?? '',
-            'MAIL_ENCRYPTION' => $data['mail_smtp_encryption'] ?? '',
-        ]));
+            ...($canSetTransport ? [
+                'MAIL_MAILER' => $mailer,
+                'APP_URL' => $data['mail_domain'],
+                'MAIL_HOST' => $data['mail_smtp_host'] ?? '',
+                'MAIL_PORT' => $data['mail_smtp_port'] ?? '',
+                'MAIL_USERNAME' => $data['mail_smtp_username'] ?? '',
+                'MAIL_PASSWORD' => $data['mail_smtp_password'] ?? '',
+                'MAIL_ENCRYPTION' => $data['mail_smtp_encryption'] ?? '',
+            ] : []),
+        ]);
         Setting::updateSettings($request->only('mail_greeting', 'mail_salutation'));
 
         return redirect()->back()
@@ -164,10 +165,11 @@ class SettingsCoreController extends Controller
         $pendingEnv = RuntimeEnvironment::put([
             'APP_NAME' => $data['app_name'],
             'TELEMETRY_ENABLED' => $data['app_telemetry'] ?? 'false',
-        ] + (! $request->canSetEnvironment() ? [] : [
-            'APP_ENV' => $data['app_env'] == 'production' ? 'production' : 'local',
-            'APP_DEBUG' => $data['app_debug'] == 'true' ? 'true' : 'false',
-        ]));
+            ...($request->canSetEnvironment() ? [
+                'APP_ENV' => $data['app_env'] == 'production' ? 'production' : 'local',
+                'APP_DEBUG' => $data['app_debug'] == 'true' ? 'true' : 'false',
+            ] : []),
+        ]);
         unset($data['app_env'], $data['app_debug'], $data['app_telemetry']);
         $data['app_timezone_applied'] = $data['app_timezone'];
         Setting::updateSettings($data);
