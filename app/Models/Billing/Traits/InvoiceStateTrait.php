@@ -73,19 +73,29 @@ trait InvoiceStateTrait
 
     /**
      * Takes the lines of a service that ends off this invoice. It closes as a whole when no other line is left,
-     * or when its amounts no longer change: issued, numbered for good or partly paid.
+     * or when its amounts no longer change: issued, numbered for good or partly paid. A paid invoice is left as it is.
      */
     public function withdrawService(Service $service): void
     {
-        if (! $this->withdrawLinesOf($service)) {
-            if ($this->hasPaymentInProgress()) {
-                // Money is on its way at the provider: the invoice stays open and its history says why.
-                $this->releaseServices('service_ended', $service);
-
-                return;
-            }
-            $this->cancel();
+        if ($this->withdrawLinesOf($service) || (! $this->isDraft() && ! $this->isUnpaid())) {
+            return;
         }
+        if ($this->hasPaymentInProgress()) {
+            // Money is on its way at the provider: the invoice stays open and its history says why.
+            $this->releaseServices('service_ended', $service);
+
+            return;
+        }
+        $this->cancel();
+    }
+
+    /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed, nor being paid. */
+    public function isDisposable(): bool
+    {
+        return ! $this->isElectronicallyLocked()
+            && ($this->isDraft() || $this->isUnpaid())
+            && ! $this->hasPaymentInProgress()
+            && (blank($this->invoice_number) || InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
     /** False when the invoice is left as it was, for the caller to close it. */
