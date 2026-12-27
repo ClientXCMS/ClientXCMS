@@ -61,6 +61,7 @@ class AccountEditService
                 'lowercase',
                 'email',
                 'max:255',
+                'regex:/^[^<>]*$/',
                 Rule::unique('customers')->ignore($except),
                 function ($attribute, $value, $fail) {
                     if (str_contains($value, '+') && ! setting('allow_plus_in_email', false)) {
