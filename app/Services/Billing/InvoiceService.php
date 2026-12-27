@@ -444,6 +444,7 @@ class InvoiceService
             'created_at' => Carbon::now(),
             'status' => $status,
         ]);
+        $service->detachMetadata(Service::UNPRICED_RENEWAL_KEY);
         $invoice->unsetRelation('items');
         $invoice->recalculate();
         $invoice->refresh();

@@ -33,8 +33,10 @@ trait ServerRenewalTrait
 {
     public const REFUSED_RENEWAL_KEY = 'server_renewal_refused';
 
+    public const UNPRICED_RENEWAL_KEY = 'unpriced_renewal_reported';
+
     /**
-     * Services the team still has to settle with the server. An error kept by a service delivered since is only history.
+     * Services the team still has to settle, with the server or by setting a price. An error kept by a service delivered since is only history.
      */
     public function scopeWithServerError(Builder $query): Builder
     {
@@ -43,6 +45,9 @@ trait ServerRenewalTrait
         })->orWhere(function (Builder $query) {
             $query->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_SUSPENDED])
                 ->whereHas('metadata', fn (Builder $metadata) => $metadata->where('key', self::REFUSED_RENEWAL_KEY));
+        })->orWhere(function (Builder $query) {
+            $query->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_SUSPENDED])->whereNull('cancelled_at')
+                ->whereHas('metadata', fn (Builder $metadata) => $metadata->where('key', self::UNPRICED_RENEWAL_KEY));
         });
     }
 

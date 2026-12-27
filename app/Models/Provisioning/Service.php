@@ -722,11 +722,11 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     public function reportMissingRenewalPrice(MissingRenewalPriceException $reason): void
     {
         $dueDate = (string) $this->expires_at?->toDateTimeString();
-        if ($this->getMetadata('unpriced_renewal_reported') === $dueDate) {
+        if ($this->getMetadata(self::UNPRICED_RENEWAL_KEY) === $dueDate) {
             return;
         }
         ActionLog::log(ActionLog::SERVICE_RENEWAL_UNPRICED, self::class, $this->id, null, null, ['message' => $reason->getMessage(), 'expires_at' => $dueDate]);
-        $this->attachMetadata('unpriced_renewal_reported', $dueDate);
+        $this->attachMetadata(self::UNPRICED_RENEWAL_KEY, $dueDate);
     }
 
     /** Price to display: null when the service has no renewal price for its currency and its billing period. */

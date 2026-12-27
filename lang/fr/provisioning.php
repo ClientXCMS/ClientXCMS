@@ -387,7 +387,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
       'title' => 'Services',
       'server_errors' => [
         'title' => 'Services à reprendre',
-        'filter' => 'Erreur du serveur',
+        'filter' => 'Suivi',
         'option' => 'À reprendre par l\'équipe',
       ],
       'add_days' => 'Ajouter des jours',
