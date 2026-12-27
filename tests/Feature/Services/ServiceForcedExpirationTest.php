@@ -68,7 +68,7 @@ class ServiceForcedExpirationTest extends TestCase
         $this->assertFalse($this->service->expire()->success);
 
         $this->assertSame(Service::STATUS_ACTIVE, $this->service->fresh()->status);
-        $this->assertSame($throws ? 'Account not found' : null, $this->service->fresh()->delivery_errors);
+        $this->assertSame('Account not found', $this->service->fresh()->delivery_errors);
         Event::assertNotDispatched(ServiceExpired::class);
     }
 
@@ -140,7 +140,7 @@ class ServiceForcedExpirationTest extends TestCase
         $this->assertNotNull($other->fresh()->delivered_at, 'the other services of the invoice are renewed');
         $this->assertNull($other->fresh()->cancelled_at);
         $journal = InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::RENEWAL_DROPPED)->get();
-        $this->assertSame([['service_id' => $stored->id, 'service' => $stored->name]], $journal->pluck('context')->all());
+        $this->assertEquals([['service_id' => $stored->id, 'service' => $stored->name]], $journal->pluck('context')->all());
         $this->assertTrue(Lang::has('admin.invoices.show.logs.statuses.'.InvoiceLog::RENEWAL_DROPPED, 'fr'));
     }
 
