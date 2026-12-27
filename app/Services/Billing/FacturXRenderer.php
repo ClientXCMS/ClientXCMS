@@ -51,7 +51,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         if (filled($buyer['chorus_commitment_number'] ?? null)) {
             $builder->setDocumentBuyerOrderReferencedDocument((string) $buyer['chorus_commitment_number']);
         }
-        $lines = $credit ? $this->creditLines($document, $invoice) : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
+        $lines = $credit ? $document->linesByRate() : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
         // EN 16931: category O stands alone on its invoice, without any VAT number; next to a taxed line, the service is exempt with its reason.
         $outOfScope = collect($lines)->every(fn (array $line) => ($line['tax_category'] ?? null) === 'out_of_scope');
         if (! $outOfScope && filled($seller['vat_number'] ?? null)) {
@@ -150,49 +150,6 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
     private function street(array $address): string
     {
         return trim(($address['address'] ?? '').' '.($address['address2'] ?? ''));
-    }
-
-    /**
-     * A credit note only records its totals: they are shared between the rates of its invoice.
-     */
-    private function creditLines(CreditNote $document, Invoice $invoice): array
-    {
-        $ht = round(abs((float) $document->amount), 2);
-        $tax = round(abs((float) $document->tax), 2);
-        $line = ['name' => 'Avoir sur facture '.$invoice->identifier(), 'quantity' => 1];
-        $groups = $invoice->items
-            ->groupBy(fn ($item) => implode('|', [$item->vat_rate, $item->tax_category, $item->tax_exemption_reason]))
-            ->map(fn ($items) => ['net' => $items->sum(fn ($item) => $item->netAmount())] + $items->first()->only(['vat_rate', 'tax_category', 'tax_exemption_reason']))
-            ->filter(fn (array $group) => $group['net'] > 0)
-            ->sortBy(fn (array $group) => (float) $group['vat_rate'])
-            ->values()->all();
-        $total = array_sum(array_column($groups, 'net'));
-        $bases = [];
-        $shared = 0.0;
-        foreach ($groups as $group) {
-            $before = $shared;
-            $shared += $group['net'];
-            $bases[] = round(round($ht * $shared / $total, 2) - round($ht * $before / $total, 2), 2);
-        }
-        $missingTax = function () use ($tax, $groups, &$bases): float {
-            return round($tax - array_sum(array_map(fn ($base, $group) => round($base * (float) $group['vat_rate'] / 100, 2), $bases, $groups)), 2);
-        };
-        // Cents lost by rounding each rate go from one end of the scale to the other until the tax is the recorded one.
-        for ($step = 0, $last = count($bases) - 1; $last > 0 && $step < 50 && ($missing = $missingTax()) !== 0.0; $step++) {
-            [$from, $to] = $missing > 0 ? [0, $last] : [$last, 0];
-            if ($bases[$from] < 0.01) {
-                break;
-            }
-            $bases[$from] = round($bases[$from] - 0.01, 2);
-            $bases[$to] = round($bases[$to] + 0.01, 2);
-        }
-        // An invoice issued before the rates were recorded on its lines: the average rate of the credit note.
-        if ($bases === [] || abs($missingTax()) > 0.01) {
-            return [$line + ['unit_price_ht' => $ht, 'vat_rate' => $ht > 0 ? $tax / $ht * 100 : 0, 'tax_category' => $tax === 0.0 ? 'zero' : 'standard']];
-        }
-
-        return collect($groups)->map(fn (array $group, int $index) => $line + ['unit_price_ht' => $bases[$index]] + $group)
-            ->filter(fn (array $line) => $line['unit_price_ht'] > 0)->values()->all();
     }
 
     private function taxCategory(string $category, float $rate): string

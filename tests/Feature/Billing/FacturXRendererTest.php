@@ -10,6 +10,7 @@ use App\Services\Billing\FacturXRenderer;
 use App\Services\Billing\InvoiceService;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
 use Smalot\PdfParser\Parser;
 use Tests\TestCase;
@@ -234,6 +235,45 @@ class FacturXRendererTest extends TestCase
             $this->assertSame(round($creditNote->amount, 2), $this->amount($document->xml, 'TaxBasisTotalAmount'), "HT $ttc");
             $this->assertSame(round($creditNote->tax, 2), $this->amount($document->xml, 'TaxTotalAmount'), "TVA $ttc");
         }
+    }
+
+    /** The stored PDF is the one sealed: it is made before the amounts of the credit note are rounded by the database. */
+    #[TestWith([['0' => 500, '20' => 1000], 170, ['0' => 50, '20' => 100]])]
+    #[TestWith([['0' => 500, '20' => 1000], 1700, ['0' => 500, '20' => 1000]])]
+    #[TestWith([['0' => 80, '20' => 60], 1.05, ['0' => 0.55, '20' => 0.42]])]
+    #[TestWith([['19' => 100, '20' => 50], 33.33, ['19' => 18.62, '20' => 9.31]])]
+    public function test_the_pdf_of_a_credit_note_gives_the_base_and_the_tax_of_each_rate(array $amounts, float $ttc, array $bases): void
+    {
+        Storage::fake();
+        $creditNote = $this->creditNote($this->invoiceWithRates($amounts), $ttc);
+        $text = $this->text(Storage::get($creditNote->getPdfPath()));
+
+        $tax = 0;
+        foreach ($bases as $rate => $base) {
+            $taxOfRate = round($base * (float) $rate / 100, 2);
+            $tax += $taxOfRate;
+            $this->assertEquals(['base' => $base, 'tax' => $taxOfRate], $creditNote->taxesByRate()[$rate]);
+            $this->assertStringContainsString(__('store.vat')." $rate % (".formatted_price($base, 'EUR').') '.formatted_price($taxOfRate, 'EUR'), $text);
+        }
+        $this->assertEqualsWithDelta($creditNote->tax, $tax, 0.001);
+        $this->assertEqualsWithDelta($creditNote->amount, array_sum($bases), 0.001);
+    }
+
+    /** A detail that does not add up to the tax given back would contradict the document. */
+    #[TestWith([['0' => 500, '20' => 1000], 170, 45])]
+    #[TestWith([['19' => 126.71, '20' => 0.92], 148.15, 23.65])]
+    #[TestWith([['20' => 1000], 120, 20])]
+    public function test_the_pdf_of_a_credit_note_keeps_a_single_line_of_tax_without_a_certain_detail(array $amounts, float $ttc, float $tax): void
+    {
+        $creditNote = $this->creditNote($this->invoiceWithRates($amounts), $ttc)->forceFill(['tax' => $tax]);
+
+        $this->assertSame([], $creditNote->taxesByRate());
+        $this->assertStringContainsString(__('store.vat').' '.formatted_price($tax, 'EUR'), $this->text($creditNote->generatePdf(false)->output()));
+    }
+
+    private function text(string $pdf): string
+    {
+        return preg_replace('/\s+/', ' ', (new Parser)->parseContent($pdf)->getText());
     }
 
     public function test_a_credit_note_of_a_single_rate_keeps_the_rate_of_its_invoice(): void

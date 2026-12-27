@@ -227,12 +227,14 @@ class ServiceNatureTest extends TestCase
             $this->assertStringNotContainsString('ExemptionReasonCode', $rendered->xml);
             $this->assertStringContainsString('schemeID="VA">FR32123456789<', $rendered->xml);
         }
-        $text = preg_replace('/\s+/', ' ', (new Parser)->parseContent((new FacturXRenderer)->render($invoice)->pdf)->getText());
-        $this->assertStringContainsString(__('einvoicing.out_of_scope').' ('.$invoice->items[0]->name.')', $text);
-        // Once on the line, once with what it adds up to.
-        foreach (['0' => 100, '20' => 50] as $rate => $base) {
-            $this->assertSame(2, substr_count($text, __('store.vat')." $rate %"));
-            $this->assertStringContainsString(__('store.vat')." $rate % (".formatted_price($base, 'USD').')', $text);
+        // The rate is also written under each line of the invoice, and the credit note has a single line.
+        foreach ([[$invoice, 2], [$creditNote, 1]] as [$document, $times]) {
+            $text = preg_replace('/\s+/', ' ', (new Parser)->parseContent($document->generatePdf(false)->output())->getText());
+            $this->assertStringContainsString(__('einvoicing.out_of_scope').' ('.$invoice->items[0]->name.')', $text);
+            foreach (['0' => 100, '20' => 50] as $rate => $base) {
+                $this->assertSame($times, substr_count($text, __('store.vat')." $rate %"));
+                $this->assertStringContainsString(__('store.vat')." $rate % (".formatted_price($base, 'USD').')', $text);
+            }
         }
         $this->assertSame([], $invoice->forceFill(['tax' => 9])->taxesByRate(), 'rates that do not explain the tax recorded');
     }
