@@ -25,6 +25,7 @@ use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
+use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
@@ -232,7 +233,7 @@ class ServiceController extends AbstractCrudController
     {
         $this->checkPermission('update', $service);
         $validated = $request->validated();
-        abort_if(! $service->canUpgrade(), 404);
+        abort_if($service->product === null, 404);
         $product = Product::find($validated['product_id']);
         if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('client.alerts.service_upgrade_not_allowed'));
@@ -244,7 +245,7 @@ class ServiceController extends AbstractCrudController
             } else {
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
-        } catch (ExternalApiException $e) {
+        } catch (ExternalApiException|WrongPaymentException $e) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->getMessage());
         }
     }

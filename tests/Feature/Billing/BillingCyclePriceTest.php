@@ -126,6 +126,70 @@ class BillingCyclePriceTest extends TestCase
         $this->assertEqualsWithDelta(0, (float) $invoice->total, 0.001);
     }
 
+    public function test_an_upgrade_that_renews_the_service_takes_a_product_sold_for_its_cycle(): void
+    {
+        $small = $this->createProductModel('active', 10, ['monthly' => 5, 'annually' => 50]);
+        $monthlyOnly = $this->createProductModel('active', 10, ['monthly' => 50]);
+        $yearly = $this->service($small, 'annually', 2);
+        $this->assertFalse($yearly->canUpgrade(), 'nothing to offer: no upgrade button');
+        $big = $this->createProductModel('active', 10, ['monthly' => 60, 'annually' => 600]);
+        PricingService::forgot();
+        $this->assertTrue($yearly->canUpgrade());
+
+        $this->askUpgrade($yearly, $monthlyOnly)->assertRedirect(route('front.services.upgrade', ['service' => $yearly->uuid]))->assertSessionHas('error');
+        $this->assertDatabaseCount('upgrades', 0);
+        $this->assertDatabaseCount('invoices', 0);
+        $offered = $this->actingAs($this->customer)->get(route('front.services.upgrade', ['service' => $yearly->uuid]))->assertOk()->viewData('products');
+        $this->assertSame([$big->id], $offered->pluck('id')->all());
+
+        $this->askUpgrade($yearly, $big)->assertSessionMissing('error');
+        $this->askUpgrade($this->service($small, 'monthly', 2), $monthlyOnly)->assertSessionMissing('error');
+        $this->assertDatabaseCount('upgrades', 2);
+    }
+
+    public function test_a_service_paid_once_takes_a_product_sold_once(): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['onetime' => 0]), 'onetime');
+        $service->update(['expires_at' => null]);
+        $monthlyOnly = $this->createProductModel('active', 10, ['monthly' => 50]);
+        $soldOnce = $this->createProductModel('active', 10, ['monthly' => 50, 'onetime' => 500]);
+        PricingService::forgot();
+
+        $this->askUpgrade($service, $monthlyOnly)->assertSessionHas('error');
+        $this->assertDatabaseCount('invoices', 0);
+
+        $this->askUpgrade($service, $soldOnce)->assertSessionMissing('error');
+        $this->assertEqualsWithDelta(500, (float) Invoice::sole()->total, 0.001);
+    }
+
+    public function test_an_upgrade_takes_a_product_sold_in_the_currency_of_the_service(): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['monthly' => 5]));
+        $other = $this->createProductModel('active', 10, []);
+        $this->createPriceModel($other->id, 'EUR', ['monthly' => 50]);
+        $this->createProductModel('active', 10, ['monthly' => 50]);
+        PricingService::forgot();
+
+        $this->askUpgrade($service, $other)->assertSessionHas('error');
+
+        $this->assertDatabaseCount('invoices', 0);
+    }
+
+    public function test_staff_invoice_an_upgrade_the_service_can_pay_and_apply_any_other_without_invoice(): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['annually' => 50]), 'annually', 2);
+        $monthlyOnly = $this->createProductModel('active', 10, ['monthly' => 50]);
+        PricingService::forgot();
+        $upgrade = fn (string $type) => $this->performAdminAction('POST', route('admin.services.upgrade', ['service' => $service]), ['product_id' => $monthlyOnly->id, 'type' => $type]);
+
+        $upgrade('invoice')->assertRedirect()->assertSessionHas('error', __('client.alerts.service_upgrade_not_allowed'));
+        $this->assertDatabaseCount('upgrades', 0);
+        $this->assertDatabaseCount('invoices', 0);
+
+        $upgrade('no_invoice')->assertRedirect()->assertSessionHas('success');
+        $this->assertSame($monthlyOnly->id, $service->fresh()->product_id);
+    }
+
     private function askUpgrade(Service $service, Product $product): TestResponse
     {
         return $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]));

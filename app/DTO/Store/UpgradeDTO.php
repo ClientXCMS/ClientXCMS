@@ -19,6 +19,7 @@
 
 namespace App\DTO\Store;
 
+use App\Contracts\Store\ProductTypeInterface;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
@@ -71,6 +72,19 @@ class UpgradeDTO
         $customer = $this->service->customer ?? $this->service->customer()->withTrashed()->first();
 
         return TaxesService::withCustomer($customer, fn () => $this->upgradePrice($product))->forCustomer($customer)->forNature($product->serviceNature());
+    }
+
+    /** Paid once, or renewed by this upgrade as it is near its end, the service takes a product sold for its own period. */
+    public function isChargeable(Product $product): bool
+    {
+        if ($product->type === ProductTypeInterface::DOMAIN) {
+            return true;
+        }
+        $billing = $this->service->billing;
+        $price = $product->getPriceByCurrency($this->service->currency, $billing == 'onetime' || $this->service->expires_at == null ? 'onetime' : $billing);
+
+        return $price->currency === $this->service->currency
+            && ($price->recurring === $billing || ($billing !== 'onetime' && ! self::mustForceRenewal($this->service)));
     }
 
     private function upgradePrice(Product $product): ProductPriceDTO

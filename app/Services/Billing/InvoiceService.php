@@ -27,6 +27,7 @@ use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductPriceDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
@@ -261,6 +262,9 @@ class InvoiceService
             Service::query()->whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
             $dto = new UpgradeDTO($service);
+            if (! $dto->isChargeable($newProduct)) {
+                throw new WrongPaymentException(__('client.alerts.service_upgrade_not_allowed'));
+            }
             $upgrade = $dto->createUpgrade($newProduct);
             $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
             $invoice = Invoice::create([
