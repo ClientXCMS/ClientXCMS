@@ -190,12 +190,13 @@ class FacturXRendererTest extends TestCase
         $this->assertSame(120.0, $this->amount($document->xml, 'GrandTotalAmount'));
     }
 
-    private function invoiceWithRates(array $amounts): Invoice
+    private function invoiceWithRates(array $amounts, int $discount = 0): Invoice
     {
+        $coupon = $discount > 0 ? $this->createCouponModel('percent', ['monthly' => $discount]) : null;
         $invoice = $this->issuedInvoice();
         $invoice->items()->forceDelete();
         foreach ($amounts as $rate => $amount) {
-            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'unit_price_ht' => $amount, 'unit_price_ttc' => $amount * (1 + (float) $rate / 100), 'vat_rate' => (float) $rate]);
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'unit_price_ht' => $amount, 'unit_price_ttc' => $amount * (1 + (float) $rate / 100), 'vat_rate' => (float) $rate, 'discount' => $coupon?->discountArray($amount, 0, 'monthly') ?? []]);
         }
         $invoice->unsetRelation('items')->recalculate();
 
@@ -204,6 +205,7 @@ class FacturXRendererTest extends TestCase
 
     private function creditNote(Invoice $invoice, float $ttc): CreditNote
     {
+        $invoice->forceFill(['status' => Invoice::STATUS_PAID])->saveQuietly();
         $this->actingAs($this->createAdminModel(), 'admin')
             ->post(route('admin.customers.credit_notes.store', $invoice->customer), ['invoice_id' => $invoice->id, 'amount' => $ttc])
             ->assertSessionHasNoErrors();
@@ -257,15 +259,17 @@ class FacturXRendererTest extends TestCase
         }
     }
 
-    /** The stored PDF is the one sealed: it is made before the amounts of the credit note are rounded by the database. */
+    /** The PDF read here is the one stored and sealed when the credit note is created. */
     #[TestWith([['0' => 500, '20' => 1000], 170, ['0' => 50, '20' => 100]])]
     #[TestWith([['0' => 500, '20' => 1000], 1700, ['0' => 500, '20' => 1000]])]
     #[TestWith([['0' => 80, '20' => 60], 1.05, ['0' => 0.55, '20' => 0.42]])]
     #[TestWith([['19' => 100, '20' => 50], 33.33, ['19' => 18.62, '20' => 9.31]])]
-    public function test_the_pdf_of_a_credit_note_gives_the_base_and_the_tax_of_each_rate(array $amounts, float $ttc, array $bases): void
+    #[TestWith([['0' => 400, '20' => 500], 11.25, ['0' => 4.51, '20' => 5.62]])]
+    #[TestWith([['0' => 500, '20' => 1000], 850, ['0' => 250, '20' => 500], 50])]
+    public function test_the_pdf_of_a_credit_note_gives_the_base_and_the_tax_of_each_rate(array $amounts, float $ttc, array $bases, int $discount = 0): void
     {
         Storage::fake();
-        $creditNote = $this->creditNote($this->invoiceWithRates($amounts), $ttc);
+        $creditNote = $this->creditNote($this->invoiceWithRates($amounts, $discount), $ttc);
         $text = $this->text(Storage::get($creditNote->getPdfPath()));
 
         $tax = 0;
@@ -276,7 +280,8 @@ class FacturXRendererTest extends TestCase
             $this->assertStringContainsString(__('store.vat')." $rate % (".formatted_price($base, 'EUR').') '.formatted_price($taxOfRate, 'EUR'), $text);
         }
         $this->assertEqualsWithDelta($creditNote->tax, $tax, 0.001);
-        $this->assertEqualsWithDelta($creditNote->amount, array_sum($bases), 0.001);
+        $this->assertStringContainsString(__('store.subtotal').' '.formatted_price(array_sum($bases), 'EUR'), $text);
+        $this->assertEqualsWithDelta([$ttc, array_sum($bases)], [$creditNote->amount + $creditNote->tax, $creditNote->amount], 0.001);
     }
 
     /** A detail that does not add up to the tax given back would contradict the document. */

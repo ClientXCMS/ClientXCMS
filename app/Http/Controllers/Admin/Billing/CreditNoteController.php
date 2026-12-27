@@ -149,8 +149,8 @@ class CreditNoteController extends AbstractCrudController
 
         // Calculate tax components
         $taxRate = $invoice->subtotal > 0 ? ($invoice->tax / $invoice->subtotal) : 0;
-        $taxAmount = $totalTtc * ($taxRate / (1 + $taxRate));
-        $amountHt = $totalTtc - $taxAmount;
+        $amountHt = round($totalTtc / (1 + $taxRate), 2);
+        $taxAmount = round($totalTtc - $amountHt, 2);
 
         $creditNote = DB::transaction(function () use ($customer, $invoice, $amountHt, $taxAmount, $totalTtc, $request) {
             $creditNote = CreditNote::create([
