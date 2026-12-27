@@ -369,9 +369,13 @@ class BasketController extends \App\Http\Controllers\Controller
 
     private function basketWarning(Basket $basket): ?string
     {
+        // Read first: checkValid() brings these lines back to one unit.
+        $severalUnits = $basket->rowsLimitedToOneUnit()->isNotEmpty();
+        $valid = $basket->checkValid();
+
         return match (true) {
-            $basket->rowsLimitedToOneUnit()->isNotEmpty() => __('store.basket.options_single_unit'),
-            ! $basket->checkValid() => __('store.checkout.invalidproduct'),
+            $severalUnits => __('store.basket.options_single_unit'),
+            ! $valid => __('store.checkout.invalidproduct'),
             ! $basket->checkCurrency() => __('store.checkout.invalidcurrency'),
             $basket->rows->isEmpty() => __('store.basket.empty'),
             default => null,
