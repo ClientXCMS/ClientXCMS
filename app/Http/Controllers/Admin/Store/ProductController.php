@@ -134,6 +134,7 @@ class ProductController extends AbstractCrudController
         $newProduct = $product->replicate();
         $newProduct->name = $product->name.' - Clone';
         $newProduct->save();
+        $newProduct->setServiceNature($product->serviceNature());
         $pricing = Pricing::where('related_id', $product->id)->where('related_type', 'product')->first();
         if ($pricing != null) {
             $newPricing = $pricing->replicate();

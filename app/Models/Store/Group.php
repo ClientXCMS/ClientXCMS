@@ -27,6 +27,7 @@ use App\Models\Traits\ModelStatutTrait;
 use App\Models\Traits\Translatable;
 use App\Rules\SafeUrl;
 use App\Services\Store\CurrencyService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -253,7 +254,7 @@ class Group extends Model
         $price = $sold->map(fn (Product $product) => $product->getPriceByCurrency($currency, $recurring))
             ->sortBy('price')->first();
 
-        return new ProductPriceDTO($price->price ?? 0, 0, $currency, $price->recurring ?? $recurring);
+        return (new ProductPriceDTO($price->price ?? 0, 0, $currency, $price->recurring ?? $recurring))->forNature($price?->nature() ?? ServiceNature::Online);
     }
 
     public function route(bool $absolute = true)

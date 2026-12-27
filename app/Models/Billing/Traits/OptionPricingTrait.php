@@ -38,15 +38,15 @@ trait OptionPricingTrait
         $recurring ??= $pricing->getFirstRecurringType() ?? 'monthly';
         $source = $this->closestPricedPeriod($pricing, $recurring);
         if ($source === null) {
-            return new ProductPriceDTO(0, $pricing->getAttribute('setup_'.$recurring), $currency, $recurring);
+            return $this->priced(0, $pricing->getAttribute('setup_'.$recurring), $currency, $recurring);
         }
         $price = (float) $pricing->getAttribute($source);
         $setup = $pricing->getAttribute('setup_'.$source);
         if ($source === $recurring || $source === 'onetime' || $recurring === 'onetime') {
-            return new ProductPriceDTO($price, $setup, $currency, $source);
+            return $this->priced($price, $setup, $currency, $source);
         }
 
-        return new ProductPriceDTO(store_round($price * $this->monthsOf($recurring) / $this->monthsOf($source), 2), $setup, $currency, $recurring);
+        return $this->priced(store_round($price * $this->monthsOf($recurring) / $this->monthsOf($source), 2), $setup, $currency, $recurring);
     }
 
     private function closestPricedPeriod(Pricing $pricing, string $recurring): ?string

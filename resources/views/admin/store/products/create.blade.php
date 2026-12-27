@@ -85,6 +85,7 @@
                             <div>
                                 @include('admin/shared/status-select', ['name' => 'status', 'label' => __('global.status'), 'value' => old('status', $item->status)])
                                 @include('admin/shared/select', ['name' => 'group_id', 'label' => __($translatePrefix . '.group'), 'value' => old('group_id', $item->group_id), 'options' => $groups])
+                                @include('admin/shared/service-nature', ['nature' => $item->serviceNature()])
                                 @include('admin/shared/input', ['name' => 'sort_order', 'label' => __('global.sort_order'), 'value' => old('sort_order', $item->sort_order)])
                                 @include('admin/shared/file', ['name' => 'image', 'label' => __('admin.groups.image')])
 

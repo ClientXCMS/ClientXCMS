@@ -24,6 +24,7 @@ use App\Models\Store\Product;
 use App\Rules\MaxBytes;
 use App\Services\Content\SafeHtml;
 use App\Services\Store\PricingService;
+use App\Services\Store\ServiceNature;
 use App\Traits\PricingRequestTrait;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -65,6 +66,7 @@ class StoreProductRequest extends FormRequest
             'stock' => 'required|integer',
             'type' => ['required', 'string', Rule::in($types)],
             'pinned' => 'nullable|boolean',
+            ServiceNature::KEY => ServiceNature::rules(),
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
             'product_descriptions' => 'nullable|array|max:100',
             'product_descriptions_present' => 'nullable|boolean',
@@ -99,6 +101,7 @@ class StoreProductRequest extends FormRequest
     {
         $validated = $this->validated();
         $product = Product::create($this->only('name', 'description', 'status', 'group_id', 'stock', 'type', 'pinned', 'sort_order'));
+        $product->setServiceNature(ServiceNature::of($validated));
         Pricing::createFromArray($this->only('pricing'), $product->id);
         PricingService::forgot();
         if ($this->file('image') != null) {

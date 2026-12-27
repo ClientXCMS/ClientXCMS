@@ -31,7 +31,7 @@
     </div>
     @endif
     @if ($product != null)
-    @include('admin/core/invoices/billings', ['product' => $product, 'currency' => $invoice->currency, 'billing' => $billing])
+    @include('admin/core/invoices/billings', ['product' => $product, 'currency' => $invoice->currency, 'billing' => $billing, 'customer' => $invoice->customer])
     @endif
     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="flex flex-col col-span-2">
@@ -47,6 +47,9 @@
         </div>
         <div>
             @include('admin/shared/input', ['name' => 'unit_setup_ttc', 'label' => __($translatePrefix . '.draft.unitsetupfees') . ' (TTC)', 'value' => $product->unit_setup_ttc ?? 0, 'min' => 0, 'step' => 0.01])
+        </div>
+        <div class="md:col-span-2">
+            @include('admin/shared/service-nature', ['nature' => ($service ?? $product)?->serviceNature() ?? \App\Services\Store\ServiceNature::Online])
         </div>
         <div class="col-span-3">
             @include('admin/shared/textarea', ['name' => 'description', 'label' => __($translatePrefix . '.draft.description'), 'value' => $product ? $product->formattedDescription() : ($service ? $service->description : ''), 'rows' => 3])

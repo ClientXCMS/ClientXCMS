@@ -72,6 +72,6 @@ class DraftLineCurrencyTest extends TestCase
     {
         preg_match_all('/<input type="radio" name="billing" value="(\w+)"([^>]*)>/', $page->getContent(), $inputs, PREG_SET_ORDER);
 
-        return array_map(fn (array $input) => [$input[1], preg_match('/data-pricing="([^"]*)"/', $input[2], $pricing) ? (float) json_decode(html_entity_decode($pricing[1]), true)['price_ht'] : null], $inputs);
+        return array_map(fn (array $input) => [$input[1], preg_match('/data-pricing-online="([^"]*)"/', $input[2], $pricing) ? (float) json_decode(html_entity_decode($pricing[1]), true)['price_ht'] : null], $inputs);
     }
 }

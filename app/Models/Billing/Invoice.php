@@ -36,6 +36,7 @@ use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Services\Billing\InvoiceService;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Theme\ThemeManager;
 use Barryvdh\DomPDF\PDF;
@@ -290,13 +291,13 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     /**
      * @throws WrongPaymentException when the invoice cannot take the service, or another one is partly paid or still holds its next renewal
      */
-    public function addService(Service $service)
+    public function addService(Service $service, ?ServiceNature $nature = null)
     {
         if ($this->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
         $this->ensureAcceptsService($service);
-        DB::transaction(function () use ($service) {
+        DB::transaction(function () use ($service, $nature) {
             Service::whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
             $previous = $service->invoice_id === $this->id ? null : Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
@@ -312,6 +313,10 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 throw new WrongPaymentException(__('admin.invoices.draft.renewal_pending', ['id' => $holder]));
             }
             InvoiceService::appendServiceOnExistingInvoice($service, $this);
+            if ($nature !== null) {
+                $this->items()->where('type', 'renewal')->where('related_id', $service->id)->latest('id')->first()->changeNature($nature)->save();
+                $this->unsetRelation('items')->recalculate();
+            }
             $service->update(['invoice_id' => $this->id]);
         });
     }
@@ -586,7 +591,11 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $seller = $snapshot['seller'] ?? [];
         // Snapshots store the seller address as an array, settings as a plain string
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
-        $taxMention = $this->items->whereIn('tax_category', InvoiceItem::UNTAXED_CATEGORIES)->first()?->tax_exemption_reason;
+        $untaxed = $this->items->whereIn('tax_category', InvoiceItem::UNTAXED_CATEGORIES);
+        $taxMention = $untaxed->first()?->tax_exemption_reason;
+        if ($taxMention !== null && $untaxed->count() < $this->items->count()) {
+            $taxMention .= ' ('.$untaxed->pluck('name')->implode(', ').')';
+        }
 
         return [
             'seller' => array_merge([
@@ -633,7 +642,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addCustomProduct(array $validatedData)
     {
-        DB::transaction(function () use ($validatedData) {
+        $nature = ServiceNature::of($validatedData);
+        DB::transaction(function () use ($validatedData, $nature) {
             $id = CustomItem::create([
                 'name' => $validatedData['name'],
                 'description' => $validatedData['description'],
@@ -647,9 +657,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 'invoice_id' => $this->id,
                 'type' => 'custom_item',
                 'related_id' => $id,
-                'data' => [],
-                'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
-                'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
+                'data' => $nature->writeOn([]),
+                'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer, $nature),
+                'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer, $nature),
             ]);
         });
     }
@@ -692,6 +702,20 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         }
 
         return $taxes;
+    }
+
+    /**
+     * What each rate is applied to and the tax it gives, for an invoice that has several: none when they do not explain the tax recorded.
+     *
+     * @return array<string, array{base: float, tax: float}>
+     */
+    public function taxesByRate(): array
+    {
+        $taxes = $this->lineTaxes();
+        $rates = $this->items->groupBy(fn (InvoiceItem $item) => (string) $item->appliedVatRate())
+            ->map(fn ($items) => ['base' => $items->sum(fn (InvoiceItem $item) => $item->netAmount()), 'tax' => $items->sum(fn (InvoiceItem $item) => $taxes[$item->id])]);
+
+        return $rates->count() > 1 && abs($rates->sum('tax') - (float) $this->tax) < 0.011 ? $rates->all() : [];
     }
 
     public function getDiscountTotal()

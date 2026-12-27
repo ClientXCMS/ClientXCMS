@@ -52,7 +52,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $builder->setDocumentBuyerOrderReferencedDocument((string) $buyer['chorus_commitment_number']);
         }
         $lines = $credit ? $this->creditLines($document, $invoice) : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
-        // EN 16931: category O stands alone on its invoice, without any VAT number.
+        // EN 16931: category O stands alone on its invoice, without any VAT number; next to a taxed line, the service is exempt with its reason.
         $outOfScope = collect($lines)->every(fn (array $line) => ($line['tax_category'] ?? null) === 'out_of_scope');
         if (! $outOfScope && filled($seller['vat_number'] ?? null)) {
             $builder->addDocumentSellerVATRegistrationNumber((string) $seller['vat_number']);
@@ -77,8 +77,8 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $taxBases["$rate"] = ($taxBases["$rate"] ?? 0) + $base;
             $builder->doAddTradeLineItem((string) ($index + 1), (string) ($line['name'] ?? 'Ligne'), $unit, $quantity, 'C62', -$discount, $discount > 0 ? 'Remise commerciale' : '', $category, 'VAT', $rate);
             $reasonCode = self::REASON_CODES[$category] ?? null;
-            if ($reasonCode !== null) {
-                $builder->doSetVatExemptionReason($category, 'VAT', $rate, $reasonCode, (string) ($line['tax_exemption_reason'] ?? ''));
+            if ($reasonCode !== null || $category === 'E') {
+                $builder->doSetVatExemptionReason($category, 'VAT', $rate, (string) $reasonCode, (string) ($line['tax_exemption_reason'] ?? ''));
             }
         }
 
@@ -198,7 +198,7 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
     private function taxCategory(string $category, float $rate): string
     {
         return match ($category) {
-            'exempt' => 'E', 'reverse_charge' => ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE, 'zero' => 'Z', default => $rate > 0 ? 'S' : 'Z'
+            'exempt', 'out_of_scope' => 'E', 'reverse_charge' => ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE, 'zero' => 'Z', default => $rate > 0 ? 'S' : 'Z'
         };
     }
 }

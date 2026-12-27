@@ -71,7 +71,7 @@ class UpgradeDTO
 
     public function generatePrice(Product $product): ProductPriceDTO
     {
-        return $this->pricedForCustomer(fn () => $this->upgradePrice($product));
+        return $this->pricedForCustomer($product, fn () => $this->upgradePrice($product));
     }
 
     /**
@@ -80,7 +80,7 @@ class UpgradeDTO
      */
     public function targetPrice(Product $product): ProductPriceDTO
     {
-        return $this->targetPrices[$product->id] ??= $this->pricedForCustomer(function () use ($product) {
+        return $this->targetPrices[$product->id] ??= $this->pricedForCustomer($product, function () use ($product) {
             $billing = $this->isPaidOnce() ? 'onetime' : $this->service->billing;
             $pricing = new ServiceUpgradePricing($this->service, $product, $billing, $product->storePrice($this->service->currency, $billing));
             event($pricing);
@@ -103,12 +103,12 @@ class UpgradeDTO
         return $this->service->billing == 'onetime' || $this->service->expires_at == null;
     }
 
-    private function pricedForCustomer(callable $price): ProductPriceDTO
+    private function pricedForCustomer(Product $product, callable $price): ProductPriceDTO
     {
         // A soft-deleted customer still owns the invoice: the upgrade line follows the rate of its header.
         $customer = $this->service->customer ?? $this->service->customer()->withTrashed()->first();
 
-        return TaxesService::withCustomer($customer, $price)->forCustomer($customer);
+        return TaxesService::withCustomer($customer, $price)->forCustomer($customer)->forNature($product->serviceNature());
     }
 
     private function upgradePrice(Product $product): ProductPriceDTO

@@ -9,6 +9,8 @@ class VatRateTable
 {
     public const DEFAULT = 20;
 
+    private const UNDER_FRENCH_NUMBER = ['GF', 'GP', 'MC', 'MQ', 'RE', 'YT'];
+
     private static ?array $delivered = null;
 
     public function percentFor(string $iso): int|float
@@ -35,6 +37,15 @@ class VatRateTable
     public static function sellerInUnion(): bool
     {
         return VatNumberValidator::memberState(setting('billing_vat_number')) !== null;
+    }
+
+    /** The member state of the store, or the French department that its address names: they share the French number, not the rate. */
+    public static function sellerCountry(): ?string
+    {
+        $state = VatNumberValidator::memberState(setting('billing_vat_number'));
+        $address = strtoupper((string) setting('billing_country'));
+
+        return $state === 'FR' && in_array($address, self::UNDER_FRENCH_NUMBER, true) ? $address : $state;
     }
 
     /** The delivered table lists the VAT territory of the Union, and the French departments that have their own rates. */

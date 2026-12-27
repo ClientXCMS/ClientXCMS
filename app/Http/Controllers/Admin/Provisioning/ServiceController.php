@@ -350,7 +350,7 @@ class ServiceController extends AbstractCrudController
             $params['pricing'] = $params['item']->getPricing();
             $params['options'] = $product ? $product->configoptions()->orderBy('sort_order')->get() : collect();
             $params['options_html'] = $params['options']->map(fn (ConfigOption $option) => (new ConfigOptionDTO($option, Arr::get($typed, 'options.'.$option->key, $option->default_value)))->render())->implode('');
-            $params['options_prices'] = $params['options']->flatMap(fn (ConfigOption $option) => $option->getPriceLines($params['item']->customer));
+            $params['options_prices'] = $params['options']->flatMap(fn (ConfigOption $option) => $option->getPriceLines($params['item']->customer, $product->serviceNature()));
             $params['customer_id'] = $request->get('customer_id');
             $params['item']->customer_id = $request->get('customer_id');
         } else {

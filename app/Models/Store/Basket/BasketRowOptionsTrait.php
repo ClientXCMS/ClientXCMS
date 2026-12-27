@@ -61,7 +61,7 @@ trait BasketRowOptionsTrait
                 if (($first = $option->getFirstPrice())->recurring != $billing) {
                     $billing = $first->recurring;
                 }
-                $options[] = new ConfigOptionDTO($option, $value, app(RecurringService::class)->addFromNow($billing));
+                $options[] = new ConfigOptionDTO($option, $value, app(RecurringService::class)->addFromNow($billing), true, $model->product->serviceNature());
             }
             $model->options = $options;
         });

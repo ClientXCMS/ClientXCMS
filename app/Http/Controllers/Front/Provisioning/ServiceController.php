@@ -48,7 +48,7 @@ class ServiceController extends Controller
     {
         $user = auth('web')->user();
         $filter = $request->get('filter');
-        $visible = Service::accessibleBy($user)->where('status', '!=', Service::STATUS_HIDDEN);
+        $visible = Service::accessibleBy($user)->with('product.metadata')->where('status', '!=', Service::STATUS_HIDDEN);
 
         if ($filter) {
             if (! in_array($filter, array_keys($this->getFilters()))) {
