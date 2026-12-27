@@ -143,6 +143,9 @@ trait InvoiceStateTrait
         // The team marking an invoice as paid is not a payment.
         if (! $this->settledByThisPayment && ! $allowClosed) {
             $this->recordUnappliedPayment($this->external_id);
+            if (blank($this->external_id) && static::whereKey($this->id)->value('status') !== self::STATUS_PAID) {
+                logger()->warning('Payment without a reference ignored on a closed invoice', ['invoice_id' => $this->id]);
+            }
         }
 
         return $this->settledByThisPayment;

@@ -134,7 +134,7 @@ class UnappliedPaymentHistoryTest extends TestCase
         $invoice = $this->invoiceAt($gateway);
 
         $this->payAt($gateway, $invoice);
-        $this->payAt($gateway, $invoice);
+        $this->payAt($gateway, $invoice)->assertSessionMissing('error');
 
         $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
         $this->assertSame($reference, $invoice->fresh()->external_id);
@@ -175,6 +175,13 @@ class UnappliedPaymentHistoryTest extends TestCase
 
         $this->assertSame('first', $invoice->fresh()->external_id);
         $this->assertSame('second', $this->history($invoice, InvoiceLog::EXTRA_PAYMENT)[0]['external_id']);
+
+        // A gateway of an extension may save its reference before it announces the payment.
+        $late->update(['external_id' => 'third']);
+        $this->assertFalse($late->complete());
+
+        $this->assertSame('first', $invoice->fresh()->external_id);
+        $this->assertSame(['second', 'third'], array_column($this->history($invoice, InvoiceLog::EXTRA_PAYMENT), 'external_id'));
     }
 
     public function test_a_paypal_payment_is_reported_when_the_customer_chose_another_method_since(): void
