@@ -141,6 +141,22 @@ class UnpricedBillingCycleTest extends TestCase
         $this->assertDatabaseCount('upgrades', 2);
     }
 
+    public function test_a_service_paid_once_takes_a_product_sold_once(): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['onetime' => 0]), 'onetime');
+        $service->update(['expires_at' => null]);
+        $monthlyOnly = $this->createProductModel('active', 10, ['monthly' => 50]);
+        $soldOnce = $this->createProductModel('active', 10, ['monthly' => 50, 'onetime' => 500]);
+        PricingService::forgot();
+        $process = fn (Product $product) => $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]));
+
+        $process($monthlyOnly)->assertSessionHas('error');
+        $this->assertDatabaseCount('invoices', 0);
+
+        $process($soldOnce)->assertSessionMissing('error');
+        $this->assertEqualsWithDelta(500, (float) Invoice::sole()->total, 0.001);
+    }
+
     public function test_the_options_of_a_service_follow_its_change_of_cycle(): void
     {
         $product = $this->createProductModel('active', 10, ['monthly' => 10, 'quarterly' => 30, 'annually' => 100]);

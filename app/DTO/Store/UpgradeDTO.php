@@ -89,13 +89,13 @@ class UpgradeDTO
         });
     }
 
-    /** Near its end, the service also renews at the price of the product: it takes one for its own period. */
+    /** Paid once, or renewed by this upgrade as it is near its end, the service takes a price for its own period. */
     public function isChargeable(Product $product): bool
     {
         $price = $this->targetPrice($product);
 
         return $price->currency === $this->service->currency
-            && ($price->recurring === $this->service->billing || ! self::mustForceRenewal($this->service));
+            && ($price->recurring === $this->service->billing || ($this->service->billing !== 'onetime' && ! self::mustForceRenewal($this->service)));
     }
 
     private function isPaidOnce(): bool
