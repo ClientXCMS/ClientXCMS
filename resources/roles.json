@@ -37,6 +37,7 @@
             "admin.show_customers",
             "admin.manage_services",
             "admin.manage_invoices",
+            "admin.show_payment_methods",
             "admin.manage_staff_profile"
         ]
     },
