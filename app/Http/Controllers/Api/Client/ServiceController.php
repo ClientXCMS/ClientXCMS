@@ -157,7 +157,7 @@ class ServiceController extends Controller
 
         if ($detailed) {
             // Add service-specific data
-            $data['data'] = $service->data ?? [];
+            $data['data'] = Service::withoutSecrets($service->data ?? []);
 
             // Add renewal info
             if ($service->canRenew()) {

@@ -38,6 +38,7 @@ use App\Models\Store\DomainTld;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HidesSecretData;
 use App\Models\Traits\Loggable;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\PricingService;
@@ -139,7 +140,7 @@ use Illuminate\Support\Str;
  */
 class Service extends Model implements HasNotifiableVariablesInterface, ProvidesMailData
 {
-    use HasFactory, HasMetadata, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
+    use HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
     use PricingInteractTrait {
         pricingAvailable as private traitPricingAvailable;
         getPriceByCurrency as private traitGetPriceByCurrency;

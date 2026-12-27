@@ -367,7 +367,12 @@ class ServiceController extends AbstractCrudController
         $validated = $request->validate([
             'data' => 'required|json|max:65535',
         ]);
-        $service->data = json_decode($validated['data']);
+        $data = json_decode($validated['data'], true);
+        if (is_array($data) && is_array($service->data)) {
+            // The form never shows the stored passwords: they are kept unless new values are typed in.
+            $data += Service::onlySecrets($service->data);
+        }
+        $service->data = $data;
         $service->save();
 
         return $this->updateRedirect($service);

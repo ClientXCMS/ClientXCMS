@@ -28,6 +28,7 @@ use App\DTO\Store\ProductDataDTO;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HidesSecretData;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Services\Store\TaxRateResolver;
@@ -129,6 +130,7 @@ class InvoiceItem extends Model
 {
     use HasFactory;
     use HasMetadata;
+    use HidesSecretData;
     use SoftDeletes;
 
     /** Each has its mention in the einvoicing translations. */
