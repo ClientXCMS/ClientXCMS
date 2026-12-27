@@ -131,8 +131,9 @@ class UpgradeDTO
         // Sold for another period only, the product costs its price brought to the length of the one of the service.
         $newPrice = $price->price_ht * ($price->recurring === 'onetime' ? 1 : $periodMonths / $months($price->recurring));
         $periodDifference = $newPrice - $this->service->renewalPrice()->price_ht;
+        // A cheaper product gives nothing back: a negative line would make the invoice unpayable.
         if ($billing === 'weekly' && $price->recurring === 'weekly') {
-            return $this->withUpgradeSetup($price, round($diffInDays / 7 * $periodDifference, 2));
+            return $this->withUpgradeSetup($price, max(0.0, round($diffInDays / 7 * $periodDifference, 2)));
         }
         // The price difference is per billing period: spread it over the months of that period.
         $priceDifference = $periodDifference / $periodMonths;
@@ -142,7 +143,6 @@ class UpgradeDTO
             $prorata = round($diffInDays / 30 * $priceDifference, 2);
         }
 
-        // A cheaper product gives nothing back: a negative line would make the invoice unpayable.
         $prorata = max(0.0, $prorata);
 
         // When the renewal is forced, the next period is charged (and credited to the

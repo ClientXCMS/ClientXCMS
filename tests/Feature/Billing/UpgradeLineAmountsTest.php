@@ -108,6 +108,17 @@ class UpgradeLineAmountsTest extends TestCase
         $this->assertUpgradeLine($this->upgradeAsStaff($service, $product), 140, 166.6, 0, 0, 19);
     }
 
+    public function test_a_weekly_upgrade_to_a_cheaper_product_charges_its_setup_fees_only(): void
+    {
+        $this->freezeSecond();
+        [$service, $product] = $this->serviceToUpgrade('FR', 'weekly', Carbon::now()->addDays(5), 10, 4, 10);
+
+        $invoice = $this->upgradeAsStaff($service, $product);
+
+        $this->assertUpgradeLine($invoice, 0, 0, 10, 12, 20);
+        $this->assertHeader($invoice, 10, 2, 10, 12);
+    }
+
     public function test_a_one_time_upgrade_drops_its_setup_fees_when_the_store_turns_them_off(): void
     {
         Setting::updateSettings(['add_setupfee_on_upgrade' => 'false']);
