@@ -508,7 +508,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 'siret' => setting('billing_siret'),
                 'vat_number' => setting('billing_vat_number'),
             ], $seller, [
-                'address' => $sellerAddress['address'] ?? ($seller['address'] ?? setting('app_address')),
+                'address' => $sellerAddress['address'] ?? (is_string($seller['address'] ?? null) ? $seller['address'] : setting('app_address')),
                 'address2' => $sellerAddress['address2'] ?? null,
                 'zipcode' => $sellerAddress['zipcode'] ?? null,
                 'city' => $sellerAddress['city'] ?? null,

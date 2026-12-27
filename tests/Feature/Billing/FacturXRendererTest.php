@@ -3,6 +3,7 @@
 namespace Tests\Feature\Billing;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -93,6 +94,25 @@ class FacturXRendererTest extends TestCase
                 $this->assertSame([$number], array_map('strval', $xml->xpath('//ram:'.$party.'TradeParty/ram:SpecifiedTaxRegistration/ram:ID[@schemeID="VA"]')));
             }
         }
+    }
+
+    /** The address recorded on the invoice is then a list of empty fields, which cannot be printed. */
+    public function test_a_store_without_an_address_still_shows_its_invoices_and_credit_notes(): void
+    {
+        Setting::updateSettings(['app_address' => null, 'billing_address' => null]);
+        $invoice = InvoiceService::createInvoiceFromProduct(Customer::factory()->create(), $this->createProductModel('active', 1, ['monthly' => 100]), 'monthly', 'USD');
+        $invoice->update(['paymethod' => $this->createGatewayModel()->uuid]);
+        $invoice->issue();
+        $invoice = $invoice->fresh();
+        $this->assertIsArray($invoice->billing_snapshot['seller']['address']);
+        $creditNote = CreditNote::create(['credit_note_number' => 'AV-2026-0001', 'invoice_id' => $invoice->id, 'customer_id' => $invoice->customer_id, 'amount' => 100, 'tax' => 20, 'currency' => 'USD']);
+
+        $this->assertNull($invoice->fiscalPartiesForPdf()['seller']['address']);
+        foreach ([$invoice, $creditNote] as $document) {
+            $this->assertStringContainsString($document->identifier(), $this->text($document->generatePdf(false)->output()));
+        }
+        $this->actingAs($invoice->customer)->get(route('front.invoices.show', $invoice))->assertOk();
+        $this->performAdminAction('GET', route('admin.invoices.show', $invoice))->assertOk();
     }
 
     public function test_the_invoice_of_a_private_customer_carries_the_name_recorded_on_it(): void
