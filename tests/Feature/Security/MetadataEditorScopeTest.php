@@ -4,8 +4,10 @@ namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\SubdomainHost;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -21,6 +23,8 @@ class MetadataEditorScopeTest extends TestCase
         Customer::class => 'admin.manage_customers',
         Service::class => 'admin.manage_services',
         Server::class => 'admin.manage_servers',
+        Invoice::class => 'admin.manage_invoices',
+        SubdomainHost::class => 'admin.manage_subdomains_hosts',
     ];
 
     private function saveMetadata($model, array $values, ?array $permissions = null)
@@ -64,31 +68,70 @@ class MetadataEditorScopeTest extends TestCase
     {
         $customer = $this->createCustomerModel();
 
+        $this->assertWrittenByAFullAdministratorOnly($this->createServiceModel($customer->id), ['vmid' => '105', 'config' => '{"memory":1}', 'linked_servers' => '7', 'vpsid' => '12']);
+        $this->assertWrittenByAFullAdministratorOnly($this->createServerModel(), ['network' => 'firewall=1', 'accept_unverified_certificate' => 'false']);
+        $this->assertWrittenByAFullAdministratorOnly($customer, ['stripe_customer_id' => 'cus_own', 'mollie_customer_id' => 'cst_own']);
+    }
+
+    public function test_keys_that_an_extension_keeps_on_a_record_are_written_by_a_full_administrator_only(): void
+    {
+        $customer = $this->createCustomerModel();
+
+        $this->assertWrittenByAFullAdministratorOnly($this->createServiceModel($customer->id), [
+            'proxmox_reserved_addresses' => '105', 'proxmox_vmid_since' => '1760000000', 'database_withdrawn_rights' => '{"u1":{"d1":"SELECT"}}',
+            'openprovider_renewal_attempt' => '{"renewals":1}', 'reselling_product' => '3',
+        ]);
+        $this->assertWrittenByAFullAdministratorOnly($this->createServerModel(), [
+            'accept_unencrypted_connection' => 'false', 'accept_unencrypted_connection_set_by' => 'wisp', 'fingerprint' => 'aa:bb', 'sso_key' => 'own',
+        ]);
+        $this->assertWrittenByAFullAdministratorOnly(Invoice::factory()->create(['customer_id' => $customer->id]), [
+            'reselling_credited_earnings' => '10', 'reselling_resold_share' => '0.5', 'reselling_idempotency_key' => 'k', 'reselling_idempotency_data' => 'd',
+            'binance_order_ctx1xabc' => '{"amount":"10.00"}',
+        ]);
+        $this->assertWrittenByAFullAdministratorOnly($customer, ['plesk_account_1' => 'guid-1', 'plesk_account_12' => 'guid-12']);
+    }
+
+    public function test_other_keys_of_an_extension_stay_editable_with_the_permission_of_the_record(): void
+    {
+        $customer = $this->createCustomerModel();
+
         foreach ([
-            [$this->createServiceModel($customer->id), ['vmid' => '105', 'config' => '{"memory":1}', 'linked_servers' => '7', 'vpsid' => '12']],
-            [$this->createServerModel(), ['network' => 'firewall=1', 'accept_unverified_certificate' => 'false']],
-            [$customer, ['stripe_customer_id' => 'cus_own', 'mollie_customer_id' => 'cst_own']],
-        ] as [$model, $reserved]) {
-            $model->attachMetadata('panel_note', 'old');
-            $model->attachMetadata('panel_badge', 'old');
-            $other = array_map(fn () => 'other', $reserved);
-
-            // A limited role neither adds, changes nor removes them; its other keys are saved.
-            $this->saveMetadata($model, ['panel_note' => 'new', 'panel_color' => 'blue'] + $other)->assertRedirect();
-            $this->assertEquals(['panel_note' => 'new', 'panel_color' => 'blue'], $model->fresh()->getCachedMetadata());
-            foreach ($reserved as $key => $value) {
-                $model->attachMetadata($key, $value);
+            [$this->createServiceModel($customer->id), ['files', 'cloudflare_id', 'proxmox_installation_error', 'plesk_account_1']],
+            [$customer, ['plesk_account', 'my_plesk_account_1', 'fingerprint']],
+            [SubdomainHost::create(['domain' => 'example.com']), ['cloudflare_zone_id']],
+        ] as [$model, $keys]) {
+            foreach (['old', 'new'] as $value) {
+                $this->saveMetadata($model, array_fill_keys($keys, $value))->assertRedirect();
+                $this->assertEquals(array_fill_keys($keys, $value), $model->fresh()->getCachedMetadata());
             }
-            $this->saveMetadata($model, ['panel_note' => 'new'] + $other)->assertRedirect();
-            $this->saveMetadata($model, ['panel_note' => 'new'])->assertRedirect();
-            $this->assertEquals(['panel_note' => 'new'] + $reserved, $model->fresh()->getCachedMetadata());
-
-            // A full administrator edits every key.
-            $this->saveMetadata($model, ['panel_note' => 'new'] + $other, ['*'])->assertRedirect();
-            $this->assertEquals(['panel_note' => 'new'] + $other, $model->fresh()->getCachedMetadata());
-            $this->saveMetadata($model, ['panel_note' => 'new'], ['*'])->assertRedirect();
-            $this->assertEquals(['panel_note' => 'new'], $model->fresh()->getCachedMetadata());
+            $this->saveMetadata($model, ['panel_note' => 'x'])->assertRedirect();
+            $this->assertEquals(['panel_note' => 'x'], $model->fresh()->getCachedMetadata());
         }
+    }
+
+    private function assertWrittenByAFullAdministratorOnly($model, array $reserved): void
+    {
+        $model->attachMetadata('panel_note', 'old');
+        $model->attachMetadata('panel_badge', 'old');
+        $other = array_map(fn () => 'other', $reserved);
+
+        // A limited role neither adds, changes nor removes them; its other keys are saved.
+        foreach ([$other, array_change_key_case($other, CASE_UPPER)] as $submitted) {
+            $this->saveMetadata($model, ['panel_note' => 'new', 'panel_color' => 'blue'] + $submitted)->assertRedirect();
+            $this->assertEquals(['panel_note' => 'new', 'panel_color' => 'blue'], $model->fresh()->getCachedMetadata());
+        }
+        foreach ($reserved as $key => $value) {
+            $model->attachMetadata($key, $value);
+        }
+        $this->saveMetadata($model, ['panel_note' => 'new'] + $other)->assertRedirect();
+        $this->saveMetadata($model, ['panel_note' => 'new'])->assertRedirect();
+        $this->assertEquals(['panel_note' => 'new'] + $reserved, $model->fresh()->getCachedMetadata());
+
+        // A full administrator edits every key.
+        $this->saveMetadata($model, ['panel_note' => 'new'] + $other, ['*'])->assertRedirect();
+        $this->assertEquals(['panel_note' => 'new'] + $other, $model->fresh()->getCachedMetadata());
+        $this->saveMetadata($model, ['panel_note' => 'new'], ['*'])->assertRedirect();
+        $this->assertEquals(['panel_note' => 'new'], $model->fresh()->getCachedMetadata());
     }
 
     public function test_new_keys_of_a_limited_role_are_canonical_and_existing_keys_keep_their_spelling(): void
