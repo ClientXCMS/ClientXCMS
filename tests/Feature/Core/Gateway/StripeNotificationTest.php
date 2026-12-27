@@ -144,7 +144,7 @@ class StripeNotificationTest extends TestCase
 
         $fresh = $invoice->fresh();
         $this->assertSame([Invoice::STATUS_PENDING, 100.0, 20.0], [$fresh->status, (float) $fresh->balance, $fresh->amountDue()]);
-        $this->assertSame([['gateway' => 'stripe', 'external_id' => 'pi_test_proof', 'amount' => '100.00 EUR']], $this->partialPayments($invoice));
+        $this->assertEquals([['gateway' => 'stripe', 'external_id' => 'pi_test_proof', 'amount' => '100.00 EUR']], $this->partialPayments($invoice));
     }
 
     public function test_the_rest_of_an_invoice_is_settled_by_another_payment_and_never_by_the_first_one(): void

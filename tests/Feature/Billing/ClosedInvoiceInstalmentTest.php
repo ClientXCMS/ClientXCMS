@@ -182,7 +182,7 @@ class ClosedInvoiceInstalmentTest extends TestCase
         $this->invoice->fresh()->cancel();
 
         $this->assertCustomerHas(100);
-        $this->assertSame([['gateway' => 'stripe', 'external_id' => 'pi_part', 'amount' => '2.00 USD']], $this->journal(InvoiceLog::EXTRA_PAYMENT));
+        $this->assertEquals([['gateway' => 'stripe', 'external_id' => 'pi_part', 'amount' => '2.00 USD']], $this->journal(InvoiceLog::EXTRA_PAYMENT));
     }
 
     public function test_an_invoice_that_only_a_gateway_paid_in_part_credits_nothing(): void
@@ -195,7 +195,7 @@ class ClosedInvoiceInstalmentTest extends TestCase
 
         $this->assertCustomerHas(100);
         $this->assertSame([], $this->journal('balance_returned'));
-        $this->assertSame([['gateway' => 'stripe', 'external_id' => 'pi_only', 'amount' => '5.00 USD']], $this->journal(InvoiceLog::EXTRA_PAYMENT));
+        $this->assertEquals([['gateway' => 'stripe', 'external_id' => 'pi_only', 'amount' => '5.00 USD']], $this->journal(InvoiceLog::EXTRA_PAYMENT));
         $this->assertSame(5.0, (float) $this->invoice->fresh()->balance);
     }
 

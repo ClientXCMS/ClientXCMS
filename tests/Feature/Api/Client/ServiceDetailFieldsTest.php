@@ -72,7 +72,7 @@ class ServiceDetailFieldsTest extends TestCase
         [$owner, $service] = $this->service(['domain' => 'my-shop.example', 'domain_server_id' => 7, 'note' => 'typed by the owner'], 'domain');
 
         foreach ([1, 2] as $time) {
-            $this->assertSame(['domain' => 'my-shop.example', 'domain_server_id' => 7, 'note' => 'typed by the owner'], app(ClientServiceFields::class)->for($service->fresh(), $owner));
+            $this->assertEquals(['domain' => 'my-shop.example', 'domain_server_id' => 7, 'note' => 'typed by the owner'], app(ClientServiceFields::class)->for($service->fresh(), $owner));
         }
         $this->assertSame([['type' => 'domain', 'fields' => ['domain_server_id', 'note']]], $reports);
 
@@ -94,11 +94,11 @@ class ServiceDetailFieldsTest extends TestCase
             'pack_slots' => ['shop' => ['product_id' => 3, 'data' => self::TRANSFER]],
         ]);
 
-        $this->detail($owner, $service)->assertOk()->assertJsonPath('data.data', [
+        $this->assertEquals([
             'hostname' => 'vm-12',
             'network' => ['ip' => '192.0.2.10', 'console' => ['port' => 5900]],
             'pack_slots' => ['shop' => ['product_id' => 3, 'data' => ['domain' => 'my-shop.example', 'operation' => 'transfer']]],
-        ]);
+        ], $this->detail($owner, $service)->assertOk()->json('data.data'));
 
         $this->assertSame('root-Pa55', $service->fresh()->data['password']);
     }

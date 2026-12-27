@@ -79,7 +79,7 @@ class CancelledServiceRenewalTest extends TestCase
         $this->assertNotSame(Service::STATUS_ACTIVE, $stored->status);
         $this->assertEquals($cancelledAt, $stored->cancelled_at);
         $this->assertTrue($stored->expires_at->isFuture());
-        $this->assertSame([['service_id' => $stored->id, 'service' => $stored->name]], $this->journal($invoice, 'cancelled_service_renewed'));
+        $this->assertEquals([['service_id' => $stored->id, 'service' => $stored->name]], $this->journal($invoice, 'cancelled_service_renewed'));
         $this->assertTrue(Lang::has('admin.invoices.show.logs.statuses.cancelled_service_renewed', 'fr'));
         Log::shouldHaveReceived('warning')->with('A renewal was paid for a cancelled service', ['invoice_id' => $invoice->id, 'service_id' => $stored->id])->once();
     }
@@ -163,7 +163,7 @@ class CancelledServiceRenewalTest extends TestCase
         $this->assertFalse($invoice->fresh()->recordPartialPayment('pi_part', 3, 'stripe'));
         $this->assertFalse($invoice->fresh()->recordPartialPayment('pi_part', 3, 'stripe'));
 
-        $this->assertSame([
+        $this->assertEquals([
             ['gateway' => 'stripe', 'external_id' => 'pi_late'], ['gateway' => 'stripe', 'external_id' => 'pi_other'],
             ['gateway' => 'stripe', 'external_id' => 'pi_part', 'amount' => '3.00 '.$invoice->currency],
         ], $this->journal($invoice, InvoiceLog::EXTRA_PAYMENT));

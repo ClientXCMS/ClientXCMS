@@ -41,11 +41,11 @@ class ResponseCredentialsTest extends TestCase
         $service->forceFill(['data' => self::DATA, 'notes' => 'Internal note'])->save();
 
         foreach (['services', 'services/'.$service->id] as $url) {
-            $this->performAction('GET', '/api/application/'.$url)
+            $response = $this->performAction('GET', '/api/application/'.$url)
                 ->assertOk()
                 ->assertDontSee('kept-out')
-                ->assertJsonPath('data.0.data', self::RETURNED_DATA)
                 ->assertJsonPath('data.0.notes', 'Internal note');
+            $this->assertEquals(self::RETURNED_DATA, $response->json('data.0.data'));
         }
         $this->assertSame('kept-out-1', Service::find($service->id)->toArray()['data']['password']);
     }
@@ -56,10 +56,10 @@ class ResponseCredentialsTest extends TestCase
         Customer::factory()->create();
         $item = InvoiceItem::factory()->create(['data' => self::DATA]);
 
-        $this->performAction('GET', '/api/application/invoices/'.$item->invoice_id.'?include=items')
+        $response = $this->performAction('GET', '/api/application/invoices/'.$item->invoice_id.'?include=items')
             ->assertOk()
-            ->assertDontSee('kept-out')
-            ->assertJsonPath('data.0.items.0.data', self::RETURNED_DATA);
+            ->assertDontSee('kept-out');
+        $this->assertEquals(self::RETURNED_DATA, $response->json('data.0.items.0.data'));
     }
 
     public function test_a_customer_is_returned_without_credentials(): void

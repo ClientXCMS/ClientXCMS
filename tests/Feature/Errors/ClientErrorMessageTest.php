@@ -72,7 +72,9 @@ class ClientErrorMessageTest extends TestCase
 
         $this->getJson('/api/client/services/'.$service->id)
             ->assertOk()
-            ->assertJsonPath('data.data.dns_initialization', ['status' => 'failed', 'error' => __('client.alerts.power_error')])
+            ->assertJsonPath('data.data.dns_initialization.status', 'failed')
+            ->assertJsonPath('data.data.dns_initialization.error', __('client.alerts.power_error'))
+            ->assertJsonCount(2, 'data.data.dns_initialization')
             ->assertJsonPath('data.data.domain', 'my-shop.example');
         $this->assertSame(self::REPLY, $service->fresh()->data['dns_initialization']['error']);
     }

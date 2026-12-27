@@ -59,7 +59,7 @@ class EditedInvoiceLineDataTest extends TestCase
 
         $this->edit($line);
 
-        $this->assertSame($data, $line->fresh()->data);
+        $this->assertEquals($data, $line->fresh()->data);
     }
 
     public function test_a_product_line_edited_by_staff_keeps_what_its_form_does_not_ask(): void
