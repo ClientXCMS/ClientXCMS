@@ -1,6 +1,12 @@
 <?php
 
 return [
+  'service_nature' => [
+    'label' => 'Nature du service',
+    'online' => 'Service en ligne',
+    'human' => 'Prestation assurée par une personne',
+    'help' => 'Elle décide de la TVA d\'un particulier qui habite un autre pays. Service en ligne (hébergement, licence, nom de domaine) : la TVA de son pays, aucune hors de l\'Union européenne. Prestation assurée par une personne (dépannage, installation, formation) : la TVA de votre boutique. Le support compris dans un hébergement reste un service en ligne.',
+  ],
   'admin' => [
     'upgrades' => [
       'title' => 'Améliorations des services',

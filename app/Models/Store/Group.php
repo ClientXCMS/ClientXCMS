@@ -25,6 +25,7 @@ use App\Models\Traits\Loggable;
 use App\Models\Traits\ModelStatutTrait;
 use App\Models\Traits\Translatable;
 use App\Services\Store\CurrencyService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -246,13 +247,13 @@ class Group extends Model
             if ($price->price == 0) {
                 $price = $product->getFirstPrice();
             }
-            $prices[] = $price->price;
+            $prices[] = $price;
             $currency = $price->currency;
             $recurring = $price->recurring;
         }
-        sort($prices);
+        $lowest = collect($prices)->sortBy('price')->first();
 
-        return new ProductPriceDTO($prices[0] ?? 0, 0, $currency, $recurring);
+        return (new ProductPriceDTO($lowest?->price ?? 0, 0, $currency, $recurring))->forNature($lowest?->nature() ?? ServiceNature::Online);
     }
 
     public function route(bool $absolute = true)

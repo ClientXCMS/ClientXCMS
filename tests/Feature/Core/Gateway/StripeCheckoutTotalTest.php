@@ -34,6 +34,27 @@ class StripeCheckoutTotalTest extends TestCase
         $this->assertSame([12000], $stripe->totals);
     }
 
+    /** Stripe shows its rate next to the amount paid: the one of the lines, or none when they have two. */
+    #[TestWith([['human'], '20'])]
+    #[TestWith([['online', 'human'], null])]
+    public function test_the_rate_shown_by_stripe_is_the_one_of_the_lines(array $natures, ?string $rate): void
+    {
+        Setting::updateSettings(['store_vat_rate' => TaxesService::VAT_RATE_BY_COUNTRY, 'billing_mode' => 'proforma', 'billing_vat_number' => 'BG123456789']);
+        $this->setEnvValue('STRIPE_PRIVATE_KEY', 'sk_test_total');
+        $this->setEnvValue('STRIPE_PUBLIC_KEY', 'pk_test_total');
+        $stripe = $this->fakeStripe('none');
+        $invoice = $this->createInvoice(['total' => 0, 'subtotal' => 0, 'tax' => 0]);
+        $invoice->customer->update(['country' => 'US']);
+        foreach ($natures as $nature) {
+            $invoice->items()->create(['name' => $nature, 'description' => $nature, 'quantity' => 1, 'unit_price_ht' => 100, 'unit_price_ttc' => $nature === 'human' ? 120 : 100, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => 'custom_item', 'data' => ['service_nature' => $nature]]);
+        }
+        $invoice->unsetRelation('items')->recalculate();
+
+        $this->createGateway('stripe')->createPayment($invoice->fresh(), Request::create('/'));
+
+        $this->assertSame([$rate === null ? null : [$rate, 'BG']], $stripe->shown);
+    }
+
     /**
      * Charges as https://docs.stripe.com/billing/taxes/tax-rates says: an exclusive rate is added to the price, and an
      * inclusive one is taken off for a customer who is not taxed.
@@ -43,6 +64,8 @@ class StripeCheckoutTotalTest extends TestCase
         $stripe = new class($exemption) implements ClientInterface
         {
             public array $totals = [];
+
+            public array $shown = [];
 
             // The rate an earlier version created in a store that shows its prices without tax.
             private array $rates = ['txr_exclusive' => ['id' => 'txr_exclusive', 'object' => 'tax_rate', 'country' => 'FR', 'percentage' => 20, 'active' => true, 'inclusive' => false]];
@@ -66,6 +89,7 @@ class StripeCheckoutTotalTest extends TestCase
             {
                 $price = $line['price_data']['unit_amount'];
                 $rate = $this->rates[$line['tax_rates'][0] ?? ''] ?? null;
+                $this->shown[] = $rate === null ? null : [(string) $rate['percentage'], $rate['country']];
                 $taxed = $this->exemption === 'none';
                 $this->totals[] = (int) round(match (true) {
                     $rate === null || $rate['inclusive'] === $taxed => $price,

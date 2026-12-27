@@ -26,6 +26,7 @@ use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
 use App\Services\Domain\DomainPricingService;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -189,12 +190,17 @@ class BasketRow extends Model
         return $this->applyCoupon($amount, self::PRICE);
     }
 
+    private function serviceNature(): ServiceNature
+    {
+        return $this->product?->serviceNature() ?? ServiceNature::Online;
+    }
+
     /**
      * Renvoie le pourcentage de taxes de la commande
      */
     public function taxPercent(): float
     {
-        return tax_percent();
+        return tax_percent(null, null, $this->serviceNature());
     }
 
     /**
@@ -204,7 +210,7 @@ class BasketRow extends Model
      */
     public function tax()
     {
-        return TaxesService::getVatPrice($this->subtotal());
+        return TaxesService::getVatPrice($this->subtotal(), null, null, $this->serviceNature());
     }
 
     /**

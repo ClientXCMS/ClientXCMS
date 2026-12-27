@@ -70,7 +70,7 @@ class UpgradeDTO
         // A soft-deleted customer still owns the invoice: the upgrade line follows the rate of its header.
         $customer = $this->service->customer ?? $this->service->customer()->withTrashed()->first();
 
-        return TaxesService::withCustomer($customer, fn () => $this->upgradePrice($product))->forCustomer($customer);
+        return TaxesService::withCustomer($customer, fn () => $this->upgradePrice($product))->forCustomer($customer)->forNature($product->serviceNature());
     }
 
     private function upgradePrice(Product $product): ProductPriceDTO

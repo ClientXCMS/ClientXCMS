@@ -21,6 +21,7 @@ namespace App\DTO\Store;
 
 use App\Models\Account\Customer;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Services\Store\TaxRateResolver;
 use DragonCode\Contracts\Support\Jsonable;
@@ -59,6 +60,8 @@ class ProductPriceDTO implements Jsonable
 
     private bool $named = false;
 
+    private ServiceNature $nature = ServiceNature::Online;
+
     public function __construct(
         float $recurringprice,
         ?float $setup,
@@ -85,6 +88,20 @@ class ProductPriceDTO implements Jsonable
         $price->resolveAmounts();
 
         return $price;
+    }
+
+    public function forNature(ServiceNature $nature): static
+    {
+        $price = clone $this;
+        $price->nature = $nature;
+        $price->resolveAmounts();
+
+        return $price;
+    }
+
+    public function nature(): ServiceNature
+    {
+        return $this->nature;
     }
 
     private function resolveAmounts(): void
@@ -127,7 +144,7 @@ class ProductPriceDTO implements Jsonable
 
     private function vatRate(): float
     {
-        return $this->named ? (float) app(TaxRateResolver::class)->percentFor($this->customer) : tax_percent();
+        return $this->named ? (float) app(TaxRateResolver::class)->percentFor($this->customer, null, $this->nature) : tax_percent(null, null, $this->nature);
     }
 
     private function withVat(float $ht): float

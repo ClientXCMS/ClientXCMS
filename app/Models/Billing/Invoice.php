@@ -34,6 +34,7 @@ use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Services\Billing\InvoiceService;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Theme\ThemeManager;
 use Barryvdh\DomPDF\PDF;
@@ -247,9 +248,13 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $this->belongsTo(Gateway::class, 'paymethod', 'uuid')->withDefault(new NoneGatewayType);
     }
 
-    public function addService(Service $service)
+    public function addService(Service $service, ?ServiceNature $nature = null)
     {
         InvoiceService::appendServiceOnExistingInvoice($service, $this);
+        if ($nature !== null) {
+            $this->items()->where('type', 'renewal')->where('related_id', $service->id)->latest('id')->first()->changeNature($nature)->save();
+            $this->unsetRelation('items')->recalculate();
+        }
         if ($service->invoice_id != $this->id && $service->invoice_id != null) {
             $service->update(['invoice_id' => $this->id]);
             Invoice::find($service->invoice_id)->cancel();
@@ -490,7 +495,11 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $seller = $snapshot['seller'] ?? [];
         // Snapshots store the seller address as an array, settings as a plain string
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
-        $taxMention = $this->items->whereIn('tax_category', InvoiceItem::UNTAXED_CATEGORIES)->first()?->tax_exemption_reason;
+        $untaxed = $this->items->whereIn('tax_category', InvoiceItem::UNTAXED_CATEGORIES);
+        $taxMention = $untaxed->first()?->tax_exemption_reason;
+        if ($taxMention !== null && $untaxed->count() < $this->items->count()) {
+            $taxMention .= ' ('.$untaxed->pluck('name')->implode(', ').')';
+        }
 
         return [
             'seller' => array_merge([
@@ -537,6 +546,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addCustomProduct(array $validatedData)
     {
+        $nature = ServiceNature::of($validatedData);
         $id = CustomItem::create([
             'name' => $validatedData['name'],
             'description' => $validatedData['description'],
@@ -550,9 +560,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             'invoice_id' => $this->id,
             'type' => 'custom_item',
             'related_id' => $id,
-            'data' => [],
-            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer),
-            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer),
+            'data' => $nature->writeOn([]),
+            'unit_price_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_price_ttc'], null, $this->customer, $nature),
+            'unit_setup_ht' => TaxesService::getPriceWithoutVat($validatedData['unit_setup_ttc'], null, $this->customer, $nature),
         ]);
     }
 

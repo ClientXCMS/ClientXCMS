@@ -31,6 +31,7 @@ use App\Models\Traits\Loggable;
 use App\Models\Traits\ModelStatutTrait;
 use App\Models\Traits\Translatable;
 use App\Services\Domain\DomainPricingService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -213,6 +214,27 @@ class Product extends Model
                 ->whereNull('delivered_at')
                 ->update(['cancelled_at' => now()]);
         });
+        // The services sold are still renewed at the rate of their product, whose metadata went with it.
+        static::deleted(function (Product $product) {
+            if (! $product->isForceDeleting() && $product->serviceNature() === ServiceNature::Human) {
+                $product->setServiceNature(ServiceNature::Human);
+            }
+        });
+    }
+
+    public function serviceNature(): ServiceNature
+    {
+        return $this->type === ProductTypeInterface::DOMAIN ? ServiceNature::Online : ServiceNature::of($this->getCachedMetadata());
+    }
+
+    public function setServiceNature(ServiceNature $nature): void
+    {
+        if ($nature === ServiceNature::Online) {
+            $this->detachMetadata(ServiceNature::KEY);
+        } else {
+            $this->attachMetadata(ServiceNature::KEY, $nature->value);
+        }
+        $this->unsetRelation('metadata');
     }
 
     public static function getAllProducts(bool $inAdmin = false)

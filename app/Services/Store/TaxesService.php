@@ -61,29 +61,29 @@ class TaxesService
         return store_round($price, 2);
     }
 
-    public static function getVatPrice(float $ht, ?string $iso = null, ?Customer $customer = null): float
+    public static function getVatPrice(float $ht, ?string $iso = null, ?Customer $customer = null, ServiceNature $nature = ServiceNature::Online): float
     {
-        return $ht * (self::getVatPercent($iso, $customer) / 100);
+        return $ht * (self::getVatPercent($iso, $customer, $nature) / 100);
     }
 
-    public static function getPriceWithVat(float $ht, ?string $iso = null, ?Customer $customer = null)
+    public static function getPriceWithVat(float $ht, ?string $iso = null, ?Customer $customer = null, ServiceNature $nature = ServiceNature::Online)
     {
-        return $ht + self::getVatPrice($ht, $iso, $customer);
+        return $ht + self::getVatPrice($ht, $iso, $customer, $nature);
     }
 
-    public static function getPriceWithoutVat(float $ttc, ?string $iso = null, ?Customer $customer = null)
+    public static function getPriceWithoutVat(float $ttc, ?string $iso = null, ?Customer $customer = null, ServiceNature $nature = ServiceNature::Online)
     {
-        return $ttc / (1 + (self::getVatPercent($iso, $customer) / 100));
+        return $ttc / (1 + (self::getVatPercent($iso, $customer, $nature) / 100));
     }
 
-    public static function getVatPercent(?string $iso = null, ?Customer $customer = null)
+    public static function getVatPercent(?string $iso = null, ?Customer $customer = null, ServiceNature $nature = ServiceNature::Online)
     {
-        return app(TaxRateResolver::class)->percentFor($customer ?? self::sessionCustomer(), $iso);
+        return app(TaxRateResolver::class)->percentFor($customer ?? self::sessionCustomer(), $iso, $nature);
     }
 
-    public static function resolveVatCountry(?Customer $customer): string
+    public static function resolveVatCountry(?Customer $customer, ServiceNature $nature = ServiceNature::Online): string
     {
-        return app(TaxRateResolver::class)->countryFor($customer);
+        return app(TaxRateResolver::class)->countryFor($customer, $nature);
     }
 
     // An invoice writer names its customer for everything priced inside, however deep; given back even when it fails.

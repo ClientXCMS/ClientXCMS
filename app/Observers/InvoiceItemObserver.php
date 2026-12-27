@@ -23,6 +23,7 @@ use App\Models\Billing\CustomItem;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxRateResolver;
 
 class InvoiceItemObserver
@@ -31,6 +32,9 @@ class InvoiceItemObserver
     {
         if (blank($model->operation_category)) {
             $model->operation_category = setting('billing_operation_category', 'services');
+        }
+        if (ServiceNature::chosen($model->data) === null && $model->natureOfOrigin() === ServiceNature::Human) {
+            $model->data = ServiceNature::Human->writeOn($model->data);
         }
         $model->vat_rate ??= $model->vatRateOfAmounts();
         if ((float) $model->vat_rate === 0.0 && blank($model->tax_category)) {
@@ -68,8 +72,9 @@ class InvoiceItemObserver
         if ($item->invoice?->isElectronicallyLocked() && array_diff(array_keys($item->getDirty()), $allowed) !== []) {
             throw new \LogicException('Items on an issued invoice are immutable.');
         }
-        if ($item->isDirty(['unit_price_ht', 'unit_price_ttc', 'unit_setup_ht', 'unit_setup_ttc']) && ! $item->isDirty('vat_rate')) {
-            $item->vat_rate = $item->vatRateOfAmounts();
+        $natureChanged = $this->natureChanged($item);
+        if ($natureChanged || ($item->isDirty(['unit_price_ht', 'unit_price_ttc', 'unit_setup_ht', 'unit_setup_ttc']) && ! $item->isDirty('vat_rate'))) {
+            $item->vat_rate = $item->isDirty('vat_rate') ? $item->vat_rate : $item->vatRateOfAmounts();
             if (in_array($item->tax_category, ['standard', 'zero', ...InvoiceItem::UNTAXED_CATEGORIES], true)) {
                 $this->categorize($item);
             }
@@ -83,6 +88,19 @@ class InvoiceItemObserver
         }
     }
 
+    // An option has no nature of its own.
+    public function updated(InvoiceItem $item): void
+    {
+        if ($this->natureChanged($item)) {
+            $item->childrens->each(fn (InvoiceItem $option) => $option->changeNature($item->serviceNature())->save());
+        }
+    }
+
+    private function natureChanged(InvoiceItem $item): bool
+    {
+        return $item->isDirty('data') && ServiceNature::of($item->getOriginal('data')) !== $item->serviceNature();
+    }
+
     private function categorize(InvoiceItem $item): void
     {
         $resolver = app(TaxRateResolver::class);
@@ -90,7 +108,7 @@ class InvoiceItemObserver
         $category = match (true) {
             (float) $item->vat_rate !== 0.0 => 'standard',
             $resolver->isReverseCharged($customer) => 'reverse_charge',
-            $item->operation_category === 'services' && $resolver->isOutsideUnion($customer) => 'out_of_scope',
+            $item->operation_category === 'services' && $resolver->isOutsideUnion($customer, $item->serviceNature()) => 'out_of_scope',
             default => 'zero',
         };
         if (in_array($category, InvoiceItem::UNTAXED_CATEGORIES, true)) {

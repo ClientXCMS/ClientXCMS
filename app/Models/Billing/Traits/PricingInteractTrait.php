@@ -23,6 +23,7 @@ use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Pricing;
 use App\Services\Store\CurrencyService;
 use App\Services\Store\PricingService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Support\Collection;
 
 trait PricingInteractTrait
@@ -35,20 +36,31 @@ trait PricingInteractTrait
         });
     }
 
+    /** What has a price follows the nature of the product it belongs to. */
+    public function serviceNature(): ServiceNature
+    {
+        return ServiceNature::Online;
+    }
+
+    private function priced(float $price, ?float $setup, string $currency, string $recurring): ProductPriceDTO
+    {
+        return (new ProductPriceDTO($price, $setup, $currency, $recurring))->forNature($this->serviceNature());
+    }
+
     public function getFirstPrice(): ProductPriceDTO
     {
         /** @var array|null $pricing */
         $pricing = PricingService::for($this->id, $this->pricing_key ?? 'product')->first();
         if ($pricing == null) {
-            return new ProductPriceDTO(0, 0, currency(), 'monthly');
+            return $this->priced(0, 0, currency(), 'monthly');
         }
         $pricing = new Pricing($pricing);
         $first = $pricing->getFirstRecurringType();
         if ($first === null) {
-            return new ProductPriceDTO(0, 0, currency(), 'monthly');
+            return $this->priced(0, 0, currency(), 'monthly');
         }
 
-        return new ProductPriceDTO($pricing->$first, $pricing->{"setup_$first"}, $pricing->currency, 'monthly');
+        return $this->priced($pricing->$first, $pricing->{"setup_$first"}, $pricing->currency, 'monthly');
     }
 
     public function pricingAvailable(?string $currency = null): array
@@ -73,7 +85,7 @@ trait PricingInteractTrait
                     if (! is_float($price[$recurring])) {
                         continue;
                     }
-                    $available[] = new ProductPriceDTO($price[$recurring], $price['setup_'.$recurring], $price['currency'], $recurring);
+                    $available[] = $this->priced($price[$recurring], $price['setup_'.$recurring], $price['currency'], $recurring);
                 }
             }
         }
@@ -138,7 +150,7 @@ trait PricingInteractTrait
             }
         }
 
-        return new ProductPriceDTO($price, $setup, $currency, $recurring);
+        return $this->priced($price, $setup, $currency, $recurring);
     }
 
     public function getAllPricing(int $related_id): Collection

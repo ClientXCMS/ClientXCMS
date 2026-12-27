@@ -61,16 +61,16 @@ if (addItemBtn) {
 
     function tryBillingSection() {
         const checkboxes = document.querySelectorAll(".basket-billing-section input[type=radio]");
-        console.log(checkboxes);
         checkboxes.forEach(function (checkbox) {
-            if (checkbox.checked) {
-                const pricing = JSON.parse(checkbox.dataset.pricing);
-                updateSummary(pricing, checkbox.form);
-            }
-            checkbox.addEventListener('change', function () {
-                const pricing = JSON.parse(checkbox.dataset.pricing);
-                updateSummary(pricing, checkbox.form);
-            });
+            const nature = checkbox.form.querySelector('select[name="service_nature"]');
+            const updateIfChecked = function () {
+                if (checkbox.checked) {
+                    updateSummary(JSON.parse(checkbox.getAttribute('data-pricing-' + nature.value)), checkbox.form);
+                }
+            };
+            updateIfChecked();
+            checkbox.addEventListener('change', updateIfChecked);
+            nature.addEventListener('change', updateIfChecked);
         });
     }
 

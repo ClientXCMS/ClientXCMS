@@ -105,13 +105,18 @@ class Basket extends Model
     }
 
     /**
-     * Renvoie le pourcentage de taxes de la commande
+     * Renvoie le pourcentage de taxes de la commande (le taux moyen quand les articles n'ont pas tous le même)
      *
      * @return float
      */
     public function taxPercent()
     {
-        return tax_percent();
+        $rates = $this->rows->map(fn (BasketRow $row) => $row->taxPercent())->unique();
+        if ($rates->count() > 1 && $this->subtotal() > 0) {
+            return store_round($this->tax() / $this->subtotal() * 100, 2);
+        }
+
+        return $rates->first() ?? tax_percent();
     }
 
     public function recurringPayment(bool $withQuantity = true)

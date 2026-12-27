@@ -28,6 +28,8 @@ use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
 use Stripe\Exception\ApiErrorException;
@@ -63,7 +65,8 @@ class StripeType extends AbstractGatewayType
         $this->initStripe();
         $customer = $this->getCustomerStripe($invoice->customer);
         // Stripe takes an included tax off the price of a customer it does not tax, while the invoice is due in full.
-        $rate = $invoice->tax != 0 && ($customer->tax_exempt ?? 'none') === 'none' ? [$this->getStripeRate($invoice->customer)] : null;
+        $oneRate = $invoice->items->map(fn (InvoiceItem $item) => $item->appliedVatRate())->unique()->count() <= 1;
+        $rate = $oneRate && $invoice->tax != 0 && ($customer->tax_exempt ?? 'none') === 'none' ? [$this->getStripeRate($invoice->customer, $invoice->items->first()?->serviceNature() ?? ServiceNature::Online)] : null;
         try {
             $session = \Stripe\Checkout\Session::create([
                 'customer' => $customer->id,
@@ -236,7 +239,7 @@ class StripeType extends AbstractGatewayType
         return explode(',', env('STRIPE_PAYMENT_TYPES', 'card'));
     }
 
-    private function getStripeRate(Customer $customer): ?string
+    private function getStripeRate(Customer $customer, ServiceNature $nature): ?string
     {
         try {
             $this->initStripe();
@@ -246,8 +249,8 @@ class StripeType extends AbstractGatewayType
 
             return null;
         }
-        $country = TaxesService::resolveVatCountry($customer);
-        $percentage = TaxesService::getVatPercent(null, $customer);
+        $country = TaxesService::resolveVatCountry($customer, $nature);
+        $percentage = TaxesService::getVatPercent(null, $customer, $nature);
         foreach ($rates as $rate) {
             if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive) {
                 return $rate->id;
