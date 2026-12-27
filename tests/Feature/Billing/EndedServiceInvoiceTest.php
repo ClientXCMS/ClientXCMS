@@ -128,7 +128,7 @@ class EndedServiceInvoiceTest extends TestCase
     {
         $renewal = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
         $this->travel(21)->days();
-        $this->service->fresh()->suspend('late', false);
+        $this->service->fresh()->suspendForExpiry();
 
         $renewal->fresh()->complete();
 
