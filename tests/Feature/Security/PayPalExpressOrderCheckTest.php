@@ -195,14 +195,14 @@ namespace Tests\Feature\Security {
             [$customer, $invoice] = $this->pendingInvoice();
             $this->stubOrder($invoice, '100.00');
             $this->stubCapture('12.00');
-            $payment = ['gateway' => PayPalExpressCheckoutType::UUID, 'payment' => 'CAPTURE-1', 'amount' => '12.00', 'currency' => 'EUR'];
+            $payment = ['gateway' => PayPalExpressCheckoutType::UUID, 'external_id' => 'CAPTURE-1', 'amount' => '12.00', 'currency' => 'EUR'];
             Log::spy();
 
             $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
 
             $this->assertStillPending($invoice);
             Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $context === ['invoice_id' => $invoice->id] + $payment)->once();
-            $this->assertEquals($payment, $invoice->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->sole()->context);
+            $this->assertEquals($payment, $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->context);
         }
 
         public function test_an_invoice_waits_for_the_approval_of_the_payer(): void

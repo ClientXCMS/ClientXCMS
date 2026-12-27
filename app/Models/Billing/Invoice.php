@@ -44,6 +44,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -393,12 +394,15 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function recordMismatchedPayment(string $payment, ?float $amount, ?string $currency): void
     {
-        $context = ['gateway' => $this->paymethod, 'payment' => $payment, 'amount' => $amount === null ? null : number_format($amount, 2, '.', ''), 'currency' => strtoupper((string) $currency)];
+        $context = ['gateway' => $this->paymethod, 'external_id' => $payment, 'amount' => $amount === null ? null : number_format($amount, 2, '.', ''), 'currency' => strtoupper((string) $currency)];
         logger()->warning('Payment does not settle the invoice', ['invoice_id' => $this->id] + $context);
-        // The payer can open the return address again.
-        if ($this->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->where('context->payment', $payment)->doesntExist()) {
-            InvoiceLog::log($this, InvoiceLog::MISMATCHED_PAYMENT, $context);
-        }
+        // The payer can open the return address again, even twice at once.
+        DB::transaction(function () use ($payment, $context) {
+            static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
+            if ($this->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->where('context->external_id', $payment)->doesntExist()) {
+                InvoiceLog::log($this, InvoiceLog::PAYMENT_MISMATCH, $context);
+            }
+        });
     }
 
     public function canDelete()

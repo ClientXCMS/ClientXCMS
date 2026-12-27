@@ -70,7 +70,7 @@ class InvoiceLog extends Model
 
     const PAID_INVOICE = 'paid_invoice';
 
-    const MISMATCHED_PAYMENT = 'mismatched_payment';
+    const PAYMENT_MISMATCH = 'payment_mismatch';
 
     const FAILED_INVOICE = 'failed_invoice';
 

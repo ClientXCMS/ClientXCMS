@@ -20,8 +20,10 @@ namespace Tests\Feature\Security {
     use App\Services\Core\LocaleService;
     use Database\Seeders\EmailTemplateSeeder;
     use Database\Seeders\GatewaySeeder;
+    use Illuminate\Database\Events\QueryExecuted;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Cache;
+    use Illuminate\Support\Facades\DB;
     use Illuminate\Support\Facades\Http;
     use Illuminate\Support\Facades\Log;
     use PHPUnit\Framework\Attributes\DataProvider;
@@ -78,19 +80,53 @@ namespace Tests\Feature\Security {
             $this->assertSame($settles ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $invoice->fresh()->status);
             if ($settles) {
                 $response->assertSessionMissing('error');
-                $this->assertSame(0, $invoice->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->count());
+                $this->assertSame(0, $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->count());
 
                 return;
             }
             $response->assertSessionHas('error', __('store.checkout.wrong_payment'));
             Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => ($context['invoice_id'] ?? null) === $invoice->id
-                && filled($context['payment'] ?? null) && strcasecmp((string) ($context['currency'] ?? ''), $currency) === 0
+                && filled($context['external_id'] ?? null) && strcasecmp((string) ($context['currency'] ?? ''), $currency) === 0
                 && (int) round($context['amount'] * 100) === $amountMinor)->once();
+        }
 
-            $this->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]));
-            $payment = ['sumup' => 'txn_1', 'square' => 'ord_1', 'stancer' => 'pay_1'][$gateway];
-            $this->assertEquals(['gateway' => $gateway, 'payment' => $payment, 'amount' => number_format($amountMinor / 100, 2, '.', ''), 'currency' => $currency],
-                $invoice->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->sole()->context);
+        public static function references(): array
+        {
+            return ['sumup' => ['sumup', 'txn_1'], 'square' => ['square', 'pay_1'], 'stancer' => ['stancer', 'pay_1']];
+        }
+
+        #[DataProvider('references')]
+        public function test_a_payment_that_does_not_match_is_written_once_however_often_the_payer_returns(string $gateway, string $reference): void
+        {
+            $invoice = $this->invoice($gateway);
+            $this->fakePayment($gateway, 1200, 'USD');
+            $locked = false;
+            $writes = [];
+            DB::listen(function (QueryExecuted $query) use (&$locked, &$writes) {
+                $locked = $locked || (str_contains($query->sql, '`invoices`') && str_ends_with($query->sql, 'for update'));
+                if (str_starts_with($query->sql, 'insert into `invoice_logs`')) {
+                    $writes[] = $locked;
+                }
+            });
+
+            foreach (range(1, 2) as $ignored) {
+                $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]));
+            }
+
+            $this->assertEquals([['payment_mismatch', ['gateway' => $gateway, 'external_id' => $reference, 'amount' => '12.00', 'currency' => 'USD']]],
+                $invoice->logs()->get()->map(fn (InvoiceLog $log) => [$log->status, $log->context])->all());
+            $this->assertSame([true], $writes, 'two returns at once wait for each other');
+        }
+
+        public function test_each_payment_that_does_not_match_has_its_own_line(): void
+        {
+            $invoice = $this->invoice('sumup');
+
+            foreach (['txn_1', 'txn_2', 'txn_1'] as $reference) {
+                $invoice->recordMismatchedPayment($reference, 12.0, 'EUR');
+            }
+
+            $this->assertSame(['txn_1', 'txn_2'], $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->orderBy('id')->get()->pluck('context.external_id')->all());
         }
 
         public function test_the_invoice_history_shows_the_payment_to_check(): void
@@ -124,7 +160,7 @@ namespace Tests\Feature\Security {
             $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'square']));
 
             $this->assertSame($settles ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $invoice->fresh()->status);
-            $this->assertSame($settles ? 0 : 1, $invoice->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->count());
+            $this->assertSame($settles ? 0 : 1, $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->count());
         }
 
         public function test_square_is_asked_for_every_cent_of_the_invoice(): void
