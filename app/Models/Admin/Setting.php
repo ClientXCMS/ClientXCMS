@@ -167,7 +167,7 @@ class Setting extends Model
         }
         $cacheKey = 'translations_setting_'.$key;
         $translations = Cache::rememberForever($cacheKey, function () use ($key) {
-            return Translation::where('model', Setting::class)->where('key', $key)->get()->mapWithKeys(function ($translation) {
+            return Translation::where('model', Setting::class)->where('key', $key)->get()->where('key', $key)->mapWithKeys(function ($translation) {
                 return [$translation->locale => $translation->content];
             });
         });

@@ -23,6 +23,7 @@ use App\Http\Requests\Admin\Auth\LoginRequest as StaffLoginRequest;
 use App\Http\Requests\Auth\LoginRequest as CustomerLoginRequest;
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
+use App\Services\Auth\KnownDevice;
 use Illuminate\Auth\Events\PasswordReset;
 
 class ForgetFailedSignInsOnPasswordReset
@@ -35,7 +36,9 @@ class ForgetFailedSignInsOnPasswordReset
             default => null,
         };
         if ($request !== null) {
-            $request::forgetAccountFailures($event->user->getEmailForPasswordReset());
+            $request::forgetAccountFailures($event->user);
+            // Whoever read the mail is the owner: this device signs in next, even while others go on failing.
+            KnownDevice::remember($event->user);
         }
     }
 }

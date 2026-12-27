@@ -3,6 +3,8 @@
 namespace Tests\Feature\Services;
 
 use App\Models\Account\Customer;
+use App\Models\ActionLog;
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use App\Models\Store\DomainTld;
 use App\Models\Store\DomainTldPrice;
@@ -59,6 +61,17 @@ class UnpricedDomainTest extends TestCase
     {
         $this->performAdminAction('GET', route('admin.services.index'))->assertOk()->assertSee(__('client.services.price_unavailable'));
         $this->performAdminAction('GET', route('admin.customers.show', $this->customer))->assertOk()->assertSee(__('client.services.price_unavailable'));
+    }
+
+    public function test_the_team_is_told_where_to_set_the_price_of_a_domain_that_was_not_renewed(): void
+    {
+        $this->domain->update(['expires_at' => now()->addDays(3)]);
+
+        $this->artisan('services:renewals')->assertSuccessful();
+
+        $this->assertSame(0, Invoice::count());
+        $log = ActionLog::where('action', ActionLog::SERVICE_RENEWAL_UNPRICED)->sole();
+        $this->assertStringEndsWith(__('provisioning.admin.services.renewals.no_price_domain_help'), $log->payload['message']);
     }
 
     public function test_a_missing_price_is_neither_free_nor_kept_once_the_price_exists(): void

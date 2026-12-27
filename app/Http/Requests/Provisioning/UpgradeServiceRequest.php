@@ -27,7 +27,7 @@ class UpgradeServiceRequest extends FormRequest
 {
     public function authorize()
     {
-        return $this->service->canUpgrade();
+        return $this->service->product !== null && $this->service->product->getUpgradeProducts()->isNotEmpty();
     }
 
     public function rules()

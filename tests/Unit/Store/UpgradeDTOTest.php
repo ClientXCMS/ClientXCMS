@@ -174,7 +174,7 @@ class UpgradeDTOTest extends TestCase
         $newProduct = $this->createProductModel('active', 1, $newPrices); // Ex : 20 $ / mois
 
         // Crée le service existant rattaché à l’ancien produit
-        $service = $this->createServiceModel($customer->id);
+        $service = $this->createServiceModel($customer->id, 'active', [$billing => 10]);
         $service->product_id = $oldProduct->id;
         $service->billing = $billing;         // weekly, monthly, onetime…
         $service->currency = 'USD';

@@ -39,9 +39,11 @@ class AuthenticateGuardSessions
                 $this->store($request, $name, $guard);
             } elseif (! $this->matches($guard, $user->getAuthPassword(), $stored)) {
                 $guard->logoutCurrentDevice();
-                $request->session()->forget(['password_hash_'.$name, 'password_hash_user_'.$name, Customer::twoFactorSessionKeyFor($name), Customer::twoFactorSessionKeyFor($name, 'totp_verified')]);
+                $request->session()->forget(['password_hash_'.$name, 'password_hash_user_'.$name, 'autologin_'.$name, Customer::twoFactorSessionKeyFor($name), Customer::twoFactorSessionKeyFor($name, 'totp_verified')]);
             }
         }
+
+        $this->closeOrphanImpersonation($request, $guards);
 
         return tap($next($request), function () use ($request, $guards) {
             foreach ($guards as $name => $guard) {
@@ -50,6 +52,27 @@ class AuthenticateGuardSessions
                 }
             }
         });
+    }
+
+    /**
+     * A customer session opened with "log in as customer" ends with the staff session that opened it.
+     *
+     * @param  array<string, SessionGuard>  $guards
+     */
+    private function closeOrphanImpersonation(Request $request, array $guards): void
+    {
+        $session = $request->session();
+        if (! $session->has('autologin_customer')) {
+            return;
+        }
+        $staff = $guards['admin']->user();
+        if ($staff?->isActive() && (string) $staff->getAuthIdentifier() === (string) $session->get('autologin_staff')) {
+            return;
+        }
+        if ((string) $guards['web']->id() === (string) $session->get('autologin_customer')) {
+            $guards['web']->logoutCurrentDevice();
+        }
+        $session->forget(['autologin', 'autologin_customer', 'autologin_staff', 'password_hash_web', 'password_hash_user_web', Customer::twoFactorSessionKeyFor('web'), Customer::twoFactorSessionKeyFor('web', 'totp_verified')]);
     }
 
     /**

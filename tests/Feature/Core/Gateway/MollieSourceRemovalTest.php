@@ -40,6 +40,7 @@ class MollieSourceRemovalTest extends TestCase
     {
         $customer = Customer::factory()->create();
         $customer->attachMetadata('mollie_customer_id', $mollieId);
+        $this->mollie->customer($mollieId, $customer->id);
 
         return $customer;
     }

@@ -89,6 +89,15 @@ class UpgradeDTO
         });
     }
 
+    /** Paid once, or renewed by this upgrade as it is near its end, the service takes a price for its own period. */
+    public function isChargeable(Product $product): bool
+    {
+        $price = $this->targetPrice($product);
+
+        return $price->currency === $this->service->currency
+            && ($price->recurring === $this->service->billing || ($this->service->billing !== 'onetime' && ! self::mustForceRenewal($this->service)));
+    }
+
     private function isPaidOnce(): bool
     {
         return $this->service->billing == 'onetime' || $this->service->expires_at == null;
@@ -116,18 +125,25 @@ class UpgradeDTO
         $datetime = new \DateTime;
         $diff = $datetime->diff($this->service->expires_at);
         $diffInDays = self::remainingDays($this->service);
-        $periodDifference = $price->price_ht - $this->service->renewalPrice()->price_ht;
+        // The service counts half a month for a week, which is the length shown and not the one billed.
+        $months = fn (string $period) => $period === 'weekly' ? 12 / 52 : max(1, (float) (app(RecurringService::class)->get($period)['months'] ?? 1));
+        $periodMonths = $months($billing);
+        // Sold for another period only, the product costs its price brought to the length of the one of the service.
+        $newPrice = $price->price_ht * ($price->recurring === 'onetime' ? 1 : $periodMonths / $months($price->recurring));
+        $periodDifference = $newPrice - $this->service->renewalPrice()->price_ht;
+        // A cheaper product gives nothing back: a negative line would make the invoice unpayable.
         if ($billing === 'weekly' && $price->recurring === 'weekly') {
-            return $this->withUpgradeSetup($price, round($diffInDays / 7 * $periodDifference, 2));
+            return $this->withUpgradeSetup($price, max(0.0, round($diffInDays / 7 * $periodDifference, 2)));
         }
         // The price difference is per billing period: spread it over the months of that period.
-        $periodMonths = max(1, (float) (app(RecurringService::class)->get($billing)['months'] ?? 1));
         $priceDifference = $periodDifference / $periodMonths;
         if ($diff->invert || ($diff->y == 0 && $diff->m == 0)) {
             $prorata = round(($diffInDays / $datetime->format('t')) * $priceDifference, 2);
         } else {
             $prorata = round($diffInDays / 30 * $priceDifference, 2);
         }
+
+        $prorata = max(0.0, $prorata);
 
         // When the renewal is forced, the next period is charged (and credited to the
         // service) by the renewal line that createInvoiceFromUpgrade adds to the invoice.
@@ -189,7 +205,7 @@ class UpgradeDTO
             'unit_setup_ht' => $price->setupHT(),
             'type' => 'upgrade',
             'related_id' => $upgrade->id,
-            'data' => [],
+            'data' => ['billing' => $this->service->billing],
         ];
     }
 }

@@ -21,12 +21,14 @@ namespace App\Services\Account;
 
 use App\Models\Account\Customer;
 use App\Models\Account\CustomerAccountInvitation;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Billing\Upgrade;
 use App\Models\Metadata;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\CouponUsage;
 use App\Services\Billing\FiscalProfileService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Storage;
 use ZipArchive;
 
@@ -80,7 +82,7 @@ class GdprExportService
         $zip->addFromString('metadata.json', $this->encode($this->metadata($customer)));
 
         // Attach each invoice's PDF - generated on demand if missing.
-        foreach ($customer->invoices ?? [] as $invoice) {
+        foreach ($this->visibleInvoices($customer) as $invoice) {
             try {
                 $pdfBytes = $invoice->invoiceOutput();
                 if ($pdfBytes !== '') {
@@ -196,9 +198,15 @@ class GdprExportService
         return $row;
     }
 
+    // A draft is the work of the staff: the customer sees it nowhere else.
+    private function visibleInvoices(Customer $c): Collection
+    {
+        return $c->invoices()->where('status', '!=', Invoice::STATUS_DRAFT)->get();
+    }
+
     private function invoices(Customer $c): array
     {
-        return $c->invoices()->get()->map(fn ($i) => [
+        return $this->visibleInvoices($c)->map(fn ($i) => [
             'id' => $i->id,
             'invoice_number' => $i->invoice_number,
             'status' => $i->status,

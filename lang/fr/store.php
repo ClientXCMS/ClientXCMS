@@ -31,6 +31,7 @@ return [
     'quantity_changed' => 'La quantité a été modifiée',
     'already_ordered' => 'Vous avez déjà commandé un service :product',
     'validation_failed' => 'La validation du panier a échoué.',
+    'options_single_unit' => 'Un produit avec une option payante se commande à l\'unité. Ramenez la quantité à 1 pour ajouter l\'option.',
   ],
   'checkout' => [
     'title' => 'Commande',

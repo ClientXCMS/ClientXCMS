@@ -59,7 +59,7 @@ class SignInFailureLogTest extends TestCase
         $customer->attachMetadata('2fa_email_code', Hash::make('123456'));
         $customer->attachMetadata('2fa_email_code_expires_at', now()->addMinutes(5)->toDateTimeString());
 
-        $this->actingAs($customer->fresh(), 'web')->withSession(['2fa_totp_verified_web' => true])
+        $this->actingAs($customer->fresh(), 'web')->withSession(['2fa_totp_verified_web' => $customer->id])
             ->post(route('auth.2fa'), ['2fa' => '654321'])->assertSessionHasErrors('2fa');
 
         $this->assertSame(1, $this->failures($customer));
@@ -78,7 +78,6 @@ class SignInFailureLogTest extends TestCase
     {
         $admin = Admin::factory()->create(['password' => Hash::make(self::PASSWORD)]);
         $admin->twoFactorEnable($this->secret);
-        session()->forget('2fa_verified_admin');
 
         $this->actingAs($admin, 'admin')->post('/'.admin_prefix().'/2fa', ['2fa' => $this->wrongCode()])->assertSessionHasErrors('2fa');
 
@@ -93,9 +92,8 @@ class SignInFailureLogTest extends TestCase
         $admin->setTwoFactorEmailOnNewIp(true);
         $admin->attachMetadata('2fa_email_code', Hash::make('123456'));
         $admin->attachMetadata('2fa_email_code_expires_at', now()->addMinutes(5)->toDateTimeString());
-        session()->forget('2fa_verified_admin');
 
-        $this->actingAs($admin->fresh(), 'admin')->withSession(['2fa_totp_verified_admin' => true])
+        $this->actingAs($admin->fresh(), 'admin')->withSession(['2fa_totp_verified_admin' => $admin->id])
             ->post('/'.admin_prefix().'/2fa', ['2fa' => '654321'])->assertSessionHasErrors('2fa');
 
         $this->assertSame(1, ActionLog::where('action', ActionLog::FAILED_LOGIN)->where('model', Admin::class)->where('model_id', $admin->id)->count());
@@ -179,7 +177,6 @@ class SignInFailureLogTest extends TestCase
     {
         $customer = Customer::factory()->create(['password' => Hash::make(self::PASSWORD)]);
         $customer->twoFactorEnable($this->secret);
-        session()->forget('2fa_verified_web');
 
         return $customer->fresh();
     }

@@ -41,7 +41,7 @@ class SettingsCoreControllerTest extends \Tests\TestCase
             'mail_from_name' => 'test',
             'mail_greeting' => 'test',
             'mail_salutation' => 'test',
-            'mail_domain' => 'test',
+            'mail_domain' => config('app.url'),
             'mail_smtp_enable' => true,
             'mail_smtp_host' => 'example.com',
             'mail_smtp_port' => 465,

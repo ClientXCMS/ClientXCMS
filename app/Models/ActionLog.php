@@ -88,6 +88,8 @@ class ActionLog extends Model
 
     const SERVICE_RENEWED = 'service_renewed';
 
+    const SERVICE_RENEWAL_UNPRICED = 'service_renewal_unpriced';
+
     const OTHER = 'other';
 
     const SERVICE_EXPIRED = 'service_expired';
@@ -166,6 +168,7 @@ class ActionLog extends Model
         self::SERVICE_UNSUSPENDED,
         self::INVOICE_PAID,
         self::SERVICE_RENEWED,
+        self::SERVICE_RENEWAL_UNPRICED,
         self::SERVICE_EXPIRED,
         self::EXTENSION_ENABLED,
         self::EXTENSION_DISABLED,
@@ -274,6 +277,8 @@ class ActionLog extends Model
                 return 'bi bi-cash-coin';
             case self::SERVICE_EXPIRED:
                 return 'bi bi-clock';
+            case self::SERVICE_RENEWAL_UNPRICED:
+                return 'bi bi-exclamation-triangle';
             case self::EXTENSION_ENABLED:
                 return 'bi bi-box-arrow-in-up';
             case self::EXTENSION_DISABLED:

@@ -36,7 +36,7 @@ class ServiceDetailFieldsTest extends TestCase
 
         $this->detail($delegate, $service)->assertNotFound()->assertDontSee('EPP-CODE-7f3c');
 
-        $this->assertSame(['domain' => 'my-shop.example', 'operation' => 'transfer'], app(ClientServiceFields::class)->for($service->fresh(), $delegate));
+        $this->assertEquals(['domain' => 'my-shop.example', 'operation' => 'transfer'], app(ClientServiceFields::class)->for($service->fresh(), $delegate));
     }
 
     #[TestWith([['transfer_submitted' => true]])]

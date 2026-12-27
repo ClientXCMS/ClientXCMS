@@ -68,7 +68,7 @@ class ServiceForcedExpirationTest extends TestCase
         $this->assertFalse($this->service->expire()->success);
 
         $this->assertSame(Service::STATUS_ACTIVE, $this->service->fresh()->status);
-        $this->assertSame($throws ? 'Account not found' : null, $this->service->fresh()->delivery_errors);
+        $this->assertSame('Account not found', $this->service->fresh()->delivery_errors);
         Event::assertNotDispatched(ServiceExpired::class);
     }
 

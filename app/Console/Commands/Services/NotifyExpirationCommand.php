@@ -20,6 +20,7 @@
 namespace App\Console\Commands\Services;
 
 use App\Exceptions\Handler;
+use App\Exceptions\MissingRenewalPriceException;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
 
@@ -77,6 +78,9 @@ class NotifyExpirationCommand extends Command
                 $service->detachMetadata('renewal_error');
                 $service->detachMetadata('renewal_tries');
                 $service->detachMetadata('renewal_last_try');
+            } catch (MissingRenewalPriceException $e) {
+                // The customer has nothing to pay: neither a failed payment nor a reason to cancel the subscription.
+                $this->warn('No invoice for service '.$service->id.' : '.$e->getMessage());
             } catch (\Exception $e) {
                 $successful = false;
                 $service->attachMetadata('renewal_error', Handler::withoutQueryValues($e)->getMessage().' | last tried at '.now()->format('Y-m-d H:i:s'));

@@ -32,7 +32,7 @@ class ProductConfigurationPricingService
 
         $discountHt = 0.0;
         $couponMeta = null;
-        if ($coupon !== null) {
+        if ($coupon !== null && $coupon->coversProduct($product->id)) {
             $afterCouponRecurringAndOnetime = $coupon->applyAmount(
                 $recurringHt + $onetimeHt,
                 $billing,

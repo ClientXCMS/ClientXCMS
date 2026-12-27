@@ -119,10 +119,6 @@ class BasketRow extends Model
         return $this->product->getPriceByCurrency($this->currency, $billing);
     }
 
-    /**
-     * Whether the row's product is priced for the row's own currency and billing cycle
-     * (no fallback to another cycle or another currency's amount).
-     */
     public function hasValidPricing(): bool
     {
         if (! $this->product) {
@@ -319,13 +315,8 @@ class BasketRow extends Model
                 return false;
             }
         }
-        if ($coupon->products()->count() > 0) {
-            if (! $coupon->products->contains($this->product->id)) {
-                return false;
-            }
-        }
 
-        return true;
+        return $coupon->coversProduct($this->product->id);
     }
 
     public function getDiscountArray()
@@ -335,6 +326,10 @@ class BasketRow extends Model
         }
         /** @var Coupon $coupon */
         $coupon = $this->basket->coupon;
+        // Without this the service of a line that gets no discount would keep the coupon for its renewals.
+        if (! $this->canApplyCoupon($coupon)) {
+            return [];
+        }
 
         return [
             'code' => $coupon->code,
@@ -343,6 +338,7 @@ class BasketRow extends Model
             'applied_month' => $coupon->applied_month,
             'free_setup' => $coupon->free_setup,
             'pricing' => $coupon->pricing()->first(),
+            // Options are not discounted: with their price in it, the invoice would give them away once recalculated.
             'sub_price' => number_format($this->recurringPaymentWithoutCouponWithoutOptions() - $this->recurringPayment() + $this->onetimePaymentWithoutCouponWithoutOptions() - $this->onetimePayment(), 2, '.', ''),
             'sub_setup' => number_format($this->setupWithoutCouponWithoutOptions() - $this->setup(), 2, '.', ''),
             'value_price' => (float) $coupon->getPricingRecurring($this->billing, self::PRICE) ?? 0,

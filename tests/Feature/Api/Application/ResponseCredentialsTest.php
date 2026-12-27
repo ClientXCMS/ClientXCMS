@@ -47,7 +47,7 @@ class ResponseCredentialsTest extends TestCase
                 ->assertJsonPath('data.0.notes', 'Internal note');
             $this->assertEquals(self::RETURNED_DATA, $response->json('data.0.data'));
         }
-        $this->assertSame('kept-out-1', Service::find($service->id)->toArray()['data']['password']);
+        $this->assertSame('kept-out-1', Service::find($service->id)->data['password']);
     }
 
     public function test_the_items_of_an_invoice_are_returned_without_their_credentials(): void

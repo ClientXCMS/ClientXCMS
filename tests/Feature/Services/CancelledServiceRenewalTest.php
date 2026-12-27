@@ -163,8 +163,9 @@ class CancelledServiceRenewalTest extends TestCase
         $this->assertFalse($invoice->fresh()->recordPartialPayment('pi_part', 3, 'stripe'));
         $this->assertFalse($invoice->fresh()->recordPartialPayment('pi_part', 3, 'stripe'));
 
+        $total = number_format((float) $invoice->total, 2).' '.$invoice->currency;
         $this->assertEquals([
-            ['gateway' => 'stripe', 'external_id' => 'pi_late'], ['gateway' => 'stripe', 'external_id' => 'pi_other'],
+            ['gateway' => 'stripe', 'external_id' => 'pi_late', 'amount' => $total], ['gateway' => 'stripe', 'external_id' => 'pi_other', 'amount' => $total],
             ['gateway' => 'stripe', 'external_id' => 'pi_part', 'amount' => '3.00 '.$invoice->currency],
         ], $this->journal($invoice, InvoiceLog::EXTRA_PAYMENT));
         $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);

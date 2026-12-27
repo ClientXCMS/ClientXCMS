@@ -75,37 +75,34 @@ class SumUpType extends AbstractGatewayType
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
-        // Check checkout status on return
-        if ($invoice->external_id) {
-            try {
-                $response = Http::withHeaders($this->getHeaders())
-                    ->get(self::API_URL.'/checkouts/'.$invoice->external_id);
+        $payment = $this->paymentTakenFor($invoice);
 
-                if ($response->successful()) {
-                    $checkout = $response->json();
-                    $status = $checkout['status'] ?? null;
+        return $payment !== null ? $this->settleTakenPayment($invoice, $payment) : redirect()->route('front.invoices.show', $invoice);
+    }
 
-                    if ($status === 'PAID') {
-                        // The checkout may predate a change of the invoice total: only settle it for the exact amount.
-                        $amountMinor = (int) round((float) ($checkout['amount'] ?? 0) * 100);
-                        if (! $invoice->matchesPayment($amountMinor, (string) ($checkout['currency'] ?? ''))) {
-                            return $this->rejectUnsettledPayment($invoice, 'SumUp checkout does not settle the invoice');
-                        }
-                        $transactionId = $checkout['transaction_id'] ?? null;
-                        if ($transactionId) {
-                            $invoice->update(['external_id' => $transactionId]);
-                        }
-                        $invoice->complete();
-
-                        return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));
-                    }
-                }
-            } catch (\Exception $e) {
-                $this->logProviderError('processPayment', $e, ['invoice_id' => $invoice->id]);
-            }
+    public function paymentTakenFor(Invoice $invoice): ?array
+    {
+        if (! $invoice->external_id) {
+            return null;
         }
+        try {
+            $response = Http::withHeaders($this->getHeaders())
+                ->get(self::API_URL.'/checkouts/'.$invoice->external_id);
+            $checkout = $response->successful() ? $response->json() : null;
+            if (($checkout['status'] ?? null) !== 'PAID') {
+                return null;
+            }
 
-        return redirect()->route('front.invoices.show', $invoice);
+            return [
+                'reference' => (string) (($checkout['transaction_id'] ?? null) ?: $invoice->external_id),
+                'amount' => (int) round((float) ($checkout['amount'] ?? 0) * 100),
+                'currency' => (string) ($checkout['currency'] ?? ''),
+            ];
+        } catch (\Exception $e) {
+            $this->logProviderError('processPayment', $e, ['invoice_id' => $invoice->id]);
+
+            return null;
+        }
     }
 
     public function validate(): array

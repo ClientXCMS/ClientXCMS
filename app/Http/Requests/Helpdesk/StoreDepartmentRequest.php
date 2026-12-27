@@ -20,6 +20,7 @@
 namespace App\Http\Requests\Helpdesk;
 
 use App\Models\Helpdesk\SupportDepartment;
+use App\Services\Account\AccountEditService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreDepartmentRequest extends FormRequest
@@ -32,9 +33,9 @@ class StoreDepartmentRequest extends FormRequest
     public function rules()
     {
         return [
-            'name' => 'required|string|max:255',
+            'name' => 'required|string|max:255|'.AccountEditService::NO_ANGLE_BRACKETS_RULE,
             'description' => 'required|string|max:1000',
-            'icon' => 'required|string|max:255',
+            'icon' => ['required', 'string', 'max:255', 'regex:/^[\w\s-]+$/'],
             'sla_first_response_minutes' => 'nullable|integer|min:0',
             'sla_resolution_minutes' => 'nullable|integer|min:0',
         ];

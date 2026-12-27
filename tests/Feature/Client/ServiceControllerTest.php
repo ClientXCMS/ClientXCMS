@@ -365,6 +365,7 @@ class ServiceControllerTest extends TestCase
         $service->renewals = 9;
         $service->max_renewals = 10;
         $service->save();
+        $this->createPriceModel($service->product_id, $service->currency, ['monthly' => 10]);
         $this->actingAs($user)->get(route('front.services.renew', ['service' => $service->id, 'gateway' => 'balance']))->assertRedirect();
         $this->assertDatabaseCount('invoices', 2);
         $this->assertDatabaseCount('invoice_items', 2);

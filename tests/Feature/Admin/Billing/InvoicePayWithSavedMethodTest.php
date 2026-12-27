@@ -28,7 +28,7 @@ class InvoicePayWithSavedMethodTest extends TestCase
         ]);
         $this->performAdminAction('POST', route('admin.invoices.pay', ['invoice' => $invoice->id]), [
             'source' => 'card_'.$invoice->customer_id,
-        ], [Permission::MANAGE_INVOICES]);
+        ], [Permission::MANAGE_INVOICES, Permission::SHOW_PAYMENT_METHODS]);
 
         return $invoice;
     }

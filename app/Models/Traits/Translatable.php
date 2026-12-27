@@ -44,7 +44,8 @@ trait Translatable
 
     public function translatableKeys(): array
     {
-        return $this->translatableKeys ?? [];
+        // Without the property, Eloquent would take this method for a relation and fail.
+        return property_exists(self::class, 'translatableKeys') || property_exists($this, 'translatableKeys') ? $this->translatableKeys : [];
     }
 
     public function translations()
@@ -86,7 +87,9 @@ trait Translatable
 
     public function saveTranslation(string $key, string $locale, string $content)
     {
-        $translation = $this->translations()->where('key', $key)->where('locale', $locale)->first();
+        // The database ignores the letter case: the exact key first, else a row stored under a lookalike key takes the real one.
+        $rows = $this->translations()->where('key', $key)->where('locale', $locale)->get();
+        $translation = $rows->firstWhere('key', $key) ?? $rows->first();
         if ($translation == null) {
             $this->translations()->create([
                 'key' => $key,
@@ -97,6 +100,7 @@ trait Translatable
             ]);
         } else {
             $translation->update([
+                'key' => $key,
                 'content' => $content,
             ]);
         }

@@ -180,6 +180,40 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
         return null;
     }
 
+    /**
+     * To define in a gateway that takes the money before the customer comes back and confirms it only then: what the
+     * provider was paid for the current reference of this invoice, null when nothing was.
+     *
+     * @return array{reference: string, amount: int, currency: string}|null amount in minor units
+     */
+    public function paymentTakenFor(Invoice $invoice): ?array
+    {
+        return null;
+    }
+
+    /** Applies what paymentTakenFor() found, or tells staff about it. */
+    protected function settleTakenPayment(Invoice $invoice, array $payment): RedirectResponse
+    {
+        // The payment may predate a change of the invoice total: only settle it for the exact amount.
+        if (! $invoice->matchesPayment($payment['amount'], $payment['currency'])) {
+            return $this->refuseTakenPayment($invoice, $payment['reference'], $payment['amount'] / 100, $payment['currency']);
+        }
+        $invoice->external_id = $payment['reference'];
+        try {
+            $settled = $invoice->complete();
+        } catch (\Exception $e) {
+            // The invoice is paid, one of the effects of the payment failed: the page of the invoice says it.
+            report($e);
+
+            return redirect()->route('front.invoices.show', $invoice);
+        }
+        if (! $settled) {
+            return $this->refuseTakenPayment($invoice, $payment['reference'], $payment['amount'] / 100, $payment['currency']);
+        }
+
+        return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));
+    }
+
     // A provider message can echo the payer details: only the class and the code of its errors leave the gateway.
     protected function providerFailure(string $operation, \Throwable $e): WrongPaymentException
     {
@@ -204,6 +238,16 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
             $e instanceof StancerHttpException => (int) $e::getStatus(),
             default => $e->getCode(),
         };
+    }
+
+    /** The provider has the money: the history of the invoice keeps it, and the customer is told not to pay again. */
+    protected function refuseTakenPayment(Invoice $invoice, string $reference, ?float $paid, ?string $currency): RedirectResponse
+    {
+        $redirect = redirect()->route('front.invoices.show', $invoice);
+
+        return $invoice->recordUnappliedPayment($reference, $paid, $currency, $this->uuid)
+            ? $redirect->with('error', __('client.invoices.payment_not_applied'))
+            : $redirect;
     }
 
     protected function rejectUnsettledPayment(Invoice $invoice, string $logMessage, array $context = []): RedirectResponse

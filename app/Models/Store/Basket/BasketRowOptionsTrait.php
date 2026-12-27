@@ -30,6 +30,19 @@ trait BasketRowOptionsTrait
         return $this->options;
     }
 
+    /**
+     * Options are billed once per line, but each unit of the line is delivered with them: with a paid option, a line
+     * holds one unit. Reads the options being chosen when given, the saved ones otherwise.
+     */
+    public function hasPricedOption(?array $chosen = null): bool
+    {
+        $options = $chosen === null
+            ? $this->options
+            : $this->product->configoptions->filter(fn (ConfigOption $option) => ! empty($chosen[$option->key]))->map(fn (ConfigOption $option) => new ConfigOptionDTO($option, $chosen[$option->key]));
+
+        return collect($options)->contains(fn ($option) => $option instanceof ConfigOptionDTO && $option->subtotal($this->currency, $this->billing) > 0);
+    }
+
     public static function bootBasketRowOptionsTrait()
     {
         static::retrieved(function (BasketRow $model) {

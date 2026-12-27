@@ -20,14 +20,25 @@
 namespace App\Models\Traits;
 
 use App\Models\Billing\InvoiceItem;
-use Illuminate\Support\Arr;
 
 trait HidesSecretData
 {
     // Item or service data without its credentials, for anything serialised or displayed.
     public static function withoutSecrets(mixed $data): mixed
     {
-        return is_array($data) ? Arr::except($data, InvoiceItem::SECRET_DATA_KEYS) : $data;
+        return is_array($data) ? array_filter($data, fn ($key) => ! self::isSecretDataKey((string) $key), ARRAY_FILTER_USE_KEY) : $data;
+    }
+
+    public static function onlySecrets(array $data): array
+    {
+        return array_filter($data, fn ($key) => self::isSecretDataKey((string) $key), ARRAY_FILTER_USE_KEY);
+    }
+
+    public static function isSecretDataKey(string $key): bool
+    {
+        $key = strtolower($key);
+
+        return in_array($key, InvoiceItem::SECRET_DATA_KEYS, true) || str_ends_with($key, 'password') || app('extension')->getSecretDataKeys()->containsStrict($key);
     }
 
     public function toArray()

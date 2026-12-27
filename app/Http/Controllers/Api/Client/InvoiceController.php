@@ -171,6 +171,10 @@ class InvoiceController extends Controller
     {
         $this->authorize('own', $invoice);
 
+        if ($invoice->isDraft()) {
+            return response()->json(['error' => __('client.invoices.not_found')], 404);
+        }
+
         return $invoice->pdf();
     }
 
@@ -198,6 +202,10 @@ class InvoiceController extends Controller
     public function download(Request $request, Invoice $invoice)
     {
         $this->authorize('own', $invoice);
+
+        if ($invoice->isDraft()) {
+            return response()->json(['error' => __('client.invoices.not_found')], 404);
+        }
 
         return $invoice->download();
     }
@@ -261,12 +269,6 @@ class InvoiceController extends Controller
                 ], 400);
             }
 
-            if (! $invoice->canPay()) {
-                return response()->json([
-                    'error' => __('client.invoices.invoice_not_payable'),
-                ], 400);
-            }
-
             $result = $invoice->pay($gatewayModel, $request);
 
             // Check if result is a redirect response
@@ -284,7 +286,7 @@ class InvoiceController extends Controller
             logger()->error($e->getMessage());
 
             return response()->json([
-                'error' => __('store.checkout.wrong_payment'),
+                'error' => $e->customerMessage(),
             ], 400);
         }
     }
@@ -335,6 +337,10 @@ class InvoiceController extends Controller
 
         if (! $invoice->canPayWithBalance()) {
             return response()->json(['error' => __('client.invoices.balance.currency_mismatch')], 400);
+        }
+
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            return response()->json(['error' => $refusal], 400);
         }
 
         $customer = $request->user();

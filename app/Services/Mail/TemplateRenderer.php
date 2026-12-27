@@ -19,6 +19,7 @@
 
 namespace App\Services\Mail;
 
+use Closure;
 use InvalidArgumentException;
 
 /**
@@ -33,15 +34,16 @@ class TemplateRenderer
 
     /**
      * @param  array<string, mixed>  $data  scalars and arrays only, no objects
+     * @param  (Closure(string $path, string $value): string)|null  $print  decides what each variable prints, in the order of the text; $value is already escaped
      */
-    public function render(string $template, array $data): string
+    public function render(string $template, array $data, ?Closure $print = null): string
     {
         $this->assertRenderable($data, 0);
 
         $tokens = $this->tokenize($template);
         $index = 0;
 
-        return $this->renderNodes($this->parseNodes($tokens, $index, null), [$data]);
+        return $this->renderNodes($this->parseNodes($tokens, $index, null), [$data], $print ?? fn (string $path, string $value) => $value);
     }
 
     /**
@@ -167,16 +169,16 @@ class TemplateRenderer
      * @param  list<array<string, mixed>>  $nodes
      * @param  list<mixed>  $stack  innermost context last
      */
-    private function renderNodes(array $nodes, array $stack): string
+    private function renderNodes(array $nodes, array $stack, Closure $print): string
     {
         $output = '';
         foreach ($nodes as $node) {
             $output .= match ($node['type']) {
                 'text' => $node['value'],
-                'variable' => $this->escape($this->lookup($node['path'], $stack)),
-                'section' => $this->renderSection($node, $stack),
-                'inverted' => $this->isEmpty($this->lookup($node['path'], $stack)) ? $this->renderNodes($node['children'], $stack) : '',
-                'unclosed' => '{{'.$node['sigil'].$node['path'].'}}'.$this->renderNodes($node['children'], $stack),
+                'variable' => $print($node['path'], $this->escape($this->lookup($node['path'], $stack))),
+                'section' => $this->renderSection($node, $stack, $print),
+                'inverted' => $this->isEmpty($this->lookup($node['path'], $stack)) ? $this->renderNodes($node['children'], $stack, $print) : '',
+                'unclosed' => '{{'.$node['sigil'].$node['path'].'}}'.$this->renderNodes($node['children'], $stack, $print),
                 default => '',
             };
         }
@@ -188,22 +190,22 @@ class TemplateRenderer
      * @param  array<string, mixed>  $node
      * @param  list<mixed>  $stack
      */
-    private function renderSection(array $node, array $stack): string
+    private function renderSection(array $node, array $stack, Closure $print): string
     {
         $value = $this->lookup($node['path'], $stack);
         if ($this->isEmpty($value)) {
             return '';
         }
         if (! is_array($value)) {
-            return $this->renderNodes($node['children'], $stack);
+            return $this->renderNodes($node['children'], $stack, $print);
         }
         if (! array_is_list($value)) {
-            return $this->renderNodes($node['children'], [...$stack, $value]);
+            return $this->renderNodes($node['children'], [...$stack, $value], $print);
         }
 
         $output = '';
         foreach ($value as $item) {
-            $output .= $this->renderNodes($node['children'], [...$stack, $item]);
+            $output .= $this->renderNodes($node['children'], [...$stack, $item], $print);
         }
 
         return $output;

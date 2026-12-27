@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin\Provisioning;
 
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
+use App\Services\Store\PricingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -56,6 +57,28 @@ class ServiceServerErrorsListTest extends TestCase
         $this->service('expired', 'Refused', true);
         $this->service('cancelled', 'Node full');
 
+        $this->assertSame([], $this->listedIds(self::LIST_URL));
+    }
+
+    public function test_a_service_without_a_price_for_its_period_is_listed_until_its_renewal_is_invoiced(): void
+    {
+        $product = $this->createProductModel('active', 5, ['annually' => 100]);
+        $service = $this->service('active');
+        $service->update(['product_id' => $product->id, 'billing' => 'monthly', 'expires_at' => now()->addDays(3)->startOfSecond()]);
+        $service->pricing()->forceDelete();
+        PricingService::forgot();
+        $this->assertSame([], $this->listedIds(self::LIST_URL));
+
+        $this->artisan('services:renewals')->assertSuccessful();
+        $this->assertSame([$service->id], $this->listedIds(self::LIST_URL));
+
+        $service->fresh()->update(['cancelled_at' => now()]);
+        $this->assertSame([], $this->listedIds(self::LIST_URL));
+
+        $service->fresh()->update(['cancelled_at' => null]);
+        $this->createPriceModel($service->id, 'USD', ['monthly' => 9], 'service');
+        $this->artisan('services:renewals')->assertSuccessful();
+        $this->assertNotNull($service->fresh()->invoice_id);
         $this->assertSame([], $this->listedIds(self::LIST_URL));
     }
 

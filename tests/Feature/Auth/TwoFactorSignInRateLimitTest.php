@@ -51,7 +51,7 @@ class TwoFactorSignInRateLimitTest extends TestCase
     public function test_profile_code_mistakes_count_against_the_sign_in_budget(): void
     {
         for ($i = 0; $i < self::BUDGET; $i++) {
-            $this->actingAs($this->customer, 'web')->withSession(['2fa_verified_web' => true])
+            $this->actingAs($this->customer, 'web')->withSession(['2fa_verified_web' => $this->customer->id])
                 ->post(route('front.profile.password'), ['currentpassword' => self::PASSWORD, '2fa' => $this->wrongCode(), 'password' => 'Changed-Passw0rd-2026!', 'password_confirmation' => 'Changed-Passw0rd-2026!']);
         }
         $this->flushSession();

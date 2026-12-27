@@ -161,7 +161,7 @@ class SecondFactorAccountLockTest extends TestCase
         $this->webMistakes($customer, self::CAP);
 
         $this->staffVerify($admin, $this->rightCode(), '203.0.113.9')->assertSessionHasNoErrors();
-        $this->assertTrue(session()->get('2fa_verified_admin'));
+        $this->assertSame($admin->id, session()->get('2fa_verified_admin'));
     }
 
     public function test_the_staff_sign_in_check_is_throttled_per_staff_account_not_per_address(): void
