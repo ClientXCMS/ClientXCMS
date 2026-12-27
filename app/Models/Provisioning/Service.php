@@ -988,6 +988,20 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $this->product->getUpgradeProducts()->count() != 0;
     }
 
+    /**
+     * The cycles a customer may switch to: those of its product in its currency, or its own, which are billed whatever their label.
+     *
+     * @return ProductPriceDTO[]
+     */
+    public function billingCyclesAvailable(): array
+    {
+        $own = PricingService::for($this->id, $this->pricing_key)->isNotEmpty();
+
+        return collect($this->pricingAvailable($this->currency))
+            ->filter(fn (ProductPriceDTO $price) => $own || $price->currency === $this->currency)
+            ->values()->all();
+    }
+
     public function getOptionValue(string $key, $default = null)
     {
         $configOption = $this->configoptions->where('key', $key)->first();

@@ -268,7 +268,7 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.billing')) {
             abort(404);
         }
-        $recurrings = collect($service->pricingAvailable($service->currency))->map(function ($recurring) {
+        $recurrings = collect($service->billingCyclesAvailable())->map(function ($recurring) {
             return $recurring->recurring;
         })->join(',');
         $gateways = Gateway::getAvailable();
