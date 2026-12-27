@@ -129,6 +129,9 @@ class InvoiceItem extends Model
     use HasMetadata;
     use SoftDeletes;
 
+    /** Each has its mention in the einvoicing translations. */
+    public const UNTAXED_CATEGORIES = ['reverse_charge', 'out_of_scope'];
+
     protected $fillable = [
         'invoice_id',
         'description',

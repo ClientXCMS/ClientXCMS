@@ -87,7 +87,7 @@ class SettingsBillingController extends Controller
             'add_setupfee_on_upgrade' => 'in:true,false',
             'minimum_days_to_force_renewal_with_upgrade' => 'required|integer|min:0',
             'store_fixed_vat_rate' => ['exclude_unless:store_vat_rate,'.TaxesService::VAT_RATE_FIXED, 'required', 'numeric', 'decimal:0,2', 'gt:0', 'max:100'],
-            'store_vat_rate_unlisted' => ['sometimes', 'required', 'numeric', 'decimal:0,2', 'min:0', 'max:100'],
+            'store_vat_rate_unlisted' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:100'],
             'store_vat_rate_corrections' => ['sometimes', 'array', 'max:50'],
             'store_vat_rate_corrections.*' => ['array:country,rate,from,source'],
             'store_vat_rate_corrections.*.country' => ['required', 'string', \Illuminate\Validation\Rule::in(array_keys(Countries::allNames()))],

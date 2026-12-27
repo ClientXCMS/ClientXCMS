@@ -490,7 +490,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $seller = $snapshot['seller'] ?? [];
         // Snapshots store the seller address as an array, settings as a plain string
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
-        $taxMention = $this->items->firstWhere('tax_category', 'reverse_charge')?->tax_exemption_reason;
+        $taxMention = $this->items->whereIn('tax_category', InvoiceItem::UNTAXED_CATEGORIES)->first()?->tax_exemption_reason;
 
         return [
             'seller' => array_merge([

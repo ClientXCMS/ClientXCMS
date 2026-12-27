@@ -50,6 +50,11 @@ class ReverseChargeTest extends TestCase
         $this->assertInvoiced(21, 'standard', $this->company(['vat_number_validated_at' => null]));
     }
 
+    public function test_a_company_of_northern_ireland_is_outside_the_union_for_a_service(): void
+    {
+        $this->assertInvoiced(0, 'out_of_scope', $this->company(['vat_number' => 'XI123456789', 'country' => 'GB', 'company_country' => 'GB']));
+    }
+
     #[DataProvider('customersTaxedAsUsual')]
     public function test_every_other_customer_keeps_the_usual_rate(array $customer, float $rate): void
     {
@@ -64,7 +69,6 @@ class ReverseChargeTest extends TestCase
             'member state of the seller' => [['vat_number' => 'FR32123456789', 'country' => 'FR', 'company_country' => 'FR'], 20],
             'address in another state than the number' => [['country' => 'FR'], 20],
             'other country chosen by the team' => [['company_country' => 'FR'], 19],
-            'northern ireland' => [['vat_number' => 'XI123456789', 'country' => 'GB', 'company_country' => 'GB'], 20],
             'no number' => [['vat_number' => null], 19],
         ];
     }

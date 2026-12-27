@@ -19,10 +19,10 @@ class VatRateTableTest extends TestCase
     use RefreshDatabase;
     use SetsEnvironment;
 
-    /** Standard rates answered by the TEDB service of the European Commission for 2026-12-24, by gov.uk for GB, by the French tax code for GF, GP, MQ, RE and YT. */
+    /** Standard rates answered by the TEDB service of the European Commission for 2026-12-24, by the French tax code for GF, GP, MQ, RE and YT. */
     private const OFFICIAL = [
         'AT' => 20, 'BE' => 21, 'BG' => 20, 'CY' => 19, 'CZ' => 21, 'DE' => 19, 'DK' => 25, 'EE' => 24, 'ES' => 21, 'FI' => 25.5,
-        'FR' => 20, 'GB' => 20, 'GF' => 0, 'GP' => 8.5, 'GR' => 24, 'HR' => 25, 'HU' => 27, 'IE' => 23, 'IT' => 22, 'LT' => 21, 'LU' => 17, 'LV' => 21, 'MC' => 20,
+        'FR' => 20, 'GF' => 0, 'GP' => 8.5, 'GR' => 24, 'HR' => 25, 'HU' => 27, 'IE' => 23, 'IT' => 22, 'LT' => 21, 'LU' => 17, 'LV' => 21, 'MC' => 20,
         'MQ' => 8.5, 'MT' => 18, 'NL' => 21, 'PL' => 23, 'PT' => 23, 'RE' => 8.5, 'RO' => 21, 'SE' => 25, 'SI' => 22, 'SK' => 23, 'YT' => 0,
     ];
 
