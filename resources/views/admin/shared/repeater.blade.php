@@ -29,18 +29,10 @@ $maxItems = $max ?? 10;
 @endphp
 
 @if(isset($label))
-<label class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}
-    @if (isset($help))
-    <div class="hs-tooltip inline-block">
-        <button type="button" class="hs-tooltip-toggle">
-            <i class="bi bi-info-circle-fill text-gray-500 dark:text-gray-400"></i>
-            <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity inline-block absolute invisible z-10 py-1 px-2 bg-gray-900 text-white" role="tooltip">
-                {{ $help }}
-            </span>
-        </button>
-    </div>
-    @endif
-</label>
+<div class="flex items-center gap-1 mt-2">
+    <label class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400">{{ $label }}</label>
+    @includeWhen(isset($help), 'admin/shared/help')
+</div>
 @endif
 
 <div id="repeater-{{ $rand }}" class="mt-2 repeater-component">
