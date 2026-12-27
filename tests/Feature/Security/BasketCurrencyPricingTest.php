@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Security;
 
+use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
@@ -46,6 +47,23 @@ class BasketCurrencyPricingTest extends TestCase
         ]);
     }
 
+    private function customerWithBasket(): Customer
+    {
+        $customer = $this->createCustomerModel();
+        $customer->markEmailAsVerified();
+        Basket::query()->delete();
+        Basket::$basket = null;
+        $this->createBasketForCustomer($customer);
+
+        return $customer;
+    }
+
+    private function checkout(Customer $customer): void
+    {
+        $this->actingAs($customer)->post(route('front.store.basket.checkout'), ['gateway' => 'balance']
+            + $customer->only(['firstname', 'lastname', 'address', 'address2', 'city', 'zipcode', 'phone', 'region', 'country']))->assertRedirect();
+    }
+
     public function test_a_product_is_ordered_in_a_currency_it_is_priced_in(): void
     {
         $product = $this->product(['monthly' => 10]);
@@ -66,28 +84,66 @@ class BasketCurrencyPricingTest extends TestCase
         $this->assertSame(0, Basket::getBasket()->fresh()->rows()->whereIn('billing', ['annually', 'onetime'])->count());
     }
 
-    public function test_a_product_without_a_price_in_the_displayed_currency_is_not_on_sale(): void
+    public function test_the_store_currency_sells_a_product_with_the_prices_it_has(): void
+    {
+        $this->seed(\Database\Seeders\GatewaySeeder::class);
+        $this->seed(\Database\Seeders\EmailTemplateSeeder::class);
+        $customer = $this->customerWithBasket();
+        $product = $this->product([], ['monthly' => 12, 'setup_monthly' => 3, 'annually' => 100]);
+        $this->assertSame('EUR', currency());
+        $this->actingAs($customer);
+
+        $page = $this->get(route('front.store.basket.config', ['product' => $product]))->assertOk();
+        $this->assertEquals(['monthly' => 12.0, 'annually' => 100.0], collect($page->viewData('pricings'))->pluck('price', 'recurring')->all());
+        $preview = $this->postJson(route('front.store.basket.config.preview', ['product' => $product]), ['currency' => 'EUR', 'billing' => 'monthly', 'quantity' => 1])
+            ->assertOk()->json('totals');
+        $this->config($product, 'EUR', 'monthly')->assertSessionHas('success');
+        $this->checkout($customer);
+
+        $invoice = Invoice::where('customer_id', $customer->id)->sole();
+        $this->assertSame('EUR', $invoice->currency);
+        $this->assertEquals([15.0, 3.0, 18.0], [(float) $invoice->subtotal, (float) $invoice->tax, (float) $invoice->total]);
+        $this->assertEquals([$invoice->subtotal, $invoice->tax, $invoice->total], [$preview['first_payment_ht'], $preview['tax'], $preview['total']]);
+    }
+
+    public function test_another_currency_sells_a_product_with_prices_of_its_own_only(): void
     {
         $product = $this->product([], ['monthly' => 12]);
-        $this->assertSame('EUR', currency());
 
-        $this->get(route('front.store.basket.add', ['product' => $product]))->assertSessionHas('error', __('store.basket.no_prices'));
-        $this->postJson(route('front.store.basket.config.preview', ['product' => $product]), ['currency' => 'EUR', 'billing' => 'monthly', 'quantity' => 1])
+        $this->postJson(route('front.store.basket.config.preview', ['product' => $product]), ['currency' => 'CAD', 'billing' => 'monthly', 'quantity' => 1])
             ->assertUnprocessable();
         $this->postJson(route('front.store.basket.config.preview', ['product' => $product]), ['currency' => 'USD', 'billing' => 'monthly', 'quantity' => 1])
             ->assertOk();
+        $this->config($product, 'CAD', 'monthly')->assertSessionHas('error');
+
+        $this->assertSame(0, Basket::getBasket()->fresh()->rows()->where('currency', 'CAD')->count());
+    }
+
+    public function test_the_store_currency_sells_the_billing_cycles_of_the_prices_it_uses(): void
+    {
+        $product = $this->product([], ['monthly' => 12, 'setup_monthly' => 3]);
+        $this->createPriceModel($product->id, 'GBP', ['annually' => 90]);
+
+        $this->assertTrue($product->hasPriceFor('EUR', 'monthly'));
+        $this->assertFalse($product->hasPriceFor('EUR', 'annually'));
+        $this->assertFalse($product->hasPriceFor('EUR', 'setup_monthly'));
+        $this->config($product, 'EUR', 'annually')->assertSessionHas('error');
+
+        $this->assertSame(0, Basket::getBasket()->fresh()->rows()->where('billing', 'annually')->count());
+    }
+
+    public function test_a_product_without_any_price_is_not_on_sale(): void
+    {
+        $this->get(route('front.store.basket.add', ['product' => $this->product([])]))->assertSessionHas('error', __('store.basket.no_prices'));
     }
 
     public function test_the_checkout_keeps_rows_with_a_price_of_their_own(): void
     {
         $this->seed(\Database\Seeders\GatewaySeeder::class);
         $this->seed(\Database\Seeders\EmailTemplateSeeder::class);
-        $customer = $this->createCustomerModel();
-        $customer->markEmailAsVerified();
+        $customer = $this->customerWithBasket();
         $product = $this->product(['monthly' => 10], ['onetime' => 50]);
-        Basket::query()->delete();
-        Basket::$basket = null;
-        $basket = $this->createBasketForCustomer($customer);
+        $basket = Basket::where('user_id', $customer->id)->sole();
         BasketRow::create([
             'basket_id' => $basket->id,
             'product_id' => $product->id,
@@ -96,18 +152,7 @@ class BasketCurrencyPricingTest extends TestCase
             'currency' => 'EUR',
         ]);
 
-        $this->actingAs($customer)->post(route('front.store.basket.checkout'), [
-            'gateway' => 'balance',
-            'firstname' => $customer->firstname,
-            'lastname' => $customer->lastname,
-            'address' => $customer->address,
-            'address2' => $customer->address2,
-            'city' => $customer->city,
-            'zipcode' => $customer->zipcode,
-            'phone' => $customer->phone,
-            'region' => $customer->region,
-            'country' => $customer->country,
-        ])->assertRedirect();
+        $this->checkout($customer);
 
         $this->assertSame(0, Invoice::where('customer_id', $customer->id)->count());
         $this->assertSame(0, BasketRow::where('basket_id', $basket->id)->count());

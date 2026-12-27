@@ -113,10 +113,6 @@ class BasketRow extends Model
         return $this->product->getPriceByCurrency($this->currency, $billing);
     }
 
-    /**
-     * Whether the row's product is priced for the row's own currency and billing cycle
-     * (no fallback to another cycle or another currency's amount).
-     */
     public function hasValidPricing(): bool
     {
         if (! $this->product) {

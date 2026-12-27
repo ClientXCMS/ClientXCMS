@@ -98,22 +98,26 @@ trait PricingInteractTrait
             $currency = app(CurrencyService::class)->retrieveCurrency();
         }
 
-        // A currency is only sold when the product has its own pricing row in it:
-        // getPriceByCurrency() falls back to another currency's amount otherwise.
-        return $this->getAllPricingCurrency($this->id, $currency) !== null;
+        return $this->pricingSoldIn($currency) !== null;
+    }
+
+    public function hasPriceFor(string $currency, string $billing): bool
+    {
+        return in_array($billing, Pricing::getRecurringTypes(), true)
+            && is_float($this->pricingSoldIn($currency)[$billing] ?? null);
     }
 
     /**
-     * Whether the product is sold for this exact billing cycle in this exact currency,
-     * without falling back to another cycle or another currency's pricing row.
+     * The store currency sells with the prices the product has, any other currency only with its own.
      */
-    public function hasPriceFor(string $currency, string $billing): bool
+    private function pricingSoldIn(string $currency): ?array
     {
-        if (! $this->hasPricesForCurrency($currency)) {
-            return false;
+        $pricing = $this->getAllPricingCurrency($this->id, $currency);
+        if ($pricing === null && $currency === setting('store_currency', 'EUR')) {
+            return $this->getAllPricing($this->id)->first();
         }
 
-        return collect($this->pricingAvailable($currency))->contains(fn ($price) => $price->recurring === $billing);
+        return $pricing;
     }
 
     public function hasBilling(string $billing): bool
