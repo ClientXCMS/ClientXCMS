@@ -148,6 +148,16 @@
                         {{ __('admin.metadata.title') }}
                     </button>
                         @endif
+                    @if ($canDisable2fa)
+                        <form method="POST" action="{{ route('admin.staffs.2fa.disable', $item) }}" onsubmit="return confirm(@js(__('admin.doyouwantreally')))">
+                            @csrf
+                            @method('DELETE')
+                            <button class="btn btn-danger w-full text-left mt-2" type="submit">
+                                <i class="bi bi-shield-lock mr-2" aria-hidden="true"></i>
+                                {{ __('admin.customers.show.disable2fa') }}
+                            </button>
+                        </form>
+                    @endif
                     @if (staff_has_permission('admin.show_logs'))
                         <a class="btn btn-success w-full text-left mt-2" href="{{ route('admin.logs.index') }}?filter[staff_id]={{ $item->id }}" target="_blank">
                             <i class="bi bi-journal mr-2"></i>
