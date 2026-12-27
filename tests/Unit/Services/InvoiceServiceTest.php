@@ -441,8 +441,7 @@ class InvoiceServiceTest extends TestCase
         $this->seed(EmailTemplateSeeder::class);
         $service = $this->createServiceModel($user->id, 'active');
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 1);
         /** @var InvoiceItem $item */
@@ -469,8 +468,7 @@ class InvoiceServiceTest extends TestCase
         ]);
         $this->createPriceModel($configOptionService->id, 'USD', ['monthly' => 10], 'config_options_service');
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 2);
         /** @var InvoiceItem $item */
@@ -505,8 +503,7 @@ class InvoiceServiceTest extends TestCase
         $this->createPriceModel($configOption->id, 'USD', ['monthly' => 1], 'config_options_service');
 
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 2);
         /** @var InvoiceItem $item */
@@ -548,8 +545,7 @@ class InvoiceServiceTest extends TestCase
         ]);
         $this->createPriceModel($configOptionService->id, 'USD', ['monthly' => 10], 'config_options_service');
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 3);
         /** @var InvoiceItem $item */
@@ -581,8 +577,7 @@ class InvoiceServiceTest extends TestCase
             'expires_at' => null,
         ]);
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 1);
         /** @var InvoiceItem $item */
@@ -617,8 +612,7 @@ class InvoiceServiceTest extends TestCase
         ]);
         $this->createPriceModel($configOptionService->id, 'USD', ['monthly' => 10], 'config_options_service');
         $this->be($user);
-        $gateway = $this->createGatewayModel();
-        $invoice = InvoiceService::createInvoiceFromService($service, $gateway);
+        $invoice = InvoiceService::createInvoiceFromService($service);
         $this->assertDatabaseCount('invoices', 1);
         $this->assertDatabaseCount('invoice_items', 2);
         /** @var InvoiceItem $item */

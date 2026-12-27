@@ -32,6 +32,7 @@ return [
     'service_unsuspended' => 'Service :id non suspendu',
     'invoice_paid' => 'Facture :id payée',
     'service_renewed' => 'Service :id renouvelé',
+    'service_renewal_unpriced' => 'Service :id non facturé : aucun tarif pour sa périodicité',
     'other' => 'Autre',
     'service_expired' => 'Service :id expiré',
     'extension_enabled' => 'Extension :extension activée',

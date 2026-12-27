@@ -300,6 +300,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         DB::transaction(function () use ($service, $nature) {
             Service::whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
+            $service->nextPeriodPrice();
             $previous = $service->invoice_id === $this->id ? null : Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
             if ($previous?->canPay()) {
                 if ((float) $previous->balance > 0) {

@@ -33,7 +33,6 @@ use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
-use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
@@ -295,7 +294,7 @@ class InvoiceService
     public static function createInvoiceFromService(Service $service, ?string $billing = null)
     {
         // Checked before the invoice is created, including for scheduled renewals.
-        $service->renewalPrice($billing ?? $service->billing);
+        $service->nextPeriodPrice($billing);
         $currency = $service->currency;
         $months = app(RecurringService::class)->get($billing ?? $service->billing)['months'];
         $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
@@ -386,11 +385,11 @@ class InvoiceService
         }
         // Only an upgrade gives its own price: the period it bills stays optional until it is paid.
         $status = $price === null ? ServiceRenewals::STATUS_PENDING : ServiceRenewals::STATUS_WITH_UPGRADE;
-        $upgrade = $price === null ? Upgrade::where('service_id', $service->id)->awaitingDelivery()->latest('id')->first() : null;
+        $upgrade = $price === null ? $service->upgradeAwaitingDelivery() : null;
         if ($upgrade?->newProduct !== null) {
             // The upgrade is paid and about to be delivered: the next period is one of the new product.
             $productId = $upgrade->new_product_id;
-            $price = $upgrade->newProduct->getPriceByCurrency($service->currency, $billing ?? $service->billing);
+            $price = $service->nextPeriodPrice($billing);
             $nature = $upgrade->newProduct->serviceNature();
         }
         $productId ??= $service->product_id;
@@ -405,7 +404,6 @@ class InvoiceService
         $price = $price?->price_ht
             ?? $service->discountedPrice($billing)
             ?? $service->renewalPrice($billing ?? $service->billing)->price_ht;
-        self::warnAboutABorrowedPrice($service, $billing ?? $service->billing);
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at->copy(), $billing ?? $service->billing);
         $nextBilling = app(RecurringService::class)->addFrom($expiresAt->copy(), $billing ?? $service->billing)->subDays(setting('days_before_creation_renewal_invoice'));
@@ -449,14 +447,6 @@ class InvoiceService
         $invoice->unsetRelation('items');
         $invoice->recalculate();
         $invoice->refresh();
-    }
-
-    // Refusing would leave the customer without renewal invoice, then without service: staff have to add the missing price.
-    private static function warnAboutABorrowedPrice(Service $service, string $billing): void
-    {
-        if ($service->type !== ProductTypeInterface::DOMAIN && $service->borrowsPriceFor($service->currency, $billing)) {
-            logger()->warning('Service renewed at the price of another billing cycle: no price is set for its own', ['service_id' => $service->id, 'billing' => $billing]);
-        }
     }
 
     public static function appendProductOnExistingInvoice(AddProductToInvoiceDTO $dto)

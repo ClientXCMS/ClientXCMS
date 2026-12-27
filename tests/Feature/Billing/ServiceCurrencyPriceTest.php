@@ -31,7 +31,8 @@ class ServiceCurrencyPriceTest extends TestCase
     public function test_a_service_without_a_price_in_its_currency_is_shown_without_one_and_not_renewed(): void
     {
         $service = $this->service();
-        $refused = __('provisioning.admin.services.renewals.no_price', ['currency' => 'EUR']);
+        $refused = $service->missingRenewalPrice();
+        $this->assertStringContainsString('EUR', $refused);
 
         $this->assertSame(__('client.services.price_unavailable'), $service->displayedPriceLabel());
         $this->assertSame([], $service->pricingAvailable());
@@ -54,7 +55,7 @@ class ServiceCurrencyPriceTest extends TestCase
         $priced = $this->service('USD');
         $priced->update(['expires_at' => now()->addDay()]);
 
-        $this->artisan('services:renewals')->assertFailed();
+        $this->artisan('services:renewals')->assertSuccessful();
 
         $this->assertSame([$priced->fresh()->invoice_id], Invoice::pluck('id')->all());
         $this->assertEquals(10, Invoice::sole()->subtotal);
@@ -63,7 +64,6 @@ class ServiceCurrencyPriceTest extends TestCase
     #[TestWith([['USD' => ['monthly' => 10]], 7, 7])]
     #[TestWith([['USD' => ['monthly' => 10], 'EUR' => ['monthly' => 12]], null, 12])]
     #[TestWith([['USD' => ['monthly' => 0]], null, 0])]
-    #[TestWith([[], null, 0])]
     public function test_a_service_renews_at_its_own_price_or_at_the_one_of_its_product_in_its_currency(array $prices, ?int $own, int $expected): void
     {
         $this->price($prices);
@@ -77,8 +77,8 @@ class ServiceCurrencyPriceTest extends TestCase
 
         $this->assertEquals([$expected, 'EUR'], [$renewal->subtotal, $renewal->currency]);
         $this->assertSame(formatted_price($service->getBillingPrice()->displayPrice(), 'EUR'), $service->displayedPriceLabel());
-        $this->assertSame([$prices !== [], false], [$service->hasPricesForCurrency('EUR'), $service->hasPricesForCurrency('GBP')]);
-        $this->assertSame($prices === [] ? [] : ['EUR'], collect($service->pricingAvailable())->pluck('currency')->unique()->all());
+        $this->assertSame([true, false], [$service->hasPricesForCurrency('EUR'), $service->hasPricesForCurrency('GBP')]);
+        $this->assertSame(['EUR'], collect($service->pricingAvailable())->pluck('currency')->unique()->all());
     }
 
     public function test_a_service_without_a_product_renews_at_its_own_price_whatever_its_label(): void

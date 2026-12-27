@@ -13,10 +13,8 @@ use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
-use App\Services\Provisioning\ServiceService;
 use App\Services\Store\PricingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -194,17 +192,6 @@ class UnpricedBillingCycleTest extends TestCase
         $this->assertFalse(Upgrade::first()->upgraded);
 
         $this->changeCycle(Service::find($service->id), 'annually')->assertSessionHasErrors('billing');
-    }
-
-    public function test_an_existing_service_without_a_price_for_its_cycle_keeps_its_renewals_and_staff_are_warned(): void
-    {
-        $service = $this->service($this->createProductModel('active', 10, ['monthly' => 50]), 'annually');
-        Log::spy();
-
-        $invoice = ServiceService::createRenewalInvoice($service, 'annually');
-
-        $this->assertEqualsWithDelta(50, (float) $invoice->total, 0.001);
-        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context = []) => ($context['service_id'] ?? null) === $service->id)->once();
     }
 
     public function test_an_upgrade_never_has_a_negative_price(): void

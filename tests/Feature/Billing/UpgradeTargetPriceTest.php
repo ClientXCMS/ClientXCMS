@@ -117,6 +117,7 @@ class UpgradeTargetPriceTest extends TestCase
     {
         [$service, $product] = $this->serviceToUpgrade();
         $service->update(['billing' => $billing]);
+        $service->pricing()->update([$billing => 10]);
         Event::listen(fn (ServiceUpgradePricing $event) => $event->setPrice(new ProductPriceDTO($event->storePrice->price_ht * 0.9, 0, 'USD', $event->billing)));
 
         $product->showPrice((new UpgradeDTO($service))->targetPrice($product));

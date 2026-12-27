@@ -22,6 +22,7 @@ namespace App\Services\Provisioning;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
+use App\Exceptions\MissingRenewalPriceException;
 use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
@@ -106,6 +107,19 @@ class ServiceService
             throw new WrongPaymentException('Invalid mode for invoice creation');
         }
 
+        try {
+            return self::issueRenewalInvoice($service, $billing, $mode, $invoice_id);
+        } catch (MissingRenewalPriceException $e) {
+            // Written once the transaction is undone. Another period, asked for a single invoice, is answered on screen.
+            if ($billing === $service->billing) {
+                $service->reportMissingRenewalPrice($e);
+            }
+            throw $e;
+        }
+    }
+
+    private static function issueRenewalInvoice(Service $service, string $billing, string $mode, ?int $invoice_id): Invoice
+    {
         return DB::transaction(function () use ($service, $billing, $mode, $invoice_id) {
             $exists = Service::query()->whereKey($service->id)->lockForUpdate()->exists();
             if (! $exists) {
@@ -114,9 +128,6 @@ class ServiceService
             $service->refresh();
             if ($service->cancelled_at !== null) {
                 throw new WrongPaymentException(__('provisioning.admin.services.renewals.cancelled'));
-            }
-            if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN && ! $service->hasBilling($billing)) {
-                throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
             }
 
             // Checked first: what follows may cancel the renewal already waiting.
@@ -134,6 +145,9 @@ class ServiceService
 
                 return $existingInvoice;
             }
+
+            // Checked before the renewal already waiting is cancelled.
+            $service->nextPeriodPrice($billing);
 
             // Either nothing pending, or pending but with a different billing
             // cycle. In the latter case findReusablePendingInvoice returned

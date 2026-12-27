@@ -48,7 +48,7 @@ class ServiceTest extends TestCase
         $this->seed(EmailTemplateSeeder::class);
 
         Customer::factory(1)->create();
-        $service = $this->createServiceModel(Customer::first()->id);
+        $service = $this->createServiceModel(Customer::first()->id, 'active', ['quarterly' => 30]);
         $service->update(['billing' => 'quarterly']);
         $invoice = InvoiceService::createInvoiceFromService($service);
         // 3 months renewal instead of 1
@@ -72,7 +72,7 @@ class ServiceTest extends TestCase
         $this->seed(EmailTemplateSeeder::class);
 
         Customer::factory(1)->create();
-        $service = $this->createServiceModel(Customer::first()->id);
+        $service = $this->createServiceModel(Customer::first()->id, 'active', ['quarterly' => 30]);
         $service->update(['billing' => 'quarterly', 'expires_at' => Carbon::now()->subMonth(), 'status' => 'expired']);
         $invoice = InvoiceService::createInvoiceFromService($service);
         // 3 initial + 3 supplémentaires
