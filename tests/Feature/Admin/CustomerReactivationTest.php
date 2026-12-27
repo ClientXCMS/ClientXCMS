@@ -44,6 +44,19 @@ class CustomerReactivationTest extends TestCase
         $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
     }
 
+    public function test_reactivation_lifts_a_suspension_stored_without_a_reason_by_an_older_version(): void
+    {
+        Notification::fake();
+        $customer = $this->createCustomerModel();
+        $service = $this->createServiceModel($customer->id);
+        $customer->suspend('Unpaid', true, false);
+        $service->refresh()->update(['suspend_reason' => null]);
+
+        $this->reactivate($customer->id);
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
+    }
+
     #[DataProvider('blocks')]
     public function test_reactivation_keeps_a_service_whose_cancellation_took_effect_suspended(string $block): void
     {

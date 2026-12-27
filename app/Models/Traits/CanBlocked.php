@@ -115,7 +115,9 @@ trait CanBlocked
         $this->detachMetadata('suspended_by');
         try {
             $servicesSuspended = $this->services()->where('status', 'suspended')
-                ->whereIn('suspend_reason', [Service::SUSPEND_REASON_CUSTOMER_BANNED, Service::SUSPEND_REASON_CUSTOMER_SUSPENDED])
+                // Older versions stored no reason for a service without a server.
+                ->where(fn ($query) => $query->whereNull('suspend_reason')
+                    ->orWhereIn('suspend_reason', [Service::SUSPEND_REASON_CUSTOMER_BANNED, Service::SUSPEND_REASON_CUSTOMER_SUSPENDED]))
                 ->where(fn ($query) => $query->whereNull('cancelled_at')->orWhere('cancelled_at', '>', now()))
                 ->get();
             foreach ($servicesSuspended as $service) {
