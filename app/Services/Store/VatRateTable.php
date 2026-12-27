@@ -50,6 +50,14 @@ class VatRateTable
         return $state === 'FR' && in_array($address, self::UNDER_FRENCH_NUMBER, true) ? $address : $state;
     }
 
+    /** The member state whose VAT applies there: the French departments under VAT and Monaco count as France. */
+    public static function memberStateFor(string $iso): string
+    {
+        $iso = strtoupper($iso);
+
+        return in_array($iso, ['GP', 'MC', 'MQ', 'RE'], true) ? 'FR' : $iso;
+    }
+
     /** A French department with its own rate, for a store of the Union that is not established there. */
     public static function isOtherDepartment(string $iso): bool
     {

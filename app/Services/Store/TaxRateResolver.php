@@ -42,7 +42,7 @@ class TaxRateResolver
     }
 
     /**
-     * A service billed to a company of another member state is taxed there, by that company (directive 2006/112/EC, articles 44 and 196).
+     * A service billed to a company of another member state is taxed there, by that company (directive 2006/112/EC, articles 44 and 196, and article 283-2 of the French tax code overseas).
      * Its number has to be confirmed (regulation 282/2011, article 18) and nothing on its profile may name another country.
      */
     public function isReverseCharged(?Customer $customer): bool
@@ -57,8 +57,8 @@ class TaxRateResolver
         $buyer = VatNumberValidator::memberState($customer->vat_number);
 
         return $seller !== null && $buyer !== $seller
-            && strtoupper((string) $customer->country) === $buyer
-            && strtoupper($customer->company_country ?: $buyer) === $buyer;
+            && VatRateTable::memberStateFor((string) $customer->country) === $buyer
+            && VatRateTable::memberStateFor($customer->company_country ?: $buyer) === $buyer;
     }
 
     public function isOutsideUnion(?Customer $customer, ServiceNature $nature = ServiceNature::Online): bool

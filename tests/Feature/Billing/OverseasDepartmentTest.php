@@ -4,6 +4,7 @@ namespace Tests\Feature\Billing;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
+use App\Services\Billing\InvoiceService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,6 +61,32 @@ class OverseasDepartmentTest extends TestCase
         $this->assertEquals([21, 21], [$this->rate('GP'), $this->rate('GF')]);
     }
 
+    /** The company declares the tax in France: charging it too makes it pay twice. */
+    #[DataProvider('companiesOfAStoreOfAnotherMemberState')]
+    public function test_a_store_of_another_member_state_leaves_the_tax_to_the_company(string $country, bool $confirmed, float $rate, string $category, string $seller = 'BG'): void
+    {
+        $this->putEnvironment(['STORE_FIXED_VAT_RATE' => null]);
+        $this->store($seller.'32123456789', $seller);
+        $product = $this->createProductModel('active', 1, ['monthly' => 100]);
+
+        $invoice = InvoiceService::createInvoiceFromProduct($this->customer($country, Customer::TYPE_BUSINESS, $confirmed), $product, 'monthly', 'USD')->fresh();
+
+        $this->assertEquals([$rate, 100 + $rate, $category], [$invoice->tax, $invoice->total, $invoice->items->sole()->tax_category]);
+    }
+
+    public static function companiesOfAStoreOfAnotherMemberState(): array
+    {
+        return [
+            'Guadeloupe' => ['GP', true, 0, 'reverse_charge'],
+            'Martinique' => ['MQ', true, 0, 'reverse_charge'],
+            'Réunion' => ['RE', true, 0, 'reverse_charge'],
+            'Monaco' => ['MC', true, 0, 'reverse_charge'],
+            'number not confirmed' => ['RE', false, 8.5, 'standard'],
+            'department without VAT' => ['GF', true, 0, 'zero'],
+            'French store' => ['RE', true, 8.5, 'standard', 'FR'],
+        ];
+    }
+
     private function store(?string $number, string $country): void
     {
         Setting::updateSettings([
@@ -68,10 +95,13 @@ class OverseasDepartmentTest extends TestCase
         ]);
     }
 
-    private function customer(string $country, string $type): Customer
+    private function customer(string $country, string $type, bool $confirmed = false): Customer
     {
         $customer = Customer::factory()->create();
-        $customer->forceFill(['country' => $country, 'customer_type' => $type])->save();
+        $customer->forceFill([
+            'country' => $country, 'customer_type' => $type, 'vat_number' => $confirmed ? 'FR40303265045' : null,
+            'vat_number_validated_at' => $confirmed ? now() : null, 'company_country' => $confirmed ? 'FR' : null,
+        ])->save();
 
         return $customer->fresh();
     }
