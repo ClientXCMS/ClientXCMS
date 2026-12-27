@@ -30,6 +30,7 @@ use App\DTO\Store\UpgradeDTO;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Traits\PricingInteractTrait;
 use App\Models\Billing\Upgrade;
@@ -998,16 +999,35 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     /**
      * The cycles a customer may switch to: those of its product in its currency, or its own, which are billed whatever their label.
+     * While a paid upgrade awaits its delivery, the new product must be sold for them too.
      *
      * @return ProductPriceDTO[]
      */
     public function billingCyclesAvailable(): array
     {
         $own = PricingService::for($this->id, $this->pricing_key)->isNotEmpty();
+        $next = $this->cyclesOfAwaitedUpgrade();
 
         return collect($this->pricingAvailable($this->currency))
-            ->filter(fn (ProductPriceDTO $price) => $own || $price->currency === $this->currency)
+            ->filter(fn (ProductPriceDTO $price) => $own || ($price->currency === $this->currency
+                // The current cycle stays: it is how the service is billed today.
+                && ($next === null || $price->recurring === $this->billing || $next->contains($price->recurring))))
             ->values()->all();
+    }
+
+    /** The cycles of the product of a paid upgrade not delivered yet, null without one. */
+    private function cyclesOfAwaitedUpgrade(): ?Collection
+    {
+        $upgrade = Upgrade::where('service_id', $this->id)->where('old_product_id', $this->product_id)->where('upgraded', false)
+            ->whereHas('invoice', fn ($invoice) => $invoice->where('status', Invoice::STATUS_PAID)
+                ->whereHas('items', fn ($line) => $line->where('type', 'upgrade')->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])))
+            ->latest('id')->first();
+        if ($upgrade?->newProduct === null) {
+            return null;
+        }
+
+        return collect($upgrade->newProduct->pricingAvailable($this->currency))
+            ->filter(fn (ProductPriceDTO $price) => $price->currency === $this->currency)->pluck('recurring');
     }
 
     public function getOptionValue(string $key, $default = null)

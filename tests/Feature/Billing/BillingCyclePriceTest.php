@@ -190,6 +190,55 @@ class BillingCyclePriceTest extends TestCase
         $this->assertSame($monthlyOnly->id, $service->fresh()->product_id);
     }
 
+    public function test_a_paid_upgrade_not_delivered_yet_limits_the_cycles_to_those_of_the_new_product(): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['monthly' => 5, 'quarterly' => 14, 'annually' => 50]));
+        $big = $this->createProductModel('active', 10, ['monthly' => 50, 'quarterly' => 140]);
+        PricingService::forgot();
+        $invoice = InvoiceService::createInvoiceFromUpgrade($service, $big);
+        $cycles = fn () => collect(Service::find($service->id)->billingCyclesAvailable())->pluck('recurring')->all();
+        $this->assertContains('annually', $cycles());
+
+        $invoice->complete();
+
+        $this->assertEqualsCanonicalizing(['monthly', 'quarterly'], $cycles());
+        $this->changeCycle(Service::find($service->id), 'annually')->assertSessionHasErrors('billing');
+
+        // Moved to another product since, the service follows that one.
+        $other = $this->createProductModel('active', 10, ['monthly' => 5, 'annually' => 50]);
+        PricingService::forgot();
+        Service::find($service->id)->update(['product_id' => $other->id]);
+        $this->assertEqualsCanonicalizing(['monthly', 'annually'], $cycles());
+    }
+
+    #[TestWith(['cancelled_at'])]
+    #[TestWith(['refunded_at'])]
+    public function test_an_upgrade_no_longer_awaited_leaves_the_cycles_of_the_service_as_they_are(string $closed): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['monthly' => 5, 'quarterly' => 14, 'annually' => 50]), 'quarterly');
+        $big = $this->createProductModel('active', 10, ['monthly' => 50]);
+        PricingService::forgot();
+        $invoice = InvoiceService::createInvoiceFromUpgrade($service, $big);
+        $invoice->complete();
+        $cycles = fn () => collect(Service::find($service->id)->billingCyclesAvailable())->pluck('recurring')->all();
+        $this->assertEqualsCanonicalizing(['monthly', 'quarterly'], $cycles());
+
+        $invoice->items()->where('type', 'upgrade')->update([$closed => now()]);
+
+        $this->assertContains('annually', $cycles());
+    }
+
+    public function test_a_service_with_its_own_price_keeps_its_cycles_after_a_paid_upgrade(): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['monthly' => 5]));
+        $this->createPriceModel($service->id, 'USD', ['monthly' => 4, 'annually' => 40], 'service');
+        $big = $this->createProductModel('active', 10, ['monthly' => 50]);
+        PricingService::forgot();
+        InvoiceService::createInvoiceFromUpgrade($service, $big)->complete();
+
+        $this->assertContains('annually', collect(Service::find($service->id)->billingCyclesAvailable())->pluck('recurring')->all());
+    }
+
     private function askUpgrade(Service $service, Product $product): TestResponse
     {
         return $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]));
