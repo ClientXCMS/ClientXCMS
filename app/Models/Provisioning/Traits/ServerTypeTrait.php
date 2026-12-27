@@ -279,7 +279,8 @@ trait ServerTypeTrait
      */
     public function canBeUnsuspendedByRenewal(): bool
     {
-        if ($this->cancelled_at !== null) {
+        // A period paid before its end date moves that date: the service works until then.
+        if ($this->cancelled_at !== null && ! ($this->isCancelledLater() && $this->cancelled_at->isFuture())) {
             return false;
         }
         if ($this->status !== self::STATUS_SUSPENDED && $this->suspended_at === null) {

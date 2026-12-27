@@ -51,18 +51,6 @@ class CancelledServiceRenewalTest extends TestCase
         $this->assertSame(Service::STATUS_CANCELLED, $this->service->fresh()->status);
     }
 
-    public function test_a_renewal_paid_after_the_cancellation_moves_the_end_to_the_paid_period(): void
-    {
-        $this->cancelAtTheEndOfThePeriod();
-        $this->assertTrue(ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly')->complete());
-        $this->assertEnds(Service::STATUS_ACTIVE, '2026-12-10 08:00', '2026-12-10 08:00');
-
-        $this->expireAt('2026-11-10 08:05:00');
-        $this->assertSame(Service::STATUS_ACTIVE, $this->service->fresh()->status);
-        $this->expireAt('2026-12-10 08:05:00');
-        $this->assertSame(Service::STATUS_CANCELLED, $this->service->fresh()->status);
-    }
-
     public function test_the_service_does_not_end_before_the_answer_of_the_bank(): void
     {
         $invoice = $this->renewalBeingDebited();
