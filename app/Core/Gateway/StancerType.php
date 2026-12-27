@@ -112,7 +112,7 @@ class StancerType extends AbstractGatewayType
             $payment = new Payment($paymentId);
             if ($payment->isSuccess()) {
                 if (! $invoice->matchesPayment((int) $payment->getAmount(), (string) $payment->getCurrency()?->value)) {
-                    logger()->warning('Stancer payment does not settle the invoice', ['invoice_id' => $invoice->id, 'payment' => $paymentId, 'amount_minor' => $payment->getAmount(), 'currency' => $payment->getCurrency()?->value]);
+                    $invoice->recordMismatchedPayment($paymentId, $payment->getAmount() / 100, $payment->getCurrency()?->value);
 
                     return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
                 }

@@ -558,6 +558,7 @@ return [
           'draft_invoice' => 'Facture en brouillon',
           'send_invoice' => 'Facture envoyée',
           'paid_invoice' => 'Paiement confirmé',
+          'mismatched_payment' => 'Paiement reçu non appliqué, son montant ou sa devise diffère de la facture : à vérifier',
           'failed_invoice' => 'Paiement échoué',
           'pending_invoice' => 'Paiement en attente',
           'add_line' => 'Ligne ajoutée',

@@ -16,6 +16,7 @@ namespace Tests\Feature\Security {
     use App\Models\Account\Customer;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Models\Billing\InvoiceLog;
     use App\Services\Core\LocaleService;
     use Database\Seeders\EmailTemplateSeeder;
     use Database\Seeders\GatewaySeeder;
@@ -77,13 +78,29 @@ namespace Tests\Feature\Security {
             $this->assertSame($settles ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $invoice->fresh()->status);
             if ($settles) {
                 $response->assertSessionMissing('error');
+                $this->assertSame(0, $invoice->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->count());
 
                 return;
             }
             $response->assertSessionHas('error', __('store.checkout.wrong_payment'));
             Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => ($context['invoice_id'] ?? null) === $invoice->id
                 && filled($context['payment'] ?? null) && strcasecmp((string) ($context['currency'] ?? ''), $currency) === 0
-                && (int) round($context['amount_minor'] ?? $context['amount'] * 100) === $amountMinor)->once();
+                && (int) round($context['amount'] * 100) === $amountMinor)->once();
+
+            $this->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]));
+            $payment = ['sumup' => 'txn_1', 'square' => 'ord_1', 'stancer' => 'pay_1'][$gateway];
+            $this->assertEquals(['gateway' => $gateway, 'payment' => $payment, 'amount' => number_format($amountMinor / 100, 2, '.', ''), 'currency' => $currency],
+                $invoice->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->sole()->context);
+        }
+
+        public function test_the_invoice_history_shows_the_payment_to_check(): void
+        {
+            $invoice = $this->invoice('sumup');
+            $this->fakePayment('sumup', 1200, 'USD');
+            $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'sumup']));
+
+            $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_invoices'])->assertOk()
+                ->assertSeeInOrder(['Paiement reçu non appliqué', 'txn_1', '12.00', 'USD']);
         }
 
         public function test_square_is_asked_for_every_cent_of_the_invoice(): void

@@ -391,6 +391,16 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             && strcasecmp($currency, (string) $this->currency) === 0;
     }
 
+    public function recordMismatchedPayment(string $payment, ?float $amount, ?string $currency): void
+    {
+        $context = ['gateway' => $this->paymethod, 'payment' => $payment, 'amount' => $amount === null ? null : number_format($amount, 2, '.', ''), 'currency' => strtoupper((string) $currency)];
+        logger()->warning('Payment does not settle the invoice', ['invoice_id' => $this->id] + $context);
+        // The payer can open the return address again.
+        if ($this->logs()->where('status', InvoiceLog::MISMATCHED_PAYMENT)->where('context->payment', $payment)->doesntExist()) {
+            InvoiceLog::log($this, InvoiceLog::MISMATCHED_PAYMENT, $context);
+        }
+    }
+
     public function canDelete()
     {
         if ($this->isElectronicallyLocked()) {

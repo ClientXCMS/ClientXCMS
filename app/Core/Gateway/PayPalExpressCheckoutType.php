@@ -142,7 +142,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             if ($result->status === 'COMPLETED' && ($capture->status ?? '') === 'COMPLETED') {
                 $captured = $result->purchase_units[0]->payments->captures[0]->amount ?? null;
                 if ($captured === null || ! $invoice->matchesPayment((int) round((float) $captured->value * 100), (string) $captured->currency_code)) {
-                    logger()->warning('PayPal capture does not settle the invoice', ['invoice_id' => $invoice->id, 'payment' => $result->purchase_units[0]->payments->captures[0]->id ?? $token, 'amount' => $captured->value ?? null, 'currency' => $captured->currency_code ?? null]);
+                    $invoice->recordMismatchedPayment($capture->id ?? $token, $captured->value ?? null, $captured->currency_code ?? null);
 
                     return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
                 }
