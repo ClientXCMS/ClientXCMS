@@ -58,7 +58,7 @@ class UpdateServiceRequest extends FormRequest
             'renewals' => ['nullable', 'integer'],
             'currency' => ['nullable', 'string', Rule::in(array_keys(currencies()->toArray()))],
             'trial_ends_at' => ['nullable', 'date'],
-            'max_renewals' => ['nullable', 'integer'],
+            'max_renewals' => ['nullable', 'integer', 'min:1'],
             'data' => ['nullable', 'array'],
             'description' => ['nullable', 'string', 'max:1000'],
             'resync' => ['nullable'],
@@ -94,6 +94,9 @@ class UpdateServiceRequest extends FormRequest
             'server_id' => $this->server_id == 'none' ? null : (int) $this->server_id,
             'pricing' => $convertedPricing,
         ]);
+        if (is_numeric($this->input('max_renewals')) && (float) $this->input('max_renewals') === 0.0) {
+            $this->merge(['max_renewals' => null]);
+        }
         if ($billing === 'onetime') {
             $this->merge([
                 'expires_at' => null,

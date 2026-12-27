@@ -202,7 +202,7 @@ class InvoiceService
                 'data' => is_array($item->data) ? Arr::except(InvoiceItem::revealData($item->data), ServiceNature::KEY) : $item->data,
                 'currency' => $invoice->currency,
                 'trial_ends_at' => $trial_ends_at,
-                'max_renewals' => $product->hasMetadata('max_renewals') ? (int) $product->getMetadata('max_renewals') : null,
+                'max_renewals' => (int) $product->getMetadata('max_renewals') ?: null,
             ]);
             $description = '';
             /** @var InvoiceItem $_item */

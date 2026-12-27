@@ -54,7 +54,7 @@ class StoreServiceRequest extends FormRequest
             'currency' => ['required', 'string', 'max:255', Rule::in(array_keys(currencies()->toArray()))],
             'server_id' => ['nullable', 'integer', Rule::exists('servers', 'id')],
             'expires_at' => ['nullable', 'date', 'after:now'],
-            'max_renewals' => ['nullable', 'integer', 'min:0'],
+            'max_renewals' => ['nullable', 'integer', 'min:1'],
             'description' => ['nullable', 'string'],
         ], $this->pricingRules(), $this->productOptions()->mapWithKeys(fn (ConfigOption $option) => ['options.'.$option->key => $option->validate()])->all());
     }
@@ -106,6 +106,9 @@ class StoreServiceRequest extends FormRequest
             'product_id' => $this->chosenId('product_id'),
             'pricing' => $convertedPricing,
         ]);
+        if (is_numeric($this->input('max_renewals')) && (float) $this->input('max_renewals') === 0.0) {
+            $this->merge(['max_renewals' => null]);
+        }
         if ($billing === 'onetime') {
             $this->merge([
                 'expires_at' => null,

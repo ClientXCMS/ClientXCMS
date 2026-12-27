@@ -433,6 +433,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNull('cancelled_at')
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->addDays(setting('days_before_creation_renewal_invoice')))
+            ->withRenewalsLeft()
             ->get();
     }
 
@@ -479,6 +480,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereRaw('subscriptions.billing_day = DAY(CURDATE())')
             // The period is being paid already, perhaps with an upgrade: never a second debit for it.
             ->whereNotIn('services.id', self::renewalsOnTheirWay())
+            ->withRenewalsLeft()
             ->get();
     }
 
@@ -528,6 +530,16 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
                     $query->orWhereDate('expires_at', now()->addDays((int) $day)->toDateString());
                 }
             })->get();
+    }
+
+    public function scopeWithRenewalsLeft($query)
+    {
+        return $query->where(function ($query) {
+            // A zero recorded by an earlier version was never a maximum for the scheduled tasks.
+            $query->whereNull('services.max_renewals')
+                ->orWhere('services.max_renewals', 0)
+                ->orWhereColumn('services.renewals', '<', 'services.max_renewals');
+        });
     }
 
     public function scopeAccessibleBy($query, Customer $customer, string $permission = 'service.show')
