@@ -22,7 +22,7 @@ namespace App\Services\Content;
 /**
  * Writes an image as a link: the browser of the reader asks for nothing until the link is opened.
  */
-class MarkdownWithoutImages extends \Parsedown
+class MarkdownWithoutImages extends MessageMarkdown
 {
     protected function inlineImage($Excerpt)
     {
