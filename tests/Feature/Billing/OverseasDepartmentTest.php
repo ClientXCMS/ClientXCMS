@@ -86,6 +86,53 @@ class OverseasDepartmentTest extends TestCase
         ];
     }
 
+    /** A French number says nothing of the department: these companies paid the rate of mainland France. */
+    #[DataProvider('companiesOfAStoreTaxingByCompanyCountry')]
+    public function test_the_address_overseas_comes_before_the_france_of_the_company(string $country, bool $confirmed, string $companyCountry, float $rate, ?string $seller = 'FR32123456789'): void
+    {
+        RuntimeEnvironment::put(['STORE_FIXED_VAT_RATE' => null]);
+        $this->store($seller, 'FR');
+        Setting::updateSettings(['store_vat_rate' => TaxesService::VAT_RATE_BY_COMPANY_COUNTRY]);
+        $customer = $this->customer($country, Customer::TYPE_BUSINESS, $confirmed);
+        $customer->forceFill(['company_country' => $companyCountry])->save();
+
+        $this->assertEquals($rate, TaxesService::getVatPercent(null, $customer->fresh()));
+    }
+
+    public static function companiesOfAStoreTaxingByCompanyCountry(): array
+    {
+        return [
+            'confirmed number' => ['RE', true, 'FR', 8.5],
+            'department without VAT' => ['GF', true, 'FR', 0],
+            'France typed by the team' => ['RE', false, 'FR', 8.5],
+            'other country typed by the team' => ['RE', false, 'DE', 19],
+            'mainland company' => ['FR', true, 'FR', 20],
+            'store without a number' => ['RE', true, 'FR', 20, null],
+        ];
+    }
+
+    #[DataProvider('rulesThatComeFirst')]
+    public function test_the_rate_of_the_department_comes_after_the_choices_of_the_store(array $metadata, array $settings, float $rate, bool $confirmed = false): void
+    {
+        Setting::updateSettings($settings);
+        $customer = $this->customer('RE', Customer::TYPE_BUSINESS, $confirmed);
+        foreach ($metadata as $key => $value) {
+            $customer->attachMetadata($key, $value);
+        }
+
+        $this->assertEquals($rate, TaxesService::getVatPercent(null, $customer->fresh()));
+    }
+
+    public static function rulesThatComeFirst(): array
+    {
+        return [
+            'own rate of the customer' => [[TaxesService::VAT_PERCENT_METADATA_KEY => '5.5'], [], 5.5],
+            'exempt customer' => [[TaxesService::VAT_DISABLED_METADATA_KEY => 'true'], [], 0],
+            'rate corrected in the settings' => [[], ['store_vat_rate_corrections' => '[{"country":"RE","rate":9,"from":"2020-01-01","source":"Law"}]'], 9],
+            'reverse charge' => [[], ['billing_vat_number' => 'BG32123456789', 'billing_country' => 'BG'], 0, true],
+        ];
+    }
+
     private function store(?string $number, string $country): void
     {
         Setting::updateSettings([
