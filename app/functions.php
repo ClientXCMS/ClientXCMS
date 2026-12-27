@@ -190,7 +190,10 @@ if (! function_exists('currency')) {
             return $price.' '.$currency;
         }
 
-        return (new NumberFormatter($locale, NumberFormatter::CURRENCY))->formatCurrency($price, $currency);
+        $formatted = (new NumberFormatter($locale, NumberFormatter::CURRENCY))->formatCurrency($price, $currency);
+
+        // The fonts of the PDFs have no narrow no-break space and print "?" in its place.
+        return str_replace("\u{202F}", "\u{A0}", $formatted);
     }
 }
 
