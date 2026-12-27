@@ -149,7 +149,7 @@ trait ServerTypeTrait
                     $this->detachMetadata('disable_expiration');
                     $this->status = self::STATUS_EXPIRED;
                     if ($this->invoice_id != null && $this->invoice) {
-                        $this->invoice->cancel();
+                        $this->invoice->cancelUnlessPaid();
                     }
                     if ($this->expires_at && $this->expires_at->isFuture()) {
                         $this->expires_at = now();
@@ -167,7 +167,7 @@ trait ServerTypeTrait
                 $this->status = self::STATUS_EXPIRED;
 
                 if ($this->invoice_id != null) {
-                    $this->invoice->cancel();
+                    $this->invoice->cancelUnlessPaid();
                 }
                 if ($this->expires_at && $this->expires_at->isFuture()) {
                     $this->expires_at = now();
@@ -342,7 +342,7 @@ trait ServerTypeTrait
             ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
         }
         if ($this->invoice != null) {
-            $this->invoice->cancel();
+            $this->invoice->cancelUnlessPaid();
         }
         $this->save();
 
@@ -389,7 +389,7 @@ trait ServerTypeTrait
     {
         $this->status = self::STATUS_CANCELLED;
         if ($this->invoice != null) {
-            $this->invoice->cancel();
+            $this->invoice->cancelUnlessPaid();
         }
         $this->is_cancelled = true;
         if ($this->notes != null) {

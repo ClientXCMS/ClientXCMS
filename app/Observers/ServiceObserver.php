@@ -108,12 +108,11 @@ class ServiceObserver
     {
         $invoice = $model->invoice;
         if ($invoice != null) {
-            $active = setting('remove_pending_invoice_type', 'cancel');
-            if ($active === 'delete') {
+            if ($invoice->isDisposable() && setting('remove_pending_invoice_type', 'cancel') === 'delete') {
                 $invoice->items()->delete();
                 $invoice->delete();
             } else {
-                $invoice->cancel();
+                $invoice->cancelUnlessPaid();
             }
         }
         $model->configoptions()->delete();

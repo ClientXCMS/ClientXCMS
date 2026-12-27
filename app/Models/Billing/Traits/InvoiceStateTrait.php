@@ -28,6 +28,7 @@ use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Store\Basket\Basket;
+use App\Services\Billing\InvoiceSequenceService;
 use App\Services\Billing\InvoiceService;
 
 trait InvoiceStateTrait
@@ -49,6 +50,22 @@ trait InvoiceStateTrait
             $this->generatePdf(true);
         }
         event(new InvoiceCancelled($this));
+    }
+
+    /** For the end of its service: closes this invoice while it waits for a payment, leaves a paid one as it is. */
+    public function cancelUnlessPaid(): void
+    {
+        if ($this->isDraft() || $this->canPay()) {
+            $this->cancel();
+        }
+    }
+
+    /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */
+    public function isDisposable(): bool
+    {
+        return ! $this->isElectronicallyLocked()
+            && ($this->isDraft() || $this->canPay())
+            && (blank($this->invoice_number) || InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
     public function complete(bool $clearBasket = true, bool $allowClosed = false)
