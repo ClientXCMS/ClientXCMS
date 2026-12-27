@@ -96,6 +96,62 @@ class CreditNote extends Model
     }
 
     /**
+     * A credit note only records its totals: they are shared between the rates of its invoice.
+     */
+    public function linesByRate(): array
+    {
+        $ht = round(abs((float) $this->amount), 2);
+        $tax = round(abs((float) $this->tax), 2);
+        $line = ['name' => 'Avoir sur facture '.$this->invoice->identifier(), 'quantity' => 1];
+        $groups = $this->invoice->items
+            ->groupBy(fn ($item) => implode('|', [$item->vat_rate, $item->tax_category, $item->tax_exemption_reason]))
+            ->map(fn ($items) => ['net' => $items->sum(fn ($item) => $item->netAmount())] + $items->first()->only(['vat_rate', 'tax_category', 'tax_exemption_reason']))
+            ->filter(fn (array $group) => $group['net'] > 0)
+            ->sortBy(fn (array $group) => (float) $group['vat_rate'])
+            ->values()->all();
+        $total = array_sum(array_column($groups, 'net'));
+        $bases = [];
+        $shared = 0.0;
+        foreach ($groups as $group) {
+            $before = $shared;
+            $shared += $group['net'];
+            $bases[] = round(round($ht * $shared / $total, 2) - round($ht * $before / $total, 2), 2);
+        }
+        $missingTax = function () use ($tax, $groups, &$bases): float {
+            return round($tax - array_sum(array_map(fn ($base, $group) => round($base * (float) $group['vat_rate'] / 100, 2), $bases, $groups)), 2);
+        };
+        // Cents lost by rounding each rate go from one end of the scale to the other until the tax is the recorded one.
+        for ($step = 0, $last = count($bases) - 1; $last > 0 && $step < 50 && ($missing = $missingTax()) !== 0.0; $step++) {
+            [$from, $to] = $missing > 0 ? [0, $last] : [$last, 0];
+            if ($bases[$from] < 0.01) {
+                break;
+            }
+            $bases[$from] = round($bases[$from] - 0.01, 2);
+            $bases[$to] = round($bases[$to] + 0.01, 2);
+        }
+        // An invoice issued before the rates were recorded on its lines: the average rate of the credit note.
+        if ($bases === [] || abs($missingTax()) > 0.01) {
+            return [$line + ['unit_price_ht' => $ht, 'vat_rate' => $ht > 0 ? $tax / $ht * 100 : 0, 'tax_category' => $tax === 0.0 ? 'zero' : 'standard']];
+        }
+
+        return collect($groups)->map(fn (array $group, int $index) => $line + ['unit_price_ht' => $bases[$index]] + $group)
+            ->filter(fn (array $line) => $line['unit_price_ht'] > 0)->values()->all();
+    }
+
+    /**
+     * What each rate is applied to and the tax it gives, like {@see Invoice::taxesByRate()}: none when they do not add up to the tax recorded.
+     *
+     * @return array<string, array{base: float, tax: float}>
+     */
+    public function taxesByRate(): array
+    {
+        $rates = collect($this->linesByRate())->groupBy(fn (array $line) => (string) (float) $line['vat_rate'])
+            ->map(fn ($lines, $rate) => ['base' => $lines->sum('unit_price_ht'), 'tax' => round($lines->sum('unit_price_ht') * (float) $rate / 100, 2)]);
+
+        return $rates->count() > 1 && round($rates->sum('tax'), 2) === round((float) $this->tax, 2) ? $rates->all() : [];
+    }
+
+    /**
      * Generate the credit note number using the same atomic counter
      * pattern as InvoiceSequenceService. Prefix is configurable so
      * operators can keep their numbering distinct from invoices.

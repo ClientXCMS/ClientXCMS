@@ -252,10 +252,17 @@
                         <td class="label">{{ __('store.subtotal') }}</td>
                         <td class="text-right">{{ formatted_price($creditNote->amount, $creditNote->currency) }}</td>
                     </tr>
-                    <tr>
-                        <td class="label">{{ __('store.vat') }}</td>
-                        <td class="text-right">{{ formatted_price($creditNote->tax, $creditNote->currency) }}</td>
-                    </tr>
+                    @forelse ($creditNote->taxesByRate() as $rate => $amounts)
+                        <tr>
+                            <td class="label">{{ __('store.vat') }} {{ $rate }} % ({{ formatted_price($amounts['base'], $creditNote->currency) }})</td>
+                            <td class="text-right">{{ formatted_price($amounts['tax'], $creditNote->currency) }}</td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td class="label">{{ __('store.vat') }}</td>
+                            <td class="text-right">{{ formatted_price($creditNote->tax, $creditNote->currency) }}</td>
+                        </tr>
+                    @endforelse
                     <tr class="grand-total">
                         <td class="label">{{ __('store.total') }}</td>
                         <td class="text-right">{{ formatted_price($creditNote->amount + $creditNote->tax, $creditNote->currency) }}</td>

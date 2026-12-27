@@ -3,6 +3,7 @@
 namespace Tests\Feature\Billing;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -10,6 +11,7 @@ use App\Services\Billing\FacturXRenderer;
 use App\Services\Billing\InvoiceService;
 use horstoeko\zugferd\ZugferdDocumentPdfReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
 use Smalot\PdfParser\Parser;
 use Tests\TestCase;
@@ -94,6 +96,25 @@ class FacturXRendererTest extends TestCase
         }
     }
 
+    /** The address recorded on the invoice is then a list of empty fields, which cannot be printed. */
+    public function test_a_store_without_an_address_still_shows_its_invoices_and_credit_notes(): void
+    {
+        Setting::updateSettings(['app_address' => null, 'billing_address' => null]);
+        $invoice = InvoiceService::createInvoiceFromProduct(Customer::factory()->create(), $this->createProductModel('active', 1, ['monthly' => 100]), 'monthly', 'USD');
+        $invoice->update(['paymethod' => $this->createGatewayModel()->uuid]);
+        $invoice->issue();
+        $invoice = $invoice->fresh();
+        $this->assertIsArray($invoice->billing_snapshot['seller']['address']);
+        $creditNote = CreditNote::create(['credit_note_number' => 'AV-2026-0001', 'invoice_id' => $invoice->id, 'customer_id' => $invoice->customer_id, 'amount' => 100, 'tax' => 20, 'currency' => 'USD']);
+
+        $this->assertNull($invoice->fiscalPartiesForPdf()['seller']['address']);
+        foreach ([$invoice, $creditNote] as $document) {
+            $this->assertStringContainsString($document->identifier(), $this->text($document->generatePdf(false)->output()));
+        }
+        $this->actingAs($invoice->customer)->get(route('front.invoices.show', $invoice))->assertOk();
+        $this->performAdminAction('GET', route('admin.invoices.show', $invoice))->assertOk();
+    }
+
     public function test_the_invoice_of_a_private_customer_carries_the_name_recorded_on_it(): void
     {
         $customer = Customer::factory()->create();
@@ -169,12 +190,13 @@ class FacturXRendererTest extends TestCase
         $this->assertSame(120.0, $this->amount($document->xml, 'GrandTotalAmount'));
     }
 
-    private function invoiceWithRates(array $amounts): Invoice
+    private function invoiceWithRates(array $amounts, int $discount = 0): Invoice
     {
+        $coupon = $discount > 0 ? $this->createCouponModel('percent', ['monthly' => $discount]) : null;
         $invoice = $this->issuedInvoice();
         $invoice->items()->forceDelete();
         foreach ($amounts as $rate => $amount) {
-            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'unit_price_ht' => $amount, 'unit_price_ttc' => $amount * (1 + (float) $rate / 100), 'vat_rate' => (float) $rate]);
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'unit_price_ht' => $amount, 'unit_price_ttc' => $amount * (1 + (float) $rate / 100), 'vat_rate' => (float) $rate, 'discount' => $coupon?->discountArray($amount, 0, 'monthly') ?? []]);
         }
         $invoice->unsetRelation('items')->recalculate();
 
@@ -183,7 +205,7 @@ class FacturXRendererTest extends TestCase
 
     private function creditNote(Invoice $invoice, float $ttc): CreditNote
     {
-        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PAID]);
+        $invoice->forceFill(['status' => Invoice::STATUS_PAID])->saveQuietly();
         $this->actingAs($this->createAdminModel(), 'admin')
             ->post(route('admin.customers.credit_notes.store', $invoice->customer), ['invoice_id' => $invoice->id, 'amount' => $ttc])
             ->assertSessionHasNoErrors();
@@ -235,6 +257,48 @@ class FacturXRendererTest extends TestCase
             $this->assertSame(round($creditNote->amount, 2), $this->amount($document->xml, 'TaxBasisTotalAmount'), "HT $ttc");
             $this->assertSame(round($creditNote->tax, 2), $this->amount($document->xml, 'TaxTotalAmount'), "TVA $ttc");
         }
+    }
+
+    /** The PDF read here is the one stored and sealed when the credit note is created. */
+    #[TestWith([['0' => 500, '20' => 1000], 170, ['0' => 50, '20' => 100]])]
+    #[TestWith([['0' => 500, '20' => 1000], 1700, ['0' => 500, '20' => 1000]])]
+    #[TestWith([['0' => 80, '20' => 60], 1.05, ['0' => 0.55, '20' => 0.42]])]
+    #[TestWith([['19' => 100, '20' => 50], 33.33, ['19' => 18.62, '20' => 9.31]])]
+    #[TestWith([['0' => 400, '20' => 500], 11.25, ['0' => 4.51, '20' => 5.62]])]
+    #[TestWith([['0' => 500, '20' => 1000], 850, ['0' => 250, '20' => 500], 50])]
+    public function test_the_pdf_of_a_credit_note_gives_the_base_and_the_tax_of_each_rate(array $amounts, float $ttc, array $bases, int $discount = 0): void
+    {
+        Storage::fake();
+        $creditNote = $this->creditNote($this->invoiceWithRates($amounts, $discount), $ttc);
+        $text = $this->text(Storage::get($creditNote->getPdfPath()));
+
+        $tax = 0;
+        foreach ($bases as $rate => $base) {
+            $taxOfRate = round($base * (float) $rate / 100, 2);
+            $tax += $taxOfRate;
+            $this->assertEquals(['base' => $base, 'tax' => $taxOfRate], $creditNote->taxesByRate()[$rate]);
+            $this->assertStringContainsString(__('store.vat')." $rate % (".formatted_price($base, 'EUR').') '.formatted_price($taxOfRate, 'EUR'), $text);
+        }
+        $this->assertEqualsWithDelta($creditNote->tax, $tax, 0.001);
+        $this->assertStringContainsString(__('store.subtotal').' '.formatted_price(array_sum($bases), 'EUR'), $text);
+        $this->assertEqualsWithDelta([$ttc, array_sum($bases)], [$creditNote->amount + $creditNote->tax, $creditNote->amount], 0.001);
+    }
+
+    /** A detail that does not add up to the tax given back would contradict the document. */
+    #[TestWith([['0' => 500, '20' => 1000], 170, 45])]
+    #[TestWith([['19' => 126.71, '20' => 0.92], 148.15, 23.65])]
+    #[TestWith([['20' => 1000], 120, 20])]
+    public function test_the_pdf_of_a_credit_note_keeps_a_single_line_of_tax_without_a_certain_detail(array $amounts, float $ttc, float $tax): void
+    {
+        $creditNote = $this->creditNote($this->invoiceWithRates($amounts), $ttc)->forceFill(['tax' => $tax]);
+
+        $this->assertSame([], $creditNote->taxesByRate());
+        $this->assertStringContainsString(__('store.vat').' '.formatted_price($tax, 'EUR'), $this->text($creditNote->generatePdf(false)->output()));
+    }
+
+    private function text(string $pdf): string
+    {
+        return preg_replace('/\s+/', ' ', (new Parser)->parseContent($pdf)->getText());
     }
 
     public function test_a_credit_note_of_a_single_rate_keeps_the_rate_of_its_invoice(): void
