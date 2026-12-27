@@ -26,9 +26,10 @@ class TaxRateResolver
                 if ($this->isReverseCharged($customer)) {
                     return 0;
                 }
-                // The fixed rate is the one of the store's country, which stops at the borders of the Union.
-                if ($this->isOutsideUnion($customer, $nature)) {
-                    return $this->rates->percentFor($this->countryFor($customer, $nature));
+                // The fixed rate is the one of the store's country, which stops at the borders of the Union and at the overseas departments.
+                $country = $this->countryFor($customer, $nature);
+                if ($this->isOutsideUnion($customer, $nature) || VatRateTable::isOtherDepartment($country)) {
+                    return $this->rates->percentFor($country);
                 }
             }
             if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
@@ -41,7 +42,7 @@ class TaxRateResolver
     }
 
     /**
-     * A service billed to a company of another member state is taxed there, by that company (directive 2006/112/EC, articles 44 and 196).
+     * A service billed to a company of another member state is taxed there, by that company (directive 2006/112/EC, articles 44 and 196, and article 283-2 of the French tax code overseas).
      * Its number has to be confirmed (regulation 282/2011, article 18) and nothing on its profile may name another country.
      */
     public function isReverseCharged(?Customer $customer): bool
@@ -56,8 +57,8 @@ class TaxRateResolver
         $buyer = VatNumberValidator::memberState($customer->vat_number);
 
         return $seller !== null && $buyer !== $seller
-            && strtoupper((string) $customer->country) === $buyer
-            && strtoupper($customer->company_country ?: $buyer) === $buyer;
+            && VatRateTable::memberStateFor((string) $customer->country) === $buyer
+            && VatRateTable::memberStateFor($customer->company_country ?: $buyer) === $buyer;
     }
 
     public function isOutsideUnion(?Customer $customer, ServiceNature $nature = ServiceNature::Online): bool
@@ -82,7 +83,8 @@ class TaxRateResolver
         if ((setting('store_vat_rate') === TaxesService::VAT_RATE_BY_COMPANY_COUNTRY || (VatRateTable::sellerInUnion() && VatRateTable::isOutsideUnion((string) $customer->country)))
             && $company) {
             // Set from the VAT number VIES confirmed when the profile is saved, or by staff; never deduced here.
-            if (filled($customer->company_country)) {
+            // A French number is the same overseas: the address tells the department.
+            if (filled($customer->company_country) && ! (strtoupper($customer->company_country) === 'FR' && VatRateTable::isDepartment((string) $customer->country))) {
                 return $customer->company_country;
             }
         }

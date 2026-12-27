@@ -9,7 +9,9 @@ class VatRateTable
 {
     public const DEFAULT = 20;
 
-    private const UNDER_FRENCH_NUMBER = ['GF', 'GP', 'MC', 'MQ', 'RE', 'YT'];
+    private const FRENCH_DEPARTMENTS = ['GF', 'GP', 'MQ', 'RE', 'YT'];
+
+    private const UNDER_FRENCH_NUMBER = [...self::FRENCH_DEPARTMENTS, 'MC'];
 
     private static ?array $delivered = null;
 
@@ -46,6 +48,26 @@ class VatRateTable
         $address = strtoupper((string) setting('billing_country'));
 
         return $state === 'FR' && in_array($address, self::UNDER_FRENCH_NUMBER, true) ? $address : $state;
+    }
+
+    /** The member state whose VAT applies there: the French departments under VAT and Monaco count as France. */
+    public static function memberStateFor(string $iso): string
+    {
+        $iso = strtoupper($iso);
+
+        return in_array($iso, ['GP', 'MC', 'MQ', 'RE'], true) ? 'FR' : $iso;
+    }
+
+    /** A French department with its own rate, for a store of the Union. */
+    public static function isDepartment(string $iso): bool
+    {
+        return self::sellerInUnion() && in_array(strtoupper($iso), self::FRENCH_DEPARTMENTS, true);
+    }
+
+    /** The same, when the store is not established there. */
+    public static function isOtherDepartment(string $iso): bool
+    {
+        return self::isDepartment($iso) && strtoupper($iso) !== self::sellerCountry();
     }
 
     /** The delivered table lists the VAT territory of the Union, and the French departments that have their own rates. */
