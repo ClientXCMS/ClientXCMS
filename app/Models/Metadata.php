@@ -22,6 +22,7 @@ namespace App\Models;
 use App\Models\Account\Customer;
 use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -74,7 +75,7 @@ class Metadata extends Model
 
     private const HIDDEN_FRAGMENTS = ['password', 'token', 'secret'];
 
-    // Keys that name the machine, the panel account, the payment or the panel connection of a record: a full administrator edits them.
+    // Keys that name the machine, the services, the panel account, the payment or the panel connection of a record: a full administrator edits them.
     private const RESERVED_KEYS = [
         Service::class => [
             'vmid', 'vpsid', 'node', 'type', 'config', 'used_config', 'linked_servers', 'user_id', 'webspace_id', 'reseller_id', 'login', 'username', 'domain',
@@ -88,6 +89,7 @@ class Metadata extends Model
         ],
         Customer::class => ['stripe_customer_id', 'mollie_customer_id', 'paypal_customer_id', 'paypal_vault_id', 'live_stancer_id', 'test_stancer_id', 'default_payment_method'],
         Invoice::class => ['reselling_credited_earnings', 'reselling_resold_share', 'reselling_idempotency_key', 'reselling_idempotency_data'],
+        InvoiceItem::class => ['services'],
     ];
 
     // Same rule for the keys that end with a server or an order.

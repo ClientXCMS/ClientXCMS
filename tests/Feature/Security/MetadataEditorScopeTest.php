@@ -6,6 +6,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\SubdomainHost;
@@ -26,6 +27,7 @@ class MetadataEditorScopeTest extends TestCase
         Service::class => 'admin.manage_services',
         Server::class => 'admin.manage_servers',
         Invoice::class => 'admin.manage_invoices',
+        InvoiceItem::class => 'admin.manage_invoices',
         SubdomainHost::class => 'admin.manage_subdomains_hosts',
         Admin::class => 'admin.manage_staff',
     ];
@@ -100,6 +102,26 @@ class MetadataEditorScopeTest extends TestCase
             'binance_order_ctx1xabc' => '{"amount":"10.00"}',
         ]);
         $this->assertWrittenByAFullAdministratorOnly($customer, ['plesk_account_1' => 'guid-1', 'plesk_account_12' => 'guid-12']);
+    }
+
+    public function test_services_of_an_invoice_line_are_written_by_a_full_administrator_only(): void
+    {
+        $customer = $this->createCustomerModel();
+        $line = InvoiceItem::factory()->create(['invoice_id' => Invoice::factory()->create(['customer_id' => $customer->id])->id]);
+
+        $this->assertWrittenByAFullAdministratorOnly($line, ['services' => '1,2']);
+
+        $line->attachMetadata('services', '1,2');
+        foreach ([[null, 1], [['*'], 0]] as [$permissions, $readOnly]) {
+            $this->saveMetadata($line, $line->fresh()->getCachedMetadata(), $permissions)->assertRedirect();
+            $html = (string) $this->view('admin.metadata.table', ['item' => $line->fresh()]);
+            $this->assertSame($readOnly, preg_match('/\sdisabled\s+value="services"/', $html));
+        }
+
+        // The key only names what an invoice line delivers.
+        $service = $this->createServiceModel($customer->id);
+        $this->saveMetadata($service, ['services' => 'x'])->assertRedirect();
+        $this->assertEquals(['services' => 'x'], $service->fresh()->getCachedMetadata());
     }
 
     public function test_other_keys_of_an_extension_stay_editable_with_the_permission_of_the_record(): void
