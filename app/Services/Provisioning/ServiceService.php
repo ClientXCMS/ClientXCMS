@@ -199,7 +199,7 @@ class ServiceService
      * fresh renewal can be created without tripping the partial unique
      * `pending_lock_key`. Safe to call when there is nothing pending.
      *
-     * @throws PaymentRefusedException when the invoice holds money or something else than this service
+     * @throws PaymentRefusedException when the invoice is being paid or holds something else than this service
      */
     private static function cancelStalePendingRenewals(Service $service, string $requestedBilling): void
     {
@@ -214,7 +214,7 @@ class ServiceService
             $invoice = Invoice::find($renewal->invoice_id);
             // Earlier versions gave this row to the invoice of an upgrade: that one stays open, only the row is released.
             if ($invoice !== null && $invoice->isUnpaid() && ! $invoice->items->contains('type', 'upgrade')) {
-                if ($invoice->canPay() && $invoice->isBeingPaid()) {
+                if ($invoice->canPay() && $invoice->hasPaymentInProgress()) {
                     throw new PaymentRefusedException(__('client.invoices.service_being_paid', ['number' => $invoice->identifier()]));
                 }
                 if ($invoice->canPay() && $invoice->concernsMoreThan($service)) {
@@ -258,7 +258,7 @@ class ServiceService
     public static function refuseWhileBeingPaid(Service $service, ?Invoice $except = null, bool $withUpgrades = true): void
     {
         $invoice = self::openInvoices($service, ['renewal', 'upgrade'])
-            ->first(fn (Invoice $invoice) => $invoice->id !== $except?->id && $invoice->isBeingPaid() && $invoice->canPay()
+            ->first(fn (Invoice $invoice) => $invoice->id !== $except?->id && $invoice->hasPaymentInProgress() && $invoice->canPay()
                 && ($withUpgrades || ! $invoice->items->contains('type', 'upgrade')));
         if ($invoice !== null) {
             throw new PaymentRefusedException(__('client.invoices.service_being_paid', ['number' => $invoice->identifier()]));

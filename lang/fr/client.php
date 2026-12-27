@@ -16,7 +16,7 @@ return [
     'pay' => 'Payer la facture',
     'invoice_not_payable' => 'Cette facture ne peut pas être payée',
     'outdated' => 'Cette facture ne correspond plus à votre service, modifié ou résilié depuis : elle ne peut plus être payée. Demandez un nouveau renouvellement ou une nouvelle amélioration depuis la page du service, ou contactez-nous.',
-    'service_being_paid' => 'Un paiement est déjà enregistré ou en cours sur la facture :number de ce service. Réglez-la ou attendez la confirmation du paiement avant de continuer.',
+    'service_being_paid' => 'Un paiement est en cours sur la facture :number de ce service. Attendez sa confirmation avant de continuer.',
     'service_on_shared_invoice' => 'Ce service est déjà facturé avec d\'autres articles sur la facture :number. Réglez cette facture ou contactez-nous.',
     'payment_not_applied' => 'Votre paiement a bien été reçu, mais il n\'a pas pu être appliqué à cette facture. Notre équipe en est informée et va le traiter : ne payez pas une seconde fois.',
     'payment_pending' => 'Le paiement est en cours. La facture sera marquée comme payée dès qu\'il sera confirmé.',

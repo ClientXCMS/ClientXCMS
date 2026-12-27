@@ -2,7 +2,6 @@
 
 namespace Tests\Feature\Security;
 
-use App\Exceptions\PaymentRefusedException;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
@@ -23,8 +22,9 @@ use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
 use Tests\TestCase;
 
 /**
- * An invoice that holds money, or whose direct debit is on its way, is never cancelled behind the back of the customer:
- * an upgrade or a change of cycle is refused until that payment is settled. A renewal never waits for an upgrade.
+ * An invoice whose payment is on its way is never cancelled behind the back of the customer: an upgrade or a change of
+ * cycle is refused until that payment is settled. A renewal never waits for an upgrade. What was paid in part with the
+ * balance blocks nothing: it goes back to the balance.
  */
 class InvoiceBeingPaidTest extends TestCase
 {
@@ -165,7 +165,7 @@ class InvoiceBeingPaidTest extends TestCase
         $this->assertFalse($debited->complete());
         $this->artisan('invoices:delivery')->run();
         $this->assertNotSame($this->big->id, $this->service->fresh()->product_id);
-        $this->assertSame(1, $upgrade->logs()->where('status', 'payment_ignored')->count());
+        $this->assertSame(1, $upgrade->logs()->where('status', 'extra_payment')->count());
     }
 
     public function test_a_yearly_renewal_does_not_wait_for_the_upgrade_and_leaves_it_out_of_date(): void
@@ -232,24 +232,23 @@ class InvoiceBeingPaidTest extends TestCase
         $this->payWithBalance($upgrade);
         $this->assertSame(Invoice::STATUS_PAID, $upgrade->fresh()->status);
         $this->assertSame(Invoice::STATUS_CANCELLED, $renewal->fresh()->status);
-        $this->assertFalse(Invoice::find($renewal->id)->complete(), 'a very late payment is not applied');
-        $this->assertSame(1, $renewal->logs()->where('status', 'payment_ignored')->count());
+        $late = Invoice::find($renewal->id);
+        $late->external_id = 'debit_'.$renewal->id;
+        $this->assertFalse($late->complete(), 'a very late payment is not applied');
+        $this->assertSame(1, $renewal->logs()->where('status', 'extra_payment')->count());
     }
 
-    public function test_an_upgrade_waits_for_a_renewal_partly_paid_with_the_balance(): void
+    public function test_an_upgrade_gives_back_the_instalment_of_the_renewal_it_replaces(): void
     {
         $renewal = $this->renewal();
-        $this->askUpgrade();
-        $upgrade = Upgrade::latest('id')->first()->invoice;
         $this->payInstalment($renewal);
+        $this->askUpgrade()->assertSessionMissing('error');
+        $upgrade = Upgrade::latest('id')->first()->invoice;
 
-        $this->askUpgrade()->assertSessionHas('error', $this->refusal($renewal));
-        $this->payWithBalance($upgrade)->assertSessionHas('error', $this->refusal($renewal));
+        $this->payWithBalance($upgrade)->assertSessionMissing('error');
 
-        $this->assertSame(Invoice::STATUS_PENDING, $renewal->fresh()->status);
-        $this->payWithBalance($renewal);
-        $this->assertSame(Invoice::STATUS_PAID, $renewal->fresh()->status);
-        $this->assertEqualsWithDelta(950, $this->balance(), 0.001);
+        $this->assertSame([Invoice::STATUS_PAID, Invoice::STATUS_CANCELLED], [$upgrade->fresh()->status, $renewal->fresh()->status]);
+        $this->assertEqualsWithDelta(1000 - (float) $upgrade->fresh()->total, $this->balance(), 0.001);
     }
 
     public function test_the_instalment_comes_back_when_the_service_ends_or_the_customer_cancels_the_invoice(): void
@@ -284,7 +283,7 @@ class InvoiceBeingPaidTest extends TestCase
         $debited->external_id = 'debit_'.$renewal->id;
         $this->assertFalse($debited->complete());
         $this->assertSame(Service::STATUS_CANCELLED, $this->service->fresh()->status);
-        $this->assertSame(1, InvoiceLog::where('invoice_id', $renewal->id)->where('status', InvoiceLog::PAYMENT_IGNORED)->count());
+        $this->assertSame(1, InvoiceLog::where('invoice_id', $renewal->id)->where('status', InvoiceLog::EXTRA_PAYMENT)->count());
     }
 
     public function test_the_removal_of_old_invoices_keeps_those_being_paid(): void
@@ -301,23 +300,19 @@ class InvoiceBeingPaidTest extends TestCase
         $this->artisan('clientxcms:invoice-delete')->run();
 
         $this->assertSame(Invoice::STATUS_PENDING, $debited->fresh()->status);
-        $this->assertSame(Invoice::STATUS_PENDING, $partlyPaid->fresh()->status);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $partlyPaid->fresh()->status);
         $this->assertSame(Invoice::STATUS_CANCELLED, $plain->fresh()->status);
     }
 
-    public function test_a_change_of_cycle_does_not_cancel_a_renewal_partly_paid(): void
+    public function test_a_change_of_cycle_gives_back_the_instalment_of_the_renewal_it_replaces(): void
     {
         $renewal = $this->renewal();
         $this->payInstalment($renewal);
 
-        try {
-            ServiceService::createRenewalInvoice($this->service->fresh(), 'annually');
-            $this->fail('refused');
-        } catch (PaymentRefusedException $e) {
-            $this->assertSame($this->refusal($renewal), $e->customerMessage());
-        }
+        $yearly = ServiceService::createRenewalInvoice($this->service->fresh(), 'annually');
 
-        $this->assertSame(Invoice::STATUS_PENDING, $renewal->fresh()->status);
-        $this->assertSame($renewal->id, $this->service->fresh()->invoice_id);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $renewal->fresh()->status);
+        $this->assertSame($yearly->id, $this->service->fresh()->invoice_id);
+        $this->assertEqualsWithDelta(1000, $this->balance(), 0.001);
     }
 }

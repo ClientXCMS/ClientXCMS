@@ -55,8 +55,8 @@ class InvoiceDeleteCommand extends Command
         }
         $invoices = Invoice::whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED])->where('created_at', '<', now()->subDays($days))->get();
         foreach ($invoices as $invoice) {
-            if ($invoice->isUnpaid() && $invoice->isBeingPaid()) {
-                $this->info('Invoice #'.$invoice->id.' kept: a part of it is paid, or its payment is in progress.');
+            if ($invoice->isUnpaid() && $invoice->hasPaymentInProgress()) {
+                $this->info('Invoice #'.$invoice->id.' kept: its payment is in progress.');
 
                 continue;
             }

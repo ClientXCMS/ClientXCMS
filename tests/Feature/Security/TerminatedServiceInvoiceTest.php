@@ -170,8 +170,10 @@ class TerminatedServiceInvoiceTest extends TestCase
         $this->assertTrue($upgrade->fresh()->canPay());
     }
 
-    public function test_the_other_services_of_an_invoice_are_invoiced_on_their_own_once_it_is_out_of_date(): void
+    /** @return array{Service, Invoice} another service of the customer, and the invoice that renews both */
+    private function sharedInvoice(string $billingMode): array
     {
+        Setting::updateSettings(['billing_mode' => $billingMode]);
         $other = $this->createServiceModel($this->customer->id, 'active', []);
         $other->update(['product_id' => $this->service->product_id, 'billing' => 'monthly', 'expires_at' => now()->addDays(5), 'invoice_id' => null]);
         $shared = InvoiceService::createFreshInvoice($this->customer->id, 'USD', 'staff');
@@ -182,17 +184,32 @@ class TerminatedServiceInvoiceTest extends TestCase
         $shared = Invoice::find($shared->id);
         $shared->update(['status' => Invoice::STATUS_PENDING]);
 
-        // Ends with its period: until then the invoice can be paid, and the other service must not be invoiced twice.
-        $this->service->fresh()->cancel('moving', now()->addDays(3), false);
-        $this->assertTrue($shared->fresh()->canPay());
-        $this->assertSame($shared->id, $other->fresh()->invoice_id);
+        return [$other, $shared];
+    }
 
+    public function test_a_proforma_stays_payable_for_its_other_services_when_one_of_them_ends(): void
+    {
+        [$other, $shared] = $this->sharedInvoice('proforma');
+
+        $this->service->fresh()->cancel('moving', now()->addDays(3), false);
+        $this->assertSame([$other->id], $shared->fresh()->items->pluck('related_id')->all());
+        $this->assertEqualsWithDelta(5, (float) $shared->fresh()->total, 0.001);
         $this->travel(4)->days();
         $this->service->fresh()->markAsCancelled();
         $this->artisan('services:renewals')->run();
 
-        $this->assertSame(Invoice::STATUS_PENDING, $shared->fresh()->status);
-        $this->assertFalse($shared->fresh()->canPay());
+        $this->assertTrue($shared->fresh()->canPay());
+        $this->assertSame($shared->id, $other->fresh()->invoice_id, 'the other service is not invoiced twice');
+    }
+
+    public function test_the_other_services_of_an_invoice_with_its_final_number_are_invoiced_on_their_own(): void
+    {
+        [$other, $shared] = $this->sharedInvoice('invoice');
+
+        $this->service->fresh()->cancel('moving', now()->addDays(3), false);
+        $this->artisan('services:renewals')->run();
+
+        $this->assertSame(Invoice::STATUS_CANCELLED, $shared->fresh()->status);
         $this->assertNotContains($other->fresh()->invoice_id, [null, $shared->id]);
     }
 
