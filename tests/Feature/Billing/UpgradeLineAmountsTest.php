@@ -66,8 +66,9 @@ class UpgradeLineAmountsTest extends TestCase
         $this->assertFirstPaymentAnnounced(110, $service, $product);
     }
 
-    public function test_a_weekly_upgrade_ordered_by_its_customer_charges_its_setup_fees_once(): void
+    public function test_a_weekly_upgrade_ordered_by_its_customer_is_charged_for_the_days_left(): void
     {
+        $this->freezeSecond();
         [$service, $product] = $this->serviceToUpgrade('FR', 'weekly', Carbon::now()->addDays(5), 10, 100, 10);
 
         $this->actingAs($service->customer)
@@ -75,26 +76,54 @@ class UpgradeLineAmountsTest extends TestCase
             ->assertRedirect();
 
         $invoice = Invoice::where('customer_id', $service->customer_id)->firstOrFail();
-        $this->assertUpgradeLine($invoice, 100, 120, 10, 12, 20);
-        $this->assertHeader($invoice, 110, 22, 10, 132);
+        $this->assertUpgradeLine($invoice, 64.29, 77.15, 10, 12, 20, 0.005);
+        $this->assertHeader($invoice, 74.29, 14.86, 10, 89.15);
     }
 
-    #[DataProvider('fixedPriceBillings')]
-    public function test_a_fixed_price_upgrade_drops_its_setup_fees_when_the_store_turns_them_off(string $billing, ?int $daysLeft): void
+    // The difference between the two weekly prices, spread over seven days.
+    #[DataProvider('weeklyUpgrades')]
+    public function test_a_weekly_upgrade_is_charged_for_the_days_left(int $daysLeft, float $newPrice, float $line, ?float $renewal, float $total): void
     {
+        $this->freezeSecond();
+        [$service, $product] = $this->serviceToUpgrade('FR', 'weekly', Carbon::now()->addDays($daysLeft), 10, $newPrice, 10);
+
+        $invoice = $this->upgradeAsStaff($service, $product);
+
+        $this->assertUpgradeLine($invoice, $line, $line * 1.2, 10, 12, 20, 0.005);
+        $renewals = $invoice->items()->where('type', 'renewal')->pluck('unit_price_ht')->map(fn ($price) => (float) $price)->all();
+        $this->assertSame($renewal === null ? [] : [$renewal], $renewals);
+        $this->assertEqualsWithDelta($total, (float) $invoice->fresh()->total, 0.001);
+    }
+
+    public static function weeklyUpgrades(): array
+    {
+        return [
+            '5 days left' => [5, 100, 64.29, null, 89.15],
+            '2 days left, renewed for the next week' => [2, 100, 25.71, 100.0, 162.85],
+            'extended to 12 days' => [12, 100, 154.29, null, 197.15],
+            'last day, renewed for the next week' => [0, 100, 0, 100.0, 132],
+            'cheaper product' => [5, 4, 0, null, 12],
+            'cheaper product, renewed for the next week' => [2, 4, 0, 4.0, 16.8],
+        ];
+    }
+
+    #[DataProvider('upgradesWithoutSetupFees')]
+    public function test_an_upgrade_drops_its_setup_fees_when_the_store_turns_them_off(string $billing, ?int $daysLeft, float $price, float $total): void
+    {
+        $this->freezeSecond();
         Setting::updateSettings(['add_setupfee_on_upgrade' => 'false']);
         [$service, $product] = $this->serviceToUpgrade('DE', $billing, $daysLeft === null ? null : Carbon::now()->addDays($daysLeft), 10, 100, 10);
 
         $invoice = $this->upgradeAsStaff($service, $product);
 
-        $this->assertUpgradeLine($invoice, 100, 119, 0, 0, 19);
-        $this->assertHeader($invoice, 100, 19, 0, 119);
-        $this->assertFirstPaymentAnnounced(100, $service, $product);
+        $this->assertUpgradeLine($invoice, $price, $price * 1.19, 0, 0, 19, 0.005);
+        $this->assertHeader($invoice, $price, $total - $price, 0, $total);
+        $this->assertFirstPaymentAnnounced($price, $service, $product);
     }
 
-    public static function fixedPriceBillings(): array
+    public static function upgradesWithoutSetupFees(): array
     {
-        return ['one-time' => ['onetime', null], 'weekly' => ['weekly', 5]];
+        return ['one-time' => ['onetime', null, 100, 119], 'weekly' => ['weekly', 5, 64.29, 76.51]];
     }
 
     public function test_an_upgrade_to_a_product_without_setup_fees_is_taxed_at_the_rate_of_its_customer(): void
