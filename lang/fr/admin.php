@@ -950,7 +950,8 @@ return [
     'updated' => 'Les métadonnées ont été mises à jour avec succès.',
     'model_not_found' => 'L\'élément est introuvable.',
     'invalid_key' => 'Une nouvelle clé ne peut contenir que des lettres minuscules sans accent, des chiffres et le caractère _.',
-    'write_only' => 'Pour définir ou remplacer :keys, ajoutez une ligne avec cette clé et la nouvelle valeur. La valeur enregistrée n\'est jamais affichée.',
+    'invalid_key_full_admin' => 'Une nouvelle clé ne peut contenir que des lettres sans accent, des chiffres, des espaces et des signes courants, sans espace à la fin.',
+    'write_only' => 'Pour définir ou remplacer :keys, ajoutez une ligne avec cette clé et la nouvelle valeur. Pour retirer la valeur, ajoutez la ligne sans valeur. La valeur enregistrée n\'est jamais affichée.',
     'protected_keys' => 'Clés protégées, non enregistrées : :keys. Les autres métadonnées ont été mises à jour.',
   ],
   'flash' => [

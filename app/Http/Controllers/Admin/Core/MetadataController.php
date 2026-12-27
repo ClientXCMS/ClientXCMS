@@ -54,6 +54,9 @@ class MetadataController
     // The database compares keys ignoring case, accents and trailing spaces: a new key must be canonical so a lookalike never reaches a reserved row.
     private const NEW_KEY_FORMAT = '/^[a-z0-9_]+\z/';
 
+    // A full administrator writes every other key: theirs may follow the spelling of an extension, in printable ASCII.
+    private const NEW_KEY_FORMAT_OF_FULL_ADMIN = '/^[ -~]*[!-~]\z/';
+
     public static function canEdit(string $model): bool
     {
         return array_key_exists($model, self::ALLOWED_MODELS)
@@ -81,8 +84,8 @@ class MetadataController
         $existing = $model->metadata()->pluck('key')->all();
         foreach (array_keys($values) as $key) {
             $key = (string) $key;
-            if ($key !== '' && ! in_array($key, $existing, true) && ! preg_match(self::NEW_KEY_FORMAT, $key)) {
-                return back()->with('error', __('admin.metadata.invalid_key'));
+            if ($key !== '' && ! in_array($key, $existing, true) && ! preg_match($fullAdmin ? self::NEW_KEY_FORMAT_OF_FULL_ADMIN : self::NEW_KEY_FORMAT, $key)) {
+                return back()->with('error', __($fullAdmin ? 'admin.metadata.invalid_key_full_admin' : 'admin.metadata.invalid_key'));
             }
         }
         $refused = $this->_saveEditableMetadata($model, $values, $fullAdmin);
@@ -113,6 +116,8 @@ class MetadataController
                     $refused[] = $key;
                 } elseif (filled($value)) {
                     $model->attachMetadata($key, $value);
+                } else {
+                    $model->detachMetadata($key);
                 }
 
                 continue;
@@ -120,7 +125,7 @@ class MetadataController
             if (! Metadata::isEditableByCurrentStaff($key, $model::class)) {
                 continue;
             }
-            if (in_array($key, self::LINK_KEYS, true) && ! SafeUrl::isSafe($value)) {
+            if (in_array(strtolower($key), self::LINK_KEYS, true) && ! SafeUrl::isSafe($value)) {
                 throw ValidationException::withMessages(['metadata_value' => __('validation.url', ['attribute' => $key])]);
             }
             $submitted[$key] = $value;
