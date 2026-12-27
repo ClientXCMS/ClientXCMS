@@ -159,6 +159,15 @@ class RefusedServerRenewalTest extends TestCase
         $this->assertSame('active', $service->subscription->state);
     }
 
+    public function test_the_server_is_told_once_of_a_paid_renewal_and_of_each_other_end_date_without_a_paid_period(): void
+    {
+        $this->service->renew('quarterly');
+        $this->service->expires_at = $this->service->expires_at->copy()->addWeek();
+        $this->service->save();
+
+        $this->assertSame(['quarterly', null], array_column($this->driver->renewed, 'billing'));
+    }
+
     public function test_a_server_type_with_nothing_to_renew_is_not_reported(): void
     {
         $type = new class extends AbstractServerType {};
