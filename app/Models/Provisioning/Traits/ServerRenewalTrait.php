@@ -138,13 +138,33 @@ trait ServerRenewalTrait
     {
         $this->renewingBilling = $billing;
         try {
-            return $this->productType()->server()?->onRenew($this) ?? new ServiceStateChangeDTO($this, true, 'No server to renew');
+            $result = $this->productType()->server()?->onRenew($this) ?? new ServiceStateChangeDTO($this, true, 'No server to renew');
+            if ($result->success && $this->type === 'pack') {
+                $this->renewDomainsOfPack($billing);
+            }
+
+            return $result;
         } catch (\Throwable $e) {
             report($e);
 
             return new ServiceStateChangeDTO($this, false, $e->getMessage());
         } finally {
             $this->renewingBilling = null;
+        }
+    }
+
+    /** The pack addon moves the end date of the services of a pack, which a registrar does not follow. */
+    private function renewDomainsOfPack(string $billing): void
+    {
+        $domains = $this->packServices()->where('type', 'domain')->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_SUSPENDED])->get();
+        foreach ($domains as $domain) {
+            if ($domain->refusedServerRenewal() !== null) {
+                $domain->retryServerRenewal();
+            }
+            $result = $domain->renewOnServer($billing);
+            if (! $result->success) {
+                $domain->keepRefusedRenewal($billing, $result->message);
+            }
         }
     }
 
