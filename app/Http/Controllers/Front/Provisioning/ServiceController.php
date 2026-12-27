@@ -292,7 +292,7 @@ class ServiceController extends Controller
                 return $invoice->pay($gateway, $request);
             } catch (WrongPaymentException $e) {
                 $details = report_failure($e);
-                $message = __('store.checkout.wrong_payment');
+                $message = $e->customerMessage();
                 if ($details !== null && auth('admin')->check()) {
                     $message .= ' Debug admin : '.$details;
                 }

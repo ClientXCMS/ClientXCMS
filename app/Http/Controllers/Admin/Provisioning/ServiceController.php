@@ -280,7 +280,7 @@ class ServiceController extends AbstractCrudController
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
         } catch (PaymentRefusedException $e) {
-            return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->getMessage());
+            return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->customerMessage());
         } catch (ExternalApiException $e) {
             report($e);
 
