@@ -12,7 +12,6 @@
         {"country": "ES", "rate": 21, "from": "2012-09-01", "source": "https://taxation-customs.ec.europa.eu/system/files/2021-06/vat_rates_en.pdf"},
         {"country": "FI", "rate": 25.5, "from": "2024-09-01", "source": "https://ec.europa.eu/taxation_customs/tedb/"},
         {"country": "FR", "rate": 20, "from": "2014-01-01", "source": "https://taxation-customs.ec.europa.eu/system/files/2021-06/vat_rates_en.pdf"},
-        {"country": "GB", "rate": 20, "from": "2011-01-04", "source": "https://www.gov.uk/vat-rates"},
         {"country": "GF", "rate": 0, "from": "2014-01-01", "source": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000027978194", "article": "CGI, art. 294, 1; CIBS, art. L. 211-7 from 2027-01-01"},
         {"country": "GP", "rate": 8.5, "from": "2014-01-01", "source": "https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000028419532", "article": "CGI, art. 296, 1°, b; CIBS, art. L. 213-151 from 2027-01-01"},
         {"country": "GR", "rate": 24, "from": "2016-06-01", "source": "https://taxation-customs.ec.europa.eu/system/files/2021-06/vat_rates_en.pdf"},

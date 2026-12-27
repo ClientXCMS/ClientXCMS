@@ -53,6 +53,16 @@ class SettingsVatRatesTest extends TestCase
         $this->assertEquals([8.1, 0], [TaxesService::getVatPercent('CH'), TaxesService::getVatPercent('US')]);
     }
 
+    public function test_an_emptied_rate_outside_the_union_gives_back_the_one_of_a_store_of_the_union(): void
+    {
+        $this->save(null, ['store_vat_rate_unlisted' => '7.5', 'billing_vat_number' => 'BG123456789'])->assertSessionHasNoErrors();
+        $this->assertEquals(7.5, TaxesService::getVatPercent('US'));
+
+        $this->save(null, ['store_vat_rate_unlisted' => '', 'billing_vat_number' => 'BG123456789'])->assertSessionHasNoErrors();
+        $this->assertEquals([0, 19], [TaxesService::getVatPercent('US'), TaxesService::getVatPercent('DE')]);
+        $this->assertSame('', $this->page()->query('//input[@name="store_vat_rate_unlisted"]')->item(0)->getAttribute('value'));
+    }
+
     public function test_a_line_that_is_incomplete_or_wrong_is_refused(): void
     {
         $wrong = [
@@ -68,7 +78,7 @@ class SettingsVatRatesTest extends TestCase
         }
         $this->save(array_fill(0, 51, self::LINE))->assertJsonValidationErrors('store_vat_rate_corrections');
         $this->save('text')->assertJsonValidationErrors('store_vat_rate_corrections');
-        foreach (['', '-1', '101', 'abc'] as $rate) {
+        foreach (['-1', '101', 'abc'] as $rate) {
             $this->save(null, ['store_vat_rate_unlisted' => $rate])->assertJsonValidationErrors('store_vat_rate_unlisted');
         }
 
