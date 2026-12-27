@@ -6,11 +6,14 @@ use App\Models\ActionLog;
 use App\Models\Admin\Admin;
 use Database\Seeders\AdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PragmaRX\Google2FA\Google2FA;
 use Tests\TestCase;
 
 class StaffTwoFactorTest extends TestCase
 {
     use RefreshDatabase;
+
+    private const SECRET = 'ABCDEFGHIJKLMNOP';
 
     protected function setUp(): void
     {
@@ -21,8 +24,7 @@ class StaffTwoFactorTest extends TestCase
     private function colleagueWithTwoFactor(): Admin
     {
         $colleague = $this->createAdminModel();
-        $colleague->twoFactorEnable('ABCDEFGHIJKLMNOP');
-        session()->forget('2fa_verified');
+        $colleague->twoFactorEnable(self::SECRET);
 
         return $colleague;
     }
@@ -39,7 +41,7 @@ class StaffTwoFactorTest extends TestCase
         $this->performAdminAction('DELETE', route('admin.staffs.2fa.disable', $colleague))
             ->assertRedirect()
             ->assertSessionHas('success', __('client.profile.2fa.disabled'))
-            ->assertSessionMissing('2fa_verified');
+            ->assertSessionMissing('2fa_verified_admin');
 
         $colleague = Admin::find($colleague->id);
         $this->assertFalse($colleague->twoFactorEnabled());
@@ -74,7 +76,8 @@ class StaffTwoFactorTest extends TestCase
     public function test_an_administrator_uses_the_profile_for_the_own_account(): void
     {
         $admin = Admin::first();
-        $admin->twoFactorEnable('ABCDEFGHIJKLMNOP');
+        $admin->twoFactorEnable(self::SECRET);
+        $this->withSession(['2fa_verified_admin' => $admin->id]);
 
         $this->performAdminAction('DELETE', route('admin.staffs.2fa.disable', $admin))->assertForbidden();
         $this->performAdminAction('GET', route('admin.staffs.show', $admin))
@@ -86,14 +89,20 @@ class StaffTwoFactorTest extends TestCase
 
     public function test_the_session_of_an_account_stays_verified_when_it_disables_its_own(): void
     {
-        foreach (['admin' => Admin::first(), 'web' => $this->createCustomerModel()] as $guard => $account) {
-            $this->be($account, $guard);
-            $account->twoFactorEnable('ABCDEFGHIJKLMNOP');
-            session()->forget('2fa_verified');
+        $accounts = [
+            'admin' => [Admin::first(), 'admin.profile.2fa'],
+            'web' => [$this->createCustomerModel(), 'front.profile.2fa'],
+        ];
+        foreach ($accounts as $guard => [$account, $route]) {
+            $account->twoFactorEnable(self::SECRET);
 
-            $account->twoFactorDisable();
+            $this->be($account, $guard)
+                ->withSession(["2fa_verified_{$guard}" => $account->id])
+                ->post(route($route), ['2fa' => (new Google2FA)->getCurrentOtp(self::SECRET)])
+                ->assertSessionHas('success', __('client.profile.2fa.disabled'))
+                ->assertSessionHas("2fa_verified_{$guard}", $account->id);
 
-            $this->assertTrue($account->twoFactorVerified(), $guard);
+            $this->assertFalse($account->fresh()->twoFactorEnabled(), $guard);
         }
     }
 
