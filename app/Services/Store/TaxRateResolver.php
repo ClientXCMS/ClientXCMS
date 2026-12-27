@@ -83,7 +83,8 @@ class TaxRateResolver
         if ((setting('store_vat_rate') === TaxesService::VAT_RATE_BY_COMPANY_COUNTRY || (VatRateTable::sellerInUnion() && VatRateTable::isOutsideUnion((string) $customer->country)))
             && $company) {
             // Set from the VAT number VIES confirmed when the profile is saved, or by staff; never deduced here.
-            if (filled($customer->company_country)) {
+            // A French number is the same overseas: the address tells the department.
+            if (filled($customer->company_country) && ! (strtoupper($customer->company_country) === 'FR' && VatRateTable::isDepartment((string) $customer->country))) {
                 return $customer->company_country;
             }
         }

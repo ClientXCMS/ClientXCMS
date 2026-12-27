@@ -58,10 +58,16 @@ class VatRateTable
         return in_array($iso, ['GP', 'MC', 'MQ', 'RE'], true) ? 'FR' : $iso;
     }
 
-    /** A French department with its own rate, for a store of the Union that is not established there. */
+    /** A French department with its own rate, for a store of the Union. */
+    public static function isDepartment(string $iso): bool
+    {
+        return self::sellerInUnion() && in_array(strtoupper($iso), self::FRENCH_DEPARTMENTS, true);
+    }
+
+    /** The same, when the store is not established there. */
     public static function isOtherDepartment(string $iso): bool
     {
-        return self::sellerInUnion() && in_array(strtoupper($iso), self::FRENCH_DEPARTMENTS, true) && strtoupper($iso) !== self::sellerCountry();
+        return self::isDepartment($iso) && strtoupper($iso) !== self::sellerCountry();
     }
 
     /** The delivered table lists the VAT territory of the Union, and the French departments that have their own rates. */
