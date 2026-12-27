@@ -124,7 +124,7 @@ class TranslationHtmlSanitizeTest extends TestCase
         $link = MenuLink::create(['name' => 'Help', 'url' => '/client/support', 'type' => 'front', 'position' => 1, 'icon' => 'bi bi-chat', 'link_type' => 'link', 'allowed_role' => 'all']);
         $save = fn (string $model, int $id, array $values) => $this->performAdminAction('POST', route('admin.translations.index'), [
             'model' => $model, 'model_id' => $id, 'translations' => $this->forAllLocales($values),
-        ], ['admin.manage_personalization']);
+        ], ['admin.manage_personalization', 'admin.manage_products']);
         $save(Product::class, $product->id, ['description' => 'Fast VPS'])->assertSessionHasNoErrors();
         $save(MenuLink::class, $link->id, ['url' => '/fr/support'])->assertSessionHasNoErrors();
 
@@ -146,7 +146,7 @@ class TranslationHtmlSanitizeTest extends TestCase
         $locale = array_key_first(LocaleService::getLocalesNames());
         $save = fn (int $id, array $translations) => $this->performAdminAction('POST', route('admin.translations.index'), [
             'model' => Product::class, 'model_id' => $id, 'translations' => $translations,
-        ], ['admin.manage_personalization']);
+        ], ['admin.manage_personalization', 'admin.manage_products']);
 
         $save($product->id, ['zz_ZZ' => ['name' => 'x']])->assertInvalid('translations');
         $save($product->id, [$locale => ['name' => ['x']]])->assertInvalid("translations.$locale.name");

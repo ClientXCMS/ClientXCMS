@@ -183,6 +183,7 @@ class FacturXRendererTest extends TestCase
 
     private function creditNote(Invoice $invoice, float $ttc): CreditNote
     {
+        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PAID]);
         $this->actingAs($this->createAdminModel(), 'admin')
             ->post(route('admin.customers.credit_notes.store', $invoice->customer), ['invoice_id' => $invoice->id, 'amount' => $ttc])
             ->assertSessionHasNoErrors();

@@ -4,6 +4,7 @@ namespace Tests\Feature\Core\Gateway;
 
 use App\Abstracts\PaymentMethodSourceDTO;
 use App\Core\Gateway\MollieType;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -94,7 +95,7 @@ class MollieCustomerOwnershipTest extends TestCase
         $request->setUserResolver(fn () => $this->owner);
 
         $this->mollie->routes['GET /customers/cst_owner'] = fn () => throw new ApiException('Unavailable', 503);
-        $this->assertNull(app(MollieType::class)->addSource($request));
+        $this->assertInstanceOf(WrongPaymentException::class, rescue(fn () => app(MollieType::class)->addSource($request), fn (\Throwable $e) => $e, false));
         $this->assertSame('cst_owner', $this->owner->fresh()->getMetadata('mollie_customer_id'));
 
         $this->mollie->routes['GET /customers/cst_owner'] = fn () => throw new ApiException('Gone', 410);
