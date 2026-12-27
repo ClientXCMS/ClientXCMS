@@ -350,7 +350,7 @@ class Pricing extends Model
         // A price of its own follows the form, even back to the one it was copied from.
         $changed = self::where('related_id', $id)->where('related_type', $type)->exists()
             || collect($data['pricing'])->contains(fn (array $price, string $recurring) => $differs($price['price'] ?? null, $pricing->getAttribute($recurring))
-                || $differs($price['setup'] ?? null, $pricing->getAttribute('setup_'.$recurring)));
+                || (array_key_exists('setup', $price) && $differs($price['setup'], $pricing->getAttribute('setup_'.$recurring))));
         if ($changed) {
             self::createOrUpdateFromArray($data, $id, $type);
             PricingService::forgot();

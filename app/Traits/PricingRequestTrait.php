@@ -48,7 +48,10 @@ trait PricingRequestTrait
         $convertedPricing = [];
         foreach (is_array($pricing) ? $pricing : [] as $key => $value) {
             $convertedPricing[$key]['price'] = isset($value['price']) ? str_replace(',', '.', $value['price']) : null;
-            $convertedPricing[$key]['setup'] = isset($value['setup']) ? str_replace(',', '.', $value['setup']) : null;
+            // A form without the setup fees says nothing about them, unlike a fee left empty.
+            if (is_array($value) && array_key_exists('setup', $value)) {
+                $convertedPricing[$key]['setup'] = isset($value['setup']) ? str_replace(',', '.', $value['setup']) : null;
+            }
         }
 
         return $convertedPricing;

@@ -29,6 +29,9 @@ class ServicePriceEditTest extends TestCase
             'a period removed' => [null, ['annually' => ['price' => null]] + $same, [10.0, null, null, 5.0]],
             'a period made free' => [null, ['quarterly' => ['price' => '0']] + $same, [10.0, 0.0, 100.0, 5.0]],
             'another setup fee' => [null, ['monthly' => ['price' => '10', 'setup' => '10']] + $same, [10.0, null, 100.0, 10.0]],
+            'nothing changed in a form without the setup fees' => [null, ['monthly' => ['price' => '10'], 'annually' => ['price' => '100']], null],
+            'another price in a form without the setup fees' => [null, ['monthly' => ['price' => '12'], 'annually' => ['price' => '100']], [12.0, null, 100.0, null]],
+            'a setup fee left empty' => [null, ['monthly' => ['price' => '10', 'setup' => '']] + $same, [10.0, null, 100.0, null]],
         ];
     }
 
