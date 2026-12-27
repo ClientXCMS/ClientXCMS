@@ -34,7 +34,6 @@ use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
-use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use App\Support\ServerMessage;
@@ -183,9 +182,6 @@ trait ServerTypeTrait
                 $this->forgetFailure('expire');
                 $this->endNow('Service expired');
                 ServiceService::closeInvoicesOfEndedService($this);
-                if ($this->product_id != null) {
-                    Product::addStock($this->product_id);
-                }
             } elseif ($force) {
                 // Handled below like a server that cannot be reached: a forced expiration always ends the service.
                 throw new ExternalApiException($result->message);
@@ -353,13 +349,12 @@ trait ServerTypeTrait
                         $this->forgetFailure('unsuspend');
                         $this->detachMetadata(self::UNSUSPENSION_DUE);
                     }
-                    ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Server unsuspended']);
                     $this->status = self::STATUS_ACTIVE;
                     $this->suspended_at = null;
                     $this->suspend_reason = null;
                     $this->save();
                     if (! $alreadyOpened) {
-                        ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
+                        ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, current_staff()?->id, null, ['message' => 'Server unsuspended']);
                         event(new ServiceUnsuspended($this));
                     }
                     if ($wasClosed && $incomplete !== null) {
@@ -523,11 +518,7 @@ trait ServerTypeTrait
             $server = $this->productType()->server();
             if ($server != null) {
                 $result = $server->expireAccount($this);
-                if ($result->success) {
-                    if ($this->product_id != null) {
-                        Product::addStock($this->product_id);
-                    }
-                } else {
+                if (! $result->success) {
                     $this->announceFailure('expire', $result);
                 }
             }
