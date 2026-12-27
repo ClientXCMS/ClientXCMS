@@ -43,6 +43,7 @@ Route::post('/profile/avatar', [AdminController::class, 'uploadOwnAvatar'])->nam
 Route::delete('/profile/avatar', [AdminController::class, 'deleteOwnAvatar'])->name('profile.avatar.delete');
 Route::post('/staffs/{staff}/avatar', [AdminController::class, 'uploadStaffAvatar'])->name('staffs.avatar.upload');
 Route::delete('/staffs/{staff}/avatar', [AdminController::class, 'deleteStaffAvatar'])->name('staffs.avatar.delete');
+Route::delete('/staffs/{staff}/2fa', [AdminController::class, 'disableStaff2fa'])->name('staffs.2fa.disable')->middleware('password.confirm.admin');
 Route::resource('/roles', RoleController::class)->names('roles')->except('edit');
 
 Route::resource('/emails', EmailController::class)->names('emails')->except(['edit', 'show', 'update']);
