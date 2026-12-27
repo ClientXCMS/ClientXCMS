@@ -145,13 +145,11 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 // The order may predate a change of the invoice total: only settle it for the captured exact amount.
                 $captured = $result->purchase_units[0]->payments->captures[0]->amount ?? null;
                 if ($captured === null || ! $invoice->matchesPayment((int) round((float) $captured->value * 100), (string) $captured->currency_code)) {
-                    $invoice->recordUnappliedPayment($result->purchase_units[0]->payments->captures[0]->id ?? $token, $captured === null ? null : (float) $captured->value, $captured?->currency_code, self::UUID);
-
-                    return $this->rejectUnsettledPayment($invoice, 'PayPal capture does not settle the invoice');
+                    return $this->refuseTakenPayment($invoice, $result->purchase_units[0]->payments->captures[0]->id ?? $token, $captured === null ? null : (float) $captured->value, $captured?->currency_code);
                 }
                 $invoice->fill(['external_id' => $result->purchase_units[0]->payments->captures[0]->id, 'fees' => $result->purchase_units[0]->payments->captures[0]->seller_receivable_breakdown->paypal_fee->value]);
                 if (! $invoice->complete()) {
-                    return $this->rejectUnsettledPayment($invoice, 'PayPal capture not applied', ['order' => $token]);
+                    return $this->refuseTakenPayment($invoice, $result->purchase_units[0]->payments->captures[0]->id, (float) $captured->value, $captured->currency_code);
                 }
 
                 return redirect()->route('front.invoices.show', $invoice);
@@ -163,6 +161,8 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 // PayPal does not tell this shop how it ends: staff have to look.
                 $invoice->markPaymentInProgress((string) $pending->id);
                 InvoiceLog::log($invoice, InvoiceLog::PAYMENT_UNCONFIRMED, ['gateway' => self::UUID, 'external_id' => $pending->id, 'amount' => trim(($pending->amount->value ?? '').' '.($pending->amount->currency_code ?? ''))]);
+
+                return redirect()->route('front.invoices.show', $invoice)->with('warning', __('client.invoices.payment_pending'));
             }
 
             return $this->rejectUnsettledPayment($invoice, 'PayPal payment is not completed', ['order' => $token, 'status' => $result->status ?? null]);

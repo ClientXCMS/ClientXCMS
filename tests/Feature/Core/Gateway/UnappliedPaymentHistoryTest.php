@@ -120,12 +120,15 @@ class UnappliedPaymentHistoryTest extends TestCase
 
         // A lower payment by Stripe is not lost either: it is kept as a part of the invoice.
         $paid = $gateway === 'stripe' ? 120.0 : 12.0;
-        $this->payAt($gateway, $invoice, $paid);
+        $response = $this->payAt($gateway, $invoice, $paid);
         $this->payAt($gateway, $invoice, $paid);
 
         $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
         $this->assertEquals([['gateway' => $gateway, 'external_id' => $reference, 'amount' => number_format($paid, 2).' EUR']], $this->history($invoice, InvoiceLog::PAYMENT_MISMATCH));
         $this->assertSame([], $this->history($invoice, InvoiceLog::EXTRA_PAYMENT));
+        if (in_array($gateway, ['sumup', 'square', 'stancer'], true)) {
+            $response->assertSessionHas('error', __('client.invoices.payment_not_applied'));
+        }
     }
 
     #[DataProvider('gateways')]

@@ -196,9 +196,7 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
     {
         // The payment may predate a change of the invoice total: only settle it for the exact amount.
         if (! $invoice->matchesPayment($payment['amount'], $payment['currency'])) {
-            $invoice->recordUnappliedPayment($payment['reference'], $payment['amount'] / 100, $payment['currency']);
-
-            return $this->rejectUnsettledPayment($invoice, $this->name.' payment does not settle the invoice');
+            return $this->refuseTakenPayment($invoice, $payment['reference'], $payment['amount'] / 100, $payment['currency']);
         }
         $invoice->external_id = $payment['reference'];
         try {
@@ -210,7 +208,7 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
             return redirect()->route('front.invoices.show', $invoice);
         }
         if (! $settled) {
-            return $this->rejectUnsettledPayment($invoice, $this->name.' payment not applied');
+            return $this->refuseTakenPayment($invoice, $payment['reference'], $payment['amount'] / 100, $payment['currency']);
         }
 
         return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));
@@ -240,6 +238,16 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
             $e instanceof StancerHttpException => (int) $e::getStatus(),
             default => $e->getCode(),
         };
+    }
+
+    /** The provider has the money: the history of the invoice keeps it, and the customer is told not to pay again. */
+    protected function refuseTakenPayment(Invoice $invoice, string $reference, ?float $paid, ?string $currency): RedirectResponse
+    {
+        $redirect = redirect()->route('front.invoices.show', $invoice);
+
+        return $invoice->recordUnappliedPayment($reference, $paid, $currency, $this->uuid)
+            ? $redirect->with('error', __('client.invoices.payment_not_applied'))
+            : $redirect;
     }
 
     protected function rejectUnsettledPayment(Invoice $invoice, string $logMessage, array $context = []): RedirectResponse

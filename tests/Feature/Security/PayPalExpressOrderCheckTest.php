@@ -139,7 +139,7 @@ namespace Tests\Feature\Security {
             [$customer, $invoice] = $this->pendingInvoice();
             $this->stubOrder($invoice, '100.00');
             $this->stubCapture('12.00');
-            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('client.invoices.payment_not_applied'));
 
             $this->assertStillPending($invoice);
             $log = InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole();
@@ -151,7 +151,7 @@ namespace Tests\Feature\Security {
             [$customer, $invoice] = $this->pendingInvoice();
             $this->stubOrder($invoice, '100.00');
             $this->stubCapture('100.00', captureStatus: 'PENDING');
-            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('warning', __('client.invoices.payment_pending'))->assertSessionMissing('error');
 
             $this->assertStillPending($invoice);
             $this->assertTrue($invoice->fresh()->hasPaymentInProgress());
@@ -200,7 +200,7 @@ namespace Tests\Feature\Security {
             $this->stubOrder($invoice, '100.00');
             $this->stubCapture('100.00', 'EUR', 'PENDING');
 
-            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('warning', __('client.invoices.payment_pending'));
 
             $this->assertStillPending($invoice);
         }
