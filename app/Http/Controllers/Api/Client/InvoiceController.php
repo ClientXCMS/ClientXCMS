@@ -165,6 +165,10 @@ class InvoiceController extends Controller
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
+        if ($invoice->isDraft()) {
+            return response()->json(['error' => __('client.invoices.not_found')], 404);
+        }
+
         return $invoice->pdf();
     }
 
@@ -192,6 +196,10 @@ class InvoiceController extends Controller
     public function download(Request $request, Invoice $invoice)
     {
         if ($invoice->customer_id !== $request->user()->id) {
+            return response()->json(['error' => __('client.invoices.not_found')], 404);
+        }
+
+        if ($invoice->isDraft()) {
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
