@@ -299,8 +299,7 @@ class MollieType extends AbstractGatewayType
 
     public function forgetCustomer(Customer $customer): void
     {
-        $this->initMollie();
-        $mollieCustomerId = $this->ownedMollieCustomerId($customer);
+        $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
         if (! $mollieCustomerId) {
             return;
         }
