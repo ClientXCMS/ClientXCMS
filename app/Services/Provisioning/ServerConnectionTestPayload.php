@@ -37,8 +37,8 @@ class ServerConnectionTestPayload
             return $input;
         }
 
-        // Stored credentials only ever travel to the stored host: borrowing them for an address the caller chose would leak them.
-        $customTarget = $this->targetsAnotherHost($input, $server);
+        // Stored credentials are used for the stored destination only.
+        $customTarget = $this->targetsAnotherDestination($input, $server);
 
         if ($this->requiresCredentials($input, $server) && ! $this->hasCredentials($input)) {
             throw new CustomTargetRequiresCredentialsException;
@@ -57,12 +57,12 @@ class ServerConnectionTestPayload
 
     public function requiresCredentials(array $input, Server $server): bool
     {
-        return $this->targetsAnotherHost($input, $server) && $this->storesCredentials($server);
+        return $this->targetsAnotherDestination($input, $server) && $this->storesCredentials($server);
     }
 
-    private function targetsAnotherHost(array $input, Server $server): bool
+    private function targetsAnotherDestination(array $input, Server $server): bool
     {
-        foreach (['address', 'hostname'] as $field) {
+        foreach ([...self::INHERITABLE, 'type'] as $field) {
             if ($this->filled($input, $field) && $this->normalize($input[$field]) !== $this->normalize($server->{$field})) {
                 return true;
             }
