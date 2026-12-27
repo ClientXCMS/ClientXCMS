@@ -102,9 +102,12 @@ class SquareType extends AbstractGatewayType
                 return null;
             }
 
+            $paid = (int) ($order['total_money']['amount'] ?? -1);
+
             return [
                 'reference' => (string) $invoice->external_id,
-                'amount' => (int) ($order['total_money']['amount'] ?? -1),
+                // Links created before the version that asks for every cent asked for this truncated amount.
+                'amount' => $paid === (int) ($invoice->amountDue() * 100) ? $invoice->amountInMinorUnits() : $paid,
                 'currency' => (string) ($order['total_money']['currency'] ?? ''),
             ];
         } catch (\Exception $e) {

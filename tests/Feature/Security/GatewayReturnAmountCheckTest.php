@@ -4,11 +4,13 @@ namespace Tests\Feature\Security;
 
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -117,5 +119,30 @@ class GatewayReturnAmountCheckTest extends TestCase
             ->assertSessionHas('success');
 
         $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+    }
+
+    public static function squareLinks(): array
+    {
+        return [
+            'the amount an earlier link asked for' => [19.99, 1998, 'EUR', true],
+            'every cent of the invoice' => [19.99, 1999, 'EUR', true],
+            'less than any link asked for' => [19.99, 1997, 'EUR', false],
+            'another currency' => [19.99, 1998, 'USD', false],
+            'one cent less than every link asked for' => [100.00, 9999, 'EUR', false],
+        ];
+    }
+
+    #[DataProvider('squareLinks')]
+    public function test_square_settles_an_invoice_for_the_amount_its_link_asked_for(float $total, int $amountMinor, string $currency, bool $settles): void
+    {
+        [$customer, $invoice] = $this->invoice('square', 'pl_1');
+        $invoice->forceFill(['subtotal' => $total, 'total' => $total])->saveQuietly();
+        $this->fakeSquare($amountMinor, $currency);
+
+        $this->actingAs($customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'square']))
+            ->assertSessionHas($settles ? 'success' : 'error');
+
+        $this->assertSame($settles ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        $this->assertSame($settles ? 0 : 1, InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_MISMATCH)->count());
     }
 }
