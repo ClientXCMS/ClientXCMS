@@ -19,18 +19,10 @@
 
 @php $rand = rand(1, 999); @endphp
 @if(isset($label))
-<label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}
-    @if (isset($help))
-    <div class="hs-tooltip inline-block">
-        <button type="button" class="hs-tooltip-toggle">
-            <i class="bi bi-info-circle-fill text-gray-500 dark:text-gray-400"></i>
-            <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity inline-block absolute invisible z-10 py-1 px-2 bg-gray-900 text-white" role="tooltip">
-                {{ $help }}
-            </span>
-        </button>
-    </div>
-    @endif
-</label>
+<div class="flex items-center gap-1 mt-2">
+    <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400">{{ $label }}</label>
+    @includeWhen(isset($help), 'admin/shared/help')
+</div>
 @endif
 <div class="mt-2 flex items-center gap-2">
     <div id="{{ $name }}_preview{{ $rand }}" class="w-10 h-10 rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 flex items-center justify-center text-xl text-gray-700 dark:text-gray-300">
