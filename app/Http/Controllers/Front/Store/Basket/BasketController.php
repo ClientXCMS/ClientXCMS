@@ -36,6 +36,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\ProductConfigurationPricingService;
+use App\Support\OrderForm;
 use Illuminate\Http\Request;
 
 class BasketController extends \App\Http\Controllers\Controller
@@ -111,7 +112,7 @@ class BasketController extends \App\Http\Controllers\Controller
         }
         $context = ['product' => $product, 'options' => [], 'billing' => $billing, 'row' => $row];
         if ($product->productType()->data($product) !== null) {
-            $context['data_html'] = $product->productType()->data($product)->render(new ProductDataDTO($product, $row->data ?? [], $context['options'] ?? [], []));
+            $context['data_html'] = OrderForm::render($product, $row->data ?? []);
         } else {
             $context['data_html'] = '';
         }

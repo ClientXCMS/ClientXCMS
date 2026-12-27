@@ -24,10 +24,7 @@ final class SecretInput
      */
     public static function fill(Request $request, array $saved): array
     {
-        $handler = app(ExceptionHandler::class);
-        if ($handler instanceof Handler) {
-            $handler->dontFlash(array_keys($saved));
-        }
+        self::neverFlash(array_keys($saved));
 
         $input = $request->all();
         $cleared = (array) $request->input(self::CLEAR, []);
@@ -38,6 +35,15 @@ final class SecretInput
         }
 
         return $input;
+    }
+
+    /** @param  array<int, string>  $names  fields left out of the session when a form is rejected, nested ones with dots */
+    public static function neverFlash(array $names): void
+    {
+        $handler = app(ExceptionHandler::class);
+        if ($handler instanceof Handler) {
+            $handler->dontFlash($names);
+        }
     }
 
     /**

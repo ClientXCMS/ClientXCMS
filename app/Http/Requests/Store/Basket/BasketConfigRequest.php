@@ -22,9 +22,11 @@ namespace App\Http\Requests\Store\Basket;
 use App\Contracts\Store\ProductTypeInterface;
 use App\Core\Domain\Nameserver;
 use App\Models\Billing\ConfigOption;
+use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\DomainTld;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\CurrencyService;
+use App\Support\OrderForm;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -48,6 +50,11 @@ class BasketConfigRequest extends FormRequest
         if ($this->has('nameservers')) {
             $this->merge(['nameservers' => Nameserver::normalizeAll($this->input('nameservers'))]);
         }
+    }
+
+    public function validationData(): array
+    {
+        return OrderForm::input($this, BasketRow::findByProductOnSession($this->product, false)->data ?? []);
     }
 
     /**

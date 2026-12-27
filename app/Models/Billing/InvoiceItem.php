@@ -24,7 +24,6 @@ use App\Addons\Fund\DTO\AddFundDTO;
 use App\Addons\Giftcard\Models\Giftcard;
 use App\Casts\JsonToObject;
 use App\Contracts\Store\ProductTypeInterface;
-use App\DTO\Store\ProductDataDTO;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
@@ -32,6 +31,7 @@ use App\Models\Traits\HidesSecretData;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Services\Store\TaxRateResolver;
+use App\Support\OrderForm;
 use Database\Factories\Core\InvoiceItemFactory;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Builder;
@@ -309,7 +309,7 @@ class InvoiceItem extends Model
                 return '';
             }
 
-            return $this->relatedType()->productType()->data($this->relatedType())->render(new ProductDataDTO($this->relatedType(), $this->data + ['in_admin' => true], [], []));
+            return OrderForm::render($this->relatedType(), $this->data ?? [], ['in_admin' => true]);
         }
     }
 
