@@ -2,22 +2,47 @@
 
 namespace App\Services\Store;
 
+use App\Helpers\Countries;
+use App\Services\Billing\VatNumberValidator;
+
 class VatRateTable
 {
-    public const DEFAULT_UNLISTED = 20;
+    public const DEFAULT = 20;
 
     private static ?array $delivered = null;
 
     public function percentFor(string $iso): int|float
     {
-        return $this->inForce()[strtoupper($iso)]['rate'] ?? $this->unlisted();
+        $iso = strtoupper($iso);
+
+        return $this->inForce()[$iso]['rate'] ?? (isset(Countries::allNames()[$iso]) ? $this->unlisted() : self::DEFAULT);
     }
 
+    /** The rate of the countries out of the table: the one staff entered, or no VAT for a store of the Union. */
     public function unlisted(): int|float
+    {
+        return $this->savedUnlisted() ?? (self::sellerInUnion() ? 0 : self::DEFAULT);
+    }
+
+    public function savedUnlisted(): int|float|null
     {
         $rate = setting('store_vat_rate_unlisted');
 
-        return is_numeric($rate) ? $rate + 0 : self::DEFAULT_UNLISTED;
+        return is_numeric($rate) ? $rate + 0 : null;
+    }
+
+    /** A store without the VAT number of a member state keeps the rates it had: nothing says where it is established. */
+    public static function sellerInUnion(): bool
+    {
+        return VatNumberValidator::memberState(setting('billing_vat_number')) !== null;
+    }
+
+    /** The delivered table lists the VAT territory of the Union, and the French departments that have their own rates. */
+    public static function isOutsideUnion(string $iso): bool
+    {
+        $iso = strtoupper($iso);
+
+        return isset(Countries::allNames()[$iso]) && ! in_array($iso, array_column(self::delivered(), 'country'), true);
     }
 
     /**

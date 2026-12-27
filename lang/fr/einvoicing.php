@@ -151,4 +151,5 @@ return [
   ],
   'currency_outside_report' => 'Facture en :currency, hors de l’e-reporting établi en :report. Déclarez-la avec votre comptable.',
   'reverse_charge' => 'Autoliquidation : TVA due par le preneur (articles 44 et 196 de la directive 2006/112/CE).',
+  'out_of_scope' => 'Prestation de services située hors de l’Union européenne, non soumise à la TVA de l’Union.',
 ];

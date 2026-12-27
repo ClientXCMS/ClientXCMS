@@ -80,7 +80,7 @@ class InvoiceItemObserver
         }
         if ($item->isDirty(['unit_price_ht', 'unit_price_ttc', 'unit_setup_ht', 'unit_setup_ttc']) && ! $item->isDirty('vat_rate')) {
             $item->vat_rate = $item->vatRateOfAmounts();
-            if (in_array($item->tax_category, ['standard', 'zero', 'reverse_charge'], true)) {
+            if (in_array($item->tax_category, ['standard', 'zero', ...InvoiceItem::UNTAXED_CATEGORIES], true)) {
                 $this->categorize($item);
             }
         }
@@ -95,14 +95,19 @@ class InvoiceItemObserver
 
     private function categorize(InvoiceItem $item): void
     {
-        if ((float) $item->vat_rate === 0.0 && app(TaxRateResolver::class)->isReverseCharged($item->invoice?->customer)) {
-            $item->fill(['tax_category' => 'reverse_charge', 'tax_exemption_reason' => __('einvoicing.reverse_charge')]);
-
-            return;
-        }
-        if ($item->tax_category === 'reverse_charge') {
+        $resolver = app(TaxRateResolver::class);
+        $customer = $item->invoice?->customer;
+        $category = match (true) {
+            (float) $item->vat_rate !== 0.0 => 'standard',
+            $resolver->isReverseCharged($customer) => 'reverse_charge',
+            $item->operation_category === 'services' && $resolver->isOutsideUnion($customer) => 'out_of_scope',
+            default => 'zero',
+        };
+        if (in_array($category, InvoiceItem::UNTAXED_CATEGORIES, true)) {
+            $item->tax_exemption_reason = __('einvoicing.'.$category);
+        } elseif (in_array($item->tax_category, InvoiceItem::UNTAXED_CATEGORIES, true)) {
             $item->tax_exemption_reason = null;
         }
-        $item->tax_category = (float) $item->vat_rate === 0.0 ? 'zero' : 'standard';
+        $item->tax_category = $category;
     }
 }

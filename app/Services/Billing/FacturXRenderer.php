@@ -17,6 +17,11 @@ use horstoeko\zugferd\ZugferdXsdValidator;
 
 class FacturXRenderer implements ElectronicInvoiceRendererInterface
 {
+    private const REASON_CODES = [
+        ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE => ZugferdVATExemptionReasonCode::VATEX_EU_AE,
+        ZugferdDutyTaxFeeCategories::SERVICE_OUTSIDE_SCOPE_OF_TAX => ZugferdVATExemptionReasonCode::VATEX_EU_O,
+    ];
+
     public function render(Invoice|CreditNote $document): GeneratedElectronicInvoice
     {
         $credit = $document instanceof CreditNote;
@@ -46,20 +51,21 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
         if (filled($buyer['chorus_commitment_number'] ?? null)) {
             $builder->setDocumentBuyerOrderReferencedDocument((string) $buyer['chorus_commitment_number']);
         }
-        if (filled($seller['vat_number'] ?? null)) {
+        $lines = $credit ? $this->creditLines($document, $invoice) : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
+        // EN 16931: category O stands alone on its invoice, without any VAT number.
+        $outOfScope = collect($lines)->every(fn (array $line) => ($line['tax_category'] ?? null) === 'out_of_scope');
+        if (! $outOfScope && filled($seller['vat_number'] ?? null)) {
             $builder->addDocumentSellerVATRegistrationNumber((string) $seller['vat_number']);
         }
-        if (filled($buyer['vat_number'] ?? null)) {
+        if (! $outOfScope && filled($buyer['vat_number'] ?? null)) {
             $builder->addDocumentBuyerVATRegistrationNumber((string) $buyer['vat_number']);
         }
-
-        $lines = $credit ? $this->creditLines($document, $invoice) : $invoice->items->map(fn ($item) => $item->toArray() + ['discount_total' => (float) $item->discountTotal()])->all();
 
         $computedHt = 0.0;
         $taxBases = [];
         foreach ($lines as $index => $line) {
             $rate = (float) ($line['vat_rate'] ?? 0);
-            $category = $this->taxCategory((string) ($line['tax_category'] ?? 'standard'), $rate);
+            $category = $outOfScope ? ZugferdDutyTaxFeeCategories::SERVICE_OUTSIDE_SCOPE_OF_TAX : $this->taxCategory((string) ($line['tax_category'] ?? 'standard'), $rate);
             if ($rate === 0.0 && $category === 'E' && blank($line['tax_exemption_reason'] ?? null)) {
                 throw new \RuntimeException('Un motif d’exonération est requis pour la ligne '.($index + 1).'.');
             }
@@ -70,8 +76,9 @@ class FacturXRenderer implements ElectronicInvoiceRendererInterface
             $computedHt += $base;
             $taxBases["$rate"] = ($taxBases["$rate"] ?? 0) + $base;
             $builder->doAddTradeLineItem((string) ($index + 1), (string) ($line['name'] ?? 'Ligne'), $unit, $quantity, 'C62', -$discount, $discount > 0 ? 'Remise commerciale' : '', $category, 'VAT', $rate);
-            if ($category === ZugferdDutyTaxFeeCategories::VAT_REVERSE_CHARGE) {
-                $builder->doSetVatExemptionReason($category, 'VAT', $rate, ZugferdVATExemptionReasonCode::VATEX_EU_AE, (string) ($line['tax_exemption_reason'] ?? ''));
+            $reasonCode = self::REASON_CODES[$category] ?? null;
+            if ($reasonCode !== null) {
+                $builder->doSetVatExemptionReason($category, 'VAT', $rate, $reasonCode, (string) ($line['tax_exemption_reason'] ?? ''));
             }
         }
 

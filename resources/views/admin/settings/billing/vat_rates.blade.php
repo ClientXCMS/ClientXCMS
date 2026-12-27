@@ -27,7 +27,7 @@
 @endphp
 <div class="grid gap-6 md:grid-cols-3">
     <div>
-        @include('admin/shared/input', ['label' => __('billing.admin.settings.vat_rates.unlisted'), 'name' => 'store_vat_rate_unlisted', 'type' => 'number', 'step' => '0.01', 'min' => '0', 'value' => $vatTable->unlisted(), 'attributes' => ['aria-describedby' => 'vat_unlisted_help']])
+        @include('admin/shared/input', ['label' => __('billing.admin.settings.vat_rates.unlisted'), 'name' => 'store_vat_rate_unlisted', 'type' => 'number', 'step' => '0.01', 'min' => '0', 'optional' => true, 'value' => $vatTable->savedUnlisted(), 'attributes' => ['aria-describedby' => 'vat_unlisted_help']])
         <p id="vat_unlisted_help" class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('billing.admin.settings.vat_rates.unlisted_help') }}</p>
     </div>
     <details class="min-w-0 md:col-span-2">
