@@ -106,7 +106,8 @@ class UpgradeDTO
 
         // When the renewal is forced, the next period is charged (and credited to the
         // service) by the renewal line that createInvoiceFromUpgrade adds to the invoice.
-        return $this->withUpgradeSetup($price, $prorata);
+        // A cheaper product gives nothing back: a negative line would make the invoice unpayable.
+        return $this->withUpgradeSetup($price, max(0.0, $prorata));
     }
 
     private function withUpgradeSetup(ProductPriceDTO $price, ?float $prorataHt = null): ProductPriceDTO

@@ -8,6 +8,7 @@ use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
+use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
@@ -114,6 +115,15 @@ class BillingCyclePriceTest extends TestCase
         $this->askUpgrade($service, $product)->assertSessionMissing('error');
 
         $this->assertEqualsWithDelta(round(20 / (int) now()->format('t') * 45, 2), (float) Invoice::sole()->total, 0.01);
+    }
+
+    public function test_an_upgrade_to_a_cheaper_product_costs_nothing(): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, ['monthly' => 50]));
+
+        $invoice = InvoiceService::createInvoiceFromUpgrade($service, $this->createProductModel('active', 10, ['monthly' => 40]));
+
+        $this->assertEqualsWithDelta(0, (float) $invoice->total, 0.001);
     }
 
     private function askUpgrade(Service $service, Product $product): TestResponse
