@@ -66,6 +66,8 @@ class SharedRenewalInvoiceTest extends TestCase
                 $service->delete();
             }],
             'expiration then deletion' => [fn (Service $service) => ServiceService::terminateAndDelete($service)],
+            'end of a planned cancellation' => [fn (Service $service) => $service->markAsCancelled()],
+            'renewal removed by the team' => [fn (Service $service, self $test) => $test->performAdminAction('POST', route('admin.services.renew', $service))->assertRedirect()->assertSessionHas('success')],
             'cancellation written on the service' => [fn (Service $service) => $service->update(['status' => Service::STATUS_CANCELLED])],
         ];
     }
@@ -78,7 +80,7 @@ class SharedRenewalInvoiceTest extends TestCase
         $kept = $this->addOptionLine($invoice, $this->kept, 6);
         Storage::disk('local')->put($invoice->getPdfPath(), 'with every line');
 
-        $end($this->cancelled->fresh());
+        $end($this->cancelled->fresh(), $this);
 
         $stored = $invoice->fresh();
         $this->assertSame(Invoice::STATUS_PENDING, $stored->status);
@@ -91,6 +93,51 @@ class SharedRenewalInvoiceTest extends TestCase
         $this->assertSame(ServiceRenewals::STATUS_CANCELLED, ServiceRenewals::onlyTrashed()->where('service_id', $this->cancelled->id)->sole()->status);
         $this->assertSame(2, InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::REMOVE_LINE)->count());
         Storage::disk('local')->assertMissing($invoice->getPdfPath());
+    }
+
+    public function test_a_service_billed_elsewhere_leaves_the_others_on_their_invoice(): void
+    {
+        $invoice = $this->sharedInvoice();
+
+        $new = InvoiceService::createFreshInvoice($this->customer->id, $invoice->currency, '');
+        $new->addService($this->cancelled->fresh());
+
+        $this->assertNotSame($invoice->id, $new->id);
+        $this->assertSame([Invoice::STATUS_PENDING, [$this->kept->id]], [$invoice->fresh()->status, $invoice->fresh()->items->pluck('related_id')->all()]);
+        $this->assertEquals(25, $invoice->fresh()->subtotal);
+        $this->assertSame([$this->cancelled->id], $new->fresh()->items->pluck('related_id')->all());
+        $this->assertSame([$new->id, $invoice->id], [$this->cancelled->fresh()->invoice_id, $this->kept->fresh()->invoice_id]);
+        $this->assertSame([$new->id], ServiceRenewals::where('service_id', $this->cancelled->id)->pluck('invoice_id')->all());
+        $this->assertSame([$invoice->id], ServiceRenewals::where('service_id', $this->kept->id)->pluck('invoice_id')->all());
+    }
+
+    public function test_a_paid_invoice_removed_from_a_service_by_the_team_stays_paid(): void
+    {
+        $invoice = $this->sharedInvoice();
+        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PAID]);
+
+        $this->performAdminAction('POST', route('admin.services.renew', $this->cancelled))->assertRedirect();
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $this->assertCount(2, $invoice->fresh()->items->whereNull('cancelled_at'));
+        $this->assertSame(2, ServiceRenewals::where('invoice_id', $invoice->id)->count());
+        $this->assertNull($this->cancelled->fresh()->invoice_id);
+    }
+
+    public function test_a_renewal_whose_payment_is_on_its_way_stays_on_its_invoice(): void
+    {
+        $invoice = $this->sharedInvoice();
+        $invoice->markPaymentInProgress('debit_1');
+        $refusal = __('client.invoices.service_being_paid', ['number' => $invoice->identifier()]);
+
+        $this->performAdminAction('POST', route('admin.services.renew', $this->cancelled))->assertSessionHas('error', $refusal);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, $invoice->currency, '');
+        $attempt = rescue(fn () => $draft->addService($this->cancelled->fresh()), fn (\Throwable $e) => $e->getMessage(), false);
+
+        $this->assertSame($refusal, $attempt);
+        $this->assertSame([Invoice::STATUS_PENDING, 2], [$invoice->fresh()->status, $invoice->fresh()->items->count()]);
+        $this->assertSame($invoice->id, $this->cancelled->fresh()->invoice_id);
+        $this->assertCount(0, $draft->fresh()->items);
     }
 
     public function test_paying_what_is_left_renews_the_service_that_is_kept_only(): void

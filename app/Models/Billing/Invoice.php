@@ -36,6 +36,7 @@ use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Services\Billing\InvoiceService;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Theme\ThemeManager;
@@ -306,7 +307,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 if ((float) $previous->balance > 0) {
                     throw new WrongPaymentException(__('admin.invoices.draft.partly_paid', ['id' => $previous->id]));
                 }
-                $previous->cancel();
+                ServiceService::refuseWhileBeingPaid($service, $this, false);
+                $previous->withdrawService($service);
                 $service->refresh();
             }
             $holder = ServiceRenewals::releaseSettledFor($service);

@@ -43,7 +43,6 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
-use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Rules\isValidBillingDayRule;
@@ -475,8 +474,12 @@ class ServiceController extends AbstractCrudController
     {
         $this->checkPermission(Permission::CREATE_INVOICES, $service);
         if ($service->invoice_id != null) {
-            ServiceRenewals::where('invoice_id', $service->invoice_id)->delete();
-            $service->invoice->cancel();
+            try {
+                ServiceService::refuseWhileBeingPaid($service, withUpgrades: false);
+            } catch (PaymentRefusedException $e) {
+                return back()->with('error', $e->customerMessage());
+            }
+            $service->invoice?->withdrawService($service);
             $service->invoice_id = null;
             $service->save();
 
