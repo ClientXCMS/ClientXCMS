@@ -241,7 +241,7 @@ class MetadataEditorScopeTest extends TestCase
         $server = Server::create(['name' => 'node', 'port' => 443, 'type' => 'none', 'address' => 'node.example.com', 'hostname' => 'node.example.com', 'username' => 'u', 'password' => 'p', 'maxaccounts' => 0, 'status' => 'active']);
 
         foreach ([
-            [$service, ['vmid' => '105', 'config' => '{"memory":1}', 'linked_servers' => '7', 'panel_box' => 'a', 'panel_quota' => '2']],
+            [$service, ['vmid' => '105', 'config' => '{"memory":1}', 'linked_servers' => '7', 'panel_box' => 'a', 'panel_quota' => '2', Service::REFUSED_RENEWAL_KEY => '{"billings":["monthly"]}', Service::UNPRICED_RENEWAL_KEY => '2026-12-30 10:00:00']],
             [$server, ['network' => 'firewall=1', 'accept_unverified_certificate' => 'false']],
             [$customer, ['stripe_customer_id' => 'cus_own', 'mollie_customer_id' => 'cst_own']],
         ] as [$model, $reserved]) {
