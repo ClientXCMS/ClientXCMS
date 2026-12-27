@@ -26,9 +26,10 @@ class TaxRateResolver
                 if ($this->isReverseCharged($customer)) {
                     return 0;
                 }
-                // The fixed rate is the one of the store's country, which stops at the borders of the Union.
-                if ($this->isOutsideUnion($customer, $nature)) {
-                    return $this->rates->percentFor($this->countryFor($customer, $nature));
+                // The fixed rate is the one of the store's country, which stops at the borders of the Union and at the overseas departments.
+                $country = $this->countryFor($customer, $nature);
+                if ($this->isOutsideUnion($customer, $nature) || VatRateTable::isOtherDepartment($country)) {
+                    return $this->rates->percentFor($country);
                 }
             }
             if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
