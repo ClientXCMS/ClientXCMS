@@ -185,7 +185,7 @@ class CustomerOutsideUnionTest extends TestCase
 
         $xml = (new FacturXRenderer)->render($invoice->fresh())->xml;
 
-        $this->assertEqualsCanonicalizing(['Z', 'S'], array_values(array_unique($this->elements($xml, 'CategoryCode'))));
+        $this->assertEqualsCanonicalizing(['E', 'S'], array_values(array_unique($this->elements($xml, 'CategoryCode'))));
         $this->assertStringContainsString('schemeID="VA">FR32123456789<', $xml);
     }
 
