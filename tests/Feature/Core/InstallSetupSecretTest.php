@@ -187,6 +187,7 @@ class InstallSetupSecretTest extends TestCase
         $response = $this->post('/install/settings', ['setup_secret' => 'any-code']);
 
         $response->assertSessionHasErrors(['setup_secret' => __('install.setup_secret.unreadable')]);
+        $this->assertFalse(app('installer')->unlockSetup(session()->driver(), ''));
     }
 
     public function test_console_shows_the_setup_code_to_the_operator(): void
