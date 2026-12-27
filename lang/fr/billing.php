@@ -5,7 +5,7 @@ return [
     'label' => 'Nature du service',
     'online' => 'Service en ligne',
     'human' => 'Prestation assurée par une personne',
-    'help' => 'TVA d\'un particulier à l\'étranger : celle de son pays pour un service en ligne (aucune hors de l\'Union européenne), celle de votre boutique pour une prestation (dépannage, installation, formation).',
+    'help' => 'TVA d\'un particulier à l\'étranger : celle de son pays pour un service en ligne ou une formation à distance (aucune hors de l\'Union européenne), celle de votre boutique pour une prestation (dépannage, installation, formation sur place).',
   ],
   'admin' => [
     'upgrades' => [
