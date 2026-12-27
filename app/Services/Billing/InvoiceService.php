@@ -393,6 +393,9 @@ class InvoiceService
     {
         $data = $nature?->writeOn([]) ?? [];
         $nature ??= $service->serviceNature();
+        if (! $price) {
+            self::warnAboutABorrowedPrice($service, $billing ?? $service->billing);
+        }
         if ($price) {
             $price = $price->price_ht;
         } elseif ($service->discountAmount() != 0) {
@@ -443,6 +446,15 @@ class InvoiceService
         $invoice->unsetRelation('items');
         $invoice->recalculate();
         $invoice->refresh();
+    }
+
+    // Refusing would leave the customer without a renewal invoice, then without a service: staff add the missing price.
+    private static function warnAboutABorrowedPrice(Service $service, string $billing): void
+    {
+        $price = $service->getBillingPrice($billing);
+        if (! in_array($price->recurring, [$billing, 'onetime'], true) && ! $price->isFree()) {
+            logger()->warning('Service renewed at the price of another billing cycle: no price is set for its own', ['service_id' => $service->id, 'billing' => $billing]);
+        }
     }
 
     public static function appendProductOnExistingInvoice(AddProductToInvoiceDTO $dto)

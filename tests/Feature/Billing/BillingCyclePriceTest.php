@@ -8,11 +8,15 @@ use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /** A billing cycle is charged at its own price, or at another one brought to its length. */
@@ -74,6 +78,24 @@ class BillingCyclePriceTest extends TestCase
         $this->changeCycle($service, 'quarterly')->assertSessionHasNoErrors();
 
         $this->assertEqualsWithDelta(20, (float) Invoice::sole()->total, 0.001);
+    }
+
+    #[TestWith(['annually', ['monthly' => 50], 1])]
+    #[TestWith(['annually', ['monthly' => 50, 'annually' => 500], 0])]
+    #[TestWith(['annually', ['onetime' => 50], 0])]
+    #[TestWith(['annually', ['monthly' => 0], 0])]
+    public function test_staff_are_told_when_a_service_renews_without_a_price_for_its_cycle(string $billing, array $prices, int $warnings): void
+    {
+        $service = $this->service($this->createProductModel('active', 10, $prices), $billing);
+        $told = [];
+        Log::listen(function (MessageLogged $log) use (&$told) {
+            $told[] = [$log->level, $log->context];
+        });
+
+        $invoice = ServiceService::createRenewalInvoice($service, $billing);
+
+        $this->assertSame(1, $invoice->items()->where('type', 'renewal')->count());
+        $this->assertSame(array_fill(0, $warnings, ['warning', ['service_id' => $service->id, 'billing' => $billing]]), $told);
     }
 
     private function service(Product $product, string $billing = 'monthly', int $days = 20): Service
