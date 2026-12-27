@@ -53,7 +53,13 @@ class NotifyExpirationCommand extends Command
         $services = Service::getShouldNotifyExpiration($days);
         foreach ($services as $service) {
             $this->info("Notifying service {$service->id} of expiration.");
-            if ($service->notifyExpiration()) {
+            try {
+                $notified = $service->notifyExpiration();
+            } catch (\Throwable $e) {
+                $notified = false;
+                report($e);
+            }
+            if ($notified) {
                 $this->info("Service {$service->id} notified of expiration");
             } else {
                 $successful = false;
@@ -76,8 +82,11 @@ class NotifyExpirationCommand extends Command
                 $service->detachMetadata('renewal_error');
                 $service->detachMetadata('renewal_tries');
                 $service->detachMetadata('renewal_last_try');
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $successful = false;
+                if ($e instanceof \Error) {
+                    report($e);
+                }
                 $service->attachMetadata('renewal_error', $e->getMessage().' | last tried at '.now()->format('Y-m-d H:i:s'));
                 $service->attachMetadata('renewal_tries', $service->getMetadata('renewal_tries', 0) + 1);
                 $service->attachMetadata('renewal_last_try', now()->format('Y-m-d H:i:s'));
