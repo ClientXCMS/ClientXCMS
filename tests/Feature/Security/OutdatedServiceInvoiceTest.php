@@ -358,9 +358,9 @@ class OutdatedServiceInvoiceTest extends TestCase
         $late->complete();
 
         $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
-        $logs = InvoiceLog::where('invoice_id', $upgrade->id)->where('status', InvoiceLog::PAYMENT_IGNORED)->get();
+        $logs = InvoiceLog::where('invoice_id', $upgrade->id)->where('status', InvoiceLog::EXTRA_PAYMENT)->get();
         $this->assertCount(1, $logs);
         $this->assertSame('pi_late', $logs->first()->context['external_id']);
-        $this->assertStringNotContainsString('payment_ignored', __('admin.invoices.show.logs.statuses.payment_ignored'));
+        $this->assertStringNotContainsString('extra_payment', __('admin.invoices.show.logs.statuses.extra_payment'));
     }
 }

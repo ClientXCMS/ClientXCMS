@@ -135,26 +135,17 @@ trait InvoiceStateTrait
 
     /**
      * Returns true when this call marked the invoice as paid. A gateway sets the reference and the fees of its payment on
-     * the invoice without saving them: they are stored when the payment is applied. A caller that gives the money back
-     * otherwise says so with $reversible: staff are only told about money that stays at the payment provider.
+     * the invoice without saving them: they are stored when the payment is applied.
      */
-    public function complete(bool $clearBasket = true, bool $allowClosed = false, bool $reversible = false): bool
+    public function complete(bool $clearBasket = true, bool $allowClosed = false): bool
     {
         $this->settle($clearBasket, $allowClosed);
         // The team marking an invoice as paid is not a payment.
-        if ($this->settledByThisPayment || $allowClosed) {
-            return $this->settledByThisPayment;
-        }
-        if ($this->status === self::STATUS_PAID || static::whereKey($this->id)->value('status') === self::STATUS_PAID) {
-            $this->reportExtraPayment($this->external_id, $this->paymethod);
-        } else {
-            if (! $reversible) {
-                $this->recordUnappliedPayment($this->external_id);
-            }
-            $this->reportPaymentOfCancelledInvoice($this->external_id, $this->paymethod);
+        if (! $this->settledByThisPayment && ! $allowClosed) {
+            $this->recordUnappliedPayment($this->external_id);
         }
 
-        return false;
+        return $this->settledByThisPayment;
     }
 
     private function settle(bool $clearBasket = true, bool $allowClosed = false): void
@@ -266,29 +257,6 @@ trait InvoiceStateTrait
     }
 
     /**
-     * Records a payment confirmed once the invoice is paid, for the team to give it back. The same payment announced
-     * again is not recorded, and the invoice keeps the reference of the payment that settled it.
-     */
-    public function reportExtraPayment(?string $reference, ?string $gateway): void
-    {
-        if (blank($reference)) {
-            return;
-        }
-        $settled = InvoiceLog::where('invoice_id', $this->id)->where('status', InvoiceLog::PAID_INVOICE)->latest('id')->first();
-        // An invoice paid before its reference went to the journal only has its own.
-        $settledBy = $settled ? ($settled->context['external_id'] ?? null) : ($this->wasChanged('external_id') ? $this->getPrevious()['external_id'] : $this->external_id);
-        $known = InvoiceLog::where('invoice_id', $this->id)->whereIn('status', [InvoiceLog::EXTRA_PAYMENT, InvoiceLog::PARTIAL_PAYMENT])->get()->pluck('context.external_id')->push($settledBy);
-        if ($known->contains($reference)) {
-            return;
-        }
-        InvoiceLog::log($this, InvoiceLog::EXTRA_PAYMENT, ['gateway' => $gateway, 'external_id' => $reference]);
-        logger()->warning('Another payment was received on a paid invoice', ['invoice_id' => $this->id, 'gateway' => $gateway, 'external_id' => $reference]);
-        if (filled($settledBy)) {
-            static::whereKey($this->id)->update(['external_id' => $settledBy]);
-        }
-    }
-
-    /**
      * Records a payment lower than the amount due: the invoice stays open for the rest. False when this payment is not one, or is recorded already.
      */
     public function recordPartialPayment(string $reference, float $amount, string $gateway): bool
@@ -296,8 +264,8 @@ trait InvoiceStateTrait
         return DB::transaction(function () use ($reference, $amount, $gateway) {
             static::whereKey($this->id)->lockForUpdate()->first();
             $this->refresh();
-            if ($amount > 0) {
-                $this->reportPaymentOfCancelledInvoice($reference, $gateway, ['amount' => $this->journalAmount($amount)]);
+            if ($amount > 0 && ! $this->canPay()) {
+                $this->recordUnappliedPayment($reference, $amount, gateway: $gateway);
             }
             if (! $this->canPay() || $amount <= 0 || $amount >= $this->amountDue() || $this->hasPartialPayment($reference)) {
                 return false;
@@ -419,9 +387,9 @@ trait InvoiceStateTrait
         return $payments->isNotEmpty();
     }
 
-    private function journalAmount(float $amount): string
+    private function journalAmount(float $amount, ?string $currency = null): string
     {
-        return number_format($amount, 2, '.', '').' '.$this->currency;
+        return number_format($amount, 2, '.', '').' '.strtoupper($currency ?? (string) $this->currency);
     }
 
     public function hasPartialPayment(string $reference): bool
@@ -478,12 +446,6 @@ trait InvoiceStateTrait
             'upgrade' => (int) Upgrade::whereKey($item->related_id)->value('service_id') !== $service->id,
             default => true,
         });
-    }
-
-    /** Money is already on this invoice, or on its way: it is never cancelled behind the back of the customer. */
-    public function isBeingPaid(): bool
-    {
-        return round((float) $this->balance, 2) > 0 || $this->hasPaymentInProgress();
     }
 
     /** For a gateway that takes days to confirm a payment (direct debit...). A new attempt replaces the former one. */
@@ -559,42 +521,48 @@ trait InvoiceStateTrait
 
     /**
      * To call by every gateway that finds a payment and does not apply it: the provider has the money, so staff must find
-     * it in the history of the invoice, once per payment. Returns false when it is the payment that settled the invoice.
+     * it in the history of the invoice, once per payment. Returns false when it is the payment that settled the invoice,
+     * whose reference is kept for a refund.
      */
     public function recordUnappliedPayment(?string $reference, ?float $paid = null, ?string $currency = null, ?string $gateway = null): bool
     {
-        $current = static::withTrashed()->find($this->id) ?? $this;
-        $own = (string) $current->external_id === (string) $reference;
-        if ($own && $current->status === self::STATUS_PAID) {
+        if (blank($reference)) {
             return false;
-        }
-        $context = ['gateway' => $gateway ?? $this->paymethod, 'external_id' => $reference, 'paid' => $paid ?? (float) $this->total, 'currency' => strtoupper($currency ?? (string) $this->currency)];
-        logger()->warning('Payment received and not applied to its invoice', ['invoice_id' => $this->id, 'status' => $current->status] + $context);
-        if ($own && $current->status === self::STATUS_REFUNDED) {
-            return false;
-        }
-        $events = [InvoiceLog::PAYMENT_IGNORED, InvoiceLog::PAYMENT_MISMATCH];
-        $known = InvoiceLog::where('invoice_id', $this->id)->whereIn('status', $events)->get()
-            ->contains(fn (InvoiceLog $log) => ($log->context['external_id'] ?? null) === $reference);
-        if (! $known) {
-            // Still payable: it is the amount that is not the one of the invoice.
-            InvoiceLog::log($this, $current->canPay() ? InvoiceLog::PAYMENT_MISMATCH : InvoiceLog::PAYMENT_IGNORED, $context);
         }
 
-        return true;
+        return DB::transaction(function () use ($reference, $paid, $currency, $gateway) {
+            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->first() ?? $this;
+            $logs = InvoiceLog::where('invoice_id', $this->id)->orderBy('id')
+                ->whereIn('status', [InvoiceLog::PAID_INVOICE, InvoiceLog::EXTRA_PAYMENT, InvoiceLog::PARTIAL_PAYMENT, InvoiceLog::PAYMENT_MISMATCH])->get();
+            $settledBy = $this->settlingReference($stored, $reference, $logs->last(fn (InvoiceLog $log) => $log->status === InvoiceLog::PAID_INVOICE));
+            if ($settledBy === $reference) {
+                return false;
+            }
+            if (! $logs->contains(fn (InvoiceLog $log) => ($log->context['external_id'] ?? null) === $reference)) {
+                $context = ['gateway' => $gateway ?? $this->paymethod, 'external_id' => $reference, 'amount' => $this->journalAmount($paid ?? $this->amountDue(), $currency)];
+                // Still payable: it is the amount that is not the one of the invoice.
+                InvoiceLog::log($this, $stored->canPay() ? InvoiceLog::PAYMENT_MISMATCH : InvoiceLog::EXTRA_PAYMENT, $context);
+                logger()->warning('Payment received and not applied to its invoice', ['invoice_id' => $this->id, 'status' => $stored->status] + $context);
+            }
+            if (filled($settledBy) && $stored->external_id !== $settledBy) {
+                static::withTrashed()->whereKey($this->id)->update(['external_id' => $settledBy]);
+            }
+
+            return true;
+        });
     }
 
-    // The customer was still on the page of the gateway when the invoice was cancelled.
-    private function reportPaymentOfCancelledInvoice(?string $reference, ?string $gateway, array $context = []): void
+    // An invoice paid before its reference went to the journal only has its own, that a notification may have just replaced.
+    private function settlingReference(Invoice $stored, string $reference, ?InvoiceLog $settled): ?string
     {
-        if (blank($reference) || static::whereKey($this->id)->value('status') !== self::STATUS_CANCELLED) {
-            return;
+        if ($settled !== null) {
+            return $settled->context['external_id'] ?? null;
         }
-        $known = InvoiceLog::where('invoice_id', $this->id)->whereIn('status', [InvoiceLog::PAID_INVOICE, InvoiceLog::EXTRA_PAYMENT])->get()->pluck('context.external_id');
-        if ($known->contains($reference)) {
-            return;
+        if (! in_array($stored->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)) {
+            return null;
         }
-        InvoiceLog::log($this, InvoiceLog::EXTRA_PAYMENT, ['gateway' => $gateway, 'external_id' => $reference] + $context);
+
+        return $stored->external_id === $reference && $this->wasChanged('external_id') ? $this->getPrevious()['external_id'] : $stored->external_id;
     }
 
     private function clearBasket(bool $clearBasket = true)

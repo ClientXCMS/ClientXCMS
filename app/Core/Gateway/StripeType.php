@@ -122,7 +122,6 @@ class StripeType extends AbstractGatewayType
                     // The page of a former attempt can still be paid after the invoice was settled otherwise.
                     if (($object->payment_status ?? null) === 'paid') {
                         $this->recordUnappliedSession($invoice, $object);
-                        $invoice->reportExtraPayment($object->payment_intent ?? null, self::UUID);
                     }
 
                     return response()->json(['success' => 'Invoice already paid']);

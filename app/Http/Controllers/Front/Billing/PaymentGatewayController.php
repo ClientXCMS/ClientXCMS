@@ -64,9 +64,6 @@ class PaymentGatewayController extends Controller
     {
         try {
             $this->authorize('access', [$invoice, 'invoice.pay']);
-            if ($invoice->status !== Invoice::STATUS_PENDING) {
-                return redirect()->route('front.invoices.show', $invoice);
-            }
             $gateway = Gateway::where('uuid', $gateway)->first();
             if (! $invoice->canPay()) {
                 return $this->returnToUnpayableInvoice($invoice, $gateway);

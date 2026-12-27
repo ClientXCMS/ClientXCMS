@@ -120,7 +120,7 @@ class MollieType extends AbstractGatewayType
         }
         if ($invoice->status === Invoice::STATUS_PAID) {
             if ($payment->isPaid()) {
-                $invoice->reportExtraPayment($payment->id, self::UUID);
+                $invoice->recordUnappliedPayment($payment->id, (float) $payment->amount->value, $payment->amount->currency, self::UUID);
             }
 
             return response()->json(['success' => true, 'message' => 'Invoice already paid']);

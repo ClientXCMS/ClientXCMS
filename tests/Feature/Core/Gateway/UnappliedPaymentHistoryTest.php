@@ -107,7 +107,7 @@ class UnappliedPaymentHistoryTest extends TestCase
         $this->payAt($gateway, $invoice);
 
         $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
-        $this->assertEquals([['gateway' => $gateway, 'external_id' => $reference, 'paid' => 100, 'currency' => 'EUR']], $this->history($invoice, InvoiceLog::PAYMENT_IGNORED));
+        $this->assertEquals([['gateway' => $gateway, 'external_id' => $reference, 'amount' => '100.00 EUR']], $this->history($invoice, InvoiceLog::EXTRA_PAYMENT));
         if (in_array($gateway, ['sumup', 'square', 'stancer'], true)) {
             $response->assertSessionHas('error', __('client.invoices.payment_not_applied'));
         }
@@ -118,10 +118,14 @@ class UnappliedPaymentHistoryTest extends TestCase
     {
         $invoice = $this->invoiceAt($gateway);
 
-        $this->payAt($gateway, $invoice, 12.0);
+        // A lower payment by Stripe is not lost either: it is kept as a part of the invoice.
+        $paid = $gateway === 'stripe' ? 120.0 : 12.0;
+        $this->payAt($gateway, $invoice, $paid);
+        $this->payAt($gateway, $invoice, $paid);
 
         $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
-        $this->assertEquals([['gateway' => $gateway, 'external_id' => $reference, 'paid' => 12, 'currency' => 'EUR']], $this->history($invoice, InvoiceLog::PAYMENT_MISMATCH));
+        $this->assertEquals([['gateway' => $gateway, 'external_id' => $reference, 'amount' => number_format($paid, 2).' EUR']], $this->history($invoice, InvoiceLog::PAYMENT_MISMATCH));
+        $this->assertSame([], $this->history($invoice, InvoiceLog::EXTRA_PAYMENT));
     }
 
     #[DataProvider('gateways')]
@@ -134,7 +138,7 @@ class UnappliedPaymentHistoryTest extends TestCase
 
         $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
         $this->assertSame($reference, $invoice->fresh()->external_id);
-        $this->assertSame([], $this->history($invoice, InvoiceLog::PAYMENT_IGNORED));
+        $this->assertSame([], $this->history($invoice, InvoiceLog::EXTRA_PAYMENT));
         $this->assertSame([], $this->history($invoice, InvoiceLog::PAYMENT_MISMATCH));
     }
 
@@ -155,7 +159,7 @@ class UnappliedPaymentHistoryTest extends TestCase
         $this->payAt($gateway, $invoice);
 
         $this->assertSame($settledBy, $invoice->fresh()->external_id);
-        $this->assertCount(1, $this->history($invoice, InvoiceLog::PAYMENT_IGNORED));
+        $this->assertCount(1, $this->history($invoice, InvoiceLog::EXTRA_PAYMENT));
     }
 
     public function test_a_payment_that_arrives_while_another_one_settles_the_invoice_is_reported(): void
@@ -170,7 +174,7 @@ class UnappliedPaymentHistoryTest extends TestCase
         $this->assertFalse($late->complete());
 
         $this->assertSame('first', $invoice->fresh()->external_id);
-        $this->assertSame('second', $this->history($invoice, InvoiceLog::PAYMENT_IGNORED)[0]['external_id']);
+        $this->assertSame('second', $this->history($invoice, InvoiceLog::EXTRA_PAYMENT)[0]['external_id']);
     }
 
     public function test_a_paypal_payment_is_reported_when_the_customer_chose_another_method_since(): void

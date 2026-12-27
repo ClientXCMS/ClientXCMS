@@ -96,8 +96,6 @@ class InvoiceLog extends Model
 
     const OUTDATED_INVOICE = 'outdated_invoice';
 
-    const PAYMENT_IGNORED = 'payment_ignored';
-
     const PAYMENT_MISMATCH = 'payment_mismatch';
 
     const PAYMENT_UNCONFIRMED = 'payment_unconfirmed';

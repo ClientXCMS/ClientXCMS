@@ -162,7 +162,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             if (($pending->status ?? null) === 'PENDING') {
                 // PayPal does not tell this shop how it ends: staff have to look.
                 $invoice->markPaymentInProgress((string) $pending->id);
-                InvoiceLog::log($invoice, InvoiceLog::PAYMENT_UNCONFIRMED, ['gateway' => self::UUID, 'external_id' => $pending->id, 'paid' => $pending->amount->value ?? null]);
+                InvoiceLog::log($invoice, InvoiceLog::PAYMENT_UNCONFIRMED, ['gateway' => self::UUID, 'external_id' => $pending->id, 'amount' => trim(($pending->amount->value ?? '').' '.($pending->amount->currency_code ?? ''))]);
             }
 
             return $this->rejectUnsettledPayment($invoice, 'PayPal payment is not completed', ['order' => $token, 'status' => $result->status ?? null]);
