@@ -4,14 +4,9 @@ namespace Tests\Feature\Security;
 
 use App\Models\Account\Customer;
 use App\Models\Billing\Upgrade;
-use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/**
- * Upgrading a service from the admin changes the service (and "no_invoice" skips
- * billing): read-only staff must not do it.
- */
 class ServiceUpgradePermissionTest extends TestCase
 {
     use RefreshDatabase;
@@ -29,7 +24,7 @@ class ServiceUpgradePermissionTest extends TestCase
         return [$service, $old, $new];
     }
 
-    public function test_read_only_staff_cannot_upgrade_a_service(): void
+    public function test_upgrading_a_service_requires_the_manage_services_permission(): void
     {
         [$service, $old, $new] = $this->serviceWithUpgrade();
 

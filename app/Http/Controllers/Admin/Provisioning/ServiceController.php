@@ -263,7 +263,6 @@ class ServiceController extends AbstractCrudController
 
     public function upgrade(UpgradeServiceRequest $request, Service $service)
     {
-        // Changes the service (and can skip the invoice): manage permission, not read-only.
         $this->checkPermission('update', $service);
         $validated = $request->validated();
         abort_if($service->product === null, 404);
