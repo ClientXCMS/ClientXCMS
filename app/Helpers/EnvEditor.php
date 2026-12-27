@@ -22,7 +22,6 @@ namespace App\Helpers;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Artisan;
 use RuntimeException;
-use Str;
 
 /**
  * @see https://github.com/Azuriom/Azuriom/blob/new-installation/app/Support/EnvEditor.php
@@ -49,9 +48,7 @@ class EnvEditor
                 $content .= "\n{$key}=";
             }
 
-            if (Str::contains($value, [' ', '#'])) {
-                $value = '"'.$value.'"';
-            }
+            $value = self::formatValue($value);
 
             $content = str_replace("{$key}={$oldValue}", "{$key}={$value}", $content);
         }
@@ -59,6 +56,23 @@ class EnvEditor
             throw new RuntimeException('Unable to write .env file: '.$envPath);
         }
         Artisan::call('config:clear');
+    }
+
+    // One line per value, read back exactly as it was typed.
+    protected static function formatValue(mixed $value): string
+    {
+        if (is_bool($value)) {
+            return $value ? 'true' : 'false';
+        }
+        $value = (string) ($value ?? '');
+        if (preg_match('/[\r\n\0]/', $value)) {
+            throw new \InvalidArgumentException('Environment values cannot contain line breaks.');
+        }
+        if ($value === '' || preg_match('/^[A-Za-z0-9_.:\/@+,-]+$/', $value)) {
+            return $value;
+        }
+
+        return '"'.str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $value).'"';
     }
 
     public static function putEnv(array $values, ?string $path = null)
