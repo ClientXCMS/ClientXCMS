@@ -20,13 +20,22 @@
 namespace App\Services\Core;
 
 use App\Models\Admin\Setting;
+use App\Rules\SafeUrl;
+use App\Services\Content\SafeHtml;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\ValidationException;
 
 class LocaleService
 {
+    /**
+     * Settings whose translation is rendered without escaping by the themes
+     * (the same ones SettingsPersonalizationController::storeBottomMenu cleans).
+     */
+    const RAW_HTML_SETTINGS = ['theme_footer_description', 'theme_footer_topheberg'];
+
     /**
      * Raw file hosting, not the REST API: the latter caps unauthenticated
      * callers at 60 requests per hour and per IP, which a shared host burns
@@ -246,13 +255,36 @@ class LocaleService
 
     public static function storeTranslations(string $model, int $model_id, array $translations)
     {
-        collect($translations)->map(function ($array, $locale) use ($model, $model_id) {
+        $item = $model::find($model_id);
+        abort_if($item === null, 404);
+        $keys = $item->translatableKeys();
+        // The whole form is checked before anything is written.
+        foreach ($translations as $locale => $values) {
+            foreach ((array) $values as $key => $value) {
+                // The keys are the ones the model declares, letter case included.
+                if (! array_key_exists($key, $keys)) {
+                    throw ValidationException::withMessages([
+                        "translations.{$locale}.{$key}" => __('validation.in', ['attribute' => $key]),
+                    ]);
+                }
+                if ($key === 'url' && $value !== null && (! is_string($value) || ! SafeUrl::isSafe($value))) {
+                    throw ValidationException::withMessages([
+                        "translations.{$locale}.{$key}" => __('validation.url', ['attribute' => $key]),
+                    ]);
+                }
+            }
+        }
+        collect($translations)->map(function ($array, $locale) use ($item, $keys) {
             $translations = collect($array)->filter(function ($key, $array) {
                 return $key != null;
             })->toArray();
-            $model = $model::find($model_id);
             foreach ($translations as $key => $value) {
-                $model->saveTranslation($key, $locale, $value);
+                // "editor" fields are rendered as HTML, like the base value they override:
+                // clean them the same way the model's own form does.
+                if (($keys[$key] ?? null) === 'editor') {
+                    $value = app(SafeHtml::class)->sanitize($value);
+                }
+                $item->saveTranslation($key, $locale, $value);
             }
         });
     }
@@ -266,8 +298,12 @@ class LocaleService
                     continue;
                 }
                 $model = Setting::where('name', $key)->first();
-                if (! $model) {
+                // The exact name of the setting, letter case included.
+                if ($model?->name !== $key) {
                     continue;
+                }
+                if (in_array($key, self::RAW_HTML_SETTINGS, true)) {
+                    $value = app(SafeHtml::class)->sanitize($value);
                 }
                 $settings->id = $model->id;
                 $settings->saveTranslation($key, $locale, $value);
