@@ -29,6 +29,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -91,6 +92,9 @@ class ServiceService
             if (! $exists) {
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
+            if ($mode === InvoiceService::CREATE_INVOICE) {
+                self::cancelUpgradesWithRenewal($service);
+            }
             $service->refresh();
             if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN && ! $service->hasBilling($billing)) {
                 throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
@@ -126,6 +130,38 @@ class ServiceService
 
             return $invoice;
         });
+    }
+
+    /**
+     * The invoices a customer can still pay for an upgrade of this service that also bill its next period.
+     *
+     * @return Collection<int, Invoice>
+     */
+    private static function unpaidUpgradesWithRenewal(Service $service): Collection
+    {
+        return Invoice::whereIn('id', $service->upgrades()->select('invoice_id'))
+            ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
+            ->whereHas('items', fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id))
+            ->latest('id')->get();
+    }
+
+    /**
+     * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too.
+     *
+     * @return Collection<int, Invoice>
+     */
+    public static function cancelUpgradesWithRenewal(Service $service): Collection
+    {
+        return self::unpaidUpgradesWithRenewal($service)->each(fn (Invoice $invoice) => $invoice->cancel());
+    }
+
+    /** The scheduled renewal of a service: the upgrade its customer asked for already bills the next period, so no other invoice is added. */
+    public static function createScheduledRenewalInvoice(Service $service): Invoice
+    {
+        $upgrade = self::unpaidUpgradesWithRenewal($service)->where('status', Invoice::STATUS_PENDING)
+            ->first(fn (Invoice $invoice) => ($invoice->items->where('related_id', $service->id)->firstWhere('type', 'renewal')->data['billing'] ?? null) === $service->billing);
+
+        return $upgrade ?? self::createRenewalInvoice($service, $service->billing);
     }
 
     /**

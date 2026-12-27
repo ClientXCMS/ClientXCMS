@@ -1,0 +1,434 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
+use App\Models\Billing\Gateway;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
+use App\Models\Billing\Subscription;
+use App\Models\Billing\Upgrade;
+use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
+use App\Models\Store\Basket\Basket;
+use App\Models\Store\Product;
+use App\Services\Billing\InvoiceService;
+use App\Services\Core\PaymentTypeService;
+use App\Services\Provisioning\ServiceService;
+use App\Services\Store\GatewayService;
+use App\Services\Store\PricingService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
+use Tests\TestCase;
+
+/** An upgrade asked in the last days of a period also bills the next period: its invoice is written in full or not at all. */
+class UpgradeInvoiceForcedRenewalTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Customer $customer;
+
+    private Product $small;
+
+    private Product $big;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Notification::fake();
+        $this->withoutVite();
+        Setting::updateSettings([
+            'store_vat_enabled' => false,
+            'store_currency' => 'USD',
+            'minimum_days_to_force_renewal_with_upgrade' => 3,
+            'add_setupfee_on_upgrade' => 'false',
+        ]);
+        Gateway::updateOrCreate(['uuid' => 'balance'], ['name' => 'Balance', 'status' => 'active', 'minimal_amount' => 0]);
+        Gateway::updateOrCreate(['uuid' => 'none'], ['name' => 'None', 'status' => 'hidden', 'minimal_amount' => 0]);
+        \App\Services\Store\GatewayService::forgotAvailable();
+        $this->small = $this->createProductModel('active', 10, ['monthly' => 5]);
+        $this->big = $this->createProductModel('active', 10, ['monthly' => 50]);
+        $this->big->update(['sort_order' => 2]);
+        PricingService::forgot();
+        $this->customer = Customer::factory()->create(['balance' => 100]);
+        $this->customer->markEmailAsVerified();
+    }
+
+    /** Order through the basket, pay and deliver: the first period leaves a pending renewal row behind. */
+    private function orderedService(): Service
+    {
+        $basket = $this->createBasketForCustomer($this->customer);
+        $basket->rows()->create(['product_id' => $this->small->id, 'quantity' => 1, 'billing' => 'monthly', 'currency' => 'USD']);
+        $invoice = InvoiceService::createInvoiceFromBasket(Basket::find($basket->id), Gateway::where('uuid', 'balance')->first());
+        $this->pay($invoice);
+
+        return Service::where('customer_id', $this->customer->id)->firstOrFail();
+    }
+
+    private function pay(Invoice $invoice): void
+    {
+        $gateway = (float) $invoice->total == 0 ? 'none' : 'balance';
+        $this->actingAs($this->customer)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'balance']))->assertRedirect();
+        $this->actingAs($this->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]))->assertRedirect();
+        $this->artisan('invoices:delivery')->run();
+    }
+
+    private function upgrade(Service $service): \Illuminate\Testing\TestResponse
+    {
+        return $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $this->big->id]));
+    }
+
+    private function unpricedRenewalInvoices(): \Illuminate\Support\Collection
+    {
+        return Invoice::where('customer_id', $this->customer->id)->where('total', 0)->get()
+            ->filter(fn (Invoice $invoice) => $invoice->canPay() && $invoice->items()->where('type', 'renewal')->exists());
+    }
+
+    public function test_an_upgrade_in_the_last_days_of_the_first_period_bills_the_next_one_with_it(): void
+    {
+        $service = $this->orderedService();
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $expiresAt = $service->fresh()->expires_at;
+        $this->assertSame(1, ServiceRenewals::where('service_id', $service->id)->where('status', ServiceRenewals::STATUS_PENDING)->count());
+
+        $response = $this->upgrade($service);
+
+        $response->assertSessionMissing('error');
+        $this->assertCount(0, $this->unpricedRenewalInvoices());
+        $this->assertEquals($expiresAt, $service->fresh()->expires_at);
+        $invoice = Invoice::where('customer_id', $this->customer->id)->latest('id')->first();
+        $this->assertEqualsCanonicalizing(['renewal', 'upgrade'], $invoice->items->pluck('type')->all());
+        $this->assertGreaterThan(50, (float) $invoice->total);
+
+        $this->pay($invoice);
+
+        $service = Service::find($service->id);
+        $this->assertSame($this->big->id, $service->product_id);
+        $this->assertEquals($expiresAt->copy()->addMonth(), $service->expires_at);
+        $this->assertEqualsWithDelta(100 - 5 - (float) $invoice->total, (float) $this->customer->fresh()->balance, 0.001);
+    }
+
+    public function test_an_upgrade_during_a_trial_bills_the_period_that_follows(): void
+    {
+        $service = $this->orderedService();
+        $service->update(['trial_ends_at' => now()->addDays(10)->startOfMinute(), 'expires_at' => now()->addDays(10)->startOfMinute()]);
+
+        $this->upgrade($service)->assertSessionMissing('error');
+
+        $this->assertCount(0, $this->unpricedRenewalInvoices());
+        $invoice = Invoice::where('customer_id', $this->customer->id)->latest('id')->first();
+        $this->assertEqualsWithDelta(50, (float) $invoice->total, 0.001);
+    }
+
+    public function test_an_upgrade_that_is_only_asked_leaves_the_renewal_as_it_was(): void
+    {
+        $service = $this->orderedService();
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $this->artisan('services:renewals')->run();
+        $renewal = Invoice::findOrFail($service->fresh()->invoice_id);
+        $row = ServiceRenewals::where('invoice_id', $renewal->id)->firstOrFail();
+
+        $this->upgrade($service)->assertSessionMissing('error');
+        $this->artisan('services:renewals')->run();
+
+        $this->assertSame(Invoice::STATUS_PENDING, $renewal->fresh()->status);
+        $this->assertSame($renewal->id, $service->fresh()->invoice_id);
+        $this->assertSame(ServiceRenewals::STATUS_PENDING, $row->fresh()->status);
+        $this->assertSame($renewal->id, ServiceService::createRenewalInvoice(Service::find($service->id), 'monthly')->id, 'the renew button still gives the renewal');
+    }
+
+    #[TestWith([ServiceRenewals::STATUS_WITH_UPGRADE])]
+    #[TestWith([ServiceRenewals::STATUS_PENDING])]
+    public function test_an_automatic_payment_never_buys_the_upgrade(string $row): void
+    {
+        $service = $this->orderedService();
+        $upgrade = $this->linkedUpgrade($service, $row);
+
+        $debits = $this->automaticPayment($service);
+
+        $this->assertSame([5.0], array_values($debits));
+        $this->assertArrayNotHasKey($upgrade->id, $debits);
+        $this->assertSame([array_key_first($debits)], $this->payableInvoices());
+        $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
+        $this->assertSame(1, InvoiceLog::where('invoice_id', $upgrade->id)->where('status', InvoiceLog::CANCEL_INVOICE)->count());
+        $this->assertSame($this->small->id, $service->fresh()->product_id);
+    }
+
+    /** Only an upgrade that still bills the period paid automatically is closed. */
+    #[TestWith([3, Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED])]
+    #[TestWith([3, Invoice::STATUS_FAILED, Invoice::STATUS_CANCELLED])]
+    #[TestWith([3, Invoice::STATUS_PAID, Invoice::STATUS_PAID])]
+    #[TestWith([0, Invoice::STATUS_PENDING, Invoice::STATUS_PENDING])]
+    public function test_an_automatic_payment_closes_the_upgrade_that_bills_the_same_period(int $forcedDays, string $status, string $expected): void
+    {
+        Setting::updateSettings(['minimum_days_to_force_renewal_with_upgrade' => $forcedDays]);
+        $service = $this->orderedService();
+        $renewal = $this->linkedRenewal($service);
+        $this->upgrade($service)->assertSessionMissing('error');
+        $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
+        $upgrade->update(['status' => $status]);
+        if ($forcedDays === 0) {
+            $upgrade->items()->create(['name' => 'Renewal', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 0, 'unit_price_ttc' => 0, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => 'renewal', 'related_id' => 0, 'data' => []]);
+        }
+
+        $this->assertSame([$renewal->id => 5.0], $this->automaticPayment($service));
+
+        $this->assertSame($expected, $upgrade->fresh()->status);
+    }
+
+    public function test_an_automatic_payment_keeps_a_renewal_invoiced_with_the_upgrade_of_another_service(): void
+    {
+        $service = $this->orderedService();
+        $renewal = $this->linkedRenewal($service);
+        $renewal->items()->create(['name' => 'Upgrade', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 0, 'unit_price_ttc' => 0, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => 'upgrade', 'related_id' => 0, 'data' => []]);
+
+        $this->assertSame([$renewal->id => 5.0], $this->automaticPayment($service));
+
+        $this->assertSame([$renewal->id], $this->payableInvoices());
+    }
+
+    public function test_the_scheduled_renewal_adds_no_invoice_to_the_upgrade_that_bills_the_same_period(): void
+    {
+        $service = $this->orderedService();
+        $upgrade = $this->linkedUpgrade($service);
+
+        $this->artisan('services:renewals')->run();
+
+        $this->assertSame([$upgrade->id], $this->payableInvoices());
+        $this->assertSame($upgrade->id, $service->fresh()->invoice_id);
+        $this->assertSame(Invoice::STATUS_PENDING, $upgrade->fresh()->status);
+    }
+
+    #[TestWith(['quarterly', Invoice::STATUS_PENDING])]
+    #[TestWith(['monthly', Invoice::STATUS_FAILED])]
+    public function test_the_scheduled_renewal_is_invoiced_when_the_upgrade_does_not_stand_for_it(string $billing, string $status): void
+    {
+        $service = $this->orderedService();
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $this->upgrade($service)->assertSessionMissing('error');
+        $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
+        $upgrade->update(['status' => $status]);
+        $service->fresh()->update(['billing' => $billing]);
+
+        $this->artisan('services:renewals')->run();
+
+        $renewal = $service->fresh()->invoice;
+        $this->assertSame(['renewal'], $renewal->items->pluck('type')->all());
+        $this->assertSame($billing, $renewal->items->first()->data['billing']);
+        $this->assertSame([$renewal->id], $this->payableInvoices());
+        $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_the_renew_button_leaves_one_invoice_to_pay_for_the_period(bool $renewalFirst): void
+    {
+        $service = $this->orderedService();
+        if ($renewalFirst) {
+            $renewal = $this->linkedRenewal($service);
+            $this->upgrade($service)->assertSessionMissing('error');
+        } else {
+            $this->linkedUpgrade($service);
+        }
+        $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
+
+        $this->renew($service);
+
+        $renewal ??= $service->fresh()->invoice;
+        $this->assertSame([$renewal->id], $this->payableInvoices());
+        $this->assertSame($renewal->id, $service->fresh()->invoice_id);
+        $this->assertEqualsWithDelta(5, (float) $renewal->fresh()->total, 0.001);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
+        $this->assertSame(1, InvoiceLog::where('invoice_id', $upgrade->id)->where('status', InvoiceLog::CANCEL_INVOICE)->count());
+        $this->assertSame($this->small->id, $service->fresh()->product_id);
+    }
+
+    public function test_the_renew_button_gives_the_same_renewal_each_time(): void
+    {
+        $service = $this->orderedService();
+
+        $this->renew($service);
+        $renewal = $service->fresh()->invoice;
+        $this->renew($service);
+
+        $this->assertSame([$renewal->id], $this->payableInvoices());
+        $this->assertSame(['renewal'], $renewal->items->pluck('type')->all());
+    }
+
+    #[TestWith(['monthly'])]
+    #[TestWith(['quarterly'])]
+    public function test_an_automatic_payment_takes_the_pending_renewal_of_the_service(string $billing): void
+    {
+        $service = $this->orderedService();
+        $renewal = $this->linkedRenewal($service);
+        $service->fresh()->update(['billing' => $billing]);
+        $invoices = Invoice::count();
+
+        $this->assertSame([$renewal->id => 5.0], $this->automaticPayment($service));
+
+        $this->assertSame($invoices, Invoice::count());
+        $this->assertSame(Invoice::STATUS_PENDING, $renewal->fresh()->status);
+    }
+
+    #[TestWith([Invoice::STATUS_DRAFT, false])]
+    #[TestWith([Invoice::STATUS_PAID, false])]
+    #[TestWith([Invoice::STATUS_PAID, true])]
+    public function test_an_automatic_payment_leaves_a_period_already_invoiced_as_it_is(string $status, bool $upgrade): void
+    {
+        $service = $this->orderedService();
+        $linked = $upgrade ? $this->linkedUpgrade($service) : $this->linkedRenewal($service);
+        $linked->update(['status' => $status]);
+        $invoices = Invoice::count();
+
+        $this->assertSame([], $this->automaticPayment($service));
+
+        $this->assertSame($invoices, Invoice::count());
+        $this->assertSame($linked->id, $service->fresh()->invoice_id);
+        $this->assertSame($status, $linked->fresh()->status);
+    }
+
+    public function test_a_renewal_added_by_staff_to_a_draft_leaves_the_upgrade_open(): void
+    {
+        $service = $this->orderedService();
+        $upgrade = $this->linkedUpgrade($service);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', 'staff');
+
+        ServiceService::createRenewalInvoice($service->fresh(), 'monthly', InvoiceService::APPEND_SERVICE, $draft->id);
+
+        $this->assertSame(1, $draft->items()->where('type', 'renewal')->count());
+        $this->assertSame([$upgrade->id], $this->payableInvoices());
+    }
+
+    private function renew(Service $service): void
+    {
+        $this->actingAs($this->customer)->get(route('front.services.renew', ['service' => $service->uuid, 'gateway' => 'balance']))->assertSessionMissing('error')->assertRedirect();
+    }
+
+    private function linkedRenewal(Service $service): Invoice
+    {
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $this->artisan('services:renewals')->run();
+
+        return Invoice::findOrFail($service->fresh()->invoice_id);
+    }
+
+    /** The service is linked to its upgrade by the scheduled renewal. Earlier versions also gave it the pending renewal row. */
+    private function linkedUpgrade(Service $service, string $row = ServiceRenewals::STATUS_WITH_UPGRADE): Invoice
+    {
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $this->upgrade($service)->assertSessionMissing('error');
+        $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
+        ServiceRenewals::where('service_id', $service->id)->where('status', ServiceRenewals::STATUS_PENDING)->delete();
+        ServiceRenewals::where('invoice_id', $upgrade->id)->update(['status' => $row]);
+        $this->artisan('services:renewals')->run();
+        $this->assertSame($upgrade->id, $service->fresh()->invoice_id);
+
+        return $upgrade;
+    }
+
+    /** @return array<int, int> */
+    private function payableInvoices(): array
+    {
+        return Invoice::where('customer_id', $this->customer->id)->get()->filter->canPay()->pluck('id')->values()->all();
+    }
+
+    /** @return array<int, float> the totals debited, by invoice id */
+    private function automaticPayment(Service $service): array
+    {
+        app(PaymentTypeService::class)->add(RecordingSourcesGatewayType::UUID, RecordingSourcesGatewayType::class);
+        Gateway::create(['uuid' => RecordingSourcesGatewayType::UUID, 'name' => 'Recording', 'status' => 'active', 'minimal_amount' => 0]);
+        GatewayService::forgotAvailable();
+        Cache::forget('payment_methods_'.$this->customer->id);
+        RecordingSourcesGatewayType::$debits = [];
+        Subscription::createOrUpdateForService($service->fresh(), 'src_'.$this->customer->id)->update(['billing_day' => now()->day]);
+
+        $this->artisan('services:notify-expiration')->run();
+
+        return RecordingSourcesGatewayType::$debits;
+    }
+
+    public function test_an_upgrade_that_fails_leaves_no_invoice(): void
+    {
+        $service = $this->orderedService();
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $invoices = Invoice::count();
+        \App\Models\Billing\InvoiceItem::creating(function ($item) {
+            throw_if($item->type === 'upgrade', new \RuntimeException('upgrade line refused'));
+        });
+
+        $this->upgrade($service)->assertSessionHas('error');
+
+        $this->assertSame($invoices, Invoice::count());
+        $this->assertDatabaseCount('upgrades', 0);
+    }
+
+    public function test_a_renewal_that_fails_leaves_no_invoice(): void
+    {
+        $service = $this->orderedService();
+        $invoices = Invoice::count();
+        \App\Models\Billing\InvoiceItem::creating(function ($item) {
+            throw_if($item->type === 'renewal', new \RuntimeException('renewal line refused'));
+        });
+
+        $this->assertThrows(fn () => InvoiceService::createInvoiceFromService($service), \RuntimeException::class);
+
+        $this->assertSame($invoices, Invoice::count());
+    }
+
+    public function test_a_renewal_line_is_only_added_to_an_invoice_with_its_period(): void
+    {
+        $service = $this->orderedService();
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', 'staff');
+
+        // The first period of the service still holds the pending place.
+        $this->assertThrows(fn () => $draft->addService($service), \Illuminate\Database\QueryException::class);
+
+        $this->assertSame(0, $draft->items()->count());
+    }
+
+    public function test_a_cancelled_upgrade_releases_the_period_it_billed(): void
+    {
+        $service = $this->orderedService();
+        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $this->upgrade($service)->assertSessionMissing('error');
+        $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
+        $this->assertSame(1, ServiceRenewals::where('invoice_id', $upgrade->id)->count());
+
+        $upgrade->cancel();
+
+        $this->assertSame(0, ServiceRenewals::where('invoice_id', $upgrade->id)->count());
+        $this->assertSame(1, ServiceRenewals::where('service_id', $service->id)->where('status', ServiceRenewals::STATUS_PENDING)->count());
+    }
+
+    public function test_an_invoice_whose_total_does_not_match_its_renewal_line_stays_pending(): void
+    {
+        $service = $this->orderedService();
+        $invoice = Invoice::create(['customer_id' => $this->customer->id, 'due_date' => now()->addDays(7), 'currency' => 'USD', 'status' => 'pending', 'invoice_number' => 'STORED-1', 'notes' => '']);
+        $invoice->items()->create(['name' => 'Renewal', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 50, 'unit_price_ttc' => 50, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => 'renewal', 'related_id' => $service->id, 'data' => ['months' => 1, 'billing' => 'monthly']]);
+        $expiresAt = $service->fresh()->expires_at;
+
+        $this->pay($invoice->fresh());
+
+        $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        $this->assertEquals($expiresAt, $service->fresh()->expires_at);
+    }
+
+    public function test_a_renewal_that_really_costs_nothing_is_still_paid(): void
+    {
+        $service = $this->orderedService();
+        $this->small->pricing()->update(['monthly' => 0]);
+        PricingService::forgot();
+        $invoice = ServiceService::createRenewalInvoice(Service::find($service->id), 'monthly');
+        $this->assertEquals(0, (float) $invoice->total);
+        $expiresAt = $service->fresh()->expires_at;
+
+        $this->pay($invoice);
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $this->assertEquals($expiresAt->copy()->addMonth(), $service->fresh()->expires_at);
+    }
+}
