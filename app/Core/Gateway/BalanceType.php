@@ -59,8 +59,12 @@ class BalanceType extends AbstractGatewayType
         if (! $invoice->canPayWithBalance()) {
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
         }
+        $due = $invoice->amountDue();
         // addBalance() debits under a lock what is left to pay. An invoice settled meanwhile is not a failed payment.
-        if (! $invoice->addBalance($invoice->amountDue()) && $invoice->refresh()->canPay()) {
+        if (! $invoice->addBalance($due) && $invoice->refresh()->canPay()) {
+            if ($invoice->amountDue() !== $due) {
+                return $this->rejectUnsettledPayment($invoice, 'The invoice changed while it was paid from the balance');
+            }
             $invoice->fail();
         }
 

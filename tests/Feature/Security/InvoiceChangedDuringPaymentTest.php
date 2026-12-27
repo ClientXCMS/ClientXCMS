@@ -77,7 +77,7 @@ class InvoiceChangedDuringPaymentTest extends TestCase
         $logs = InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_MISMATCH)->get();
         $this->assertCount(1, $logs, 'money was taken: staff find it in the history of the invoice');
         $this->assertSame('capture-1', $logs->first()->context['external_id']);
-        $this->assertEquals(1, $logs->first()->context['paid']);
+        $this->assertSame('1.00 USD', $logs->first()->context['amount']);
 
         $this->assertTrue($invoice->complete(false), 'the payment of the new total is accepted');
         $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
