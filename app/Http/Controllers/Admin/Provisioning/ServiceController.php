@@ -458,6 +458,10 @@ class ServiceController extends AbstractCrudController
         }
         [$result, $status] = ServiceService::changeServiceStatus($request, $service, $status);
         if ($result->success) {
+            if (isset($result->data['paid_invoice'])) {
+                \Session::flash('warning', __('provisioning.admin.services.cancel.paid_invoice', ['number' => $result->data['paid_invoice']]));
+            }
+
             return back()->with('success', __('provisioning.admin.services.'.$status.'.success'));
         } else {
             return back()->with('error', __('provisioning.admin.services.status_change_failed', ['error' => $result->message]));

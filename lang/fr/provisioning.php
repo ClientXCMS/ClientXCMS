@@ -492,6 +492,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'success' => 'Le service a été annulé avec succès',
         'delivery' => 'Annuler la livraison du service',
         'pending' => 'Le service est en attente de livraison. Si vous annulez, il ne sera pas livré.',
+        'paid_invoice' => 'La facture :number reste payée : le remboursement du client ou l’avoir reste à faire.',
       ],
       'uncancel' => [
         'success' => 'Le service a été restauré avec succès',
