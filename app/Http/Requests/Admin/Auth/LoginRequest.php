@@ -70,6 +70,7 @@ class LoginRequest extends FormRequest
             if (\Hash::needsRehash($admin->password)) {
                 $admin->forceFill(['password' => \Hash::make($this->input('password'))])->save();
             }
+            $this->dropOpenStaffSession();
             Auth::guard('admin')->login($admin, $this->boolean('remember'));
         } else {
             event(new Failed('admin', $admin, ['email' => $this->input('email')]));
@@ -79,6 +80,20 @@ class LoginRequest extends FormRequest
             ]);
         }
         RateLimiter::clear($this->throttleKey());
+    }
+
+    // A sign-in over an open staff session starts from an empty one.
+    private function dropOpenStaffSession(): void
+    {
+        $session = $this->session();
+        if (Auth::guard('admin')->check()) {
+            $intended = $session->get('url.intended');
+            $session->invalidate();
+            if ($intended !== null) {
+                $session->put('url.intended', $intended);
+            }
+        }
+        $session->forget(['autologin_admin', Admin::twoFactorSessionKeyFor('admin'), Admin::twoFactorSessionKeyFor('admin', 'totp_verified')]);
     }
 
     /**

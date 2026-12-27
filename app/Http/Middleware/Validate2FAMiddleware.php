@@ -36,7 +36,7 @@ class Validate2FAMiddleware
         if (! is_installed()) {
             return $next($request);
         }
-        if (auth('web')->user() && ! Session::has('autologin')) {
+        if (auth('web')->user() && ! $this->openedByStaff('autologin_customer', auth('web')->id())) {
             $user = auth('web')->user();
             if ($this->requiresTwoFactorValidation($user, 'web', $request->ip()) && ($request->is('client/*') || $request->is('client'))) {
                 if ($request->route()->uri() !== '2fa' && $request->route()->uri() !== '2fa/verify' && $request->route()->uri() !== '2fa/email') {
@@ -44,7 +44,7 @@ class Validate2FAMiddleware
                 }
             }
         }
-        if (auth('admin')->user() && ! Session::has('autologin')) {
+        if (auth('admin')->user() && ! $this->openedByStaff('autologin_admin', auth('admin')->id())) {
             $user = auth('admin')->user();
             if ($this->requiresTwoFactorValidation($user, 'admin', $request->ip()) && $request->is(admin_prefix('*'))) {
                 if ($request->route()->uri() !== admin_prefix('2fa') && $request->route()->uri() !== admin_prefix('2fa/verify') && $request->route()->uri() !== admin_prefix('2fa/email')) {
@@ -54,6 +54,12 @@ class Validate2FAMiddleware
         }
 
         return $next($request);
+    }
+
+    // Each marker names the account it opens without a code ("log in as customer", sign-in link of the console).
+    private function openedByStaff(string $marker, int|string|null $id): bool
+    {
+        return Session::has($marker) && (string) Session::get($marker) === (string) $id;
     }
 
     private function requiresTwoFactorValidation(object $user, string $guard, ?string $ip): bool

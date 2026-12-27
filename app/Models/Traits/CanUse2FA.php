@@ -38,16 +38,38 @@ trait CanUse2FA
         return $this->hasMetadata('2fa_secret');
     }
 
+    // Keyed per guard: the customer area and the administration each ask for their own second factor in a shared session.
+    public static function twoFactorSessionKeyFor(string $guard, string $step = 'verified'): string
+    {
+        return '2fa_'.$step.'_'.$guard;
+    }
+
+    // Holds the ID of the account that passed. Only for the account signed in to the current session, never for one that a staff member edits.
+    public function markTwoFactorStep(string $step = 'verified'): void
+    {
+        Session::put(self::twoFactorSessionKeyFor($this->twoFactorGuard(), $step), $this->getKey());
+    }
+
+    public function passedTwoFactorStep(string $step = 'verified'): bool
+    {
+        $passed = Session::get(self::twoFactorSessionKeyFor($this->twoFactorGuard(), $step));
+
+        return ! is_bool($passed) && $passed !== null && (string) $passed === (string) $this->getKey();
+    }
+
+    private function twoFactorGuard(): string
+    {
+        return $this instanceof \App\Models\Admin\Admin ? 'admin' : 'web';
+    }
+
     public function twoFactorDisable(): void
     {
-        Session::put('2fa_verified', true);
         $this->detachMetadata('2fa_secret');
         $this->detachMetadata('2fa_recovery_codes');
     }
 
     public function twoFactorEnable(string $secret): void
     {
-        Session::put('2fa_verified', true);
         $codes = $this->generateRecoveryCodes();
         $this->storeRecoveryCodes($codes);
         $this->attachMetadata('2fa_secret', \Crypt::encryptString($secret));
@@ -485,6 +507,6 @@ trait CanUse2FA
 
     public function twoFactorVerified(): bool
     {
-        return Session::get('2fa_verified', false);
+        return $this->passedTwoFactorStep();
     }
 }
