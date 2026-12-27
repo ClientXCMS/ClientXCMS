@@ -74,8 +74,10 @@ class WithoutCredentials
             : array_values($names);
     }
 
+    /** Recognised by its name, or declared by an extension: see ExtensionCollectionsManager::addSecretDataKeys(). */
     public static function namesCredential(mixed $name): bool
     {
-        return is_string($name) && preg_match(self::CREDENTIAL_NAME, $name) === 1;
+        return is_string($name)
+            && (preg_match(self::CREDENTIAL_NAME, $name) === 1 || (app()->bound('extension') && app('extension')->getSecretDataKeys()->containsStrict(strtolower($name))));
     }
 }
