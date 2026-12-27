@@ -82,6 +82,17 @@ class StripeTaxRateTest extends TestCase
         $this->assertSame(9785, $lines[0]['amount']);
     }
 
+    /** The receipt names the state the tax is paid to: Senegal has no rate of 20 %. */
+    public function test_a_service_provided_by_a_person_abroad_sends_the_rate_of_the_state_of_the_store(): void
+    {
+        Setting::updateSettings(['billing_vat_number' => 'FR40303265045', 'billing_country' => 'FR']);
+        $invoice = $this->issued(['100' => 0, '60' => 20], 'SN');
+        $invoice->items()->toBase()->where('unit_price_ht', 60)->update(['data' => json_encode(['service_nature' => 'human'])]);
+
+        $this->assertSame([['amount' => 10000, 'rates' => []], ['amount' => 7200, 'rates' => ['txr_created']]], $this->pay($invoice));
+        $this->assertSame([['country' => 'FR', 'percentage' => 20.0, 'inclusive' => true]], $this->createdRates());
+    }
+
     public function test_an_invoice_without_tax_sends_no_rate(): void
     {
         $this->assertSame([['amount' => 10000, 'rates' => []]], $this->pay($this->issued(['100' => 0])));

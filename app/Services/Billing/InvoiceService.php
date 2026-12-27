@@ -42,8 +42,10 @@ use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 class InvoiceService
@@ -195,7 +197,7 @@ class InvoiceService
                 'server_id' => $server,
                 'invoice_id' => null,
                 'expires_at' => $expiresAt,
-                'data' => InvoiceItem::revealData($item->data),
+                'data' => is_array($item->data) ? Arr::except(InvoiceItem::revealData($item->data), ServiceNature::KEY) : $item->data,
                 'currency' => $invoice->currency,
                 'trial_ends_at' => $trial_ends_at,
                 'max_renewals' => $product->hasMetadata('max_renewals') ? (int) $product->getMetadata('max_renewals') : null,
@@ -265,7 +267,7 @@ class InvoiceService
                 'notes' => "Upgrade service #{$service->id} ({$service->name}) to {$newProduct->name}",
             ]);
             if (UpgradeDTO::mustForceRenewal($service)) {
-                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct));
+                self::appendServiceOnExistingInvoice($service, $invoice, $service->billing, $dto->targetPrice($newProduct), $newProduct->serviceNature());
             }
             $item = $invoice->items()->create([
                 'invoice_id' => $invoice->id,
@@ -365,16 +367,18 @@ class InvoiceService
         return $invoice;
     }
 
-    public static function appendServiceOnExistingInvoice(Service $service, Invoice $invoice, ?string $billing = null, ?ProductPriceDTO $price = null)
+    public static function appendServiceOnExistingInvoice(Service $service, Invoice $invoice, ?string $billing = null, ?ProductPriceDTO $price = null, ?ServiceNature $nature = null)
     {
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
-        TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer)));
+        TaxesService::withCustomer($invoice->customer, fn () => self::writeRenewalLines($service, $invoice, $billing, $price?->forCustomer($invoice->customer), $nature));
     }
 
-    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price): void
+    private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price, ?ServiceNature $nature): void
     {
+        $data = $nature?->writeOn([]) ?? [];
+        $nature ??= $service->serviceNature();
         $price = $price?->price_ht
             ?? $service->discountedPrice($billing)
             ?? $service->renewalPrice($billing ?? $service->billing)->price_ht;
@@ -392,13 +396,13 @@ class InvoiceService
             'name' => $service->getInvoiceName($billing ?? $service->billing),
             'description' => $description.($service->description != null ? ' | '.$service->description : ''),
             'quantity' => 1,
-            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoice->customer),
+            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoice->customer, $nature),
             'unit_price_ht' => $price,
             'unit_setup_ttc' => 0,
             'unit_setup_ht' => 0,
             'type' => 'renewal',
             'related_id' => $service->id,
-            'data' => ['months' => $months, 'billing' => $billing ?? $service->billing],
+            'data' => ['months' => $months, 'billing' => $billing ?? $service->billing] + $data,
         ]);
 
         foreach ($service->configoptions as $configoption) {
@@ -458,15 +462,16 @@ class InvoiceService
         $basket->items->each(function (BasketRow $item) use ($invoice) {
             $price_ht = $item->recurringPaymentWithoutCouponWithoutOptions(false) + $item->onetimePaymentWithoutCouponWithoutOptions(false);
             $setup_ht = $item->setupWithoutCouponWithoutOptions(false);
+            $nature = $item->product->serviceNature();
             $invoiceItem = $invoice->items()->create([
                 'invoice_id' => $invoice->id,
                 'name' => self::formatItemname($item),
                 'description' => $item->product ? $item->product->formattedDescription() : 'Created from basket item',
                 'quantity' => $item->quantity,
                 'unit_price_ht' => $price_ht,
-                'unit_price_ttc' => TaxesService::getPriceWithVat($price_ht, null, $invoice->customer),
+                'unit_price_ttc' => TaxesService::getPriceWithVat($price_ht, null, $invoice->customer, $nature),
                 'unit_setup_ht' => $setup_ht,
-                'unit_setup_ttc' => TaxesService::getPriceWithVat($setup_ht, null, $invoice->customer),
+                'unit_setup_ttc' => TaxesService::getPriceWithVat($setup_ht, null, $invoice->customer, $nature),
                 'total' => $item->total(),
                 'tax' => $item->tax(),
                 'type' => $item->product->productType()->type(),
@@ -487,17 +492,18 @@ class InvoiceService
 
     private static function createConfigOptionItem(ConfigOptionDTO|ConfigOptionService $option, \Illuminate\Database\Eloquent\Model $invoiceItem, string $billing, string $currency)
     {
+        $nature = $invoiceItem->serviceNature();
         if ($option instanceof ConfigOptionService) {
             $type = 'config_option_service';
             $typeId = $option->id;
-            $price = $option->getPriceByCurrency($currency, $billing)->price;
+            $price = $option->getPriceByCurrency($currency, $billing)->forNature($nature)->price;
             if ($option->option->type === ConfigOption::TYPE_SLIDER) {
                 // A slider is priced per step, as when it was ordered.
                 $price = store_round($price, 2) / $option->option->step;
             }
             $setup = 0;
 
-            $option = new ConfigOptionDTO($option->option, $option->value, $option->expires_at, false);
+            $option = new ConfigOptionDTO($option->option, $option->value, $option->expires_at, false, $nature);
         } else {
             $type = 'config_option';
             $typeId = $option->option->id;
@@ -510,9 +516,9 @@ class InvoiceService
             'description' => $option->getBillingDescription(),
             'quantity' => $option->quantity() * $invoiceItem->quantity,
             'unit_price_ht' => $price,
-            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoiceItem->invoice->customer),
+            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoiceItem->invoice->customer, $nature),
             'unit_setup_ht' => $setup,
-            'unit_setup_ttc' => TaxesService::getPriceWithVat($setup, null, $invoiceItem->invoice->customer),
+            'unit_setup_ttc' => TaxesService::getPriceWithVat($setup, null, $invoiceItem->invoice->customer, $nature),
             'total' => $option->total($currency, $billing),
             'tax' => $option->tax($currency, $billing),
             'type' => $type,

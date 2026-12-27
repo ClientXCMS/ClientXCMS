@@ -1,0 +1,1 @@
+@include('admin/shared/select', ['name' => \App\Services\Store\ServiceNature::KEY, 'id' => isset($line) ? 'service_nature_'.$line->id : 'service_nature', 'label' => __('billing.service_nature.label'), 'help' => __('billing.service_nature.help'), 'value' => $nature->value, 'options' => \App\Services\Store\ServiceNature::options()])

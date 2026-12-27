@@ -29,6 +29,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
 use Stripe\Exception\ApiErrorException;
@@ -296,9 +297,11 @@ class StripeType extends AbstractGatewayType
         }
         $taxes = $invoice->lineTaxes();
         $shares = [];
+        $natures = [];
         foreach ($invoice->items as $item) {
             $rate = (string) $item->appliedVatRate();
             $shares[$rate] = ($shares[$rate] ?? 0) + $item->netAmount() + $taxes[$item->id];
+            $natures[$rate] ??= $item->serviceNature();
         }
         $shares = array_filter($shares, fn (float $share) => round($share, 2) != 0);
         // Rates that do not explain the recorded amounts would show a wrong tax on the receipt.
@@ -313,16 +316,16 @@ class StripeType extends AbstractGatewayType
             $shared += $share;
             $amount = (int) round($due * $shared / $total) - $before;
             if ($amount > 0) {
-                $lines[] = $this->lineItem($invoice, $amount, (float) $rate);
+                $lines[] = $this->lineItem($invoice, $amount, (float) $rate, $natures[$rate]);
             }
         }
 
         return $lines;
     }
 
-    private function lineItem(Invoice $invoice, int $amount, float $percentage = 0): array
+    private function lineItem(Invoice $invoice, int $amount, float $percentage = 0, ServiceNature $nature = ServiceNature::Online): array
     {
-        $rate = $percentage > 0 ? $this->getStripeRate($invoice, $percentage) : null;
+        $rate = $percentage > 0 ? $this->getStripeRate($invoice, $percentage, $nature) : null;
 
         return array_filter(['tax_rates' => $rate === null ? null : [$rate]]) + [
             'quantity' => 1,
@@ -336,9 +339,10 @@ class StripeType extends AbstractGatewayType
         ];
     }
 
-    private function getStripeRate(Invoice $invoice, float $percentage): ?string
+    private function getStripeRate(Invoice $invoice, float $percentage, ServiceNature $nature): ?string
     {
-        $country = strtoupper(data_get($invoice->billing_snapshot, 'tax.country') ?: TaxesService::resolveVatCountry($invoice->customer));
+        $recorded = $nature === ServiceNature::Online ? data_get($invoice->billing_snapshot, 'tax.country') : null;
+        $country = strtoupper($recorded ?: TaxesService::resolveVatCountry($invoice->customer, $nature));
         try {
             // The amount sent is the one due, tax included: an exclusive rate would be added on top of it.
             foreach ($this->stripe->taxRates->all(['active' => true, 'inclusive' => true, 'limit' => 100]) as $rate) {

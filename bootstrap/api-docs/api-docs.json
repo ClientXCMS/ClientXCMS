@@ -5771,6 +5771,14 @@
                     },
                     "billing": {
                         "type": "string"
+                    },
+                    "service_nature": {
+                        "description": "Decides the VAT of an individual. By default, the nature of the product or of the service",
+                        "type": "string",
+                        "enum": [
+                            "online",
+                            "human"
+                        ]
                     }
                 },
                 "type": "object"
@@ -6460,6 +6468,15 @@
                     "pinned": {
                         "type": "boolean",
                         "example": true
+                    },
+                    "service_nature": {
+                        "description": "Service provided online, or by a person: it decides the VAT of an individual",
+                        "type": "string",
+                        "default": "online",
+                        "enum": [
+                            "online",
+                            "human"
+                        ]
                     },
                     "pricing": {
                         "description": "Array of pricing definitions for the product",

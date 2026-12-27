@@ -17,7 +17,7 @@
  */
 ?>
 
-@php($pricings = $product->pricingIn($currency))
+@php($pricings = array_map(fn ($price) => $price->forCustomer($customer), $product->pricingIn($currency)))
 @php($others = $pricings === [] ? collect($product->pricingAvailable()) : collect())
 @php($priced = $others->every(fn ($pricing) => $pricing->isFree()))
 <div class="grid sm:grid-cols-2 gap-2 basket-billing-section">
@@ -26,7 +26,7 @@
             <span class="dark:text-gray-400 font-semibold">@if (! $priced) {{ __('client.services.price_unavailable') }} @elseif ($pricing->isFree()) {{ __('global.free') }} @else {{ formatted_price((float) $pricing->getPriceByDisplayMode(), $currency) }} @endif {{ $pricing->recurring()['translate'] }}
                 @if ($priced)<p class="text-gray-500">{{ $pricing->pricingMessage() }}</p>@endif
             </span>
-            <input type="radio" name="billing" value="{{ $pricing->recurring }}" {{ $billing == $pricing->recurring || $loop->first ? 'checked' : '' }} @if ($priced) data-pricing="{{ $pricing->toJson() }}" @endif class="shrink-0 ms-auto mt-0.5 border-gray-200 rounded-full text-indigo-600 focus:ring-indigo-500 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-gray-700 dark:checked:bg-indigo-600 dark:checked:border-indigo-600 dark:focus:ring-offset-gray-800">
+            <input type="radio" name="billing" value="{{ $pricing->recurring }}" {{ $billing == $pricing->recurring || $loop->first ? 'checked' : '' }} @if ($priced) @foreach (\App\Services\Store\ServiceNature::cases() as $case) data-pricing-{{ $case->value }}="{{ $pricing->forNature($case)->toJson() }}" @endforeach @endif class="shrink-0 ms-auto mt-0.5 border-gray-200 rounded-full text-indigo-600 focus:ring-indigo-500 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-gray-700 dark:checked:bg-indigo-600 dark:checked:border-indigo-600 dark:focus:ring-offset-gray-800">
         </label>
     @endforeach
 </div>

@@ -26,6 +26,7 @@ use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -257,7 +258,7 @@ class ConfigOption extends Model
     /**
      * One line per priced item (each choice of a list has its own price), as shown to the given customer: prices[currency][recurring].
      */
-    public function getPriceLines(?Customer $customer = null): array
+    public function getPriceLines(?Customer $customer = null, ServiceNature $nature = ServiceNature::Online): array
     {
         $isList = $this->type == self::TYPE_RADIO || $this->type == self::TYPE_DROPDOWN;
         $suffix = $this->type == self::TYPE_SLIDER ? ' ('.trim(__('store.per').' '.$this->step.' '.$this->unit).')' : '';
@@ -267,7 +268,7 @@ class ConfigOption extends Model
             'name' => $isList ? $this->name.' - '.$priced->friendly_name : $this->name,
             'prices' => currencies()->map(fn (array $currency) => collect($recurrings)->mapWithKeys(fn (string $recurring) => [
                 $recurring => $priced->isPricedIn($currency['code'])
-                    ? $priced->getPriceByCurrency($currency['code'], $recurring)->forCustomer($customer)->pricingMessage().$suffix
+                    ? $priced->getPriceByCurrency($currency['code'], $recurring)->forCustomer($customer)->forNature($nature)->pricingMessage().$suffix
                     : __('client.services.price_unavailable'),
             ]))->toArray(),
         ])->values()->all();

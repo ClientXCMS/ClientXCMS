@@ -10,7 +10,7 @@ class TaxRateResolver
     public function __construct(private readonly VatRateTable $rates) {}
 
     // The session is never read here: an invoice built by staff or by the scheduler is not the logged-in customer's.
-    public function percentFor(?Customer $customer, ?string $iso = null)
+    public function percentFor(?Customer $customer, ?string $iso = null, ServiceNature $nature = ServiceNature::Online)
     {
         if (! setting('store_vat_enabled', true)) {
             return 0;
@@ -27,14 +27,14 @@ class TaxRateResolver
                     return 0;
                 }
                 // The fixed rate is the one of the store's country, which stops at the borders of the Union.
-                if ($this->isOutsideUnion($customer)) {
-                    return $this->rates->percentFor($this->countryFor($customer));
+                if ($this->isOutsideUnion($customer, $nature)) {
+                    return $this->rates->percentFor($this->countryFor($customer, $nature));
                 }
             }
             if (runtime_env('STORE_FIXED_VAT_RATE') != null && runtime_env('STORE_FIXED_VAT_RATE') != 0) {
                 return runtime_env('STORE_FIXED_VAT_RATE');
             }
-            $iso = $this->countryFor($customer);
+            $iso = $this->countryFor($customer, $nature);
         }
 
         return $this->rates->percentFor($iso);
@@ -60,22 +60,27 @@ class TaxRateResolver
             && strtoupper($customer->company_country ?: $buyer) === $buyer;
     }
 
-    public function isOutsideUnion(?Customer $customer): bool
+    public function isOutsideUnion(?Customer $customer, ServiceNature $nature = ServiceNature::Online): bool
     {
         return $customer !== null
             && setting('store_vat_enabled', true)
             && VatRateTable::sellerInUnion()
-            && VatRateTable::isOutsideUnion($this->countryFor($customer));
+            && VatRateTable::isOutsideUnion($this->countryFor($customer, $nature));
     }
 
-    public function countryFor(?Customer $customer): string
+    public function countryFor(?Customer $customer, ServiceNature $nature = ServiceNature::Online): string
     {
+        $company = in_array($customer?->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true);
+        // Hours of work sold to an individual are taxed where the store is, wherever that individual lives.
+        if ($nature === ServiceNature::Human && ! $company && VatRateTable::sellerInUnion()) {
+            return VatRateTable::sellerCountry();
+        }
         if ($customer == null) {
             return runtime_env('STORE_VAT_COUNTRY') ?: 'FR';
         }
         // An address outside the Union does not hide the country that a confirmed number proves.
         if ((setting('store_vat_rate') === TaxesService::VAT_RATE_BY_COMPANY_COUNTRY || (VatRateTable::sellerInUnion() && VatRateTable::isOutsideUnion((string) $customer->country)))
-            && in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true)) {
+            && $company) {
             // Set from the VAT number VIES confirmed when the profile is saved, or by staff; never deduced here.
             if (filled($customer->company_country)) {
                 return $customer->company_country;

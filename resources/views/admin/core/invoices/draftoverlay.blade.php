@@ -52,7 +52,7 @@
                 @csrf
                 @method('PATCH')
                 @if ($related instanceof \App\Models\Store\Product)
-                    @include('admin/core/invoices/billings', ['product' => $related, 'currency' => $invoice->currency, 'billing' => $item->billing()])
+                    @include('admin/core/invoices/billings', ['product' => $related, 'currency' => $invoice->currency, 'billing' => $item->billing(), 'customer' => $invoice->customer])
                 @endif
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div class="flex flex-col col-span-2">
@@ -74,6 +74,11 @@
                     <div>
                         @include('admin/shared/input', ['name' => 'unit_setup_ht', 'label' => __($translatePrefix . '.draft.unitsetupfees') . ' (HT)', 'value' => $item->unit_setup_ht ?? 0, 'min' => 0, 'step' => 0.01])
                     </div>
+                    @if ($item->parent_id === null)
+                    <div class="md:col-span-3">
+                        @include('admin/shared/service-nature', ['nature' => $item->serviceNature(), 'line' => $item])
+                    </div>
+                    @endif
                     <div class="col-span-3">
                         @include('shared/textarea', ['name' => 'description', 'label' => __($translatePrefix . '.draft.description'), 'value' => $item->description ?? '', 'rows' => 3])
                     </div>

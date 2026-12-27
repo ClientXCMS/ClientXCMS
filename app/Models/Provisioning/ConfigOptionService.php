@@ -23,6 +23,7 @@ use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Traits\OptionPricingTrait;
 use App\Services\Store\PricingService;
+use App\Services\Store\ServiceNature;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -98,6 +99,11 @@ class ConfigOptionService extends \Illuminate\Database\Eloquent\Model
             'related_type' => $this->pricing_key,
         ])->save();
         DB::afterCommit(fn () => PricingService::forgot());
+    }
+
+    public function serviceNature(): ServiceNature
+    {
+        return $this->service?->serviceNature() ?? ServiceNature::Online;
     }
 
     public function renew(?string $expires_at = null)

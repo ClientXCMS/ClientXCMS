@@ -46,6 +46,7 @@ use App\Models\Traits\Loggable;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
 use App\Support\ServerMessage;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -589,6 +590,11 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->sortByDesc(fn (string $tld) => strlen($tld))->first();
     }
 
+    public function serviceNature(): ServiceNature
+    {
+        return $this->product?->serviceNature() ?? ServiceNature::Online;
+    }
+
     public function getBillingPrice(?string $billing = null): ProductPriceDTO
     {
         if ($billing == null) {
@@ -602,12 +608,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         } else {
             $pricing = PricingService::for($this->id, 'service')->first();
             if ($pricing) {
-                return new ProductPriceDTO(
-                    $pricing[$billing] ?? 0,
-                    $pricing['setup_'.$billing] ?? 0,
-                    $this->currency,
-                    $billing
-                );
+                return $this->priced($pricing[$billing] ?? 0, $pricing['setup_'.$billing] ?? 0, $this->currency, $billing);
             }
             $pricing = $this->product->getPriceByCurrency($this->currency, $billing);
         }

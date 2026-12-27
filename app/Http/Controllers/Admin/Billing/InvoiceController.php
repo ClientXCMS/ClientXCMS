@@ -42,6 +42,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\InvoiceExporterService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Spatie\QueryBuilder\QueryBuilder;
@@ -210,7 +211,7 @@ class InvoiceController extends AbstractCrudController
         if ($related == 'service') {
             $service = Service::find($relatedId);
             try {
-                $invoice->addService($service);
+                $invoice->addService($service, ServiceNature::chosen($validatedData));
             } catch (WrongPaymentException $e) {
                 return back()->with('error', $e->getMessage());
             }
@@ -281,6 +282,7 @@ class InvoiceController extends AbstractCrudController
             'description' => 'nullable|string|max:255',
             'coupon_id' => 'nullable',
             'billing' => 'nullable|string|in:'.implode(',', app(RecurringService::class)->getRecurringTypes()),
+            ServiceNature::KEY => ServiceNature::rules(),
         ];
 
         $product = null;
@@ -304,6 +306,8 @@ class InvoiceController extends AbstractCrudController
         if (($validatedData['billing'] ?? null) === null) {
             unset($validatedData['billing']);
         }
+        $nature = ServiceNature::chosen($validatedData);
+        unset($validatedData[ServiceNature::KEY]);
 
         if ($product !== null) {
             if ($product->productType()->data($product) != null) {
@@ -326,19 +330,25 @@ class InvoiceController extends AbstractCrudController
         if (array_key_exists('billing', $validatedData)) {
             $validatedData['data']['billing'] = $validatedData['billing'];
         }
+        $validatedData['data'] = ServiceNature::chosen($invoiceItem->data)?->writeOn($validatedData['data']) ?? $validatedData['data'];
         $validatedData['description'] = $validatedData['description'] ?? '';
+        $billing = $validatedData['billing'] ?? $invoiceItem->billing();
+        $invoiceItem->fill($validatedData);
+        if ($nature !== null) {
+            $invoiceItem->changeNature($nature);
+        }
         if (array_key_exists('coupon_id', $validatedData)) {
             /** @var Coupon $coupon */
             $coupon = Coupon::find($validatedData['coupon_id']);
             if ($coupon != null) {
-                $validatedData['discount'] = $coupon->discountArray($validatedData['unit_price_ht'] * $validatedData['quantity'], $validatedData['unit_setup_ht'] * $validatedData['quantity'], $validatedData['billing'] ?? $invoiceItem->billing());
+                $invoiceItem->discount = $coupon->discountArray($invoiceItem->unit_price_ht * $invoiceItem->quantity, $invoiceItem->unit_setup_ht * $invoiceItem->quantity, $billing);
             } else {
-                $validatedData['discount'] = [];
+                $invoiceItem->discount = [];
             }
         } else {
-            $validatedData['discount'] = [];
+            $invoiceItem->discount = [];
         }
-        $invoiceItem->update($validatedData);
+        $invoiceItem->save();
         $invoiceItem->invoice->recalculate();
 
         return back()->with('success', __('admin.invoices.draft.itemupdated'));
