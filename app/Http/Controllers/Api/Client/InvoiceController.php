@@ -325,7 +325,7 @@ class InvoiceController extends Controller
      *         response=200,
      *         description="Balance added"
      *     ),
-     *     @OA\Response(response=400, description="Insufficient balance, or invoice not in the store currency")
+     *     @OA\Response(response=400, description="Insufficient balance, invoice not in the store currency, or part payment of an issued invoice")
      * )
      */
     public function balance(Request $request, Invoice $invoice): JsonResponse
@@ -357,6 +357,10 @@ class InvoiceController extends Controller
             return response()->json([
                 'error' => __('client.invoices.balance.exceeds_total'),
             ], 400);
+        }
+
+        if ((float) $validated['amount'] < (float) $invoice->total && ! $invoice->acceptsInstalments()) {
+            return response()->json(['error' => __('client.invoices.balance.full_only')], 400);
         }
 
         if (! $invoice->addBalance((float) $validated['amount'])) {

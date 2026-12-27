@@ -308,7 +308,7 @@
                                         </a>
                                     @else
 
-                                        @if (auth('web')->user()->balance > 0 && setting('allow_add_balance_to_invoices') && $invoice->canPayWithBalance())
+                                        @if (auth('web')->user()->balance > 0 && setting('allow_add_balance_to_invoices') && $invoice->canPayWithBalance() && ($invoice->acceptsInstalments() || auth('web')->user()->balance >= $invoice->total))
                                             <form method="POST" action="{{ route('front.invoices.balance', ['invoice' => $invoice]) }}">
                                                 <p class="font-semibold mt-2 dark:text-white">{{ __('client.invoices.pay_with_balance') }}</p>
                                                 @csrf

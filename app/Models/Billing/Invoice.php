@@ -710,6 +710,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return BalanceType::acceptsCurrency($this->currency);
     }
 
+    /** An instalment lowers the total, which is final on an issued invoice: that one is paid in full. */
+    public function acceptsInstalments(): bool
+    {
+        return ! $this->isElectronicallyLocked();
+    }
+
     public function addBalance(float $amount): bool
     {
         // invoices.balance keeps 2 decimals: the customer and the invoice move by the same whole cents.
@@ -720,6 +726,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
         $remaining = round((float) $this->total, 2);
         $amount = min($amount, $remaining);
+        if ($amount < $remaining && ! $this->acceptsInstalments()) {
+            return false;
+        }
 
         if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
             return false;
