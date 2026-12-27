@@ -92,6 +92,20 @@ class InvoiceLineNatureTest extends TestCase
         $this->assertEquals(0, $this->invoice->refresh()->tax);
     }
 
+    /** An option discounted on its own would keep the reduction of its former amount. */
+    public function test_the_discount_of_an_option_follows_the_nature_of_its_line(): void
+    {
+        Setting::updateSettings(['store_mode_tax' => TaxesService::MODE_TAX_INCLUDED]);
+        $coupon = $this->createCouponModel('percent', ['monthly' => 10]);
+        $coupon->update(['applied_month' => -1]);
+        $line = $this->line();
+        $this->line(['parent_id' => $line->id, 'type' => 'config_option', 'unit_price_ht' => 120, 'unit_price_ttc' => 120, 'discount' => $coupon->discountArray(120, 0, 'monthly')]);
+
+        $this->change($line, ['service_nature' => 'human'])->assertSessionHas('success');
+
+        $this->assertTotals(173.33, 34.67);
+    }
+
     public function test_saving_a_line_without_the_choice_keeps_its_nature(): void
     {
         $line = $this->line(['data' => ['service_nature' => 'human'], 'unit_price_ttc' => 120]);
@@ -154,7 +168,7 @@ class InvoiceLineNatureTest extends TestCase
             $this->assertSame(1, $xpath->query("//label[@for='$id']")->length);
             $select = $xpath->query("//select[@id='$id' and @name='service_nature']")->item(0);
             $this->assertSame('human', $xpath->query('option[@selected]', $select)->item(0)->getAttribute('value'));
-            $this->assertSame(__('billing.service_nature.help'), trim($page->getElementById($select->getAttribute('aria-describedby'))->textContent));
+            $this->assertSame(__('billing.service_nature.help'), $xpath->query("//label[@for='$id']/following-sibling::span/button")->item(0)->getAttribute('aria-label'));
             $radio = $xpath->query("//input[@type='radio' and @name='billing']")->item(0);
             $this->assertEquals([100, 120], array_map(fn (string $nature) => json_decode($radio->getAttribute("data-pricing-$nature"), true)['price_ttc'], ['online', 'human']));
         }

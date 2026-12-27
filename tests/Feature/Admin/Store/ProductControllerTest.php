@@ -339,7 +339,7 @@ class ProductControllerTest extends TestCase
         $this->assertSame(ServiceNature::Human, $product->serviceNature());
 
         $this->performAdminAction('GET', self::ROUTE_PREFIX.'/'.$product->id)->assertOk()
-            ->assertSee('aria-describedby="service_nature_help"', false)->assertSee('id="service_nature_help"', false)->assertSee('<option value="human" selected', false);
+            ->assertSee('aria-label="'.e(__('billing.service_nature.help')).'"', false)->assertSee('<option value="human" selected', false);
         $this->performAdminAction('GET', self::ROUTE_PREFIX.'/create')->assertOk()->assertSee('<option value="online" selected', false);
 
         $this->performAdminAction('PUT', self::ROUTE_PREFIX.'/'.$product->id, ['name' => 'Renamed'] + $fields)->assertSessionHas('success');

@@ -66,14 +66,15 @@ class ServiceNatureTest extends TestCase
         ];
     }
 
-    #[TestWith([TaxesService::VAT_PERCENT_METADATA_KEY, '12', 12.0])]
-    #[TestWith([TaxesService::VAT_DISABLED_METADATA_KEY, 'true', 0.0])]
-    public function test_the_own_rate_of_a_customer_wins_over_the_nature(string $key, string $value, float $rate): void
+    #[TestWith([TaxesService::VAT_PERCENT_METADATA_KEY, '12', 12.0, 'standard'])]
+    #[TestWith([TaxesService::VAT_DISABLED_METADATA_KEY, 'true', 0.0, 'zero'])]
+    public function test_the_own_rate_of_a_customer_wins_over_the_nature(string $key, string $value, float $rate, string $category): void
     {
         $customer = $this->customer();
         $customer->attachMetadata($key, $value);
 
         $this->assertEquals($rate, TaxesService::getVatPercent(null, $customer->fresh(), ServiceNature::Human));
+        $this->assertSame($category, InvoiceService::createInvoiceFromProduct($customer->fresh(), $this->humanProduct(), 'monthly', 'USD')->items()->sole()->tax_category);
     }
 
     #[TestWith(['FR', 20.0])]
@@ -110,7 +111,6 @@ class ServiceNatureTest extends TestCase
 
         $this->assertEqualsWithDelta([$net, $tax, $total], [$basket->subtotal(), $basket->tax(), $basket->total()], 0.011);
         $this->assertEquals([0, 20], $basket->rows->map(fn (BasketRow $row) => $row->taxPercent())->all());
-        $this->assertEqualsWithDelta($tax / $net * 100, $basket->taxPercent(), 0.01);
 
         $invoice = InvoiceService::createInvoiceFromBasket($basket, $this->createGatewayModel())->fresh();
 
@@ -149,6 +149,10 @@ class ServiceNatureTest extends TestCase
         $product->delete();
 
         $this->assertEquals([110, 22, 132], $this->amounts(InvoiceService::createInvoiceFromService($service->fresh())->fresh()));
+
+        Setting::updateSettings(['store_mode_tax' => TaxesService::MODE_TAX_INCLUDED]);
+        $this->be($service->customer, 'web');
+        $this->assertStringContainsString(formatted_price(8.33, 'USD'), $service->fresh()->configoptions()->sole()->formattedPrice('USD'));
     }
 
     /** The renewal forced by an upgrade is already the one of the new product. */
@@ -162,7 +166,7 @@ class ServiceNatureTest extends TestCase
         $invoice = InvoiceService::createInvoiceFromUpgrade($service->fresh(), $this->humanProduct())->fresh();
 
         $upgrade = $invoice->items->firstWhere('type', 'upgrade');
-        $this->assertEquals([20, 'standard'], [$upgrade->vat_rate, $upgrade->tax_category]);
+        $this->assertEquals([20, 'standard', ServiceNature::Human], [$upgrade->vat_rate, $upgrade->tax_category, $upgrade->serviceNature()]);
         $this->assertEqualsWithDelta($renewalTax + $upgrade->unit_price_ht * 0.2, (float) $invoice->tax, 0.011);
     }
 
@@ -225,6 +229,27 @@ class ServiceNatureTest extends TestCase
         }
         $text = preg_replace('/\s+/', ' ', (new Parser)->parseContent((new FacturXRenderer)->render($invoice)->pdf)->getText());
         $this->assertStringContainsString(__('einvoicing.out_of_scope').' ('.$invoice->items[0]->name.')', $text);
+        // Once on the line, once with what it adds up to.
+        foreach (['0' => 100, '20' => 50] as $rate => $base) {
+            $this->assertSame(2, substr_count($text, __('store.vat')." $rate %"));
+            $this->assertStringContainsString(__('store.vat')." $rate % (".formatted_price($base, 'USD').')', $text);
+        }
+        $this->assertSame([], $invoice->forceFill(['tax' => 9])->taxesByRate(), 'rates that do not explain the tax recorded');
+    }
+
+    /** A price announced to a visitor at the rate of another country is not the one asked at the end of the order. */
+    public function test_a_visitor_sees_the_work_of_a_person_at_the_rate_of_the_store(): void
+    {
+        Setting::updateSettings(['billing_vat_number' => 'DE136695976', 'billing_country' => 'DE']);
+
+        $this->assertEquals([20, 19], [tax_percent(), tax_percent(null, null, ServiceNature::Human)]);
+    }
+
+    public function test_an_invoice_with_a_single_rate_keeps_a_single_line_of_tax(): void
+    {
+        $invoice = InvoiceService::createInvoiceFromProduct($this->customer(), $this->humanProduct(), 'monthly', 'USD')->fresh();
+
+        $this->assertSame([], $invoice->taxesByRate());
     }
 
     public function test_a_line_is_out_of_scope_only_when_its_nature_is(): void

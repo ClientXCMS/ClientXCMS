@@ -70,13 +70,13 @@ class TaxRateResolver
 
     public function countryFor(?Customer $customer, ServiceNature $nature = ServiceNature::Online): string
     {
-        if ($customer == null) {
-            return env('STORE_VAT_COUNTRY') ?: 'FR';
-        }
-        $company = in_array($customer->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true);
+        $company = in_array($customer?->customer_type, [Customer::TYPE_BUSINESS, Customer::TYPE_ASSOCIATION], true);
         // Hours of work sold to an individual are taxed where the store is, wherever that individual lives.
         if ($nature === ServiceNature::Human && ! $company && VatRateTable::sellerInUnion()) {
             return VatRateTable::sellerCountry();
+        }
+        if ($customer == null) {
+            return env('STORE_VAT_COUNTRY') ?: 'FR';
         }
         // An address outside the Union does not hide the country that a confirmed number proves.
         if ((setting('store_vat_rate') === TaxesService::VAT_RATE_BY_COMPANY_COUNTRY || (VatRateTable::sellerInUnion() && VatRateTable::isOutsideUnion((string) $customer->country)))

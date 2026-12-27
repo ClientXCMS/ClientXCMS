@@ -23,6 +23,7 @@ use App\Models\Billing\CustomItem;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Coupon;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxRateResolver;
 
@@ -92,7 +93,13 @@ class InvoiceItemObserver
     public function updated(InvoiceItem $item): void
     {
         if ($this->natureChanged($item)) {
-            $item->childrens->each(fn (InvoiceItem $option) => $option->changeNature($item->serviceNature())->save());
+            foreach ($item->childrens as $option) {
+                $option->changeNature($item->serviceNature());
+                if ($coupon = Coupon::find($option->couponId())) {
+                    $option->discount = $coupon->discountArray($option->unit_price_ht, $option->unit_setup_ht, $item->billing());
+                }
+                $option->save();
+            }
         }
     }
 

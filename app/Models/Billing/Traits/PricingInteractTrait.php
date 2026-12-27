@@ -36,7 +36,6 @@ trait PricingInteractTrait
         });
     }
 
-    /** What has a price follows the nature of the product it belongs to. */
     public function serviceNature(): ServiceNature
     {
         return ServiceNature::Online;

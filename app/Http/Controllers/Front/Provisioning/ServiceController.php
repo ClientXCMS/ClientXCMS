@@ -49,7 +49,7 @@ class ServiceController extends Controller
                 return redirect()->route('front.services.index');
             }
             if (in_array($filter, Service::FILTERS)) {
-                $services = Service::accessibleBy($user)
+                $services = Service::accessibleBy($user)->with('product.metadata')
                     ->when($filter !== 'all', function ($query) use ($filter) {
                         $query->where('status', $filter);
                     })
@@ -66,7 +66,7 @@ class ServiceController extends Controller
                         $products = $products->merge($subgroup->products->pluck('id'));
                     }
                 }
-                $services = Service::accessibleBy($user)
+                $services = Service::accessibleBy($user)->with('product.metadata')
                     ->whereIn('product_id', $products)
                     ->where('status', '!=', 'hidden')
                     ->orderBy('created_at', 'desc')
@@ -74,7 +74,7 @@ class ServiceController extends Controller
             }
         } else {
             $filter = null;
-            $services = Service::accessibleBy($user)
+            $services = Service::accessibleBy($user)->with('product.metadata')
                 ->where('status', '!=', 'hidden')
                 ->orderBy('created_at', 'desc')
                 ->paginate(10);

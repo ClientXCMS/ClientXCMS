@@ -606,6 +606,20 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $taxes;
     }
 
+    /**
+     * What each rate is applied to and the tax it gives, for an invoice that has several: none when they do not explain the tax recorded.
+     *
+     * @return array<string, array{base: float, tax: float}>
+     */
+    public function taxesByRate(): array
+    {
+        $taxes = $this->lineTaxes();
+        $rates = $this->items->groupBy(fn (InvoiceItem $item) => (string) $item->appliedVatRate())
+            ->map(fn ($items) => ['base' => $items->sum(fn (InvoiceItem $item) => $item->netAmount()), 'tax' => $items->sum(fn (InvoiceItem $item) => $taxes[$item->id])]);
+
+        return $rates->count() > 1 && abs($rates->sum('tax') - (float) $this->tax) < 0.011 ? $rates->all() : [];
+    }
+
     public function getDiscountTotal()
     {
         $total = 0;
