@@ -25,7 +25,7 @@
                 {{-- aria-label carries the hint: an icon-only button is nameless to a screen reader --}}
                 <button type="button" class="hs-tooltip-toggle" aria-label="{{ $help }}">
                     <i class="bi bi-info-circle-fill text-gray-500 dark:text-gray-400" aria-hidden="true"></i>
-                    <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity inline-block absolute invisible z-10 py-1 px-2 bg-gray-900 text-white" role="tooltip">
+                    <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity inline-block absolute invisible z-10 w-max max-w-64 rounded-md py-2 px-3 text-left text-sm font-normal bg-gray-900 text-white" role="tooltip">
                         {{ $help }}
                     </span>
                 </button>
