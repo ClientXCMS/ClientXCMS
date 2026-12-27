@@ -49,11 +49,12 @@ class ServiceService
             $result = $service->expire($request->boolean('force', true));
             $status = 'terminate';
         } elseif ($status == 'cancel_delivery') {
-            $invoice = $service->serviceRenewals->first();
-            if ($invoice) {
-                $invoice->invoice->cancel();
-            }
+            $invoice = $service->serviceRenewals->first()?->invoice;
+            $invoice?->withdrawService($service);
+            // A paid invoice stays open for delivery: its line is closed, or the next scheduled run delivers the service.
+            $service->pendingInvoiceItems()->get()->each->cancel();
             $result = $service->cancel('Cancelled by delivery', new \DateTime, true);
+            $result->data['paid_invoice'] = $invoice?->status === Invoice::STATUS_PAID ? $invoice->invoice_number : null;
             $status = 'cancel';
         } elseif ($status == 'cancel') {
             if ($service->cancelled_at != null) {
