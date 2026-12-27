@@ -4,6 +4,7 @@ namespace Tests\Feature\Billing;
 
 use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Pricing;
@@ -25,6 +26,7 @@ class ServiceCurrencyPriceTest extends TestCase
     {
         parent::setUp();
         Notification::fake();
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->product = $this->createProductModel('active', 5, ['monthly' => 10, 'annually' => 100]);
     }
 

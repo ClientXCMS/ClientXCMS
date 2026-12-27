@@ -3,6 +3,7 @@
 namespace Tests\Feature\Admin\Billing;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
@@ -19,6 +20,7 @@ class DraftLineCurrencyTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Setting::updateSettings(['store_currency' => 'USD']);
         $this->invoice = InvoiceService::createFreshInvoice(Customer::factory()->create()->id, 'EUR', '');
     }
 

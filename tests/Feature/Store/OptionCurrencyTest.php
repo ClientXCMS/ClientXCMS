@@ -3,6 +3,7 @@
 namespace Tests\Feature\Store;
 
 use App\DTO\Store\ConfigOptionDTO;
+use App\Models\Admin\Setting;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\ConfigOptionsOption;
 use App\Models\Provisioning\ConfigOptionService;
@@ -26,6 +27,7 @@ class OptionCurrencyTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        Setting::updateSettings(['store_currency' => 'USD']);
         session()->flush();
         session()->start();
         Basket::$basket = null;

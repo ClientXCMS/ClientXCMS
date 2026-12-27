@@ -63,8 +63,7 @@ class BasketConfigRequest extends FormRequest
                 ? app(DomainPricingService::class)->billingsFor($this->input('tld'), $currency, $this->input('operation') === 'transfer' ? DomainPricingService::ACTION_TRANSFER : DomainPricingService::ACTION_REGISTER)->toArray()
                 : [];
         } else {
-            // Only the cycles priced in the chosen currency itself: pricingAvailable() without a
-            // currency (or for a currency with no pricing row) returns the cycles of every currency.
+            // pricingAvailable() lists the cycles of every currency when the chosen one has no price.
             $currency = $this->input('currency');
             $authorizedBilling = is_string($currency) && $this->product->hasPricesForCurrency($currency)
                 ? collect($this->product->pricingAvailable($currency))->map(function ($price) {

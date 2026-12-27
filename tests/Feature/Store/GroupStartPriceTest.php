@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Store;
 
+use App\Models\Admin\Setting;
 use App\Models\Store\Group;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -27,6 +28,7 @@ class GroupStartPriceTest extends TestCase
     #[DataProvider('catalogues')]
     public function test_a_group_starts_at_its_lowest_price_in_the_currency(array $products, array $expected): void
     {
+        Setting::updateSettings(['store_currency' => 'CAD']);
         $group = $this->createGroupModel();
         foreach ($products as $prices) {
             $product = $this->createProductModel('active', 1, []);
