@@ -92,7 +92,7 @@ if (! function_exists('is_demo')) {
 if (! function_exists('theme_default_mode')) {
     function theme_default_mode(): string
     {
-        return setting('theme_default_mode') ?: (app('theme')->getTheme()->json['default_theme_mode'] ?? 'light');
+        return setting('theme_default_mode') ?: 'light';
     }
 }
 

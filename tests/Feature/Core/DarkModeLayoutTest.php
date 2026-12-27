@@ -82,6 +82,16 @@ class DarkModeLayoutTest extends TestCase
         $this->assertTrue(is_darkmode());
     }
 
+    public function test_theme_declaring_dark_stays_light_until_a_default_is_chosen(): void
+    {
+        app('theme')->getTheme()->json['default_theme_mode'] = 'dark';
+
+        $this->assertFalse(is_darkmode());
+
+        Setting::updateSettings(['theme_default_mode' => 'dark']);
+        $this->assertTrue(is_darkmode());
+    }
+
     public function test_light_switch_mode_ignores_dark_default_and_account_preference(): void
     {
         Setting::updateSettings(['theme_switch_mode' => 'light', 'theme_default_mode' => 'dark']);
