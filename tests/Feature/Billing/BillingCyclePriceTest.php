@@ -98,6 +98,29 @@ class BillingCyclePriceTest extends TestCase
         $this->assertSame(array_fill(0, $warnings, ['warning', ['service_id' => $service->id, 'billing' => $billing]]), $told);
     }
 
+    /** A year at 50 a month costs twelve of them, and a month at 15 a week costs 52 weeks out of 12. */
+    #[TestWith(['annually', 60, ['monthly' => 50]])]
+    #[TestWith(['monthly', 5, ['annually' => 600]])]
+    #[TestWith(['monthly', 20, ['weekly' => 15]])]
+    #[TestWith(['weekly', 3, ['monthly' => 58]])]
+    #[TestWith(['annually', 60, ['monthly' => 50, 'annually' => 600]])]
+    public function test_an_upgrade_reads_the_price_of_a_product_sold_for_another_cycle_over_its_own_length(string $billing, float $current, array $prices): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $service = $this->service($this->createProductModel('active', 10, [$billing => $current]), $billing);
+        $product = $this->createProductModel('active', 10, $prices);
+        PricingService::forgot();
+
+        $this->askUpgrade($service, $product)->assertSessionMissing('error');
+
+        $this->assertEqualsWithDelta(round(20 / (int) now()->format('t') * 45, 2), (float) Invoice::sole()->total, 0.01);
+    }
+
+    private function askUpgrade(Service $service, Product $product): TestResponse
+    {
+        return $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $service->uuid, 'product' => $product->id]));
+    }
+
     private function service(Product $product, string $billing = 'monthly', int $days = 20): Service
     {
         $service = $this->createServiceModel($this->customer->id, 'active', []);
