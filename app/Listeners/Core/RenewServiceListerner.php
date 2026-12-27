@@ -29,6 +29,11 @@ class RenewServiceListerner
         $invoice = $event->invoice;
         foreach ($invoice->items as $item) {
             if ($item->type == 'renewal' && $item->delivered_at == null) {
+                if ($item->isForEndedService()) {
+                    $item->logRefusedDelivery($item->related_id);
+
+                    continue;
+                }
                 $service = $item->relatedType();
                 if ($service) {
                     $service->renew($item->data['billing'] ?? null);

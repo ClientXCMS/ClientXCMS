@@ -391,6 +391,34 @@ class InvoiceItem extends Model
         return false;
     }
 
+    /** True for the renewal or the upgrade of a service that was cancelled, expired or deleted after this line was written. */
+    public function isForEndedService(): bool
+    {
+        if ($this->type === 'renewal') {
+            $service = Service::withTrashed()->find($this->related_id);
+
+            return $service === null || $service->wasTerminatedSince($this->created_at ?? now());
+        }
+        if ($this->type === 'upgrade') {
+            $upgrade = Upgrade::find($this->related_id);
+
+            return $upgrade !== null && ($upgrade->service === null || $upgrade->service->isTerminated());
+        }
+
+        return false;
+    }
+
+    /** A paid line that is not delivered is written once in the history of its invoice, for staff to act on. */
+    public function logRefusedDelivery(int $serviceId): void
+    {
+        $known = InvoiceLog::where('invoice_id', $this->invoice_id)->where('status', InvoiceLog::DELIVERY_REFUSED)->get()
+            ->contains(fn (InvoiceLog $log) => ($log->context['line'] ?? null) === $this->id);
+        if (! $known) {
+            logger()->error('Paid invoice line not delivered: its service has ended', ['invoice_id' => $this->invoice_id, 'line' => $this->id, 'service_id' => $serviceId]);
+            InvoiceLog::log($this->invoice, InvoiceLog::DELIVERY_REFUSED, ['line' => $this->id, 'name' => $this->name, 'service_id' => $serviceId]);
+        }
+    }
+
     public function childrens()
     {
         return $this->hasMany(InvoiceItem::class, 'parent_id');

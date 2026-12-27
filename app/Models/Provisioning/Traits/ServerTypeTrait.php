@@ -162,6 +162,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_expiration');
                 $this->status = self::STATUS_EXPIRED;
                 $this->save();
+                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
                 event(new ServiceExpired($this));
             }
             $this->delivery_errors = $e->getMessage();
@@ -394,6 +395,27 @@ trait ServerTypeTrait
         } catch (ExternalApiException|\Exception $e) {
         }
         event(new ServiceCancelled($this));
+    }
+
+    public function isTerminated(): bool
+    {
+        return $this->trashed() || in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_HIDDEN], true);
+    }
+
+    /** Staff may still sell a renewal of an ended service: only what was invoiced before the end is out of date. */
+    public function wasTerminatedSince(\DateTimeInterface $date): bool
+    {
+        if ($this->trashed()) {
+            return true;
+        }
+        $end = $this->status === self::STATUS_CANCELLED ? $this->cancelled_at : $this->expires_at;
+        if ($this->status !== self::STATUS_CANCELLED) {
+            // The account is removed some days after the expiry date, or before it by staff: a renewal written until then is out of date as well.
+            $removed = ActionLog::where('action', ActionLog::SERVICE_EXPIRED)->where('model', get_class($this))->where('model_id', $this->id)->latest('id')->first()?->created_at;
+            $end = $end?->isPast() ? $end->max($removed ?? $end) : $removed;
+        }
+
+        return $this->isTerminated() && $end !== null && $end->isPast() && $end >= $date;
     }
 
     public function addDays(int $days): ServiceStateChangeDTO

@@ -448,6 +448,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'in_queue' => 'La livraison du service est déjà en file d\'attente',
         'reinstall' => 'Le service va être livré à nouveau',
         'not_pending' => 'Le service n\'est pas en attente de livraison',
+        'terminated' => 'Le service n° :id est terminé : réactivez-le avant de livrer cette ligne, ou remboursez le client.',
       ],
       'suspend' => [
         'btn' => 'Suspendre',

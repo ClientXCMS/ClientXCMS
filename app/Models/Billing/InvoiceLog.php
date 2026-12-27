@@ -84,6 +84,8 @@ class InvoiceLog extends Model
 
     const UPDATE_BALANCE = 'update_balance';
 
+    const DELIVERY_REFUSED = 'delivery_refused';
+
     protected $fillable = [
         'invoice_id',
         'status',

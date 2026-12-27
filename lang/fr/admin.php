@@ -566,6 +566,7 @@ return [
           'remove_line' => 'Ligne supprimée',
           'delete_invoice' => 'Facture supprimée',
           'update_balance' => 'Solde mis à jour',
+          'delivery_refused' => 'Ligne payée non livrée : le service est terminé. Réactivez-le puis livrez la ligne, ou remboursez le client',
         ],
       ],
       'fulfillment' => [
