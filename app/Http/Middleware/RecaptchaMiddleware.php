@@ -21,11 +21,24 @@ namespace App\Http\Middleware;
 
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
 use ReCaptcha\ReCaptcha;
 use Symfony\Component\HttpFoundation\Response;
 
 class RecaptchaMiddleware
 {
+    // Route names whose page and form ask for the captcha.
+    private const PROTECTED_ROUTES = [
+        'login',
+        'register',
+        'password.request',
+        'auth.2fa',
+        'admin.login',
+        'admin.password.request',
+        'admin.auth.2fa',
+        'front.store.basket.checkout',
+    ];
+
     /**
      * Handle an incoming request.
      *
@@ -75,20 +88,6 @@ class RecaptchaMiddleware
         return $response->successful() && $response->json('success');
     }
 
-    private function getProtectedUrls()
-    {
-        return [
-            route('login'),
-            route('register'),
-            route('password.request'),
-            route('auth.2fa'),
-            route('admin.login'),
-            route('admin.password.request'),
-            route('admin.auth.2fa'),
-            route('front.store.basket.checkout'),
-        ] + app('extension')->getProtectedRoutes()->toArray();
-    }
-
     private function isCaptchaIsUsable(Request $request): bool
     {
         if (setting('captcha_driver', 'none') == 'none') {
@@ -97,11 +96,11 @@ class RecaptchaMiddleware
         if ($request->method() == 'GET') {
             return false;
         }
-        if (! in_array($request->url(), $this->getProtectedUrls())) {
-            return false;
-        }
+        // The router decides, not the form of the URL. A route name protects its URI, so the form posting back to a named page is covered too.
+        $protectedUris = collect(self::PROTECTED_ROUTES)->map(fn ($name) => Route::getRoutes()->getByName($name)?->uri())->filter();
 
-        return true;
+        return $protectedUris->containsStrict($request->route()?->uri())
+            || app('extension')->getProtectedRoutes()->contains($request->url());
     }
 
     private function verifyIsValidate(Request $request, string $driver)
