@@ -48,6 +48,7 @@ namespace Tests\Feature\Security {
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Models\Billing\InvoiceLog;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Log;
     use Tests\Fixtures\SetsEnvironment;
@@ -171,7 +172,20 @@ namespace Tests\Feature\Security {
             $this->stubOrder($invoice, '100.00');
             $this->stubCapture('100.00', 'EUR', 'PENDING');
 
-            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error')->assertSessionHas('warning', __('store.checkout.payment_awaiting_confirmation'));
+
+            $this->assertStillPending($invoice);
+            $this->assertStringContainsString('Ne payez pas une seconde fois', __('store.checkout.payment_awaiting_confirmation', [], 'fr'));
+            $this->assertSame(['gateway' => PayPalExpressCheckoutType::UUID, 'external_id' => 'CAPTURE-1'], $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->sole()->context);
+        }
+
+        public function test_a_declined_capture_is_not_announced_as_received(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00', 'EUR', 'DECLINED');
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('warning')->assertSessionHas('error', __('store.checkout.wrong_payment'));
 
             $this->assertStillPending($invoice);
         }

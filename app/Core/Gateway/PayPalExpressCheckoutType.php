@@ -28,6 +28,7 @@ use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use PayPalCheckoutSdk\Core\ProductionEnvironment;
@@ -136,8 +137,9 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             $request->prefer('return=representation');
             $responsePayPal = $this->executeClient($request);
             $result = $responsePayPal->result;
+            $capture = $result->purchase_units[0]->payments->captures[0] ?? null;
             // A capture can stay pending (eCheck, review) in a completed order.
-            if ($result->status === 'COMPLETED' && (($result->purchase_units[0]->payments->captures[0]->status ?? '') === 'COMPLETED')) {
+            if ($result->status === 'COMPLETED' && ($capture->status ?? '') === 'COMPLETED') {
                 $captured = $result->purchase_units[0]->payments->captures[0]->amount ?? null;
                 if ($captured === null || ! $invoice->matchesPayment((int) round((float) $captured->value * 100), (string) $captured->currency_code)) {
                     logger()->warning('PayPal capture does not settle the invoice', ['invoice_id' => $invoice->id, 'payment' => $result->purchase_units[0]->payments->captures[0]->id ?? $token, 'amount' => $captured->value ?? null, 'currency' => $captured->currency_code ?? null]);
@@ -149,7 +151,12 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
                 return redirect()->route('front.invoices.show', $invoice);
             }
-            logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'order' => $token, 'status' => $result->status ?? null]);
+            logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'order' => $token, 'status' => $result->status ?? null, 'capture_status' => $capture->status ?? null]);
+            if (($capture->status ?? '') === 'PENDING') {
+                InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $gateway->uuid, 'external_id' => $capture->id ?? $token]);
+
+                return redirect()->route('front.invoices.show', $invoice)->with('warning', __('store.checkout.payment_awaiting_confirmation'));
+            }
 
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
         } catch (\Exception $e) {
