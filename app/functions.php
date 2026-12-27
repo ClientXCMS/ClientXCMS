@@ -90,25 +90,28 @@ if (! function_exists('is_demo')) {
     }
 }
 
+if (! function_exists('theme_default_mode')) {
+    function theme_default_mode(): string
+    {
+        return setting('theme_default_mode') ?: (app('theme')->getTheme()->json['default_theme_mode'] ?? 'light');
+    }
+}
+
 if (! function_exists('is_darkmode')) {
     function is_darkmode(bool $admin = false): bool
     {
-        if (setting('theme_switch_mode', 'both') == 'dark') {
+        $switchMode = setting('theme_switch_mode', 'both');
+        if ($switchMode == 'dark') {
             return true;
         }
-        if (! $admin && auth('web')->check()) {
-            return auth('web')->user()->dark_mode;
+        if (! $admin && $switchMode == 'light') {
+            return false;
         }
-        if ($admin && auth('admin')->check()) {
-            return auth('admin')->user()->dark_mode;
-        }
-        if (\Illuminate\Support\Facades\Session::get('dark_mode', false)) {
-            return true;
+        if ($user = auth($admin ? 'admin' : 'web')->user()) {
+            return (bool) $user->dark_mode;
         }
 
-        $defaultMode = app('theme')->getTheme()->json['default_theme_mode'] ?? 'both';
-
-        return \Illuminate\Support\Facades\Session::get('dark_mode', setting('theme_switch_mode', $defaultMode) == 'dark');
+        return (bool) \Illuminate\Support\Facades\Session::get('dark_mode', theme_default_mode() == 'dark');
     }
 }
 
