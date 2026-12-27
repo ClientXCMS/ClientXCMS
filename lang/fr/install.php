@@ -14,7 +14,7 @@ return [
     'infolicense' => 'Lier votre compte permet d\'installer les extensions du marketplace et de recevoir les mises à jour automatiques. Laissez vide pour l\'ignorer : vous pourrez le faire plus tard depuis Paramètres > Licence. <a href=":link" target="_blank" class="underline">Récupérer vos identifiants gratuitement.</a>',
     'migrationwarning' => 'Attention : la base de données n\'a pas été migrée. Veuillez exécuter "php artisan migrate --force --seed" pour migrer la base de données.',
     'detecteddomain' => 'Domaine détecté : :domain. Assurez-vous que le domaine correspond exactement à celui de votre licence (y compris le sous-domaine le cas échéant).',
-    'eula' => 'En consultant cette page, vous acceptez les termes de la licence CLIENTXCMS disponible sur clientxcms.com/eula.',
+    'eula' => 'CLIENTXCMS est distribué sous licence MIT.',
   ],
   'setup_secret' => [
     'label' => 'Code de mise en service',

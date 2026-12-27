@@ -35,7 +35,7 @@
             <div class="mt-2">
                 @include('shared.password', ['name' => 'client_secret', 'label' => __('install.settings.client_secret')])
             </div>
-            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{!! __('install.settings.infolicense', ['link' => 'https://clientxcms.com/']) !!}</p>
+            <p class="mt-2 text-sm text-gray-500 dark:text-gray-400">{!! __('install.settings.infolicense', ['link' => 'https://clientxcms.com/free-license']) !!}</p>
         </fieldset>
 
         <div class="mt-2">

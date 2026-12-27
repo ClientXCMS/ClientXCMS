@@ -13,7 +13,7 @@ return [
     'infolicense' => 'To obtain a client ID and client secret, you must have a CLIENTXCMS license. <a href=":link" target="_blank" class="underline">Click here to get your credentials for free.</a>',
     'migrationwarning' => 'Warning: the database has not been migrated. Please run "php artisan migrate --force --seed" to migrate the database.',
     'detecteddomain' => 'Detected domain: :domain. Make sure the domain exactly matches the one on your license (including subdomain if applicable).',
-    'eula' => 'By viewing this page, you agree to the terms of the CLIENTXCMS license available at clientxcms.com/eula.',
+    'eula' => 'CLIENTXCMS is released under the MIT License.',
   ],
   'setup_secret' => [
     'label' => 'Setup code',
