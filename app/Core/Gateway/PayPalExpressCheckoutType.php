@@ -130,10 +130,14 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         $unit = $order->purchase_units[0] ?? null;
         $orderAmount = (int) round(((float) ($unit->amount->value ?? 0)) * 100);
         if (! $unit
-            || (string) ($unit->custom_id ?? $unit->reference_id ?? '') !== (string) $invoice->id
-            || ! $invoice->matchesPayment($orderAmount, (string) ($unit->amount->currency_code ?? ''))) {
+            || (string) ($unit->custom_id ?? $unit->reference_id ?? '') !== (string) $invoice->id) {
             logger()->warning('PayPal order does not settle the invoice', ['invoice_id' => $invoice->id, 'order' => $token]);
             throw new WrongPaymentException('PayPal order does not match the invoice');
+        }
+        if (! $invoice->matchesPayment($orderAmount, (string) ($unit->amount->currency_code ?? ''))) {
+            logger()->warning('PayPal order does not settle the invoice', ['invoice_id' => $invoice->id, 'order' => $token]);
+
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.total_changed'));
         }
         try {
             $request = new OrdersCaptureRequest($token);

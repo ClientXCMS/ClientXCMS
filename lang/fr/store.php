@@ -44,6 +44,7 @@ return [
     'gateway_not_found' => 'Moyen de paiement non trouvé',
     'email_must_be_verified' => 'Vous devez confirmer votre compte pour passer commande',
     'wrong_payment' => 'Quelque chose s\'est mal passé avec votre paiement',
+    'total_changed' => 'Le montant de la facture a changé depuis l\'ouverture du paiement : rien n\'a été prélevé. Relancez le paiement pour régler le nouveau montant.',
     'success' => 'Votre commande a été passée avec succès',
     'choose_payment_method' => 'Moyens de paiement enregistrés',
     'payment_method_not_found' => 'Moyen de paiement non trouvé',

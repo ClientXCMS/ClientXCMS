@@ -164,7 +164,7 @@ namespace Tests\Feature\Security {
             $this->stubOrder($invoice, '12.00');
             $this->stubCapture('12.00');
 
-            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.total_changed'));
 
             $this->assertNotCaptured();
             $this->assertStillPending($invoice);
