@@ -3,6 +3,7 @@ import './gdpr.js'
 import './password.js'
 import './logout.js'
 import '@grafikart/drop-files-element'
+import './select-labels.js'
 import 'preline'
 import './overlay-state.js'
 import.meta.glob([
