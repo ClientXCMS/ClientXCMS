@@ -89,13 +89,13 @@ class StaffPaymentMethodPermissionTest extends TestCase
         $pay = route('admin.invoices.pay', $invoice);
         $source = ['source' => 'card_'.$this->customer->id];
 
-        $this->performAdminAction('GET', $page, [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk()->assertDontSee('4242');
+        $this->performAdminAction('GET', $page, [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk()->assertDontSee($source['source']);
         $this->performAdminAction('POST', $pay, $source, [Permission::MANAGE_INVOICES])->assertForbidden();
         $this->assertSame([], $this->charged);
 
         $this->app['auth']->forgetGuards();
         $permissions = [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES, Permission::SHOW_PAYMENT_METHODS];
-        $this->performAdminAction('GET', $page, [], $permissions)->assertOk()->assertSee('4242');
+        $this->performAdminAction('GET', $page, [], $permissions)->assertOk()->assertSee($source['source']);
         $this->performAdminAction('POST', $pay, $source, $permissions)->assertSessionHas('success');
         $this->assertSame([$this->customer->id], $this->charged);
     }
