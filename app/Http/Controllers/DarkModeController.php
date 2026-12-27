@@ -23,15 +23,11 @@ class DarkModeController extends Controller
 {
     public function darkmode()
     {
-        $last = \Illuminate\Support\Facades\Session::get('dark_mode', 0);
-        if ($last == 0) {
-            \Illuminate\Support\Facades\Session::put('dark_mode', 1);
-        } else {
-            \Illuminate\Support\Facades\Session::forget('dark_mode');
-        }
+        $dark = ! is_darkmode();
+        \Illuminate\Support\Facades\Session::put('dark_mode', (int) $dark);
         if (auth()->check()) {
             $user = auth()->user();
-            $user->dark_mode = ! $user->dark_mode;
+            $user->dark_mode = $dark;
             $user->save();
         }
     }
