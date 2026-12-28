@@ -381,7 +381,7 @@
                                             </svg>
                                         </span>
                                         <span class="text-gray-800 dark:text-gray-400">
-                                            {{ $permission->translate() }}
+                                            {{ $permission->translate() }} <code class="block text-xs break-all">{{ $permission->name }}</code>
                                         </span>
                                     </li>
                                 @endforeach

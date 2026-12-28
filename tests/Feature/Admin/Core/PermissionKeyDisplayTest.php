@@ -51,8 +51,26 @@ class PermissionKeyDisplayTest extends TestCase
         $this->assertKeyFollowsLabel($page, __('permissions.subusers.invoice_show'), 'invoice.show');
     }
 
-    private function assertKeyFollowsLabel(TestResponse $page, string $label, string $key): void
+    public function test_staff_page_shows_the_key_of_each_permission_the_member_holds(): void
     {
-        $this->assertSame(1, preg_match('/'.preg_quote(e($label), '/').'\s*<code[^>]*>'.preg_quote($key, '/').'<\/code>\s*(<\/span>\s*)?<\/label>/', $page->getContent()), $key);
+        $admin = $this->createAdminWithPermissions([Permission::MANAGE_STAFF, Permission::SHOW_PAYMENT_METHODS]);
+
+        $page = $this->actingAs($admin, 'admin')->get(route('admin.staffs.show', ['staff' => $admin]))->assertOk();
+
+        $this->assertKeyFollowsLabel($page, __('permissions.show_payment_methods'), Permission::SHOW_PAYMENT_METHODS, 'span');
+    }
+
+    public function test_profile_page_shows_the_key_of_each_permission_the_member_holds(): void
+    {
+        $admin = $this->createAdminWithPermissions([Permission::SHOW_PAYMENT_METHODS]);
+
+        $page = $this->actingAs($admin, 'admin')->get(route('admin.staffs.profile'))->assertOk();
+
+        $this->assertKeyFollowsLabel($page, __('permissions.show_payment_methods'), Permission::SHOW_PAYMENT_METHODS, 'span');
+    }
+
+    private function assertKeyFollowsLabel(TestResponse $page, string $label, string $key, string $parent = 'label'): void
+    {
+        $this->assertSame(1, preg_match('/'.preg_quote(e($label), '/').'\s*<code[^>]*>'.preg_quote($key, '/').'<\/code>\s*(<\/span>\s*)?<\/'.$parent.'>/', $page->getContent()), $key);
     }
 }
