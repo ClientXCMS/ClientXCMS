@@ -29,6 +29,7 @@ namespace Tests\Feature\Security {
     use Illuminate\Support\Facades\Event;
     use Illuminate\Support\Facades\Http;
     use Illuminate\Support\Facades\Log;
+    use Illuminate\Support\Facades\URL;
     use Illuminate\Testing\TestResponse;
     use PHPUnit\Framework\Attributes\DataProvider;
     use PHPUnit\Framework\Attributes\TestWith;
@@ -41,6 +42,8 @@ namespace Tests\Feature\Security {
         use SetsEnvironment;
 
         public static array $stancerPayment = [];
+
+        private string $openedPage = '';
 
         protected function setUp(): void
         {
@@ -308,6 +311,143 @@ namespace Tests\Feature\Security {
             Http::assertSent(fn ($request) => data_get($request->data(), 'quick_pay.price_money') === ['amount' => 1999, 'currency' => 'EUR']);
         }
 
+        /** Each page the customer opens keeps the reference of its payment. */
+        private function openPage(Invoice $invoice, string $gateway, string $reference): void
+        {
+            $this->openedPage = $reference;
+            Http::fake([
+                '*/online-checkout/payment-links' => fn () => Http::response(['payment_link' => ['id' => $this->openedPage, 'url' => 'https://example.com/pay']]),
+                '*/v0.1/checkouts' => fn () => Http::response(['id' => $this->openedPage]),
+            ]);
+            self::$stancerPayment = ['id' => $reference];
+            $invoice->customer->attachMetadata('test_stancer_id', 'cust_1');
+            // Stancer only accepts a return address in HTTPS.
+            URL::forceScheme('https');
+            $this->actingAs($invoice->customer)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => $gateway]))->assertRedirect();
+            $this->assertSame([$gateway, $reference], array_values($invoice->fresh()->only('paymethod', 'external_id')));
+        }
+
+        private function returnFrom(Invoice $invoice, string $gateway): TestResponse
+        {
+            return $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]));
+        }
+
+        private function unapplied(Invoice $invoice): array
+        {
+            return $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->get()->map(fn (InvoiceLog $log) => array_values($log->context))->all();
+        }
+
+        #[DataProvider('references')]
+        public function test_a_payment_made_after_another_gateway_was_chosen_is_told_to_staff(string $gateway, string $payment): void
+        {
+            $other = $gateway === 'square' ? 'sumup' : 'square';
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, $gateway, 'pay_1');
+            $this->openPage($invoice, $other, 'other_1');
+            $this->fakePayment($gateway, 10000, 'EUR');
+
+            foreach (range(1, 2) as $ignored) {
+                $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing(['success', 'error', 'warning']);
+            }
+
+            $this->assertSame([[$gateway, $payment, '100.00', 'EUR']], $this->unapplied($invoice));
+            $this->assertSame([Invoice::STATUS_PENDING, $other, 'other_1'], array_values($invoice->fresh()->only('status', 'paymethod', 'external_id')));
+        }
+
+        #[DataProvider('references')]
+        public function test_a_payment_made_after_the_invoice_was_paid_is_told_to_staff(string $gateway, string $payment): void
+        {
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, $gateway, 'pay_1');
+            $invoice->fresh()->fill(['paymethod' => 'stripe', 'external_id' => 'pi_1'])->complete();
+            $this->fakePayment($gateway, 10000, 'EUR');
+
+            $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing(['success', 'error', 'warning']);
+
+            $this->assertSame([[$gateway, $payment, '100.00', 'EUR']], $this->unapplied($invoice));
+            $this->assertSame([Invoice::STATUS_PAID, 'stripe', 'pi_1'], array_values($invoice->fresh()->only('status', 'paymethod', 'external_id')));
+        }
+
+        #[DataProvider('references')]
+        public function test_the_payment_that_settled_the_invoice_is_not_told_again(string $gateway): void
+        {
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, $gateway, 'pay_1');
+            $this->fakePayment($gateway, 10000, 'EUR');
+
+            foreach (range(1, 2) as $ignored) {
+                $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice));
+            }
+
+            $this->assertSame([Invoice::STATUS_PAID, []], [$invoice->fresh()->status, $this->unapplied($invoice)]);
+        }
+
+        public function test_the_first_of_two_pages_of_a_gateway_is_read_too(): void
+        {
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, 'square', 'pay_1');
+            $this->openPage($invoice, 'square', 'pay_2');
+            Http::fake(['*/online-checkout/payment-links/pay_2' => Http::response(['payment_link' => ['id' => 'pay_2', 'order_id' => 'ord_2']]), '*/orders/ord_2' => Http::response(['order' => ['state' => 'OPEN']])]);
+            $this->fakePayment('square', 10000, 'EUR');
+
+            $this->returnFrom($invoice, 'square')->assertRedirect(route('front.invoices.show', $invoice));
+
+            $this->assertSame([['square', 'pay_1', '100.00', 'EUR']], $this->unapplied($invoice));
+        }
+
+        #[TestWith([['status' => 'hidden']])]
+        #[TestWith([['minimal_amount' => 500]])]
+        public function test_a_payment_made_before_the_gateway_was_closed_is_told_to_staff(array $settings): void
+        {
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, 'square', 'pay_1');
+            Gateway::where('uuid', 'square')->update($settings);
+            $this->fakePayment('square', 10000, 'EUR');
+
+            $this->returnFrom($invoice, 'square')->assertRedirect(route('front.invoices.show', $invoice));
+
+            $this->assertSame([[['square', 'pay_1', '100.00', 'EUR']], Invoice::STATUS_PENDING], [$this->unapplied($invoice), $invoice->fresh()->status]);
+        }
+
+        public function test_an_unpaid_page_of_another_gateway_changes_nothing(): void
+        {
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, 'stancer', 'pay_1');
+            $this->openPage($invoice, 'square', 'pay_2');
+            self::$stancerPayment = ['id' => 'pay_1', 'status' => 'refused', 'amount' => 10000, 'currency' => 'eur'];
+            $lines = $invoice->logs()->count();
+
+            $this->returnFrom($invoice, 'stancer')->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing(['success', 'error', 'warning']);
+
+            $this->assertSame([Invoice::STATUS_PENDING, $lines], [$invoice->fresh()->status, $invoice->logs()->count()]);
+        }
+
+        public function test_only_who_may_pay_the_invoice_has_its_payments_read(): void
+        {
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, 'square', 'pay_1');
+            $invoice->fresh()->fill(['paymethod' => 'stripe', 'external_id' => 'pi_1'])->complete();
+            $this->fakePayment('square', 10000, 'EUR');
+
+            $this->actingAs(Customer::factory()->create())->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'square']))->assertForbidden();
+
+            $this->assertSame([], $this->unapplied($invoice));
+            Http::assertNotSent(fn ($request) => str_ends_with($request->url(), '/pay_1'));
+        }
+
+        public function test_a_return_reads_the_last_pages_only(): void
+        {
+            $invoice = $this->invoice('stripe');
+            foreach (range(1, 7) as $page) {
+                InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'square', 'external_id' => 'page_'.$page]);
+            }
+            Http::fake(['*/online-checkout/payment-links/*' => Http::response([], 404)]);
+
+            $this->returnFrom($invoice, 'square')->assertRedirect(route('front.invoices.show', $invoice));
+
+            $this->assertSame(['page_7', 'page_6', 'page_5', 'page_4', 'page_3'], Http::recorded(fn ($request) => str_contains($request->url(), '/payment-links/'))->map(fn ($pair) => basename($pair[0]->url()))->values()->all());
+        }
+
         private function comeBack(Invoice $invoice): TestResponse
         {
             return $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $invoice->paymethod]));
@@ -323,7 +463,7 @@ namespace Tests\Feature\Security {
                 'tax' => 0,
                 'total' => 100,
                 'paymethod' => $gateway,
-                'external_id' => 'pay_1',
+                'external_id' => $gateway === 'balance' ? null : 'pay_1',
             ]);
         }
 

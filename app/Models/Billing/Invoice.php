@@ -44,6 +44,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -374,10 +375,29 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ($gateway->minimal_amount > $this->total) {
             throw new WrongPaymentException(__('store.checkout.minimal_amount', ['amount' => $gateway->minimal_amount]));
         }
-        InvoiceLog::log($this, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway->uuid]);
+        $attempt = InvoiceLog::log($this, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway->uuid]);
         $this->update(['paymethod' => $gateway->uuid]);
+        $previous = $this->external_id;
+        $response = $gateway->createPayment($this, $request);
+        // The page can still be paid once the invoice names another gateway.
+        if ($this->external_id !== $previous) {
+            $attempt->update(['context' => $attempt->context + ['external_id' => $this->external_id]]);
+        }
 
-        return $gateway->createPayment($this, $request);
+        return $response;
+    }
+
+    /** The references of the last pages opened with this gateway, whose payment did not settle the invoice. */
+    public function openedPayments(string $gateway): Collection
+    {
+        $references = $this->logs()->where('status', InvoiceLog::PAY_INVOICE)->where('context->gateway', $gateway)->whereNotNull('context->external_id')
+            ->latest('id')->limit(5)->get()->pluck('context.external_id');
+        // A page opened before its history kept the reference.
+        if ($this->paymethod === $gateway && $this->paid_at === null) {
+            $references->push($this->external_id);
+        }
+
+        return $references->filter()->unique()->reject(fn (string $reference) => $this->wasSettledBy($gateway, $reference))->values();
     }
 
     public function identifier()

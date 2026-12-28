@@ -31,6 +31,8 @@ use Illuminate\Support\Facades\Cache;
 
 class PaymentGatewayController extends Controller
 {
+    private const WITHOUT_NOTIFICATION = [SumUpType::UUID, SquareType::UUID, StancerType::UUID];
+
     public function notification(Request $request, string $gateway)
     {
         try {
@@ -61,26 +63,20 @@ class PaymentGatewayController extends Controller
 
     public function return(Request $request, Invoice $invoice, string $gateway)
     {
+        abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+        $type = Gateway::where('uuid', $gateway)->first();
+        $payable = $invoice->canPay() && ! $invoice->wasSettledBy($gateway, $invoice->external_id);
+        abort_if($payable && ! $type, 404);
+        $accepted = $payable && $invoice->paymethod === $gateway && ($type->status !== 'hidden' || $gateway === 'none');
+        $belowMinimum = $accepted && $type->minimal_amount > 0 && $invoice->total < $type->minimal_amount;
+        if ($type && in_array($gateway, self::WITHOUT_NOTIFICATION, true)) {
+            $this->tellLatePayments($invoice, $type, $request, $accepted && ! $belowMinimum ? $invoice->external_id : null);
+        }
+        if ($belowMinimum) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
+        }
         try {
-            abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
-            if ($this->mayHoldALatePayment($invoice, $gateway)) {
-                rescue(fn () => Gateway::where('uuid', $gateway)->first()?->processPayment($invoice, $request));
-                // The message of the gateway speaks of an invoice to pay.
-                $request->session()->forget(['success', 'error', 'warning']);
-            }
-            if (! $invoice->canPay() || $invoice->wasSettledBy($gateway, $invoice->external_id)) {
-                return redirect()->route('front.invoices.show', $invoice);
-            }
-
-            $gateway = Gateway::where('uuid', $gateway)->first();
-            abort_if(! $gateway, 404);
-            abort_if($gateway->status === 'hidden' && $gateway->uuid != 'none', 403);
-            abort_if($invoice->paymethod !== $gateway->uuid, 403);
-            if ($gateway->minimal_amount > 0 && $invoice->total < $gateway->minimal_amount) {
-                return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
-            }
-
-            return $gateway->processPayment($invoice, $request);
+            return $accepted ? $type->processPayment($invoice, $request) : redirect()->route('front.invoices.show', $invoice);
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
@@ -88,14 +84,16 @@ class PaymentGatewayController extends Controller
         }
     }
 
-    /** These gateways send no notification: the return of the payer is the only time to learn that a cancelled invoice was paid. */
-    private function mayHoldALatePayment(Invoice $invoice, string $gateway): bool
+    /** The return of the payer is the only time to learn that a page was paid after the invoice stopped waiting for it. */
+    private function tellLatePayments(Invoice $invoice, Gateway $gateway, Request $request, ?string $expected): void
     {
-        return in_array($gateway, [SumUpType::UUID, SquareType::UUID, StancerType::UUID], true)
-            && $invoice->status === Invoice::STATUS_CANCELLED
-            && $invoice->paid_at === null
-            && $invoice->paymethod === $gateway
-            && filled($invoice->external_id);
+        foreach ($invoice->openedPayments($gateway->uuid)->reject(fn (string $reference) => $reference === $expected) as $reference) {
+            // Closed in memory only: the gateway writes the payment in the history and leaves the invoice as it is.
+            $closed = Invoice::findOrFail($invoice->id)->forceFill(['status' => Invoice::STATUS_CANCELLED, 'paymethod' => $gateway->uuid, 'external_id' => $reference]);
+            rescue(fn () => $gateway->processPayment($closed, $request));
+            // The message of the gateway speaks of an invoice to pay.
+            $request->session()->forget(['success', 'error', 'warning']);
+        }
     }
 
     public function sourceReturn(Request $request, string $gateway)
