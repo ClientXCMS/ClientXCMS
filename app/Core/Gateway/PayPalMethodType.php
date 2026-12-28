@@ -128,19 +128,29 @@ class PayPalMethodType extends AbstractGatewayType
             return response('', 200);
         }
 
-        if (! is_numeric($amount) || $amount < $invoice->total) {
+        if (! $invoice->canPay()) {
+            $invoice->recordUnappliedPayment($paymentId, $amount, $currency, self::UUID);
+
+            return response('', 200);
+        }
+        if (! $this->paysExactly($invoice, $request)) {
             $invoice->recordMismatchedPayment($paymentId, $amount, $currency, self::UUID);
 
             return $this->ignoreNotification('amount mismatch', $paymentId);
         }
-        if ($invoice->canPay()) {
-            $invoice->fill(['external_id' => $paymentId, 'fees' => max(0, (float) $request->input('mc_fee'))])->complete();
-        } else {
-            $invoice->recordUnappliedPayment($paymentId, $amount, $currency, self::UUID);
-        }
+        $invoice->fill(['external_id' => $paymentId, 'fees' => max(0, (float) $request->input('mc_fee'))])->complete();
 
         return response('', 200);
 
+    }
+
+    /** PayPal can add to the invoice the taxes and the shipping set in the account of the merchant. */
+    private function paysExactly(Invoice $invoice, Request $request): bool
+    {
+        [$gross, $currency] = [$request->input('mc_gross'), $request->input('mc_currency')];
+        $added = collect($request->only(['tax', 'mc_shipping', 'mc_handling']))->filter(fn ($amount) => is_numeric($amount) && $amount > 0)->sum();
+
+        return is_numeric($gross) && collect([$gross, $gross - $added])->contains(fn ($paid) => $invoice->matchesPayment((int) round($paid * 100), $currency));
     }
 
     private function ignoreNotification(string $reason, mixed $paymentId)

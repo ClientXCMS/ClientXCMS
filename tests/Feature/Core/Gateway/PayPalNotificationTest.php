@@ -68,6 +68,20 @@ class PayPalNotificationTest extends TestCase
         $this->assertSame([Invoice::STATUS_PAID, 'PAID-TXN', 0.0], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
     }
 
+    /** Taxes and shipping set in the PayPal account of the merchant come on top of the invoice. */
+    #[TestWith([['mc_gross' => '12.84', 'tax' => '0.84']])]
+    #[TestWith([['mc_gross' => '18.34', 'tax' => '0.84', 'mc_shipping' => '5.00', 'mc_handling' => '0.50']])]
+    #[TestWith([['mc_gross' => '12.00', 'tax' => '2.00']])]
+    #[TestWith([['mc_gross' => '12.00', 'tax' => '0.00', 'mc_shipping' => '', 'mc_handling' => 'none']])]
+    public function test_what_the_paypal_account_adds_to_the_invoice_does_not_block_its_payment(array $amounts): void
+    {
+        $invoice = $this->createPayPalInvoice(['status' => Invoice::STATUS_PENDING, 'external_id' => null]);
+
+        $this->assertEmptyOk($this->postIpn($invoice, ['payment_status' => 'Completed', 'txn_id' => 'PAID-TXN'] + $amounts));
+
+        $this->assertSame([Invoice::STATUS_PAID, 'PAID-TXN', []], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->trace($invoice)]);
+    }
+
     public function test_reversal_of_own_txn_refunds(): void
     {
         $invoice = $this->createPayPalInvoice();
@@ -196,6 +210,10 @@ class PayPalNotificationTest extends TestCase
     #[TestWith([['status' => 'cancelled'], ['mc_gross' => '15.00'], InvoiceLog::PAYMENT_NOT_APPLIED, '15.00', 'EUR'])]
     #[TestWith([['status' => 'refunded'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
     #[TestWith([['status' => 'pending'], ['mc_gross' => '1.00'], InvoiceLog::PAYMENT_MISMATCH, '1.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '12.01'], InvoiceLog::PAYMENT_MISMATCH, '12.01', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '24.00'], InvoiceLog::PAYMENT_MISMATCH, '24.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '15.00', 'tax' => '2.00'], InvoiceLog::PAYMENT_MISMATCH, '15.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '2.00', 'tax' => '-10.00'], InvoiceLog::PAYMENT_MISMATCH, '2.00', 'EUR'])]
     #[TestWith([['status' => 'pending'], ['mc_gross' => 'twelve'], InvoiceLog::PAYMENT_MISMATCH, null, 'EUR'])]
     #[TestWith([['status' => 'pending'], ['mc_currency' => 'USD'], InvoiceLog::PAYMENT_MISMATCH, '12.00', 'USD'])]
     public function test_a_payment_that_cannot_be_applied_is_written_once_in_the_history(array $attributes, array $ipn, string $expected, ?string $amount, string $currency): void
