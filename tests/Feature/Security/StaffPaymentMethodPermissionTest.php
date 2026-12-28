@@ -18,6 +18,8 @@ class StaffPaymentMethodPermissionTest extends TestCase
 
     private string $default;
 
+    private ?string $defaultWhenRemoved = null;
+
     private string $delete;
 
     protected function setUp(): void
@@ -28,6 +30,7 @@ class StaffPaymentMethodPermissionTest extends TestCase
         app('tests.savedcard-gateway')->shouldReceive('getPaymentDetailsUrl')->andReturn(null);
         app('tests.savedcard-gateway')->shouldReceive('removeSource')->andReturnUsing(function ($source) {
             $this->charged[] = 'removed '.$source->id;
+            $this->defaultWhenRemoved = $this->customer->fresh()->getDefaultPaymentMethod();
         });
         $this->customer = $this->createCustomerModel();
         $card = 'card_'.$this->customer->id;
@@ -58,8 +61,9 @@ class StaffPaymentMethodPermissionTest extends TestCase
         $this->assertSame([302, 302], $this->changeMethodsAs([Permission::MANAGE_CUSTOMERS, Permission::SHOW_PAYMENT_METHODS]));
 
         $card = 'card_'.$this->customer->id;
-        $this->assertSame($card, $this->customer->fresh()->getDefaultPaymentMethod());
+        $this->assertSame($card, $this->defaultWhenRemoved);
         $this->assertSame(['removed '.$card], $this->charged);
+        $this->assertNull($this->customer->fresh()->getDefaultPaymentMethod(), 'a removed method is no longer the default one');
     }
 
     public function test_an_unknown_customer_is_not_found(): void

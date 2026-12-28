@@ -23,8 +23,10 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\Subscription;
 use App\Services\Store\GatewayService;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 trait HasPaymentMethods
 {
@@ -40,6 +42,34 @@ trait HasPaymentMethods
     public function setDefaultPaymentMethod($paymentMethod)
     {
         $this->attachMetadata('default_payment_method', $paymentMethod);
+    }
+
+    /** To call once the provider removed a method: the default and the renewals that used it move to a method that is left. Returns what the customer is told. */
+    public function movePaymentsFrom(PaymentMethodSourceDTO $removed): string
+    {
+        $left = $this->paymentMethods()->where('id', '!=', $removed->id);
+
+        return DB::transaction(function () use ($removed, $left) {
+            $current = $this->getDefaultPaymentMethod();
+            $isDefault = $current === $removed->id;
+            $used = $isDefault ? [$removed->id, Subscription::DEFAULT_PAYMENT_METHOD] : [$removed->id];
+            $renewals = Subscription::where('customer_id', $this->id)->where('state', 'active')->whereIn('payment_method_id', $used)->exists();
+            Subscription::where('customer_id', $this->id)->where('payment_method_id', $removed->id)->update(['payment_method_id' => Subscription::DEFAULT_PAYMENT_METHOD]);
+
+            $next = $left->firstWhere('id', $current) ?? $left->first();
+            $notice = match (true) {
+                ! $renewals => __('client.payment-methods.deleted'),
+                $next === null => __('client.payment-methods.deleted_last'),
+                default => __('client.payment-methods.deleted_next', ['method' => $next->title()]),
+            };
+            if ($next === null && $isDefault) {
+                $this->detachMetadata('default_payment_method');
+            } elseif ($next !== null && $next->id !== $current && ($isDefault || $renewals)) {
+                $this->setDefaultPaymentMethod($next->id);
+            }
+
+            return $notice;
+        });
     }
 
     public function paymentMethods()
