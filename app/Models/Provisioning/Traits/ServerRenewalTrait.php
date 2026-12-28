@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning\Traits;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Services\Store\RecurringService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -30,6 +31,9 @@ use Illuminate\Support\Str;
 trait ServerRenewalTrait
 {
     public const REFUSED_RENEWAL_KEY = 'server_renewal_refused';
+
+    /** On the domain of a pack: months of the pack paid since the last year ordered from the registrar, absent when unknown. */
+    public const REGISTRAR_MONTHS_KEY = 'registrar_paid_months';
 
     /**
      * @return array{billings: list<string>, message: string, failed_at: ?string}|null
@@ -78,6 +82,14 @@ trait ServerRenewalTrait
         }
     }
 
+    /** The registrar has just accepted the domain: the period paid with the order is the first one counted. */
+    public function startRegistrarMonths(): void
+    {
+        if ($this->pack_id !== null) {
+            $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, $this->monthsPaidFor($this->billing));
+        }
+    }
+
     private function renewOnServer(string $billing): ServiceStateChangeDTO
     {
         $this->renewingBilling = $billing;
@@ -105,11 +117,39 @@ trait ServerRenewalTrait
             if ($domain->refusedServerRenewal() !== null) {
                 $domain->retryServerRenewal();
             }
-            $result = $domain->renewOnServer($billing);
-            if (! $result->success) {
-                $domain->keepRefusedRenewal($billing, $result->message);
+            [$due, $months] = $domain->dueAtRegistrar($billing);
+            if ($due !== null) {
+                $result = $domain->renewOnServer($due);
+                if (! $result->success) {
+                    $domain->keepRefusedRenewal($due, $result->message);
+                }
             }
+            // Stored last: an interruption renews a year too early, never too late.
+            $domain->attachMetadata(self::REGISTRAR_MONTHS_KEY, $months);
         }
+    }
+
+    /**
+     * @return array{?string, int|float} the billing cycle to order from the registrar, if any, and the months left in the counter
+     */
+    private function dueAtRegistrar(string $billing): array
+    {
+        $counter = $this->getMetadata(self::REGISTRAR_MONTHS_KEY);
+        $counter = is_numeric($counter) ? max(0, min(12, $counter + 0)) : null;
+        $paid = $this->monthsPaidFor($billing);
+        if ($paid >= 12) {
+            return [$billing, $counter ?? 12];
+        }
+        // Unknown history: eleven months are taken as paid, so that this payment renews the domain.
+        $months = $counter === null ? max(12, 11 + $paid) : $counter + $paid;
+
+        return $months >= 12 ? ['annually', $months - 12] : [null, $months];
+    }
+
+    private function monthsPaidFor(string $billing): int|float
+    {
+        // RecurringService counts half a month for a week, which would make a year of 24 weeks.
+        return $billing === 'weekly' ? round(12 / 52, 4) : app(RecurringService::class)->get($billing)['months'];
     }
 
     private function keepRefusedRenewal(string $billing, string $message): void

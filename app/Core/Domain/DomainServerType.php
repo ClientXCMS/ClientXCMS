@@ -66,7 +66,8 @@ class DomainServerType extends AbstractServerType implements ServerTypeInterface
         }
 
         $operation = ($service->data ?? [])['operation'] ?? 'register';
-        if (! empty(($service->data ?? [])['registrar_id']) || ($operation === 'transfer' && ! empty(($service->data ?? [])['transfer_submitted']))) {
+        $submitted = ! empty(($service->data ?? [])['registrar_id']) || ($operation === 'transfer' && ! empty(($service->data ?? [])['transfer_submitted']));
+        if ($submitted) {
             $result = new ServiceStateChangeDTO($service, true, 'Domain operation already submitted');
         } elseif ($operation === 'transfer') {
             $result = $registrar->supportsTransfer()
@@ -74,6 +75,9 @@ class DomainServerType extends AbstractServerType implements ServerTypeInterface
                 : new ServiceStateChangeDTO($service, false, 'Domain transfer is not supported by this registrar');
         } else {
             $result = $registrar->register($service);
+        }
+        if ($result->success && ! $submitted) {
+            $service->startRegistrarMonths();
         }
         if ($operation === 'register' && $result->success && ! empty(($service->data ?? [])['apply_default_dns'])) {
             try {
