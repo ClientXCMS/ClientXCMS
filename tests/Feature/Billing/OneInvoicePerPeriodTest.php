@@ -210,6 +210,62 @@ class OneInvoicePerPeriodTest extends TestCase
         $this->assertCustomerReads($upgrade, 'client.invoices.replaced');
     }
 
+    /** The same rule for the upgrade: whichever is paid first settles the period. */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_renewing_leaves_an_upgrade_being_paid_open(bool $upgradePaid): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $upgrade = $this->upgrade($this->big);
+        InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+
+        $this->renew();
+
+        $renewal = $this->service->fresh()->invoice;
+        $this->assertSame([$upgrade->id, $renewal->id], $this->payable());
+        $this->assertSame(['renewal'], $renewal->items->pluck('type')->all());
+        [$paid, $other] = $upgradePaid ? [$upgrade, $renewal] : [$renewal, $upgrade];
+        $paid->fresh()->complete();
+        $this->assertSame([], $this->payable());
+        $this->assertSame(['period_paid_on'], array_keys($other->fresh()->linkNotices()));
+    }
+
+    /** A payment page left open must not stop the automatic payment, which never buys the upgrade. */
+    public function test_the_automatic_payment_takes_the_renewal_alone_while_an_upgrade_is_being_paid(): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $upgrade = $this->upgrade($this->big);
+        InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->artisan('services:renewals')->run();
+        $this->assertSame($upgrade->id, $this->service->fresh()->invoice_id);
+
+        $debits = $this->automaticPayment();
+
+        $this->assertSame([5.0], array_values($debits));
+        $this->assertNotSame($upgrade->id, array_key_first($debits));
+    }
+
+    /** The price of the next upgrade starts from the product the paid one gives. */
+    #[TestWith(['customer'])]
+    #[TestWith([UpgradeDTO::MODE_INVOICE])]
+    #[TestWith([UpgradeDTO::MODE_NO_INVOICE])]
+    public function test_another_upgrade_is_asked_for_once_the_paid_one_is_delivered(string $asked): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(20)->startOfMinute()]);
+        $this->upgrade($this->medium)->complete();
+        $ask = fn () => $asked === 'customer'
+            ? $this->actingAs($this->customer, 'web')->get(route('front.services.upgrade_process', ['service' => $this->service->uuid, 'product' => $this->big->id]))
+            : $this->performAdminAction('POST', route('admin.services.upgrade', ['service' => $this->service->id]), ['product_id' => $this->big->id, 'type' => $asked]);
+
+        $ask()->assertSessionHas('error', __('client.alerts.service_upgrade_awaited'));
+        $this->assertSame([[], $this->small->id, 1], [$this->payable(), $this->service->fresh()->product_id, Upgrade::count()]);
+
+        $this->artisan('invoices:delivery')->run();
+        $this->flushSession();
+        $ask()->assertSessionMissing('error');
+        $this->assertSame([$this->big->id, 2], [Upgrade::latest('id')->first()->new_product_id, Upgrade::count()]);
+    }
+
     #[TestWith(['stripe', 'refused'])]
     #[TestWith(['stripe', 'left'])]
     #[TestWith(['balance'])]

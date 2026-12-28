@@ -433,6 +433,7 @@ return [
     'service_name_updated' => 'Le nom du service a été mis à jour',
     'service_billing_updated' => 'Les informations de facturation ont été mises à jour',
     'email_must_be_verified' => 'Votre adresse email doit être vérifiée pour accéder à cette page',
+    'service_upgrade_awaited' => 'Une amélioration de ce service est déjà payée et sera bientôt appliquée. Vous pourrez en demander une autre ensuite.',
     'service_upgrade_not_allowed' => 'L\'amélioration de ce service n\'est pas autorisée.',
   ],
   'dashboard' => [

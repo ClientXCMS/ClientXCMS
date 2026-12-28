@@ -295,6 +295,7 @@ class InvoiceService
         $invoice = DB::transaction(function () use ($service, $newProduct) {
             Service::query()->whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
+            self::refuseAnotherUpgradeOf($service);
             $dto = new UpgradeDTO($service);
             if (! $dto->isChargeable($newProduct)) {
                 throw new WrongPaymentException(__('client.alerts.service_upgrade_not_allowed'));
@@ -326,6 +327,14 @@ class InvoiceService
         event(new InvoiceCreated($invoice));
 
         return $invoice;
+    }
+
+    /** The price of an upgrade starts from the product of the service, which a paid upgrade is about to change. */
+    public static function refuseAnotherUpgradeOf(Service $service): void
+    {
+        if ($service->awaitedUpgrade() !== null) {
+            throw new WrongPaymentException(__('client.alerts.service_upgrade_awaited'));
+        }
     }
 
     /** A draft becomes payable: it takes the place of the invoices still to pay for the same period or the same service to upgrade. */

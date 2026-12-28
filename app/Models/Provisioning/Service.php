@@ -1021,13 +1021,19 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->values()->all();
     }
 
-    /** The cycles of the product of a paid upgrade not delivered yet, null without one. */
-    private function cyclesOfAwaitedUpgrade(): ?Collection
+    /** The paid upgrade not delivered yet, null without one. */
+    public function awaitedUpgrade(): ?Upgrade
     {
-        $upgrade = Upgrade::where('service_id', $this->id)->where('old_product_id', $this->product_id)->where('upgraded', false)
+        return Upgrade::where('service_id', $this->id)->where('old_product_id', $this->product_id)->where('upgraded', false)
             ->whereHas('invoice', fn ($invoice) => $invoice->where('status', Invoice::STATUS_PAID)
                 ->whereHas('items', fn ($line) => $line->where('type', 'upgrade')->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])))
             ->latest('id')->first();
+    }
+
+    /** The cycles of the product of a paid upgrade not delivered yet, null without one. */
+    private function cyclesOfAwaitedUpgrade(): ?Collection
+    {
+        $upgrade = $this->awaitedUpgrade();
         if ($upgrade?->newProduct === null) {
             return null;
         }

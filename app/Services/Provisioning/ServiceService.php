@@ -173,13 +173,13 @@ class ServiceService
     }
 
     /**
-     * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too.
+     * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too, unless they are being paid.
      *
      * @return Collection<int, Invoice>
      */
     public static function cancelUpgradesWithRenewal(Service $service): Collection
     {
-        return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => $invoice->closeFor($service))->values();
+        return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => ! $invoice->isBeingPaid() && $invoice->closeFor($service))->values();
     }
 
     /**
@@ -424,6 +424,7 @@ class ServiceService
 
             return $invoice;
         } elseif ($type == UpgradeDTO::MODE_NO_INVOICE) {
+            InvoiceService::refuseAnotherUpgradeOf($service);
             $dto = new UpgradeDTO($service);
             $upgrade = $dto->createUpgrade($product);
             $result = $upgrade->deliver();
