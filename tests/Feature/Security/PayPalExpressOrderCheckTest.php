@@ -47,12 +47,16 @@ namespace Tests\Feature\Security {
 
     use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Gateway\PayPalExpressCheckoutType;
+    use App\Mail\Invoice\SubscriptionFailedEmail;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
     use App\Models\Billing\InvoiceItem;
     use App\Models\Billing\InvoiceLog;
+    use App\Models\Billing\Subscription;
+    use App\Models\Billing\SubscriptionLog;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Log;
+    use Illuminate\Support\Facades\Notification;
     use PHPUnit\Framework\Attributes\TestWith;
     use Tests\Fixtures\SetsEnvironment;
     use Tests\TestCase;
@@ -163,15 +167,182 @@ namespace Tests\Feature\Security {
             $this->assertSame($calls, PayPalApiStub::$calls);
         }
 
-        public function test_a_saved_account_charged_without_its_fee_settles_the_invoice(): void
+        public function test_a_saved_account_charged_for_the_invoice_settles_it(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success', __('admin.invoices.paidsuccess'));
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 0.0], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
+        }
+
+        #[TestWith(['12.00', 'EUR'])]
+        #[TestWith(['100.00', 'USD'])]
+        #[TestWith([null, null])]
+        public function test_a_saved_account_charged_another_amount_is_not_charged_again(?string $amount, ?string $currency): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('COMPLETED', $amount, $currency);
+
+            foreach (range(1, 2) as $ignored) {
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            }
+
+            $this->assertStillPending($invoice);
+            $this->assertSame(1, $this->charges());
+            $this->assertEquals(['gateway' => PayPalExpressCheckoutType::UUID, 'external_id' => 'CAPTURE-1', 'amount' => $amount, 'currency' => (string) $currency],
+                $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->context);
+        }
+
+        public function test_a_saved_account_is_charged_once_while_paypal_confirms_the_payment(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('PENDING', '100.00');
+
+            foreach (range(1, 2) as $ignored) {
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionMissing(['success', 'error'])->assertSessionHas('warning', __('store.checkout.payment_awaiting_confirmation'));
+            }
+            $this->assertStillPending($invoice);
+            $this->assertSame('CAPTURE-1', $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->sole()->context['external_id']);
+
+            $this->stubCharge('COMPLETED', '100.00');
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 1], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+        }
+
+        public function test_a_payment_that_paypal_confirms_on_its_page_is_not_asked_again_to_the_saved_account(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00', 'EUR', 'PENDING');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('warning');
+            $this->stubCharge('PENDING', '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('warning');
+
+            $this->assertSame(0, $this->charges());
+        }
+
+        #[TestWith(['DECLINED'])]
+        #[TestWith(['FAILED'])]
+        #[TestWith(['REFUNDED'])]
+        public function test_a_saved_account_is_charged_again_once_paypal_gave_up_the_first_payment(string $status): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('PENDING', '100.00');
+            $this->payWithTheSavedAccount($customer, $invoice);
+            $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
+            $this->stubCaptureState($status, '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2', 2], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+        }
+
+        /** An answer that does not tell where the first payment stands charges nothing. */
+        #[TestWith(['PARTIALLY_REFUNDED'])]
+        #[TestWith([null])]
+        public function test_a_saved_account_is_not_charged_while_the_first_payment_is_unknown(?string $status): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('PENDING', '100.00');
+            $this->payWithTheSavedAccount($customer, $invoice);
+            unset(PayPalApiStub::$routes['GET /v2/payments/captures/CAPTURE-1']);
+            $status === null || $this->stubCaptureState($status, '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionMissing('success')->assertSessionHas('error');
+
+            $this->assertSame([Invoice::STATUS_PENDING, 1], [$invoice->fresh()->status, $this->charges()]);
+        }
+
+        public function test_the_payment_of_another_gateway_is_not_asked_to_paypal(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $invoice->recordMismatchedPayment('pi_1', 12, 'EUR', 'stripe');
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        }
+
+        public function test_a_charge_confirmed_after_the_invoice_was_closed_is_written_in_its_history(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('COMPLETED', '100.00');
+            $charged = $invoice->fresh();
+            $invoice->fresh()->cancel();
+
+            $result = (new PayPalExpressCheckoutType)->payInvoice($charged, new PaymentMethodSourceDTO('VAULT-1', 'paypal', '', '', '', $customer->id, PayPalExpressCheckoutType::UUID));
+
+            $this->assertSame([false, ['error', __('store.checkout.wrong_payment')]], [$result->success, $result->notice()]);
+            $this->assertSame('CAPTURE-1', $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->context['external_id']);
+        }
+
+        public function test_a_saved_account_that_paypal_declined_leaves_the_invoice_to_pay(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('DECLINED', '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+
+            $this->assertStillPending($invoice);
+            $this->assertSame(0, $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::PAYMENT_MISMATCH])->count());
+        }
+
+        public function test_a_subscription_charges_the_saved_account_once_for_a_period(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $service = $this->createServiceModel($customer->id);
+            $service->update(['invoice_id' => $invoice->id]);
+            $subscription = Subscription::createOrUpdateForService($service, 'VAULT-1');
+            Notification::fake();
+            $this->stubCharge('PENDING', '100.00');
+
+            $subscription->fresh()->tryRenew();
+            $subscription->fresh()->tryRenew();
+            $this->assertSame([1, 0, 0], [$this->charges(), SubscriptionLog::where('subscription_id', $subscription->id)->count(), (int) $subscription->fresh()->cycles]);
+
+            $this->stubCharge('COMPLETED', '100.00');
+            $subscription->fresh()->tryRenew();
+            $this->assertSame([1, 1, 1], [$this->charges(), SubscriptionLog::where('subscription_id', $subscription->id)->count(), (int) $subscription->fresh()->cycles]);
+            Notification::assertNotSentTo($customer, SubscriptionFailedEmail::class);
+        }
+
+        private function invoiceOfASavedAccount(): array
         {
             [$customer, $invoice] = $this->pendingInvoice();
             $customer->attachMetadata('paypal_vault_id', 'VAULT-1');
-            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [201, ['id' => self::ORDER, 'status' => 'COMPLETED', 'purchase_units' => [['payments' => ['captures' => [['id' => 'CAPTURE-1', 'status' => 'COMPLETED']]]]]]];
+            $customer->attachMetadata('paypal_customer_id', 'CUSTOMER-1');
+            PayPalApiStub::$routes['GET /v3/vault/payment-tokens'] = [200, ['payment_tokens' => [['id' => 'VAULT-1', 'payment_source' => ['paypal' => ['email_address' => 'payer@example.com']]]]]];
 
-            (new PayPalExpressCheckoutType)->payInvoice($invoice->fresh(), new PaymentMethodSourceDTO('VAULT-1', 'paypal', '', '', '', $customer->id, PayPalExpressCheckoutType::UUID));
+            return [$customer, $invoice];
+        }
 
-            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 0.0], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
+        private function stubCharge(string $status, ?string $amount, ?string $currency = 'EUR', string $capture = 'CAPTURE-1'): void
+        {
+            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [201, ['id' => self::ORDER, 'status' => 'COMPLETED', 'purchase_units' => [['payments' => ['captures' => [
+                ['id' => $capture, 'status' => $status] + ($amount === null ? [] : ['amount' => ['currency_code' => $currency, 'value' => $amount]]),
+            ]]]]]];
+            $this->stubCaptureState($status, $amount, $currency, $capture);
+        }
+
+        private function stubCaptureState(string $status, ?string $amount, ?string $currency = 'EUR', string $capture = 'CAPTURE-1'): void
+        {
+            PayPalApiStub::$routes['GET /v2/payments/captures/'.$capture] = [200, ['id' => $capture, 'status' => $status] + ($amount === null ? [] : ['amount' => ['currency_code' => $currency, 'value' => $amount]])];
+        }
+
+        private function payWithTheSavedAccount($customer, Invoice $invoice)
+        {
+            $this->flushSession();
+
+            return $this->actingAs($customer)->post(route('front.payment-methods.pay', $invoice), ['paymentmethod' => 'VAULT-1']);
+        }
+
+        private function charges(): int
+        {
+            return count(array_keys(PayPalApiStub::$calls, 'POST /v2/checkout/orders', true));
         }
 
         public function test_a_capture_without_its_fee_settles_the_invoice(): void

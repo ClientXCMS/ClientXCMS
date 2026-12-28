@@ -36,6 +36,7 @@ use PayPalCheckoutSdk\Core\SandboxEnvironment;
 use PayPalCheckoutSdk\Orders\OrdersCaptureRequest;
 use PayPalCheckoutSdk\Orders\OrdersCreateRequest;
 use PayPalCheckoutSdk\Orders\OrdersGetRequest;
+use PayPalCheckoutSdk\Payments\CapturesGetRequest;
 use PayPalHttp\HttpClient;
 use PayPalHttp\HttpRequest;
 
@@ -143,24 +144,14 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             $responsePayPal = $this->executeClient($request);
             $result = $responsePayPal->result;
             $capture = $result->purchase_units[0]->payments->captures[0] ?? null;
-            // A capture can stay pending (eCheck, review) in a completed order.
-            if ($result->status === 'COMPLETED' && ($capture->status ?? '') === 'COMPLETED') {
-                $captured = $result->purchase_units[0]->payments->captures[0]->amount ?? null;
-                if ($captured === null || ! $invoice->matchesPayment((int) round((float) $captured->value * 100), (string) $captured->currency_code)) {
-                    $invoice->recordMismatchedPayment($capture->id ?? $token, $captured->value ?? null, $captured->currency_code ?? null);
-
-                    return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
-                }
-                $invoice->fill(['external_id' => $capture->id, 'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? 0])->complete();
-
-                return redirect()->route('front.invoices.show', $invoice);
+            if ($capture !== null) {
+                return match ($this->applyCapture($invoice, $capture)) {
+                    'COMPLETED' => redirect()->route('front.invoices.show', $invoice),
+                    'PENDING' => redirect()->route('front.invoices.show', $invoice)->with('warning', __('store.checkout.payment_awaiting_confirmation')),
+                    default => redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment')),
+                };
             }
-            logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'order' => $token, 'status' => $result->status ?? null, 'capture_status' => $capture->status ?? null]);
-            if (($capture->status ?? '') === 'PENDING') {
-                InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $gateway->uuid, 'external_id' => $capture->id ?? $token]);
-
-                return redirect()->route('front.invoices.show', $invoice)->with('warning', __('store.checkout.payment_awaiting_confirmation'));
-            }
+            logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'order' => $token, 'status' => $result->status ?? null]);
 
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
         } catch (\Exception $e) {
@@ -322,12 +313,59 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
     public function payInvoice(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): GatewayPayInvoiceResultDTO
     {
-        $vaultId = $invoice->customer->getMetadata('paypal_vault_id');
-
-        if (! $vaultId) {
+        if (! $invoice->customer->getMetadata('paypal_vault_id')) {
             throw new WrongPaymentException('The customer does not have a PayPal vault_id.');
         }
+        $capture = $this->captureToFollow($invoice) ?? $this->charge($invoice, $sourceDTO);
+        $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
+        $status = $this->applyCapture($invoice, $capture);
+        if ($status === 'PENDING') {
+            return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_awaiting_confirmation'), $invoice, $sourceDTO, pending: true);
+        }
+        $paid = $status === 'COMPLETED' && $invoice->refresh()->status === Invoice::STATUS_PAID;
 
+        return new GatewayPayInvoiceResultDTO($paid, $paid ? 'Done' : __('store.checkout.wrong_payment'), $invoice, $sourceDTO);
+    }
+
+    /** What became of the last capture that did not settle the invoice, null once PayPal gave its money back or never took it. */
+    private function captureToFollow(Invoice $invoice): ?object
+    {
+        $reference = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::PAYMENT_MISMATCH])
+            ->where('context->gateway', self::UUID)->latest('id')->first()?->context['external_id'] ?? null;
+        if (blank($reference)) {
+            return null;
+        }
+        $capture = $this->executeClient(new CapturesGetRequest($reference))->result;
+
+        return in_array($capture->status ?? null, ['DECLINED', 'FAILED', 'REFUNDED'], true) ? null : $capture;
+    }
+
+    /** Settles the invoice with a capture completed for its exact amount, and tells staff of the money that does not. */
+    private function applyCapture(Invoice $invoice, object $capture): string
+    {
+        $status = $capture->status ?? '';
+        if ($status === 'PENDING') {
+            // A capture can stay pending (eCheck, review) in a completed order.
+            if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $capture->id)->doesntExist()) {
+                InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => self::UUID, 'external_id' => $capture->id]);
+            }
+        } elseif ($status === 'COMPLETED') {
+            $amount = $capture->amount ?? null;
+            if ($amount === null || ! $invoice->matchesPayment((int) round((float) $amount->value * 100), (string) $amount->currency_code)) {
+                $invoice->recordMismatchedPayment($capture->id, $amount->value ?? null, $amount->currency_code ?? null, self::UUID);
+
+                return 'MISMATCH';
+            }
+            $invoice->fill(['paymethod' => self::UUID, 'external_id' => $capture->id, 'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? 0])->complete();
+        } else {
+            logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'capture' => $capture->id ?? null, 'capture_status' => $status]);
+        }
+
+        return $status;
+    }
+
+    private function charge(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): object
+    {
         $orderReq = new OrdersCreateRequest;
         $orderReq->prefer('return=representation');
 
@@ -390,13 +428,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
             throw new WrongPaymentException('Missing capture data from PayPal response.');
         }
 
-        $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-        $invoice->fill([
-            'external_id' => $capture->id,
-            'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? 0,
-        ])->complete();
-
-        return new GatewayPayInvoiceResultDTO(true, 'Done', $invoice, $sourceDTO);
+        return $capture;
     }
 
     public function getPaymentDetailsUrl(Invoice $invoice): ?string
