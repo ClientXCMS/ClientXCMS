@@ -45,12 +45,15 @@ class PaymentGatewayController extends Controller
         }
     }
 
-    public function cancel(Invoice $invoice)
+    public function cancel(Invoice $invoice, string $gateway)
     {
         abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
 
         if (! $invoice->canPay()) {
             return redirect()->route('front.invoices.show', $invoice);
+        }
+        if (Gateway::where('uuid', $gateway)->exists()) {
+            $invoice->recordPaymentLeft($gateway);
         }
 
         return redirect()->route('front.invoices.show', $invoice)->with('warning', __('store.checkout.payment_not_completed'));

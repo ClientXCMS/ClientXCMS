@@ -162,6 +162,16 @@ namespace Tests\Feature\Security {
             $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
         }
 
+        public function test_the_history_of_a_cancelled_invoice_tells_no_page_left(): void
+        {
+            $invoice = $this->invoice('stancer', Invoice::STATUS_CANCELLED);
+            self::$stancerPayment = ['id' => 'pay_1', 'status' => 'expired', 'amount' => 10000, 'currency' => 'eur'];
+
+            $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice));
+
+            $this->assertSame(0, $invoice->logs()->count());
+        }
+
         /** Staff can set a paid invoice back to failed or to pending. */
         #[TestWith([Invoice::STATUS_FAILED])]
         #[TestWith([Invoice::STATUS_PENDING])]
@@ -192,8 +202,11 @@ namespace Tests\Feature\Security {
             InvoiceItem::factory()->create(['invoice_id' => $invoice->id]);
             self::$stancerPayment = array_filter(['id' => 'pay_1', 'status' => $status, 'amount' => 10000, 'currency' => 'eur']);
 
-            $this->comeBack($invoice)->assertSessionHas('warning', __('store.checkout.payment_not_completed'));
+            foreach (range(1, 2) as $ignored) {
+                $this->comeBack($invoice)->assertSessionHas('warning', __('store.checkout.payment_not_completed'));
+            }
 
+            $this->assertSame([['gateway' => 'stancer']], $invoice->logs()->where('status', InvoiceLog::PAYMENT_LEFT)->get()->pluck('context')->all());
             $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
             $this->assertNull($invoice->items()->sole()->cancelled_at);
         }

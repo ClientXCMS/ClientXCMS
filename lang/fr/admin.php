@@ -573,6 +573,7 @@ return [
           'payment_not_applied' => 'Paiement reçu non appliqué, la facture est déjà réglée, fermée ou passée à un autre moyen de paiement : à vérifier',
           'failed_invoice' => 'Paiement échoué',
           'pending_invoice' => 'Paiement en attente',
+          'payment_left' => 'Le client a quitté la page de paiement sans payer',
           'add_line' => 'Ligne ajoutée',
           'remove_line' => 'Ligne supprimée',
           'delete_invoice' => 'Facture supprimée',

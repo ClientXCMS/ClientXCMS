@@ -79,6 +79,8 @@ class InvoiceLog extends Model
 
     const PENDING_INVOICE = 'pending_invoice';
 
+    const PAYMENT_LEFT = 'payment_left';
+
     const ADD_LINE = 'add_line';
 
     const REMOVE_LINE = 'remove_line';

@@ -407,6 +407,19 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             && $this->external_id === $payment && $this->paymethod === $gateway;
     }
 
+    /** The customer left the page of a gateway without paying: written once for each time they opened it. */
+    public function recordPaymentLeft(string $gateway): void
+    {
+        if (! $this->canPay()) {
+            return;
+        }
+        $last = $this->logs()->whereIn('status', [InvoiceLog::PAY_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])
+            ->where('context->gateway', $gateway)->latest('id')->value('status');
+        if ($last !== InvoiceLog::PAYMENT_LEFT) {
+            InvoiceLog::log($this, InvoiceLog::PAYMENT_LEFT, ['gateway' => $gateway]);
+        }
+    }
+
     public function amountInMinorUnits(): int
     {
         return (int) round((float) $this->total * 100);

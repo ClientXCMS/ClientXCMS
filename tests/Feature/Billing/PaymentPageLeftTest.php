@@ -6,6 +6,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
 use Illuminate\Database\Events\QueryExecuted;
@@ -34,6 +35,9 @@ class PaymentPageLeftTest extends TestCase
         Notification::fake();
         Storage::fake('local');
         Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD', 'billing_mode' => 'proforma']);
+        foreach (['stripe', 'paypal_method'] as $gateway) {
+            Gateway::firstOrCreate(['uuid' => $gateway], ['name' => $gateway, 'status' => 'active']);
+        }
         $this->customer = Customer::factory()->create(['balance' => 100]);
         $this->service = $this->createServiceModel($this->customer->id)->refresh();
         $this->invoice = ServiceService::createRenewalInvoice($this->service, 'monthly')->fresh();
@@ -73,9 +77,37 @@ class PaymentPageLeftTest extends TestCase
 
         $response = $this->leave();
 
-        $this->assertSame([], $writes);
-        $this->assertEquals($before, $this->stored());
+        $this->assertSame(1, count($writes));
+        $this->assertStringStartsWith('insert into `invoice_logs`', $writes[0]);
+        $this->assertEquals([...array_slice($before, 0, -1), end($before) + 1], $this->stored());
         $response->assertRedirect(route('front.invoices.show', $this->invoice))->assertSessionHas('warning', __('store.checkout.payment_not_completed'));
+    }
+
+    public function test_the_history_tells_once_that_the_customer_left_the_page_of_a_payment(): void
+    {
+        $this->invoice->update(['paymethod' => 'stripe']);
+        $ask = fn (string $gateway) => InvoiceLog::log($this->invoice, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway]);
+
+        $ask('stripe');
+        $this->leave('stripe');
+        $this->leave('stripe');
+        $this->assertSame([['payment_left', ['gateway' => 'stripe']]], $this->pagesLeft());
+
+        $ask('stripe');
+        $this->leave('stripe');
+        $ask('paypal_method');
+        $this->leave('stripe');
+        $this->assertSame(['stripe', 'stripe'], array_column(array_column($this->pagesLeft(), 1), 'gateway'));
+
+        $this->leave('paypal_method');
+        $this->assertSame(['stripe', 'stripe', 'paypal_method'], array_column(array_column($this->pagesLeft(), 1), 'gateway'));
+    }
+
+    public function test_the_history_names_a_page_of_a_known_gateway_only(): void
+    {
+        $this->leave('unknown');
+
+        $this->assertSame([], $this->pagesLeft());
     }
 
     public function test_the_customer_reads_that_the_invoice_is_still_to_pay_and_pays_it_another_way(): void
@@ -115,14 +147,19 @@ class PaymentPageLeftTest extends TestCase
         $this->actingAs(Customer::factory()->create())->get($this->cancelAddress())->assertForbidden();
     }
 
-    private function leave(): \Illuminate\Testing\TestResponse
+    private function leave(string $gateway = 'stripe'): \Illuminate\Testing\TestResponse
     {
-        return $this->actingAs($this->customer)->get($this->cancelAddress());
+        return $this->actingAs($this->customer)->get($this->cancelAddress($gateway));
     }
 
-    private function cancelAddress(): string
+    private function cancelAddress(string $gateway = 'stripe'): string
     {
-        return route('gateways.cancel', ['invoice' => $this->invoice->uuid, 'gateway' => 'none']);
+        return route('gateways.cancel', ['invoice' => $this->invoice->uuid, 'gateway' => $gateway]);
+    }
+
+    private function pagesLeft(): array
+    {
+        return $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_LEFT)->orderBy('id')->get()->map(fn (InvoiceLog $log) => [$log->status, $log->context])->all();
     }
 
     private function stored(): array
