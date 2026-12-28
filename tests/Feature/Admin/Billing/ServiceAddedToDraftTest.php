@@ -71,7 +71,7 @@ class ServiceAddedToDraftTest extends TestCase
         $this->assertSame(1, ServiceRenewals::where('invoice_id', $previous->id)->where('status', ServiceRenewals::STATUS_PENDING)->count());
     }
 
-    public function test_a_previous_invoice_that_bills_another_service_keeps_only_that_one(): void
+    public function test_a_previous_invoice_that_bills_another_service_leaves_that_one_due(): void
     {
         $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
         $other = $this->createServiceModel($this->customer->id, prices: ['monthly' => 10])->refresh();
@@ -79,8 +79,9 @@ class ServiceAddedToDraftTest extends TestCase
 
         $this->addService()->assertSessionHas('success');
 
-        $this->assertSame([Invoice::STATUS_PENDING, [$other->id]], [$previous->fresh()->status, $previous->items()->pluck('related_id')->all()]);
-        $this->assertSame($previous->id, $other->fresh()->invoice_id);
+        $rest = $other->fresh()->invoice;
+        $this->assertSame([Invoice::STATUS_CANCELLED, Invoice::STATUS_PENDING], [$previous->fresh()->status, $rest->status]);
+        $this->assertSame([$other->id], $rest->items->pluck('related_id')->all());
         $this->assertDraftHoldsTheService();
     }
 

@@ -401,9 +401,9 @@ class OneInvoicePerPeriodTest extends TestCase
 
         $quarterly = ServiceService::createRenewalInvoice($this->service->fresh(), 'quarterly');
 
-        $this->assertSame([$grouped->id, $quarterly->id], $this->payable());
-        $this->assertSame([$other->id], $grouped->items()->pluck('related_id')->all());
-        $this->assertSame($grouped->id, $other->fresh()->invoice_id);
+        $rest = $other->fresh()->invoice;
+        $this->assertEqualsCanonicalizing([$rest->id, $quarterly->id], $this->payable());
+        $this->assertSame([$other->id], $rest->items->pluck('related_id')->all());
         $this->assertSame($quarterly->id, $this->service->fresh()->invoice_id);
     }
 

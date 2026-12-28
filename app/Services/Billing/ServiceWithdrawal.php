@@ -43,7 +43,7 @@ class ServiceWithdrawal
             if ($lines->isEmpty() || ! $invoice->canPay() || $invoice->isBeingPaid() || $invoice->items->contains(fn (InvoiceItem $line) => $line->delivered_at !== null)) {
                 return false;
             }
-            $invoice->isElectronicallyLocked() ? $this->replace($invoice, $service, $lines) : $this->remove($invoice, $service, $lines);
+            $this->replace($invoice, $service, $lines);
 
             return true;
         });
@@ -59,19 +59,7 @@ class ServiceWithdrawal
         return $lines->merge($invoice->items->whereIn('parent_id', $lines->pluck('id')));
     }
 
-    private function remove(Invoice $invoice, Service $service, Collection $lines): void
-    {
-        $lines->each->delete();
-        ServiceRenewals::cancelPendingForInvoice($invoice->id, $service->id);
-        $service->upgrades()->where('invoice_id', $invoice->id)->update(['invoice_id' => null]);
-        $invoice->unsetRelation('items')->recalculate();
-        // The customer paid from the balance more than the rest is worth.
-        if (round((float) $invoice->total, 2) <= 0) {
-            $invoice->returnInstalments();
-        }
-    }
-
-    /** The lines of an issued invoice are final: it closes, and the rest of it is due on a new one. */
+    /** The invoice closes, and the rest of it is due on a new one. */
     private function replace(Invoice $invoice, Service $service, Collection $lines): void
     {
         $kept = $invoice->items->whereNotIn('id', $lines->pluck('id'));

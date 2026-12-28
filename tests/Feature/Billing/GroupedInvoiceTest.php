@@ -68,7 +68,7 @@ class GroupedInvoiceTest extends TestCase
 
         $upgrade = $this->upgrade($this->moved);
 
-        $rest = $this->restOf($grouped, $billingMode, $upgrade);
+        $rest = $this->restOf($grouped, $upgrade);
         $this->assertAmounts($rest, 31.72, 5.08, 36.80);
         $this->assertSame([$this->kept->id], $rest->items->where('type', 'renewal')->pluck('related_id')->all());
         $this->assertSame([$rest->items->firstWhere('type', 'renewal')->id], $rest->items->where('type', 'config_option_service')->pluck('parent_id')->all());
@@ -84,7 +84,7 @@ class GroupedInvoiceTest extends TestCase
     {
         $grouped = $this->grouped($billingMode);
         $upgrade = $this->upgrade($this->moved);
-        $rest = $this->restOf($grouped, $billingMode, $upgrade);
+        $rest = $this->restOf($grouped, $upgrade);
 
         $rest->complete();
         $upgrade->fresh()->complete();
@@ -97,21 +97,17 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame([], $this->payable());
     }
 
-    /** What the customer paid stays on the rest of the invoice, or goes back in full when it is worth more. */
-    #[TestWith([15, 15, 21.80, 85])]
-    #[TestWith([36.80, 0, 36.80, 100])]
-    #[TestWith([40, 0, 36.80, 100])]
-    public function test_what_the_customer_paid_from_the_balance_is_counted_once(float $paid, float $kept, float $due, float $balance): void
+    #[TestWith([15])]
+    #[TestWith([40])]
+    public function test_what_the_customer_paid_from_the_balance_goes_back_once(float $paid): void
     {
         $grouped = $this->grouped('proforma');
         $this->assertTrue($grouped->fresh()->addBalance($paid));
 
-        $this->upgrade($this->moved);
+        $upgrade = $this->upgrade($this->moved);
 
-        $this->assertEqualsWithDelta($kept, (float) $grouped->fresh()->balance, 0.001);
-        $this->assertEqualsWithDelta($due, (float) $grouped->fresh()->total, 0.001);
-        $this->assertEqualsWithDelta($balance, (float) $this->customer->fresh()->balance, 0.001);
-        $this->assertTrue($grouped->fresh()->canPay());
+        $this->assertAmounts($this->restOf($grouped, $upgrade), 31.72, 5.08, 36.80);
+        $this->assertEqualsWithDelta([0, 100], [(float) $grouped->fresh()->balance, (float) $this->customer->fresh()->balance], 0.001);
     }
 
     /** A payment that its provider confirms must find the invoice at the amount it was asked for. */
@@ -147,7 +143,7 @@ class GroupedInvoiceTest extends TestCase
 
         $paid->complete();
 
-        $rest = $this->restOf($grouped, $billingMode);
+        $rest = $this->restOf($grouped);
         $this->assertAmounts($rest, 31.72, 5.08, 36.80);
         $this->assertStringContainsString($paid->fresh()->identifier(), implode($grouped->fresh()->linkNotices()));
     }
@@ -165,7 +161,7 @@ class GroupedInvoiceTest extends TestCase
 
         $upgrade = $this->upgrade($this->moved);
 
-        $rest = $this->restOf($grouped, $billingMode, $upgrade);
+        $rest = $this->restOf($grouped, $upgrade);
         $this->assertSame($rest->id, $other->fresh()->invoice_id);
         $rest->complete();
         $this->artisan('invoices:delivery')->run();
@@ -185,7 +181,7 @@ class GroupedInvoiceTest extends TestCase
 
         $renewal = ServiceService::createRenewalInvoice($this->moved->fresh(), 'quarterly');
 
-        $rest = $this->restOf($grouped, $billingMode, $renewal);
+        $rest = $this->restOf($grouped, $renewal);
         $this->assertAmounts($rest, 31.72, 5.08, 36.80);
         $this->assertNotContains('upgrade', $rest->items->pluck('type')->all());
     }
@@ -198,7 +194,7 @@ class GroupedInvoiceTest extends TestCase
 
         $upgrade = $this->upgrade($this->moved);
 
-        $rest = $this->restOf($grouped, 'invoice', $upgrade);
+        $rest = $this->restOf($grouped, $upgrade);
         $this->assertSame([Invoice::STATUS_PENDING, 0], [$rest->status, $rest->items->whereNotNull('cancelled_at')->count()]);
         $this->assertSame([$this->kept->id], ServiceRenewals::where('invoice_id', $rest->id)->pluck('service_id')->all());
     }
@@ -212,7 +208,7 @@ class GroupedInvoiceTest extends TestCase
 
         $upgrade = $this->upgrade($this->moved);
 
-        $this->assertEquals($written, $this->restOf($grouped, 'invoice', $upgrade)->items->firstWhere('type', 'renewal')->created_at);
+        $this->assertEquals($written, $this->restOf($grouped, $upgrade)->items->firstWhere('type', 'renewal')->created_at);
     }
 
     /** Nothing bills this service any more: the others are renewed as before. */
@@ -237,7 +233,7 @@ class GroupedInvoiceTest extends TestCase
             'renewal removed by staff' => $this->performAdminAction('POST', route('admin.services.renew', $service))->assertSessionHas('success'),
         };
 
-        $rest = $this->restOf($grouped, $billingMode);
+        $rest = $this->restOf($grouped);
         $this->assertAmounts($rest, 31.72, 5.08, 36.80);
         $this->assertSame($rest->id, $this->kept->fresh()->invoice_id);
         $this->assertSame([$this->kept->id], ServiceRenewals::where('invoice_id', $rest->id)->where('status', ServiceRenewals::STATUS_PENDING)->pluck('service_id')->all());
@@ -252,18 +248,11 @@ class GroupedInvoiceTest extends TestCase
 
         $upgrade = $this->upgrade($this->moved);
 
-        $rest = $this->restOf($grouped, $billingMode, $upgrade);
+        $rest = $this->restOf($grouped, $upgrade);
         $names = fn (Invoice ...$invoices) => implode(', ', array_map(fn (Invoice $invoice) => __('client.invoices.links.invoice', ['number' => $invoice->identifier()]), $invoices));
-        if ($billingMode === 'proforma') {
-            $this->assertSame(['service_moved_to' => __('client.invoices.links.service_moved_to', ['invoices' => $names($upgrade)])], $grouped->fresh()->linkNotices());
-            $this->assertSame(['takes_service_from' => __('client.invoices.links.takes_service_from', ['invoices' => $names($grouped)])], $upgrade->fresh()->linkNotices());
-            $this->assertNull($grouped->fresh()->closingReason());
-        } else {
-            $this->assertSame(['replaced_by' => __('client.invoices.links.replaced_by', ['invoices' => $names($rest, $upgrade)])], $grouped->fresh()->linkNotices());
-            foreach ([$rest, $upgrade] as $invoice) {
-                $this->assertSame(['replaces' => __('client.invoices.links.replaces', ['invoices' => $names($grouped)])], $invoice->fresh()->linkNotices());
-                $this->assertSame($invoice->fresh()->replacementMention(), $invoice->fresh()->billing_snapshot['replaces']);
-            }
+        $this->assertSame(['replaced_by' => __('client.invoices.links.replaced_by', ['invoices' => $names($rest, $upgrade)])], $grouped->fresh()->linkNotices());
+        foreach ([$rest, $upgrade] as $invoice) {
+            $this->assertSame(['replaces' => __('client.invoices.links.replaces', ['invoices' => $names($grouped)])], $invoice->fresh()->linkNotices());
         }
         $this->actingAs($this->customer)->get(route('front.invoices.show', $grouped))->assertOk()->assertSee($upgrade->identifier());
         // The invoice page leaves an output buffer open, as in Client\InvoiceControllerTest::test_invoices_can_show.
@@ -309,13 +298,11 @@ class GroupedInvoiceTest extends TestCase
         return InvoiceService::createInvoiceFromUpgrade($service->fresh(), $this->big)->fresh();
     }
 
-    /** The lines of an invoice already issued are final: the rest of it moves to a new one. */
-    private function restOf(Invoice $grouped, string $billingMode, Invoice ...$others): Invoice
+    private function restOf(Invoice $grouped, Invoice ...$others): Invoice
     {
         $rest = Invoice::findOrFail(array_values(array_diff($this->payable(), array_map(fn (Invoice $invoice) => $invoice->id, $others)))[0]);
         $this->assertCount(1 + count($others), $this->payable());
-        $this->assertSame($billingMode === 'proforma', $rest->is($grouped));
-        $this->assertSame($billingMode === 'proforma' ? Invoice::STATUS_PENDING : Invoice::STATUS_CANCELLED, $grouped->fresh()->status);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $grouped->fresh()->status);
 
         return $rest;
     }

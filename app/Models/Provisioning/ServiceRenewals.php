@@ -119,14 +119,13 @@ class ServiceRenewals extends Model
     ];
 
     /**
-     * Soft-cancel any pending renewal row attached to the given invoice, or the one of a single service.
+     * Soft-cancel any pending renewal row attached to the given invoice.
      * Invoked from InvoiceObserver when an invoice is cancelled/refunded/failed
      * so the partial unique index never blocks a brand new renewal attempt.
      */
-    public static function cancelPendingForInvoice(int $invoiceId, ?int $serviceId = null): int
+    public static function cancelPendingForInvoice(int $invoiceId): int
     {
         $rows = self::where('invoice_id', $invoiceId)
-            ->when($serviceId, fn ($query) => $query->where('service_id', $serviceId))
             ->whereNull('renewed_at')
             ->whereIn('status', [self::STATUS_PENDING, self::STATUS_WITH_UPGRADE])
             ->get();

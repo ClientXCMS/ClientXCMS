@@ -100,10 +100,6 @@ class InvoiceLog extends Model
 
     const REPLACES = Invoice::REPLACES;
 
-    const SERVICE_MOVED_TO = Invoice::SERVICE_MOVED_TO;
-
-    const TAKES_SERVICE_FROM = Invoice::TAKES_SERVICE_FROM;
-
     const PAYMENTS_TO_CHECK = [self::PAYMENT_MISMATCH, self::PAYMENT_NOT_APPLIED];
 
     private const PAYMENTS_TO_CHECK_CACHE = 'invoices_payments_to_check';

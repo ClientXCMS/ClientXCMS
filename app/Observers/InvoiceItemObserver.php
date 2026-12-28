@@ -60,9 +60,7 @@ class InvoiceItemObserver
     {
         if ($item->type == 'renewal') {
             $service = Service::find($item->related_id);
-            if ($service?->invoice_id === $item->invoice_id) {
-                $service->update(['invoice_id' => null]);
-            }
+            $service->update(['invoice_id' => null]);
         }
         if ($item->type == CustomItem::CUSTOM_ITEM) {
             CustomItem::find($item->related_id)->delete();

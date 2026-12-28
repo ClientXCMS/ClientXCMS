@@ -28,7 +28,6 @@ use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Services\Billing\SavedPaymentService;
 use App\Services\Billing\ServiceWithdrawal;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 /** An unpaid invoice whose period or upgrade is billed by another one: how it closes, and the links its customer and staff follow from one to the other. */
@@ -42,7 +41,7 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** Closes this unpaid invoice, or takes this service off it when it bills anything else. False when it still bills it, as a part of it was paid another way. */
+    /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays open, as a part of it was paid another way. */
     public function closeFor(Service $service): bool
     {
         if ($this->instalmentToReturn() < (float) $this->balance) {
@@ -87,9 +86,7 @@ trait InvoiceReplacementTrait
     public function closeOutdatedBy(Upgrade $upgrade, Service $service): void
     {
         if ($this->closeFor($service)) {
-            if ($this->status === self::STATUS_CANCELLED) {
-                $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
-            }
+            $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
             if ($upgrade->invoice !== null) {
                 $this->markReplacedBy($upgrade->invoice);
             }
@@ -162,7 +159,7 @@ trait InvoiceReplacementTrait
     /** The mention printed on an invoice that takes the place of others. */
     public function replacementMention(): ?string
     {
-        return implode(' ', Arr::only($this->linkNotices(), [self::REPLACES, self::TAKES_SERVICE_FROM])) ?: null;
+        return $this->linkNotices()[self::REPLACES] ?? null;
     }
 
     /** Shows these links on the page of this invoice, with the reason of its closing for its customer. */
@@ -177,10 +174,8 @@ trait InvoiceReplacementTrait
 
     private function linkTo(Invoice $other, string $link): void
     {
-        // Still open, it only lost a service.
-        $closed = $this->status === self::STATUS_CANCELLED;
-        $this->addLink($closed ? $link : self::SERVICE_MOVED_TO, $other);
-        $other->addLink($closed ? self::REPLACES : self::TAKES_SERVICE_FROM, $this);
+        $this->addLink($link, $other);
+        $other->addLink(self::REPLACES, $this);
     }
 
     private function addLink(string $link, Invoice $other): void
