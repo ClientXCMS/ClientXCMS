@@ -58,6 +58,7 @@ class MollieType extends AbstractGatewayType
                 'webhookUrl' => $dto->notificationUri,
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
                     'customer_id' => $invoice->customer->id,
                 ],
             ]);
@@ -99,6 +100,16 @@ class MollieType extends AbstractGatewayType
 
         $invoice = Invoice::find($invoiceId);
         if (! $invoice) {
+            return response()->json(['error' => 'Invoice not found'], 404);
+        }
+        // A payment opened before the update names its customer and its notification address only.
+        $uuid = $payment->metadata->invoice_uuid ?? null;
+        $ownPayment = $uuid !== null ? $uuid === $invoice->uuid
+            : (string) ($payment->metadata->customer_id ?? '') === (string) $invoice->customer_id
+                && $this->isAddressOfShop($payment->webhookUrl ?? null, 'gateways.notification', ['gateway' => self::UUID]);
+        if (! $ownPayment) {
+            logger()->warning('Mollie payment of another invoice', ['invoice_id' => $invoice->id, 'payment' => $payment->id]);
+
             return response()->json(['error' => 'Invoice not found'], 404);
         }
 
@@ -296,6 +307,7 @@ class MollieType extends AbstractGatewayType
                 'webhookUrl' => route('gateways.notification', ['gateway' => self::UUID]),
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
                     'customer_id' => $invoice->customer->id,
                 ],
             ]);

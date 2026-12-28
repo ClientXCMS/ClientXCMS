@@ -88,6 +88,8 @@ class StripeType extends AbstractGatewayType
                 'mode' => 'payment',
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
+                    'shop' => (string) config('app.url'),
                     'user_id' => $invoice->customer->id,
                 ],
                 'success_url' => $dto->returnUri,
@@ -127,6 +129,11 @@ class StripeType extends AbstractGatewayType
                 $invoice = Invoice::find($id);
                 if ($invoice == null) {
                     return response()->json(['error' => 'Invoice not found'], 400);
+                }
+                if (! $this->wasCreatedFor($invoice, $object)) {
+                    logger()->warning('Stripe checkout session of another invoice', ['invoice_id' => $invoice->id, 'session' => $object->id]);
+
+                    return response()->json(['success' => false, 'message' => 'Checkout of another invoice']);
                 }
                 // Webhook idempotency: Stripe retries delivery on 5xx and on
                 // network drops. Combined with the atomic state transition in
@@ -172,6 +179,18 @@ class StripeType extends AbstractGatewayType
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
+    }
+
+    private function wasCreatedFor(Invoice $invoice, object $session): bool
+    {
+        $metadata = $session->metadata;
+        if (($metadata->invoice_uuid ?? null) === $invoice->uuid && ($metadata->shop ?? null) === (string) config('app.url')) {
+            return true;
+        }
+
+        // A checkout opened before the update names its customer and its return address only.
+        return (string) ($metadata->user_id ?? '') === (string) $invoice->customer_id
+            && $this->isAddressOfShop($session->success_url ?? null, 'gateways.return', ['gateway' => self::UUID, 'invoice' => $invoice]);
     }
 
     public static function hasWebhookSecret(): bool

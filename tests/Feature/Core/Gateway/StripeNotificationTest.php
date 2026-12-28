@@ -24,7 +24,7 @@ class StripeNotificationTest extends TestCase
             'currency' => 'eur',
             'payment_status' => 'paid',
             'payment_intent' => 'pi_test_proof',
-            'metadata' => ['invoice_id' => (string) $invoice->id],
+            'metadata' => ['invoice_id' => (string) $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')],
         ], $overrides);
     }
 

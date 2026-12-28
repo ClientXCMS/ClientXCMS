@@ -104,7 +104,7 @@ trait GatewayTestHelpers
             'status' => $paid ? 'paid' : 'open',
             'paidAt' => $paid ? now()->toIso8601String() : null,
             'amount' => ['value' => $value, 'currency' => $currency ?? $invoice->currency],
-            'metadata' => ['invoice_id' => $invoice->id],
+            'metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid],
         ]));
         $client->setApiKey('test_dHar4XY7LxsDOtmnkVtjNVWXLSlXsM');
         $this->app->instance(MollieApiClient::class, $client);

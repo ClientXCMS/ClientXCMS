@@ -211,7 +211,7 @@ class ReopenedInvoicePaymentTest extends TestCase
     {
         if ($gateway === 'stripe') {
             $this->fakeStripePaymentIntent(10000, $payment);
-            $this->postStripeEvent(['amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_status' => 'paid', 'payment_intent' => $payment, 'metadata' => ['invoice_id' => (string) $invoice->id]])->assertOk();
+            $this->postStripeEvent(['amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_status' => 'paid', 'payment_intent' => $payment, 'metadata' => ['invoice_id' => (string) $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]])->assertOk();
         } elseif ($gateway === 'mollie') {
             $this->fakeMolliePayment($invoice, '100.00', id: $payment);
             $this->post('/gateways/mollie/notification', ['id' => $payment])->assertOk();

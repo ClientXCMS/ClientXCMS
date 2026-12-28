@@ -99,7 +99,7 @@ class StripeWebhookSecretTest extends TestCase
     {
         return [
             'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_status' => 'paid',
-            'payment_intent' => 'pi_test_proof', 'metadata' => ['invoice_id' => (string) $invoice->id],
+            'payment_intent' => 'pi_test_proof', 'metadata' => ['invoice_id' => (string) $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')],
         ];
     }
 }
