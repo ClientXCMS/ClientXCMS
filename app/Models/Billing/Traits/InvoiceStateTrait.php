@@ -34,7 +34,6 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceSequenceService;
-use App\Services\Billing\InvoiceService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
@@ -214,9 +213,14 @@ trait InvoiceStateTrait
     /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */
     public function isDisposable(): bool
     {
-        return ! $this->isElectronicallyLocked()
-            && ($this->isDraft() || $this->canPay())
-            && (blank($this->invoice_number) || InvoiceSequenceService::isProforma((string) $this->invoice_number));
+        return ! $this->hasFinalNumber() && ($this->isDraft() || $this->canPay());
+    }
+
+    /** The number of an issued invoice never changes, whatever the billing mode has become. */
+    private function hasFinalNumber(): bool
+    {
+        return $this->isElectronicallyLocked()
+            || (filled($this->invoice_number) && ! InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
     /** A gateway fills paymethod, external_id and fees before the call: they are stored only when its payment settles the invoice. */
@@ -262,9 +266,7 @@ trait InvoiceStateTrait
     /** Only for an invoice that the caller locked and found payable. */
     private function storePayment(array $payment, array $settledBy): void
     {
-        $number = InvoiceService::getBillingType() == InvoiceService::PRO_FORMA
-            ? Invoice::generateInvoiceNumber($this->created_at->format('Y-m'), false)
-            : $this->invoice_number;
+        $number = $this->hasFinalNumber() ? $this->invoice_number : Invoice::generateInvoiceNumber($this->created_at->format('Y-m'), false);
         static::whereKey($this->id)->update($payment + ['status' => self::STATUS_PAID, 'paid_at' => now(), 'invoice_number' => $number]);
         InvoiceLog::log($this, InvoiceLog::PAID_INVOICE, $settledBy);
     }
