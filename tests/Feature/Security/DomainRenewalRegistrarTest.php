@@ -9,7 +9,10 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\DomainTld;
 use App\Models\Store\DomainTldPrice;
 use App\Services\Domain\DomainRegistrarManager;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Fixtures\DatedDomainRegistrar;
 use Tests\TestCase;
 
 class RenewCountingRegistrar extends FakeDomainRegistrar
@@ -105,6 +108,34 @@ class DomainRenewalRegistrarTest extends TestCase
         $this->assertSame([3, 3], RenewCountingRegistrar::$renewCalls);
         $this->assertEquals($paidUntil, $service->fresh()->expires_at);
         $this->assertSame($paidUntil->toDateString(), $service->fresh()->data['expires_at']);
+    }
+
+    #[DataProvider('storedEnds')]
+    public function test_the_end_stored_by_the_registrar_during_a_renewal_is_kept(?string $end, string $before, bool $frozen, ?string $refusal, ?string $expected): void
+    {
+        $service = $this->createDomainService();
+        $service->data = array_merge($service->data, ['expires_at' => $before]);
+        $service->save();
+        $registrar = new DatedDomainRegistrar;
+        $registrar->end = $end === null ? null : Carbon::parse($end);
+        $registrar->frozen = $frozen;
+        $registrar->refusal = $refusal;
+        app(DomainRegistrarManager::class)->register($registrar);
+
+        $service->fresh()->renew('annually');
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame($expected ?? $service->fresh()->expires_at->toDateString(), $service->fresh()->data['expires_at']);
+    }
+
+    public static function storedEnds(): array
+    {
+        return [
+            'new end' => ['2030-05-06', '2030-05-06', false, null, '2031-05-06'],
+            'end already known' => ['2030-05-06', '2030-05-06', true, null, '2030-05-06'],
+            'nothing stored' => [null, '2030-05-06', false, null, null],
+            'refused' => ['2030-05-06', '2030-05-06', false, 'Insufficient funds', '2030-05-06'],
+        ];
     }
 
     public function test_editing_the_expiry_date_does_not_renew_at_the_registrar(): void
