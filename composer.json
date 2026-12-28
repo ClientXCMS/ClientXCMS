@@ -54,7 +54,7 @@
         "symfony/html-sanitizer": "^7.4"
     },
     "require-dev": {
-        "barryvdh/laravel-debugbar": "^3.9",
+        "barryvdh/laravel-debugbar": "^4.4",
         "fakerphp/faker": "^1.9.1",
         "laravel-lang/common": "^6.4.0",
         "laravel-lang/publisher": "^16.4.0",
