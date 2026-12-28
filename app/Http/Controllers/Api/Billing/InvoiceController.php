@@ -196,6 +196,7 @@ class InvoiceController extends AbstractApiController
      *
      *         @OA\JsonContent(ref="#/components/schemas/Invoice")
      *     ),
+     *
      *     @OA\Response(
      *         response=409,
      *         description="The state of the invoice changed meanwhile, nothing was updated"
