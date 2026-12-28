@@ -65,7 +65,17 @@ class InvoiceService
         [$invoice, $created] = DB::transaction(function () use ($basket, $gateway) {
             // The coupon lock must be the first read: InnoDB freezes the transaction snapshot at its first consistent read.
             $coupon = $basket->coupon_id !== null ? Coupon::whereKey($basket->coupon_id)->lockForUpdate()->first() : null;
-            if ($basket->coupon_id !== null && ($coupon === null || ! $coupon->isValid($basket, false))) {
+            $basket->refreshLocked();
+            if ($basket->rows->isEmpty()) {
+                $ordered = $basket->invoice();
+                // Nothing left to order, unless a request sent at the same time has just been paid.
+                if ($ordered?->status !== Invoice::STATUS_PAID) {
+                    throw new WrongPaymentException(__('store.basket.empty'));
+                }
+
+                return [$ordered, false];
+            }
+            if ($basket->coupon_id !== null && ($coupon?->id !== $basket->coupon_id || ! $coupon->isValid($basket, false))) {
                 $basket->coupon_id = null;
                 $basket->save();
             }
@@ -83,18 +93,20 @@ class InvoiceService
     private static function saveInvoiceFromBasket(Basket $basket, Gateway $gateway): array
     {
         $currency = $basket->items->first()->currency;
-        if ($basket->getMetadata('invoice') != null) {
-            $invoice = Invoice::find($basket->getMetadata('invoice'));
-            if ($invoice != null) {
-                if ($invoice->isElectronicallyLocked()) {
-                    $invoice->update(['paymethod' => $gateway->uuid]);
+        $previous = $basket->invoice();
+        // A closed or paid invoice stays as it is: this is another order.
+        if ($previous?->canPay()) {
+            if ($previous->isElectronicallyLocked() && $previous->isMadeFrom($basket)) {
+                $previous->update(['paymethod' => $gateway->uuid]);
+                $previous->rememberBasket($basket);
 
-                    return [$invoice, false];
+                return [$previous, false];
+            }
+            if (! $previous->isElectronicallyLocked()) {
+                if ($previous->external_id !== null) {
+                    logger()->info('The rebuilt invoice no longer waits for this payment', ['invoice_id' => $previous->id, 'payment' => $previous->external_id]);
                 }
-                if ($invoice->external_id !== null) {
-                    logger()->info('The rebuilt invoice no longer waits for this payment', ['invoice_id' => $invoice->id, 'payment' => $invoice->external_id]);
-                }
-                $invoice->update([
+                $previous->update([
                     'customer_id' => $basket->user_id,
                     'due_date' => now()->addDays(7),
                     'currency' => $currency,
@@ -103,10 +115,11 @@ class InvoiceService
                     'paymethod' => $gateway->uuid,
                     'external_id' => null,
                 ]);
-                $invoice->items()->delete();
-                self::createInvoiceItemsFromBasket($basket, $invoice);
+                $previous->items()->delete();
+                self::createInvoiceItemsFromBasket($basket, $previous);
+                $previous->rememberBasket($basket);
 
-                return [$invoice, true];
+                return [$previous, true];
             }
         }
         $days = setting('remove_pending_invoice', 0) != 0 ? setting('remove_pending_invoice') : 7;
@@ -121,7 +134,10 @@ class InvoiceService
         ]);
         self::createInvoiceItemsFromBasket($basket, $invoice);
         $basket->attachMetadata('invoice', $invoice->id);
-        $invoice->attachMetadata('basket', $basket->id);
+        $invoice->rememberBasket($basket);
+        if ($previous?->canPay() && $previous->canBeReplaced()) {
+            $previous->closeOrderReplacedBy($invoice);
+        }
 
         return [$invoice, true];
     }

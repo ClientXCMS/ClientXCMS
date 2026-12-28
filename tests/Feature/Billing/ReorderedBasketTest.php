@@ -1,0 +1,232 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
+use App\Models\Billing\Gateway;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
+use App\Models\Provisioning\Service;
+use App\Models\Store\Basket\Basket;
+use App\Models\Store\Product;
+use App\Services\Billing\InvoiceService;
+use App\Services\Store\GatewayService;
+use App\Services\Store\PricingService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\TestCase;
+
+/** The customer comes back to a basket already ordered: they pay what the basket shows, and get what it holds. */
+class ReorderedBasketTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Customer $customer;
+
+    private Product $product;
+
+    private Product $other;
+
+    private Basket $basket;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Notification::fake();
+        Storage::fake('local');
+        $this->withoutVite();
+        Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD', 'billing_mode' => 'invoice', 'checkout.toslink' => 'https://example.com/tos']);
+        foreach (['balance', 'none'] as $uuid) {
+            Gateway::updateOrCreate(['uuid' => $uuid], ['name' => $uuid, 'status' => 'active', 'minimal_amount' => 0]);
+        }
+        GatewayService::forgotAvailable();
+        $this->product = $this->createProductModel('active', 100, ['monthly' => 10, 'quarterly' => 27]);
+        $this->other = $this->createProductModel('active', 100, ['monthly' => 5]);
+        PricingService::forgot();
+        $this->customer = Customer::factory()->create(['balance' => 100]);
+        $this->customer->markEmailAsVerified();
+        $this->basket = $this->createBasketForCustomer($this->customer);
+        $this->add($this->product);
+    }
+
+    public function test_the_same_basket_keeps_its_invoice(): void
+    {
+        $first = $this->order();
+
+        $again = $this->order();
+
+        $this->assertTrue($first->is($again));
+        $this->assertSame([1, Invoice::STATUS_PENDING, []], [Invoice::count(), $again->status, $again->linkNotices()]);
+    }
+
+    #[TestWith(['coupon', 8.0])]
+    #[TestWith(['product added', 15.0])]
+    #[TestWith(['product replaced at the same price', 10.0])]
+    #[TestWith(['quantity', 20.0])]
+    #[TestWith(['cycle', 27.0])]
+    #[TestWith(['details of the order', 10.0])]
+    #[TestWith(['price changed since', 12.0])]
+    public function test_a_basket_changed_since_is_paid_at_the_amount_it_shows(string $change, float $total): void
+    {
+        $first = $this->order();
+        $row = $this->basket->rows()->first();
+        match ($change) {
+            'coupon' => $this->actingAs($this->customer)->post(route('front.store.basket.coupon'), ['coupon' => $this->createCoupon(['code' => 'LATER', 'is_global' => true, 'applied_month' => -1], ['monthly' => 20])->code]),
+            'product added' => $this->add($this->other),
+            'product replaced at the same price' => $row->update(['product_id' => $this->createProductModel('active', 100, ['monthly' => 10])->id]),
+            'quantity' => $row->update(['quantity' => 2]),
+            'cycle' => $row->update(['billing' => 'quarterly']),
+            'details of the order' => $row->update(['data' => ['domain' => 'example.com']]),
+            'price changed since' => $this->product->pricing()->first()->update(['monthly' => 12]),
+        };
+        PricingService::forgot();
+        $this->assertEqualsWithDelta($total, Basket::find($this->basket->id)->total(), 0.001);
+
+        $this->checkout();
+
+        $paid = Invoice::where('status', Invoice::STATUS_PAID)->sole();
+        $this->assertEqualsWithDelta([$total, 100 - $total], [(float) $paid->total, (float) $this->customer->fresh()->balance], 0.001);
+        $this->assertSame([Invoice::STATUS_CANCELLED, __('client.invoices.replaced')], [$first->fresh()->status, $first->fresh()->closingReason()]);
+        $this->assertSame([['replaced_by'], ['replaces']], [array_keys($first->fresh()->linkNotices()), array_keys($paid->linkNotices())]);
+        $this->assertStringContainsString($first->identifier(), $paid->billing_snapshot['replaces']);
+        $this->assertNotNull($this->basket->fresh()->completed_at);
+    }
+
+    public function test_every_product_of_the_basket_is_delivered(): void
+    {
+        $this->order();
+        $this->add($this->other);
+
+        $this->checkout();
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertEqualsCanonicalizing([$this->product->id, $this->other->id], Service::where('customer_id', $this->customer->id)->pluck('product_id')->all());
+    }
+
+    /** The discount goes with the service, as when the code is there from the start. */
+    public function test_a_code_added_later_follows_the_service(): void
+    {
+        $this->order();
+        $coupon = $this->createCoupon(['code' => 'LATER', 'is_global' => true, 'applied_month' => -1], ['monthly' => 20]);
+        $this->basket->update(['coupon_id' => $coupon->id]);
+
+        $this->checkout();
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertEquals($coupon->id, Service::where('customer_id', $this->customer->id)->sole()->getMetadata('coupon_id'));
+    }
+
+    /** Ordered before the version that keeps what an invoice was made from, it is replaced once. */
+    public function test_an_invoice_that_does_not_tell_its_basket_is_replaced(): void
+    {
+        $first = $this->order();
+        $first->detachMetadatas(['basket_fingerprint', 'basket_rows']);
+
+        $second = $this->order();
+
+        $this->assertSame([false, Invoice::STATUS_CANCELLED], [$first->is($second), $first->fresh()->status]);
+        $this->assertTrue($second->is($this->order()));
+    }
+
+    #[TestWith(['paid'])]
+    #[TestWith(['cancelled'])]
+    #[TestWith(['refunded'])]
+    public function test_an_invoice_no_longer_due_leaves_place_to_a_new_one(string $status): void
+    {
+        $first = $this->order();
+        Invoice::whereKey($first->id)->update(['status' => $status, 'paymethod' => 'bank_transfert']);
+
+        $second = $this->order();
+
+        $this->assertSame([$status, 'bank_transfert'], [$first->fresh()->status, $first->fresh()->paymethod]);
+        $this->assertSame([false, Invoice::STATUS_PENDING], [$first->is($second), $second->status]);
+    }
+
+    /** Marked as paid by staff, an order leaves in the basket only what the customer added since. */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_an_order_marked_as_paid_by_staff_leaves_the_basket(bool $mass): void
+    {
+        $first = $this->order();
+        $this->add($this->other);
+
+        $mass ? $this->performAdminAction('POST', route('admin.invoices.mass_action'), ['action' => 'complete', 'ids' => (string) $first->id]) : $first->fresh()->complete(false, allowClosed: true);
+
+        $this->assertSame([Invoice::STATUS_PAID, [$this->other->id]], [$first->fresh()->status, $this->basket->rows()->pluck('product_id')->all()]);
+        $this->assertNull($this->basket->fresh()->completed_at);
+        $second = $this->order();
+        $this->assertEqualsWithDelta(5, (float) $second->total, 0.001);
+    }
+
+    public function test_an_order_paid_leaves_in_the_basket_what_was_added_since(): void
+    {
+        $first = $this->order();
+        $this->add($this->other);
+
+        $first->fresh()->complete();
+
+        $this->assertSame([$this->other->id], $this->basket->rows()->pluck('product_id')->all());
+    }
+
+    /** A payment under way keeps its invoice open, until the order is paid on the new one. */
+    public function test_an_invoice_being_paid_closes_once_the_new_order_is_paid(): void
+    {
+        $first = $this->order();
+        InvoiceLog::log($first, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->add($this->other);
+
+        $second = $this->order();
+        $this->assertSame([Invoice::STATUS_PENDING, Invoice::STATUS_PENDING], [$first->fresh()->status, $second->status]);
+        $second->complete();
+
+        $this->assertSame([Invoice::STATUS_CANCELLED, ['replaced_by']], [$first->fresh()->status, array_keys($first->fresh()->linkNotices())]);
+        $this->assertNotNull($this->basket->fresh()->completed_at);
+    }
+
+    /** Closed later, a replaced invoice does not empty the basket that a newer one bills. */
+    public function test_a_replaced_invoice_leaves_the_basket_as_it_is(): void
+    {
+        $first = $this->order();
+        InvoiceLog::log($first, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->add($this->other);
+        $this->order();
+
+        $first->fresh()->cancel();
+
+        $this->assertSame(2, $this->basket->rows()->count());
+    }
+
+    /** The button pressed twice: the second request waits, then finds the order paid. */
+    public function test_an_order_already_paid_is_shown(): void
+    {
+        $this->checkout();
+        $paid = Invoice::sole();
+
+        $second = InvoiceService::createInvoiceFromBasket($this->basket, Gateway::where('uuid', 'balance')->first());
+
+        $this->assertTrue($paid->is($second));
+        $this->assertEqualsWithDelta(90, (float) $this->customer->fresh()->balance, 0.001);
+    }
+
+    private function add(Product $product): void
+    {
+        $this->basket->rows()->create(['product_id' => $product->id, 'quantity' => 1, 'billing' => 'monthly', 'currency' => 'USD']);
+    }
+
+    private function order(): Invoice
+    {
+        return InvoiceService::createInvoiceFromBasket(Basket::find($this->basket->id), Gateway::where('uuid', 'balance')->first())->fresh();
+    }
+
+    private function checkout(): TestResponse
+    {
+        $response = $this->actingAs($this->customer->fresh(), 'web')->post(route('front.store.basket.checkout'), ['gateway' => 'balance', 'accept_tos' => 'on'] + $this->customer->only(['firstname', 'lastname', 'address', 'address2', 'city', 'zipcode', 'phone', 'region', 'country']));
+        $this->get($response->headers->get('Location'));
+
+        return $response;
+    }
+}

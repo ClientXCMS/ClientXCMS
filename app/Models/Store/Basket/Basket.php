@@ -20,10 +20,12 @@
 namespace App\Models\Store\Basket;
 
 use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
 use App\Models\Store\Coupon;
 use App\Models\Traits\HasMetadata;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
@@ -346,6 +348,40 @@ class Basket extends Model
         }
     }
 
+    /** Reads this basket again under its lock: requests sent at the same time place one order. */
+    public function refreshLocked(): void
+    {
+        static::whereKey($this->id)->lockForUpdate()->first();
+        $this->refresh();
+        $this->updateMetadataCache();
+    }
+
+    /** The last invoice made from this basket, locked. */
+    public function invoice(): ?Invoice
+    {
+        return Invoice::whereKey($this->getMetadata('invoice'))->lockForUpdate()->first();
+    }
+
+    /** What this basket orders, and the amounts it shows for it: the same as long as neither changes. */
+    public function fingerprint(): string
+    {
+        $rows = $this->rows->map(fn (BasketRow $row) => json_encode([
+            $row->product_id, $row->billing, $row->currency, $row->quantity, $row->getAttributes()['options'], Arr::sortRecursive((array) $row->data), round($row->subtotal(), 2),
+        ]));
+
+        return hash('sha256', json_encode([$rows->sort()->values(), $this->coupon_id, round($this->subtotal(), 2), round($this->total(), 2)]));
+    }
+
+    /** Takes these rows, now paid, out of this basket. It is over once empty: what the customer added since stays to order. */
+    public function takeOut(array $rows, bool $ofThisSession): void
+    {
+        $this->rows()->whereKey($rows)->delete();
+        $this->unsetRelation('rows');
+        if ($this->rows->isEmpty()) {
+            $ofThisSession ? $this->clear(true) : $this->update(['completed_at' => now()]);
+        }
+    }
+
     public function clear(bool $completed = false)
     {
         $this->rows->each(function ($row) {
@@ -354,7 +390,8 @@ class Basket extends Model
         if ($completed) {
             $this->update(['completed_at' => now()]);
             if (auth('web')->id() == null) {
-                request()->session()->forget('basket_uuid');
+                // A provider or the scheduler has no session.
+                request()->hasSession() && request()->session()->forget('basket_uuid');
             } else {
                 auth('web')->user()->attachMetadata('basket_uuid', null);
             }

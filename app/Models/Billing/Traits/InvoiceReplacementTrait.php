@@ -26,9 +26,11 @@ use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Basket\Basket;
 use App\Services\Billing\SavedPaymentService;
 use App\Services\Billing\ServiceWithdrawal;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /** An unpaid invoice whose period or upgrade is billed by another one: how it closes, and the links its customer and staff follow from one to the other. */
 trait InvoiceReplacementTrait
@@ -91,6 +93,43 @@ trait InvoiceReplacementTrait
     public function markReplacedBy(Invoice $invoice): void
     {
         $this->linkTo($invoice, self::REPLACED_BY);
+    }
+
+    /** Closes this order, as a newer one of the same basket takes its place: that basket stays as it is. */
+    public function closeOrderReplacedBy(Invoice $order): void
+    {
+        $this->cancel(false);
+        $this->markReplacedBy($order);
+    }
+
+    /** Once an order is paid, those the same basket gave before it are no longer due, even when a payment was under way. Never throws, so that a delivery goes on. */
+    private function closeFormerOrders(): void
+    {
+        if ($this->getMetadata('basket') === null) {
+            return;
+        }
+        try {
+            $ids = static::getItemsByMetadata('basket', $this->getMetadata('basket'))->where('id', '<', $this->id)->pluck('id');
+            DB::transaction(fn () => static::whereKey($ids)->orderBy('id')->lockForUpdate()->get()
+                ->filter(fn (Invoice $former) => $former->canPay() && ! $former->isSettledAnotherWay())
+                ->each->closeOrderReplacedBy($this));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /** Keeps what this invoice was made from: the basket, its rows and what it showed. */
+    public function rememberBasket(Basket $basket): void
+    {
+        $this->attachMetadata('basket', $basket->id);
+        $this->attachMetadata('basket_rows', $basket->rows->pluck('id')->implode(','));
+        $this->attachMetadata('basket_fingerprint', $basket->fingerprint());
+    }
+
+    /** False for an invoice made before its basket was kept with it. */
+    public function isMadeFrom(Basket $basket): bool
+    {
+        return $this->getMetadata('basket_fingerprint') === $basket->fingerprint();
     }
 
     /** Closes this unpaid upgrade, as another one changed the product its price was worked out from. */

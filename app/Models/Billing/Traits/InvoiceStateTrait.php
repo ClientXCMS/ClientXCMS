@@ -252,6 +252,7 @@ trait InvoiceStateTrait
         });
 
         $this->clearBasket($clearBasket);
+        $this->closeFormerOrders();
         $this->issue();
         if (! $wasIssued) {
             $this->generatePdf(true);
@@ -372,18 +373,23 @@ trait InvoiceStateTrait
 
     private function clearBasket(bool $clearBasket = true)
     {
-        if ($clearBasket) {
-            if ($this->getMetadata('basket') !== null) {
-                $basket = Basket::find($this->getMetadata('basket') ?? Basket::getBasket());
-                if ($basket->completed_at !== null) {
-                    return;
-                }
-                if ($this->status === self::STATUS_PAID) {
-                    ActionLog::log(ActionLog::BASKET_COMPLETED, get_class($basket), $basket->id, null, $this->user_id, ['invoice' => $this->invoice_number, 'amount' => formatted_price($this->total, $this->currency), 'currency' => $this->currency, 'amount_decimal' => $this->total]);
-                    event(new CheckoutCompletedEvent($basket, $this));
-                }
-                $basket->clear(true);
-            }
+        $paid = $this->status === self::STATUS_PAID;
+        if (! $clearBasket && ! $paid) {
+            return;
+        }
+        $basket = Basket::find($this->getMetadata('basket'));
+        if ($basket === null || $basket->completed_at !== null) {
+            return;
+        }
+        if ($clearBasket && $paid) {
+            ActionLog::log(ActionLog::BASKET_COMPLETED, get_class($basket), $basket->id, null, $this->user_id, ['invoice' => $this->invoice_number, 'amount' => formatted_price($this->total, $this->currency), 'currency' => $this->currency, 'amount_decimal' => $this->total]);
+            event(new CheckoutCompletedEvent($basket, $this));
+        }
+        $rows = $this->getMetadata('basket_rows');
+        if ($paid && $rows !== null) {
+            $basket->takeOut(explode(',', $rows), $clearBasket);
+        } elseif ($clearBasket && (int) $basket->getMetadata('invoice') === $this->id) {
+            $basket->clear(true);
         }
     }
 }
