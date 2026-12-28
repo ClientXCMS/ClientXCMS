@@ -243,6 +243,17 @@ class ReorderedBasketTest extends TestCase
         $this->assertNotNull($this->basket->fresh()->completed_at);
     }
 
+    /** Only the orders of the customer who paid are looked for. */
+    public function test_an_order_paid_leaves_the_invoices_of_another_customer_due(): void
+    {
+        $other = Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'status' => Invoice::STATUS_PENDING]);
+        $other->attachMetadata('basket', $this->basket->id);
+
+        $this->order()->complete();
+
+        $this->assertSame(Invoice::STATUS_PENDING, $other->fresh()->status);
+    }
+
     /** Closed later, a replaced invoice does not empty the basket that a newer one bills. */
     public function test_a_replaced_invoice_leaves_the_basket_as_it_is(): void
     {

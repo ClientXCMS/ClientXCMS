@@ -119,7 +119,8 @@ trait InvoiceReplacementTrait
             return;
         }
         try {
-            $ids = static::getItemsByMetadata('basket', $this->getMetadata('basket'))->where('id', '<', $this->id)->pluck('id');
+            $ids = static::where('customer_id', $this->customer_id)->where('id', '<', $this->id)
+                ->whereHas('metadata', fn ($metadata) => $metadata->where('key', 'basket')->where('value', $this->getMetadata('basket')))->pluck('id');
             DB::transaction(fn () => static::whereKey($ids)->orderBy('id')->lockForUpdate()->get()
                 ->filter(fn (Invoice $former) => $former->canPay() && ! $former->isSettledAnotherWay())
                 ->each->closeOrderReplacedBy($this));
