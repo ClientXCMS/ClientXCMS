@@ -74,6 +74,21 @@ class InvoiceLinksTest extends TestCase
         $this->assertLinked($upgrade->fresh(), 'replaces', $renewal);
     }
 
+    /** Read by extensions: closed as its period was paid on another one, and for no other reason. */
+    public function test_an_invoice_tells_whether_its_period_was_paid_elsewhere(): void
+    {
+        $renewal = $this->renewal();
+        InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $upgrade = $this->upgrade();
+        $upgrade->fresh()->complete();
+        $replaced = Invoice::factory()->create(['customer_id' => $this->customer->id, 'status' => Invoice::STATUS_CANCELLED]);
+        $replaced->markReplacedBy($upgrade);
+        $open = Invoice::factory()->create(['customer_id' => $this->customer->id, 'status' => Invoice::STATUS_PENDING]);
+        $open->attachMetadata(Invoice::PERIOD_PAID_ON, $upgrade->id);
+
+        $this->assertSame([true, false, false], array_map(fn (Invoice $invoice) => $invoice->fresh()->isClosedForPeriodPaidElsewhere(), [$renewal, $replaced, $open]));
+    }
+
     /** What an issued invoice prints is final. */
     public function test_a_link_added_after_the_issue_is_shown_but_not_printed(): void
     {

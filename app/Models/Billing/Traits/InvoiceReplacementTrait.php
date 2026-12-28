@@ -215,6 +215,12 @@ trait InvoiceReplacementTrait
         };
     }
 
+    /** @deprecated since 2.17.4, closingReason() tells every reason. */
+    public function isClosedForPeriodPaidElsewhere(): bool
+    {
+        return $this->status === self::STATUS_CANCELLED && $this->getMetadata(self::PERIOD_PAID_ON) !== null;
+    }
+
     /** What the customer reads when this invoice cannot be paid. */
     public function notPayableMessage(): string
     {
