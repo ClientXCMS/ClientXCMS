@@ -167,17 +167,20 @@ namespace Tests\Feature\Security {
         #[TestWith([Invoice::STATUS_PENDING])]
         public function test_the_payment_of_an_invoice_that_staff_reopened_counts_once(string $status): void
         {
-            $invoice = $this->invoice('square', $status);
-            $invoice->forceFill(['paid_at' => now()->subDay()])->saveQuietly();
+            $invoice = $this->invoice('square', Invoice::STATUS_PAID);
+            $invoice->update(['status' => $status]);
             $this->fakePayment('square', 10000, 'EUR');
 
             $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice));
             $this->assertSame($status, $invoice->fresh()->status);
 
-            Http::fake(['*/online-checkout/payment-links' => Http::response(['payment_link' => ['id' => 'pay_1', 'url' => 'https://example.com/pay']])]);
+            Http::fake([
+                '*/online-checkout/payment-links' => Http::response(['payment_link' => ['id' => 'pay_2', 'url' => 'https://example.com/pay']]),
+                '*/online-checkout/payment-links/pay_2' => Http::response(['payment_link' => ['id' => 'pay_2', 'order_id' => 'ord_1']]),
+            ]);
             $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'square']))->assertRedirect('https://example.com/pay');
             $this->comeBack($invoice);
-            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+            $this->assertSame([Invoice::STATUS_PAID, 'pay_2'], [$invoice->fresh()->status, $invoice->fresh()->external_id]);
         }
 
         #[TestWith([null])]

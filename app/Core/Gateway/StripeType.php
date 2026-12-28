@@ -390,7 +390,7 @@ class StripeType extends AbstractGatewayType
         }
         if ($intent->status == 'succeeded') {
             $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-            $invoice->fill(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
+            $invoice->fill(['paymethod' => self::UUID, 'external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
         }
 
         return new GatewayPayInvoiceResultDTO($intent->status == 'succeeded', $intent->status, $invoice, $sourceDTO);

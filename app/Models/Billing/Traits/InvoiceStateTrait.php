@@ -28,6 +28,7 @@ use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\PaymentTransaction;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
@@ -241,22 +242,31 @@ trait InvoiceStateTrait
     {
         return DB::transaction(function () use ($payment, $allowClosed) {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
-            if ($stored === null || ($allowClosed ? $stored->status === self::STATUS_PAID : ! $stored->canPay())) {
+            if ($stored === null) {
                 return false;
             }
-            $stored->storePayment($payment);
+            $declared = $payment + $stored->only('paymethod', 'external_id');
+            $settles = $allowClosed
+                ? $stored->status !== self::STATUS_PAID
+                : $stored->canPay() && ! $stored->wasSettledBy($declared['paymethod'], $declared['external_id']);
+            if (! $settles) {
+                return false;
+            }
+            // Staff who mark an invoice as paid name no payment: the one of a gateway can still come.
+            $stored->storePayment($payment, $allowClosed ? [] : ['gateway' => $declared['paymethod'], 'external_id' => $declared['external_id']]);
 
             return true;
         });
     }
 
     /** Only for an invoice that the caller locked and found payable. */
-    private function storePayment(array $payment): void
+    private function storePayment(array $payment, array $settledBy): void
     {
         $number = InvoiceService::getBillingType() == InvoiceService::PRO_FORMA
             ? Invoice::generateInvoiceNumber($this->created_at->format('Y-m'), false)
             : $this->invoice_number;
         static::whereKey($this->id)->update($payment + ['status' => self::STATUS_PAID, 'paid_at' => now(), 'invoice_number' => $number]);
+        InvoiceLog::log($this, InvoiceLog::PAID_INVOICE, $settledBy);
     }
 
     private function afterSettlement(bool $clearBasket = true): void
@@ -296,7 +306,7 @@ trait InvoiceStateTrait
                 return false;
             }
             if ($settled) {
-                $stored->storePayment(['paymethod' => 'balance']);
+                $stored->storePayment(['paymethod' => 'balance'], ['gateway' => 'balance', 'external_id' => $stored->external_id]);
             } else {
                 $stored->balance = round((float) $stored->balance + $amount, 2);
                 $stored->recalculate();
@@ -389,8 +399,8 @@ trait InvoiceStateTrait
 
     private function leavePayment(?string $status, array $payment, bool $allowClosed): void
     {
-        // Without a declared payment, a paid invoice is only completed again.
-        if (! $allowClosed && ($status !== self::STATUS_PAID || $payment !== [])) {
+        // Without the reference of a payment, a paid invoice is only completed again.
+        if (! $allowClosed && ($status !== self::STATUS_PAID || filled($this->external_id))) {
             $this->recordUnappliedPayment($this->external_id, $this->total, $this->currency);
         }
         $this->fill(Arr::only($this->getOriginal(), array_keys($payment)));

@@ -78,10 +78,10 @@ trait GatewayTestHelpers
         ], $payload);
     }
 
-    protected function fakeStripePaymentIntent(int $amountReceived): FakeStripeHttpClient
+    protected function fakeStripePaymentIntent(int $amountReceived, string $id = 'pi_test_proof'): FakeStripeHttpClient
     {
         $client = new FakeStripeHttpClient([
-            'id' => 'pi_test_proof',
+            'id' => $id,
             'object' => 'payment_intent',
             'amount' => $amountReceived,
             'amount_received' => $amountReceived,
@@ -94,12 +94,12 @@ trait GatewayTestHelpers
         return $client;
     }
 
-    protected function fakeMolliePayment(Invoice $invoice, string $value, bool $paid = true, ?string $currency = null): void
+    protected function fakeMolliePayment(Invoice $invoice, string $value, bool $paid = true, ?string $currency = null, string $id = 'tr_proof'): void
     {
         $this->setEnvValue('MOLLIE_KEY', 'test_dHar4XY7LxsDOtmnkVtjNVWXLSlXsM');
         $client = new MollieApiClient(new FakeMollieHttpAdapter([
             'resource' => 'payment',
-            'id' => 'tr_proof',
+            'id' => $id,
             'mode' => 'test',
             'status' => $paid ? 'paid' : 'open',
             'paidAt' => $paid ? now()->toIso8601String() : null,

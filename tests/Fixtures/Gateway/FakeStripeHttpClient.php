@@ -14,6 +14,8 @@ class FakeStripeHttpClient implements ClientInterface
     {
         $this->requests[] = [$method, $absUrl];
 
-        return [json_encode($this->body), 200, []];
+        $body = str_ends_with($absUrl, '/customers/search') ? ['object' => 'search_result', 'data' => [['object' => 'customer', 'id' => 'cus_proof']]] : $this->body;
+
+        return [json_encode($body), 200, []];
     }
 }

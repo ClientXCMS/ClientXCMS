@@ -304,7 +304,7 @@ class MollieType extends AbstractGatewayType
             $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
 
             if ($payment->isPaid()) {
-                $invoice->complete();
+                $invoice->fill(['paymethod' => self::UUID])->complete();
 
                 return new GatewayPayInvoiceResultDTO(true, 'Payment completed', $invoice, $sourceDTO);
             }

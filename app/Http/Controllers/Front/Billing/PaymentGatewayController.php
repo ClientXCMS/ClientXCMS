@@ -65,7 +65,7 @@ class PaymentGatewayController extends Controller
                 // The message of the gateway speaks of an invoice to pay.
                 $request->session()->forget(['success', 'error', 'warning']);
             }
-            if (! $invoice->canPay() || $invoice->waitsForANewAttempt()) {
+            if (! $invoice->canPay() || $invoice->wasSettledBy($gateway, $invoice->external_id)) {
                 return redirect()->route('front.invoices.show', $invoice);
             }
 

@@ -391,11 +391,20 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $this->status == self::STATUS_FAILED;
     }
 
-    /** True for a paid invoice that staff reopened, until the customer asks to pay again: the payment that settled it counts once. */
-    public function waitsForANewAttempt(): bool
+    /** True for a payment that already settled this invoice: it counts once, even when staff reopen the invoice. */
+    public function wasSettledBy(?string $gateway, ?string $payment): bool
     {
-        return $this->paid_at !== null
-            && $this->logs()->where('status', InvoiceLog::PAY_INVOICE)->where('created_at', '>', $this->paid_at)->doesntExist();
+        if (blank($payment)) {
+            return false;
+        }
+        $settlements = $this->logs()->where('status', InvoiceLog::PAID_INVOICE)->get();
+        if ($settlements->isNotEmpty()) {
+            return $settlements->contains(fn (InvoiceLog $log) => ($log->context['gateway'] ?? null) === $gateway && ($log->context['external_id'] ?? null) === $payment);
+        }
+
+        // Paid before its history named the payment.
+        return in_array($this->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)
+            && $this->external_id === $payment && $this->paymethod === $gateway;
     }
 
     public function amountInMinorUnits(): int
@@ -440,12 +449,6 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 InvoiceLog::forgetPaymentsToCheck();
             }
         });
-    }
-
-    private function wasSettledBy(?string $gateway, string $payment): bool
-    {
-        return in_array($this->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)
-            && $payment !== '' && $this->external_id === $payment && $this->paymethod === $gateway;
     }
 
     public function canDelete()

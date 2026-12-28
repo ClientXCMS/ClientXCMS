@@ -240,6 +240,22 @@ namespace Tests\Feature\Security {
             $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2', 2], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
         }
 
+        public function test_a_saved_account_is_charged_again_for_an_invoice_reopened_after_its_payment(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('PENDING', '100.00');
+            $this->payWithTheSavedAccount($customer, $invoice);
+            $this->stubCaptureState('COMPLETED', '100.00');
+            $this->payWithTheSavedAccount($customer, $invoice);
+            $this->assertSame([Invoice::STATUS_PAID, 1], [$invoice->fresh()->status, $this->charges()]);
+            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+            $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2', 2], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+        }
+
         /** An answer that does not tell where the first payment stands charges nothing. */
         #[TestWith(['PARTIALLY_REFUNDED'])]
         #[TestWith([null])]

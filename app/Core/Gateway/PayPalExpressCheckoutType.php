@@ -332,7 +332,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $reference = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::PAYMENT_MISMATCH])
             ->where('context->gateway', self::UUID)->latest('id')->first()?->context['external_id'] ?? null;
-        if (blank($reference)) {
+        if (blank($reference) || $invoice->wasSettledBy(self::UUID, $reference)) {
             return null;
         }
         $capture = $this->executeClient(new CapturesGetRequest($reference))->result;
