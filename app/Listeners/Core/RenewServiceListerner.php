@@ -21,6 +21,7 @@ namespace App\Listeners\Core;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Models\Provisioning\ServiceRenewals;
+use App\Services\Provisioning\ServiceService;
 
 class RenewServiceListerner
 {
@@ -44,6 +45,9 @@ class RenewServiceListerner
                     'renewed_at' => now(),
                     'status' => ServiceRenewals::STATUS_PAID,
                 ]);
+                if ($service) {
+                    ServiceService::closeInvoicesOfPaidPeriod($service, $invoice);
+                }
             }
         }
     }

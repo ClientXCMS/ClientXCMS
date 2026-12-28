@@ -60,6 +60,35 @@ trait InvoiceStateTrait
         }
     }
 
+    /** Closes this unpaid invoice, as the period it bills was paid on another one. The balance already used on it goes back to the customer. */
+    public function closeForPeriodPaidOn(Invoice $paid): void
+    {
+        $instalment = (float) $this->balance;
+        if ($instalment > 0 && $this->canPayWithBalance() && $this->customer !== null) {
+            $this->customer->addFund($instalment, __('client.invoices.balance.returned', ['number' => $this->identifier()]));
+            $this->balance = 0;
+            // The amounts of an issued invoice are final.
+            $this->isElectronicallyLocked() ? $this->save() : $this->recalculate();
+        }
+        $this->attachMetadata(self::PERIOD_PAID_ON, $paid->id);
+        $this->cancel();
+    }
+
+    public function isClosedForPeriodPaidElsewhere(): bool
+    {
+        return $this->status === self::STATUS_CANCELLED && $this->getMetadata(self::PERIOD_PAID_ON) !== null;
+    }
+
+    /** What the customer reads when this invoice cannot be paid. */
+    public function notPayableMessage(): string
+    {
+        if (! $this->isClosedForPeriodPaidElsewhere()) {
+            return __('client.invoices.invoice_not_payable');
+        }
+
+        return __($this->items->contains('type', 'upgrade') ? 'client.invoices.period_already_paid_upgrade' : 'client.invoices.period_already_paid');
+    }
+
     /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */
     public function isDisposable(): bool
     {

@@ -84,6 +84,9 @@ class InvoiceController extends Controller
         if ($invoice->isDraft()) {
             return abort(404);
         }
+        if ($invoice->isClosedForPeriodPaidElsewhere() && ! session()->has('error')) {
+            session()->now('warning', $invoice->notPayableMessage());
+        }
 
         return view('front.billing.invoices.show', compact('invoice', 'address', 'fiscalParties', 'customer', 'gateways'));
     }
@@ -107,7 +110,7 @@ class InvoiceController extends Controller
                 return $invoice->pay($gateway, request());
             }
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.invoice_not_payable'));
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $invoice->notPayableMessage());
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
@@ -138,6 +141,9 @@ class InvoiceController extends Controller
         ]);
         if (! $invoice->canPayWithBalance()) {
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
+        }
+        if (! $invoice->canPay()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $invoice->notPayableMessage());
         }
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;

@@ -269,7 +269,7 @@ class InvoiceController extends Controller
 
             if (! $invoice->canPay()) {
                 return response()->json([
-                    'error' => __('client.invoices.invoice_not_payable'),
+                    'error' => $invoice->notPayableMessage(),
                 ], 400);
             }
 
@@ -344,6 +344,10 @@ class InvoiceController extends Controller
 
         if (! $invoice->canPayWithBalance()) {
             return response()->json(['error' => __('client.invoices.balance.currency_mismatch')], 400);
+        }
+
+        if (! $invoice->canPay()) {
+            return response()->json(['error' => $invoice->notPayableMessage()], 400);
         }
 
         $customer = $request->user();

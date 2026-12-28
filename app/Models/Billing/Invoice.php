@@ -169,6 +169,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     const STATUS_FAILED = 'failed';
 
+    // Metadata: the invoice that paid the period this one billed too.
+    const PERIOD_PAID_ON = 'period_paid_on';
+
     const FILTERS = [
         'all' => 'all',
         self::STATUS_PENDING => 'pending',
