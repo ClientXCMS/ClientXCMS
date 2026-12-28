@@ -23,6 +23,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * @property int $id
@@ -88,6 +89,12 @@ class InvoiceLog extends Model
 
     const DELIVERY_REFUSED = 'delivery_refused';
 
+    const PAYMENTS_TO_CHECK = [self::PAYMENT_MISMATCH, self::PAYMENT_NOT_APPLIED];
+
+    private const PAYMENTS_TO_CHECK_CACHE = 'invoices_payments_to_check';
+
+    private const PAYMENTS_TO_CHECK_DAYS = 30;
+
     protected $fillable = [
         'invoice_id',
         'status',
@@ -113,6 +120,39 @@ class InvoiceLog extends Model
     public function customer()
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    /** @return array{count: int, invoice: int|null} the invoices with a recent payment that no staff member checked, and the one that waits the longest */
+    public static function paymentsToCheck(): array
+    {
+        return Cache::remember(self::PAYMENTS_TO_CHECK_CACHE, 300, function () {
+            // The dates have no index: the last line older than the window, read back from the end of the primary key, bounds what is read.
+            $older = (int) static::withTrashed()->where('created_at', '<', now()->subDays(self::PAYMENTS_TO_CHECK_DAYS))->latest('id')->value('id');
+            $invoices = static::where('id', '>', $older)->whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at')
+                ->orderBy('id')->pluck('invoice_id')->unique();
+            // Read apart: MariaDB turns an "exists" into a read of every invoice.
+            $invoices = $invoices->intersect(Invoice::whereKey($invoices)->pluck('id'));
+
+            return ['count' => $invoices->count(), 'invoice' => $invoices->first()];
+        });
+    }
+
+    public static function forgetPaymentsToCheck(): void
+    {
+        Cache::forget(self::PAYMENTS_TO_CHECK_CACHE);
+    }
+
+    public function isPaymentToCheck(): bool
+    {
+        return in_array($this->status, self::PAYMENTS_TO_CHECK, true) && ! isset($this->context['checked_at']);
+    }
+
+    public function markAsChecked(Admin $staff): void
+    {
+        if ($this->isPaymentToCheck()) {
+            $this->update(['context' => $this->context + ['checked_at' => now()->format('d/m/Y H:i'), 'checked_by' => $staff->username]]);
+            self::forgetPaymentsToCheck();
+        }
     }
 
     public static function log(Invoice $invoice, string $status, array $context = []): self

@@ -34,6 +34,7 @@ use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
@@ -472,6 +473,15 @@ class InvoiceController extends AbstractCrudController
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
         }
+    }
+
+    public function checkPayment(Invoice $invoice, InvoiceLog $invoiceLog)
+    {
+        $this->checkPermission('update');
+        abort_unless($invoiceLog->invoice_id === $invoice->id && in_array($invoiceLog->status, InvoiceLog::PAYMENTS_TO_CHECK, true), 404);
+        $invoiceLog->markAsChecked(auth('admin')->user());
+
+        return back()->with('success', __('admin.invoices.show.logs.checked'));
     }
 
     public function validateInvoice(Invoice $invoice)

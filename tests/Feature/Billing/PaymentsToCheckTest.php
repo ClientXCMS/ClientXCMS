@@ -1,0 +1,146 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
+use App\Models\Billing\Gateway;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+class PaymentsToCheckTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_the_dashboard_announces_the_invoices_with_a_payment_to_check(): void
+    {
+        [$first, $second] = [$this->invoice(), $this->invoice()];
+        $first->recordMismatchedPayment('pay_1', 1, 'EUR', 'stripe');
+        $first->recordUnappliedPayment('pay_2', 12, 'EUR', 'stripe');
+        $second->recordUnappliedPayment('pay_3', 12, 'EUR', 'stripe');
+
+        $this->dashboard(Permission::SHOW_INVOICES)
+            ->assertSee(__('admin.dashboard.payments_to_check', ['count' => 2]))
+            ->assertSee('<a class="underline" href="'.route('admin.invoices.show', $first).'">'.e(__('admin.dashboard.payments_to_check_link')).'</a>', false)
+            ->assertDontSee(['pay_1', 'admin.dashboard.payments_to_check']);
+        $this->dashboard(Permission::MANAGE_SETTINGS)->assertDontSee([__('admin.dashboard.payments_to_check', ['count' => 2]), route('admin.invoices.show', $first)]);
+    }
+
+    public function test_a_payment_that_staff_checked_is_no_longer_announced(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $log = $this->payment($invoice);
+        $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $invoice));
+
+        $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], [Permission::SHOW_INVOICES])->assertOk()
+            ->assertDontSee(__('admin.invoices.show.logs.check'));
+        $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk()
+            ->assertSee(route('admin.invoices.check_payment', [$invoice, $log]))
+            ->assertSee('aria-label="'.e(__('admin.invoices.show.logs.check').' : pay_1').'"', false);
+        $this->check($invoice, $log)->assertRedirect()->assertSessionHas('success', __('admin.invoices.show.logs.checked'));
+
+        $this->dashboard(Permission::SHOW_INVOICES)->assertDontSee(route('admin.invoices.show', $invoice));
+        $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])
+            ->assertSee(['pay_1', auth('admin')->user()->username, 'Checked By'])->assertDontSee(route('admin.invoices.check_payment', [$invoice, $log]));
+
+        $context = $log->fresh()->context;
+        $this->travel(1)->hours();
+        $this->check($invoice, $log);
+        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $this->assertSame([$context], [$this->payment($invoice)->context]);
+    }
+
+    public function test_a_payment_is_checked_by_staff_who_manage_the_invoice_it_belongs_to(): void
+    {
+        [$invoice, $other] = [$this->invoice(), $this->invoice()];
+        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $log = $this->payment($invoice);
+        $sent = InvoiceLog::log($invoice, InvoiceLog::SEND_INVOICE);
+
+        $this->check($invoice, $log, Permission::SHOW_INVOICES)->assertForbidden();
+        $this->check($other, $log)->assertNotFound();
+        $this->check($invoice, $sent)->assertNotFound();
+
+        $this->assertArrayNotHasKey('checked_at', $log->fresh()->context);
+        $this->assertSame([], $sent->fresh()->context);
+    }
+
+    public function test_only_the_recent_payments_of_an_existing_invoice_are_announced(): void
+    {
+        [$old, $deleted] = [$this->invoice(), $this->invoice()];
+        $old->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        InvoiceLog::query()->update(['created_at' => now()->subDays(31)]);
+        $deleted->recordUnappliedPayment('pay_2', 12, 'EUR', 'stripe');
+        Invoice::whereKey($deleted->id)->update(['deleted_at' => now()]);
+
+        $this->assertSame(0, InvoiceLog::paymentsToCheck()['count']);
+
+        $recent = $this->invoice();
+        $recent->recordUnappliedPayment('pay_3', 12, 'EUR', 'stripe');
+        $this->assertSame(['count' => 1, 'invoice' => $recent->id], InvoiceLog::paymentsToCheck());
+    }
+
+    public function test_the_history_older_than_the_window_is_not_read(): void
+    {
+        $invoice = $this->invoice();
+        $lines = fn (int $count, $date) => InvoiceLog::insert(array_fill(0, $count, ['invoice_id' => $invoice->id, 'status' => InvoiceLog::SEND_INVOICE, 'context' => '[]', 'created_at' => $date]));
+        $lines(3000, now()->subDays(60));
+        $lines(20, now());
+        $row = collect($invoice->getAttributes())->except('id')->all();
+        foreach (range(1, 4) as $ignored) {
+            Invoice::insert(array_map(fn () => ['uuid' => (string) Str::uuid()] + $row, range(1, 500)));
+        }
+        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $queries = [];
+        DB::listen(function (QueryExecuted $query) use (&$queries) {
+            $queries[] = [$query->sql, $query->bindings];
+        });
+
+        Cache::flush();
+        InvoiceLog::paymentsToCheck();
+        InvoiceLog::paymentsToCheck();
+
+        $reads = array_values(array_filter($queries, fn (array $query) => str_starts_with($query[0], 'select')));
+        $this->assertCount(3, $reads, 'the second display reads the cache');
+        foreach ($reads as [$sql, $bindings]) {
+            $before = $this->rowsRead();
+            DB::select($sql, $bindings);
+            $this->assertLessThan(200, $this->rowsRead() - $before, $sql);
+        }
+    }
+
+    private function rowsRead(): int
+    {
+        return (int) collect(DB::select("show session status like 'Handler_read%'"))->sum('Value');
+    }
+
+    private function dashboard(string $permission): TestResponse
+    {
+        return $this->performAdminAction('GET', '/admin/dashboard', [], [$permission])->assertOk();
+    }
+
+    private function check(Invoice $invoice, InvoiceLog $log, string $permission = Permission::MANAGE_INVOICES): TestResponse
+    {
+        return $this->performAdminAction('POST', route('admin.invoices.check_payment', [$invoice, $log]), [], [$permission]);
+    }
+
+    private function payment(Invoice $invoice): InvoiceLog
+    {
+        return $invoice->logs()->whereIn('status', [InvoiceLog::PAYMENT_MISMATCH, InvoiceLog::PAYMENT_NOT_APPLIED])->sole();
+    }
+
+    private function invoice(): Invoice
+    {
+        Gateway::firstOrCreate(['uuid' => 'stripe'], ['name' => 'Stripe', 'status' => 'active']);
+
+        return Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'status' => Invoice::STATUS_CANCELLED, 'paymethod' => 'stripe', 'currency' => 'EUR', 'total' => 12, 'external_id' => null]);
+    }
+}

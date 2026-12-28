@@ -40,6 +40,7 @@ Route::get('/invoices/{invoice}/config', [InvoiceController::class, 'config'])->
 Route::post('/invoices/{invoice}/deliver/{invoiceItem}', [InvoiceController::class, 'deliver'])->name('invoices.deliver');
 Route::post('/invoices/{invoice}/send', [InvoiceController::class, 'send'])->name('invoices.send');
 Route::post('/invoices/{invoice}/pay', [InvoiceController::class, 'payInvoice'])->name('invoices.pay');
+Route::post('/invoices/{invoice}/logs/{invoiceLog}/check', [InvoiceController::class, 'checkPayment'])->name('invoices.check_payment');
 Route::delete('invoices/{invoice}/delete/{invoiceItem}', [InvoiceController::class, 'deleteItem'])->name('invoices.deleteitem');
 Route::patch('invoices/{invoice}/update/{invoiceItem}', [InvoiceController::class, 'updateItem'])->name('invoices.updateitem');
 Route::post('invoices/{invoice}/cancel/{invoiceItem}', [InvoiceController::class, 'cancelItem'])->name('invoices.cancelitem');

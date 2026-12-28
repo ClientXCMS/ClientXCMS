@@ -100,6 +100,8 @@ return [
     'queue_jobs_failed' => ':count tâche(s) de la file d’attente ont échoué.',
     'renewals_refused' => 'Renouvellements payés mais refusés par le serveur : :count service(s) concerné(s). Ouvrez chaque service, lisez le motif, puis relancez le renouvellement.',
     'renewals_refused_link' => 'Voir les services au renouvellement refusé',
+    'payments_to_check' => 'Paiements reçus mais non appliqués ces 30 derniers jours : :count facture(s) à vérifier. Ouvrez la facture, lisez son historique, puis marquez le paiement comme vérifié.',
+    'payments_to_check_link' => 'Ouvrir la plus ancienne facture à vérifier',
     'tooltips' => [
       'users' => [
         'label' => 'Utilisateurs',
@@ -558,6 +560,8 @@ return [
           'system' => 'Système',
         ],
         'no_context' => 'Aucun détail supplémentaire',
+        'check' => 'Marquer comme vérifié',
+        'checked' => 'Le paiement est marqué comme vérifié.',
         'statuses' => [
           'pay_invoice' => 'Facture payée',
           'cancel_invoice' => 'Facture annulée',

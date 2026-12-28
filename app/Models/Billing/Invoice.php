@@ -435,8 +435,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 return;
             }
             logger()->warning($message, ['invoice_id' => $this->id] + $context);
-            if ($this->logs()->whereIn('status', [InvoiceLog::PAYMENT_MISMATCH, InvoiceLog::PAYMENT_NOT_APPLIED])->where('context->external_id', $context['external_id'])->doesntExist()) {
+            if ($this->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->where('context->external_id', $context['external_id'])->doesntExist()) {
                 InvoiceLog::log($this, $status, $context);
+                InvoiceLog::forgetPaymentsToCheck();
             }
         });
     }
