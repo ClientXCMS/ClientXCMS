@@ -11,6 +11,7 @@ use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
@@ -257,21 +258,32 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->assertSame([$renewal->id, $upgrade->id], $this->payable());
     }
 
-    #[TestWith([false])]
-    #[TestWith([true])]
-    public function test_an_upgrade_asked_for_before_the_renewal_was_paid_is_asked_for_again(bool $beingPaid): void
+    /** Its price counts the days left: five before the renewal, a year more after it. Only a debit already accepted keeps the first price. */
+    #[TestWith(['nothing', false])]
+    #[TestWith(['page opened', false])]
+    #[TestWith(['debit accepted', true])]
+    #[TestWith(['checked by staff', true])]
+    public function test_an_upgrade_asked_for_before_the_renewal_was_paid_is_asked_for_again(string $payment, bool $staysOpen): void
     {
-        $upgrade = $this->upgrade(15);
-        $renewal = $this->renewal();
-        if ($beingPaid) {
-            InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
-        }
+        $this->products[100] = $this->createProductModel('active', 10, ['annually' => 100]);
+        $this->products[300] = $this->createProductModel('active', 10, ['annually' => 300]);
+        PricingService::forgot();
+        $this->service->update(['billing' => 'annually', 'product_id' => $this->products[100]->id, 'expires_at' => Carbon::parse('2026-01-31 00:00:00')]);
+        $upgrade = $this->upgrade(300);
+        $renewal = $this->renewal('annually');
+        match ($payment) {
+            'page opened' => InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']),
+            'debit accepted' => SavedPaymentService::recordTaken($upgrade, 'mollie', 'tr_1'),
+            'checked by staff' => $upgrade->recordUnappliedPayment('tr_1', 1, 'USD', 'mollie'),
+            default => null,
+        };
 
         $this->pay($renewal);
 
-        $this->assertSame($beingPaid ? [$upgrade->id] : [], $this->payable());
-        $this->assertSame($beingPaid ? null : __('client.invoices.upgrade_before_renewal'), $upgrade->fresh()->closingReason());
-        $this->assertSame($beingPaid ? [] : ['renewed_on'], array_keys($upgrade->fresh()->linkNotices()));
+        $this->assertSame($staysOpen ? [$upgrade->id] : [], $this->payable());
+        $this->assertSame($staysOpen ? null : __('client.invoices.upgrade_before_renewal'), $upgrade->fresh()->closingReason());
+        $this->assertSame($staysOpen ? [] : ['renewed_on'], array_keys($upgrade->fresh()->linkNotices()));
+        $this->assertSame([2.69, 205.56], [round((float) $upgrade->total, 2), $staysOpen ? 205.56 : round((float) $this->upgrade(300)->total, 2)]);
     }
 
     private function amount(Invoice $invoice, string $type): float

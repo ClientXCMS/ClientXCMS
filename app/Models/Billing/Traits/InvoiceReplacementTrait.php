@@ -143,10 +143,10 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** Closes this unpaid upgrade, as the service was renewed since: its price counts the days left before. It stays open while it is being paid. */
+    /** Closes this unpaid upgrade, as the service was renewed since: its price counts the days left before. Only a payment already taken keeps it open. */
     public function closeRenewedOn(Invoice $paid, Service $service): void
     {
-        if (! $this->isBeingPaid() && $this->closeFor($service)) {
+        if (! $this->hasPaymentTaken() && $this->closeFor($service)) {
             $this->addLink(self::RENEWED_ON, $paid);
         }
     }
@@ -154,7 +154,13 @@ trait InvoiceReplacementTrait
     /** True while a payment asked for can still settle this invoice: its page is open, for 24 hours at most as at Stripe, a provider has yet to confirm the one it took, or staff check it. The balance answers at once. */
     public function isBeingPaid(): bool
     {
-        return $this->openPages() !== [] || SavedPaymentService::isAwaited($this) || SavedPaymentService::waitsForStaff($this);
+        return $this->openPages() !== [] || $this->hasPaymentTaken();
+    }
+
+    /** True once a payment was taken for this invoice and did not settle it: its provider has yet to confirm it, or staff check it. */
+    public function hasPaymentTaken(): bool
+    {
+        return SavedPaymentService::isAwaited($this) || SavedPaymentService::waitsForStaff($this);
     }
 
     /** @return array<int, string> the gateways whose page is open: a customer can open several, and the last line of each one tells */
