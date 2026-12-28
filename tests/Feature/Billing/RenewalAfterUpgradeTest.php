@@ -43,7 +43,7 @@ class RenewalAfterUpgradeTest extends TestCase
         Gateway::updateOrCreate(['uuid' => 'balance'], ['name' => 'Balance', 'status' => 'active', 'minimal_amount' => 0]);
         GatewayService::forgotAvailable();
         foreach ([5, 10, 15] as $price) {
-            $this->products[$price] = $this->createProductModel('active', 10, ['monthly' => $price, 'quarterly' => $price * 3]);
+            $this->products[$price] = $this->createProductModel('active', 10, ['weekly' => $price, 'monthly' => $price, 'quarterly' => $price * 3, 'annually' => $price * 10]);
         }
         PricingService::forgot();
         $this->customer = Customer::factory()->create(['balance' => 100]);
@@ -53,17 +53,41 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->service->update(['billing' => 'monthly', 'product_id' => $this->products[10]->id, 'expires_at' => Carbon::parse('2026-02-01 00:00:00')]);
     }
 
-    /** Six days left of 31, then a month: 0.97 and 15 for the bigger product, nothing and 5 for the smaller one. */
+    /** Six days left of 31 are 0.97, five are 0.81, five of a week 3.57 and five of a year 0.67: then comes a period of the new product. A smaller one gives nothing back. */
+    #[TestWith(['proforma', 'monthly', '2026-02-01 00:00:00', 15, 0.97, 15, '2026-03-01 00:00:00'])]
+    #[TestWith(['invoice', 'monthly', '2026-02-01 00:00:00', 15, 0.97, 15, '2026-03-01 00:00:00'])]
+    #[TestWith(['invoice', 'monthly', '2026-01-31 10:00:00', 15, 0.81, 15, '2026-03-03 10:00:00'])]
+    #[TestWith(['invoice', 'monthly', '2026-02-01 00:00:00', 5, 0, 5, '2026-03-01 00:00:00'])]
+    #[TestWith(['invoice', 'weekly', '2026-01-31 00:00:00', 15, 3.57, 15, '2026-02-07 00:00:00'])]
+    #[TestWith(['invoice', 'annually', '2026-01-31 00:00:00', 15, 0.67, 150, '2027-01-31 00:00:00'])]
+    public function test_an_upgrade_bills_the_next_period_when_its_renewal_waits_for_a_payment(string $billingMode, string $cycle, string $end, int $product, float $prorata, float $period, string $newEnd): void
+    {
+        Setting::updateSettings(['billing_mode' => $billingMode]);
+        $this->service->update(['billing' => $cycle, 'expires_at' => Carbon::parse($end)]);
+        $this->customer->update(['balance' => 500]);
+        $renewal = $this->renewal($cycle);
+
+        $upgrade = $this->upgrade($product);
+
+        $this->assertSame([$upgrade->id], $this->payable());
+        $this->assertEqualsWithDelta([$period, $prorata, $period + $prorata], [$this->amount($upgrade, 'renewal'), $this->amount($upgrade, 'upgrade'), (float) $upgrade->total], 0.001);
+        $this->assertSame(__('client.invoices.replaced_by_upgrade'), $renewal->fresh()->closingReason());
+        $this->pay($upgrade);
+        $this->assertEquals([$newEnd, $this->products[$product]->id, []], [$this->service->fresh()->expires_at->toDateTimeString(), $this->service->fresh()->product_id, $this->payable()]);
+        $this->assertEqualsWithDelta($period, (float) $this->renewal($cycle)->total, 0.001);
+    }
+
+    /** Asked for before its renewal is written, an upgrade does not bill it. */
     #[TestWith(['proforma', 15, 0.97])]
     #[TestWith(['invoice', 15, 0.97])]
     #[TestWith(['proforma', 5, 0.0])]
     #[TestWith(['invoice', 5, 0.0])]
-    public function test_the_next_period_is_due_at_the_price_of_the_new_product(string $billingMode, int $price, float $prorata): void
+    public function test_a_renewal_written_after_the_upgrade_is_due_at_the_price_of_the_new_product(string $billingMode, int $price, float $prorata): void
     {
         Setting::updateSettings(['billing_mode' => $billingMode]);
-        $before = $this->renewal();
         $upgrade = $this->upgrade($price);
-        $this->assertSame([$prorata, [$before->id, $upgrade->id]], [(float) $upgrade->total, $this->payable()]);
+        $before = $this->renewal();
+        $this->assertSame([$prorata, [$upgrade->id, $before->id]], [(float) $upgrade->total, $this->payable()]);
 
         $this->pay($upgrade);
 
@@ -78,6 +102,49 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->assertSame([[], $this->products[$price]->id], [$this->payable(), $this->service->fresh()->product_id]);
     }
 
+    public function test_an_upgrade_bills_the_cycle_the_customer_asked_for(): void
+    {
+        $renewal = $this->renewal('quarterly');
+        $this->assertTrue($renewal->addBalance(7));
+
+        $upgrade = $this->upgrade(15);
+
+        $this->assertSame(['quarterly', 45.0], [$upgrade->items->firstWhere('type', 'renewal')->billing(), $this->amount($upgrade, 'renewal')]);
+        $this->assertEqualsWithDelta(100, (float) $this->customer->fresh()->balance, 0.001);
+        $this->pay($upgrade);
+        $this->assertEquals(Carbon::parse('2026-05-01 00:00:00'), $this->service->fresh()->expires_at);
+    }
+
+    /** The renewal stays due apart, so that its period is not on two invoices. */
+    #[TestWith(['being paid'])]
+    #[TestWith(['partly settled by staff'])]
+    #[TestWith(['cycle the new product is not sold for'])]
+    public function test_an_upgrade_leaves_out_a_period_that_stays_due_on_its_renewal(string $state): void
+    {
+        $renewal = $this->renewal($state === 'cycle the new product is not sold for' ? 'semiannually' : 'monthly');
+        match ($state) {
+            'being paid' => InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']),
+            'partly settled by staff' => $renewal->update(['balance' => 2]),
+            default => null,
+        };
+
+        $upgrade = $this->upgrade(15);
+
+        $this->assertSame(['upgrade'], $upgrade->items->pluck('type')->all());
+        $this->assertSame([$renewal->id, $upgrade->id], $this->payable());
+    }
+
+    public function test_another_upgrade_bills_the_period_of_the_one_it_replaces(): void
+    {
+        $this->renewal();
+        $this->upgrade(15);
+
+        $upgrade = $this->upgrade(5);
+
+        $this->assertSame([$upgrade->id], $this->payable());
+        $this->assertEqualsWithDelta(5, (float) $upgrade->total, 0.001);
+    }
+
     public function test_an_upgrade_applied_by_staff_changes_the_next_period_too(): void
     {
         $this->renewal();
@@ -90,27 +157,25 @@ class RenewalAfterUpgradeTest extends TestCase
 
     public function test_the_cycle_asked_for_and_what_was_paid_from_the_balance_are_kept(): void
     {
-        $before = $this->renewal('quarterly');
-        $this->assertTrue($before->fresh()->addBalance(7));
+        $upgrade = $this->upgrade(15);
+        $this->assertTrue($this->renewal('quarterly')->addBalance(7));
 
-        $this->pay($this->upgrade(15));
+        $this->pay($upgrade);
 
         $after = $this->service->fresh()->invoice;
         $this->assertSame(['quarterly', 45.0], [$after->items->sole()->billing(), (float) $after->total]);
         $this->assertEqualsWithDelta(100 - 0.97, (float) $this->customer->fresh()->balance, 0.001);
     }
 
-    /** Agreed for this service alone, its price does not follow the product. */
     public function test_a_renewal_whose_price_does_not_change_stays_as_it_is(): void
     {
-        $this->createPriceModel($this->service->id, 'USD', ['monthly' => 8], 'service');
+        $same = $this->createProductModel('active', 10, ['monthly' => 10]);
         PricingService::forgot();
         $renewal = $this->renewal();
 
-        $this->pay($this->upgrade(15));
+        ServiceService::upgradeService($this->service->fresh(), $same, UpgradeDTO::MODE_NO_INVOICE);
 
-        $this->assertSame([$renewal->id], $this->payable());
-        $this->assertEqualsWithDelta(8, (float) $renewal->fresh()->total, 0.001);
+        $this->assertSame([[$renewal->id], $same->id], [$this->payable(), $this->service->fresh()->product_id]);
     }
 
     public function test_a_renewal_being_paid_stays_open(): void
@@ -142,8 +207,8 @@ class RenewalAfterUpgradeTest extends TestCase
     #[TestWith([true])]
     public function test_an_upgrade_asked_for_before_the_renewal_was_paid_is_asked_for_again(bool $beingPaid): void
     {
-        $renewal = $this->renewal();
         $upgrade = $this->upgrade(15);
+        $renewal = $this->renewal();
         if ($beingPaid) {
             InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
         }
@@ -153,6 +218,11 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->assertSame($beingPaid ? [$upgrade->id] : [], $this->payable());
         $this->assertSame($beingPaid ? null : __('client.invoices.upgrade_before_renewal'), $upgrade->fresh()->closingReason());
         $this->assertSame($beingPaid ? [] : ['renewed_on'], array_keys($upgrade->fresh()->linkNotices()));
+    }
+
+    private function amount(Invoice $invoice, string $type): float
+    {
+        return round((float) $invoice->items->firstWhere('type', $type)->unit_price_ht, 2);
     }
 
     private function renewal(string $billing = 'monthly'): Invoice

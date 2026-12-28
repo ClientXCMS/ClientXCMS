@@ -44,7 +44,7 @@ trait InvoiceReplacementTrait
     /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays open, as a part of it was paid another way. */
     public function closeFor(Service $service): bool
     {
-        if ($this->instalmentToReturn() < (float) $this->balance) {
+        if ($this->isSettledAnotherWay()) {
             return false;
         }
         if ($this->billsMoreThan($service)) {
@@ -72,9 +72,20 @@ trait InvoiceReplacementTrait
     /** Closes this unpaid invoice, as a newer one takes its place. It stays open while it is being paid: that payment would be lost. */
     public function closeReplacedBy(Invoice $invoice, Service $service): void
     {
-        if (! $this->isBeingPaid() && $this->closeFor($service)) {
+        if ($this->canBeReplaced() && $this->closeFor($service)) {
             $this->markReplacedBy($invoice);
         }
+    }
+
+    /** False while it is being paid, or when a part of it was paid another way than from the balance. */
+    public function canBeReplaced(): bool
+    {
+        return ! $this->isBeingPaid() && ! $this->isSettledAnotherWay();
+    }
+
+    private function isSettledAnotherWay(): bool
+    {
+        return $this->instalmentToReturn() < (float) $this->balance;
     }
 
     public function markReplacedBy(Invoice $invoice): void

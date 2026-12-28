@@ -226,6 +226,25 @@ class ServiceService
         }
     }
 
+    /**
+     * The cycle of the next period an upgrade bills too, null when it bills none: the one still to pay, which it replaces, or the one of a service about to end.
+     * A period that stays due on its own invoice, as it is being paid there, is not billed twice.
+     */
+    public static function cycleBilledWithUpgrade(Service $service, Product $product): ?string
+    {
+        $renewal = fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id);
+        $unpaid = $service->canRenew() ? self::unpaidInvoices($service, null, $renewal) : new Collection;
+        if ($unpaid->isNotEmpty() && $unpaid->every->canBeReplaced()) {
+            $cycle = $unpaid->last()->items()->where($renewal)->latest('id')->first()->billing();
+            $price = $product->getPriceByCurrency($service->currency, $cycle);
+            if ($price->recurring === $cycle && $price->currency === $service->currency) {
+                return $cycle;
+            }
+        }
+
+        return UpgradeDTO::mustForceRenewal($service) ? $service->billing : null;
+    }
+
     /** An upgrade was delivered: the next period, when it waits for a payment, is due at the price of the new product. Never throws, so that a delivery goes on. */
     public static function billRenewalAgainAfter(Upgrade $upgrade): void
     {
