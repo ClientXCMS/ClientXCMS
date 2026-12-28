@@ -76,11 +76,17 @@ trait InvoiceStateTrait
      */
     public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
     {
-        if ($this->billsMoreThan($service) || $this->instalmentToReturn() < (float) $this->balance) {
+        if (! $this->canCloseFor($service)) {
             return;
         }
         $this->attachMetadata(self::PERIOD_PAID_ON, $paid->id);
         $this->cancel();
+    }
+
+    /** False when it bills anything else than this service, or when a part of it was paid another way. */
+    private function canCloseFor(Service $service): bool
+    {
+        return ! $this->billsMoreThan($service) && $this->instalmentToReturn() >= (float) $this->balance;
     }
 
     private function billsMoreThan(Service $service): bool

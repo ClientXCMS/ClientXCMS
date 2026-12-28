@@ -258,16 +258,20 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addService(Service $service, ?ServiceNature $nature = null)
     {
-        InvoiceService::appendServiceOnExistingInvoice($service, $this);
-        if ($nature !== null) {
-            $this->items()->where('type', 'renewal')->where('related_id', $service->id)->latest('id')->first()->changeNature($nature)->save();
-            $this->unsetRelation('items')->recalculate();
-        }
-        if ($service->invoice_id != $this->id && $service->invoice_id != null) {
+        DB::transaction(function () use ($service, $nature) {
+            Service::whereKey($service->id)->lockForUpdate()->first();
+            $service->refresh();
+            $previous = Invoice::whereKey($service->invoice_id)->whereKeyNot($this->id)->lockForUpdate()->first();
+            if ($previous?->canPay() && $previous->canCloseFor($service)) {
+                $previous->cancel();
+            }
+            InvoiceService::appendServiceOnExistingInvoice($service, $this);
+            if ($nature !== null) {
+                $this->items()->where('type', 'renewal')->where('related_id', $service->id)->latest('id')->first()->changeNature($nature)->save();
+                $this->unsetRelation('items')->recalculate();
+            }
             $service->update(['invoice_id' => $this->id]);
-            Invoice::find($service->invoice_id)->cancel();
-        }
-        $service->update(['invoice_id' => $this->id]);
+        });
     }
 
     public function addProduct(Product $product, array $validatedData, array $productData)
