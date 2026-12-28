@@ -413,8 +413,8 @@ class ServiceController extends AbstractCrudController
     {
         $this->checkPermission(Permission::CREATE_INVOICES, $service);
         if ($service->invoice_id != null) {
-            ServiceRenewals::where('invoice_id', $service->invoice_id)->delete();
-            $service->invoice->cancelUnlessPaid();
+            ServiceRenewals::where('invoice_id', $service->invoice_id)->where('service_id', $service->id)->delete();
+            $service->invoice->cancelUnlessPaidFor($service);
             $service->invoice_id = null;
             $service->save();
 

@@ -56,6 +56,20 @@ trait InvoiceReplacementTrait
         return $this->status === self::STATUS_CANCELLED;
     }
 
+    /** Nothing bills this service any more: closes this invoice while it waits for a payment, or takes only this service off it when it bills others. */
+    public function cancelUnlessPaidFor(Service $service): void
+    {
+        if ($this->cancelsWith($service) || ! $this->closeFor($service)) {
+            $this->cancelUnlessPaid();
+        }
+    }
+
+    /** False when it waits for the payment of something else than this service too. */
+    public function cancelsWith(Service $service): bool
+    {
+        return ! $this->canPay() || ! $this->billsMoreThan($service);
+    }
+
     /** Closes this unpaid invoice, as a newer one takes its place. It stays open while it is being paid: that payment would be lost. */
     public function closeReplacedBy(Invoice $invoice, Service $service): void
     {

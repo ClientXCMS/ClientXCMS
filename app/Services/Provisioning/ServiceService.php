@@ -52,7 +52,7 @@ class ServiceService
             $status = 'terminate';
         } elseif ($status == 'cancel_delivery') {
             $invoice = $service->serviceRenewals->first()?->invoice;
-            $invoice?->cancelUnlessPaid();
+            $invoice?->cancelUnlessPaidFor($service);
             // A paid invoice stays open for delivery: its line is closed, or the next scheduled run delivers the service.
             $service->pendingInvoiceItems()->get()->each->cancel();
             $result = $service->cancel('Cancelled by delivery', new \DateTime, true);

@@ -215,6 +215,35 @@ class GroupedInvoiceTest extends TestCase
         $this->assertEquals($written, $this->restOf($grouped, 'invoice', $upgrade)->items->firstWhere('type', 'renewal')->created_at);
     }
 
+    /** Nothing bills this service any more: the others are renewed as before. */
+    #[TestWith(['proforma', 'cancelled'])]
+    #[TestWith(['invoice', 'cancelled'])]
+    #[TestWith(['proforma', 'expired'])]
+    #[TestWith(['invoice', 'expired'])]
+    #[TestWith(['proforma', 'deleted'])]
+    #[TestWith(['invoice', 'deleted'])]
+    #[TestWith(['proforma', 'renewal removed by staff'])]
+    #[TestWith(['invoice', 'renewal removed by staff'])]
+    public function test_the_rest_of_the_invoice_is_due_once_a_service_ends(string $billingMode, string $end): void
+    {
+        Setting::updateSettings(['remove_pending_invoice_type' => 'delete']);
+        $grouped = $this->grouped($billingMode);
+        $service = $this->moved->fresh();
+
+        match ($end) {
+            'cancelled' => $service->cancel('No longer needed', now(), true),
+            'expired' => $service->expire(true),
+            'deleted' => $service->delete(),
+            'renewal removed by staff' => $this->performAdminAction('POST', route('admin.services.renew', $service))->assertSessionHas('success'),
+        };
+
+        $rest = $this->restOf($grouped, $billingMode);
+        $this->assertAmounts($rest, 31.72, 5.08, 36.80);
+        $this->assertSame($rest->id, $this->kept->fresh()->invoice_id);
+        $this->assertSame([$this->kept->id], ServiceRenewals::where('invoice_id', $rest->id)->where('status', ServiceRenewals::STATUS_PENDING)->pluck('service_id')->all());
+        $this->assertNull(Service::withTrashed()->find($service->id)->invoice_id);
+    }
+
     #[TestWith(['proforma'])]
     #[TestWith(['invoice'])]
     public function test_the_invoices_name_each_other(string $billingMode): void
