@@ -14,6 +14,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
+use App\Services\Store\TaxesService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -176,6 +177,53 @@ class RenewalAfterUpgradeTest extends TestCase
         ServiceService::upgradeService($this->service->fresh(), $same, UpgradeDTO::MODE_NO_INVOICE);
 
         $this->assertSame([[$renewal->id], $same->id], [$this->payable(), $this->service->fresh()->product_id]);
+    }
+
+    /** Sixteen days left of 31, or a whole year: the upgrade is the difference with the price agreed for this service, then each period costs the one of the new product. */
+    #[TestWith(['monthly', '2026-02-11 00:00:00', 8, 3.61, 15, false])]
+    #[TestWith(['monthly', '2026-02-11 00:00:00', 8, 3.61, 15, true])]
+    #[TestWith(['annually', '2027-01-26 00:00:00', 80, 70, 150, false])]
+    #[TestWith(['annually', '2027-01-26 00:00:00', 80, 70, 150, true])]
+    public function test_a_price_agreed_for_a_service_ends_with_its_product(string $cycle, string $end, float $agreed, float $prorata, float $period, bool $taxed): void
+    {
+        Setting::updateSettings(['store_vat_enabled' => $taxed, 'store_vat_rate' => 20, 'store_mode_tax' => TaxesService::MODE_TAX_EXCLUDED]);
+        $this->service->update(['billing' => $cycle, 'expires_at' => Carbon::parse($end)]);
+        $this->createPriceModel($this->service->id, 'USD', [$cycle => $agreed], 'service');
+        PricingService::forgot();
+        $this->assertEqualsWithDelta($agreed, $this->service->fresh()->getBillingPrice()->price_ht, 0.001);
+
+        $upgrade = $this->upgrade(15);
+        $this->pay($upgrade);
+
+        $this->assertEqualsWithDelta([$prorata, $taxed ? 1.2 : 1], [(float) $upgrade->subtotal, round((float) $upgrade->total / (float) $upgrade->subtotal, 2)], 0.001);
+        $renewal = $this->renewal($cycle);
+        $this->assertEqualsWithDelta([$period, $period * ($taxed ? 1.2 : 1)], [(float) $renewal->subtotal, (float) $renewal->total], 0.001);
+    }
+
+    public function test_the_period_billed_with_an_upgrade_costs_the_same_as_the_next_one(): void
+    {
+        $this->createPriceModel($this->service->id, 'USD', ['monthly' => 8], 'service');
+        PricingService::forgot();
+        $this->renewal();
+
+        $upgrade = $this->upgrade(15);
+        $this->pay($upgrade);
+
+        // Six days of 31 of the seven between both prices.
+        $this->assertEqualsWithDelta([1.35, 15, 15], [$this->amount($upgrade, 'upgrade'), $this->amount($upgrade, 'renewal'), (float) $this->renewal()->total], 0.001);
+    }
+
+    /** The price agreed for another service is its own. */
+    public function test_an_upgrade_leaves_the_price_of_the_other_services(): void
+    {
+        $other = $this->createServiceModel($this->customer->id, prices: []);
+        $other->update(['billing' => 'monthly', 'product_id' => $this->products[10]->id]);
+        $this->createPriceModel($other->id, 'USD', ['monthly' => 8], 'service');
+        PricingService::forgot();
+
+        $this->pay($this->upgrade(15));
+
+        $this->assertEqualsWithDelta([8, 15], [$other->fresh()->getBillingPrice()->price_ht, $this->service->fresh()->getBillingPrice()->price_ht], 0.001);
     }
 
     public function test_a_renewal_being_paid_stays_open(): void

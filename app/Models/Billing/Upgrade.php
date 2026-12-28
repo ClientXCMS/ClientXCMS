@@ -23,10 +23,13 @@ use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Events\Core\Service\ServiceUpgraded;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
+use App\Services\Store\PricingService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @OA\Schema (
@@ -140,14 +143,17 @@ class Upgrade extends Model
                 $result = new ServiceStateChangeDTO($this->service, true, 'Auto upgrade service');
             }
             if ($result->success) {
-                /** @var \App\DTO\Store\ProductPriceDTO $newPricing */
-                $newPricing = $this->newProduct->getPriceByCurrency($this->service->currency, $this->service->billing);
                 $service = $this->service;
                 $service->product_id = $this->new_product_id;
                 if ($service->name == $this->oldProduct->name) {
                     $service->name = $this->newProduct->name;
                 }
                 $service->save();
+                // The price agreed for this service was the one of its former product.
+                if (Pricing::where('related_type', 'service')->where('related_id', $service->id)->delete() > 0) {
+                    PricingService::forgot();
+                    DB::afterCommit(fn () => PricingService::forgot());
+                }
                 $this->upgraded = true;
                 $this->save();
                 ServiceService::closeUpgradesOutdatedBy($this);
