@@ -415,13 +415,14 @@ class StripeType extends AbstractGatewayType
     private function intentToFollow(Invoice $invoice, string $customerId): ?PaymentIntent
     {
         $intent = null;
-        if ($payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
-            // Unknown to this Stripe account, after a change of key for instance.
-            $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
-        } elseif ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
+        // Asked last: the payment that its history names is an earlier one.
+        if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
             $since = intdiv((int) $attempt, 1000) - 60;
             $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100])->data)
                 ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
+        } elseif ($payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
+            // Unknown to this Stripe account, after a change of key for instance.
+            $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
         }
 
         return $intent && in_array($intent->status, ['processing', 'succeeded'], true) && ! $invoice->wasSettledBy(self::UUID, $intent->id) ? $intent : null;

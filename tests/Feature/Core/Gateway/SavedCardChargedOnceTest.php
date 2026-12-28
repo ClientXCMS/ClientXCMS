@@ -213,6 +213,29 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertPaidWith('pi_2');
     }
 
+    #[TestWith(['canceled'])]
+    #[TestWith(['succeeded'])]
+    public function test_the_answer_lost_after_a_first_payment_settles_the_invoice_at_the_next_request(string $first): void
+    {
+        $this->stripe->setStatus('processing');
+        $this->charge(new StripeType);
+        $this->stripe->setStatus($first);
+        if ($first === 'succeeded') {
+            $this->charge(new StripeType);
+            $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        }
+        [$this->stripe->status, $this->stripe->answers] = ['succeeded', false];
+        $this->travel(1)->seconds();
+        $this->assertFalse($this->charge(new StripeType)->success);
+        $this->stripe->answers = true;
+        $this->travel(48)->hours();
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertCount(2, $this->stripe->charges);
+        $this->assertSame([Invoice::STATUS_PAID, 'pi_2'], array_values($this->invoice->fresh()->only('status', 'external_id')));
+    }
+
     #[TestWith([StripeType::class, 'pi_2'])]
     #[TestWith([MollieType::class, 'tr_2'])]
     public function test_a_card_is_charged_again_for_an_invoice_reopened_after_its_payment(string $gateway, string $payment): void
