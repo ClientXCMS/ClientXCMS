@@ -24,9 +24,11 @@ use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Events\Core\Invoice\InvoiceFailed;
 use App\Events\Core\Invoice\InvoiceRefunded;
+use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Provisioning\Service;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceSequenceService;
 use App\Services\Billing\InvoiceService;
@@ -60,11 +62,17 @@ trait InvoiceStateTrait
         }
     }
 
-    /** Closes this unpaid invoice, as the period it bills was paid on another one. The balance already used on it goes back to the customer. */
-    public function closeForPeriodPaidOn(Invoice $paid): void
+    /**
+     * Closes this unpaid invoice, as the period of the service it bills was paid on another one. The balance already used on it goes back to the customer.
+     * It stays open when it bills anything else, or when a part of it was paid another way.
+     */
+    public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
     {
         $instalment = (float) $this->balance;
-        if ($instalment > 0 && $this->canPayWithBalance() && $this->customer !== null) {
+        if ($this->billsMoreThan($service) || ($instalment > 0 && ($this->customer === null || round($this->paidFromBalance() - $instalment, 2) < 0))) {
+            return;
+        }
+        if ($instalment > 0) {
             $this->customer->addFund($instalment, __('client.invoices.balance.returned', ['number' => $this->identifier()]));
             $this->balance = 0;
             // The amounts of an issued invoice are final.
@@ -72,6 +80,25 @@ trait InvoiceStateTrait
         }
         $this->attachMetadata(self::PERIOD_PAID_ON, $paid->id);
         $this->cancel();
+    }
+
+    private function billsMoreThan(Service $service): bool
+    {
+        return $this->items->whereNull('parent_id')->contains(fn (InvoiceItem $item) => match ($item->type) {
+            'renewal' => $item->related_id !== $service->id,
+            'upgrade' => $service->upgrades()->whereKey($item->related_id)->doesntExist(),
+            default => true,
+        });
+    }
+
+    /** What the customer paid on this invoice with the balance, as their history tells it: staff or a quote can also set the balance of an invoice. */
+    private function paidFromBalance(): float
+    {
+        return (float) ActionLog::where('action', ActionLog::BALANCE_CHANGED)
+            ->where('model', Customer::class)->where('model_id', (string) $this->customer_id)
+            ->where('payload->reason', 'like', '% '.self::INSTALMENT_REASON.$this->id)
+            ->with('entries')->get()->flatMap->entries->where('attribute', 'balance')
+            ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value);
     }
 
     public function isClosedForPeriodPaidElsewhere(): bool

@@ -156,7 +156,7 @@ class ServiceService
         return self::unpaidUpgradesWithRenewal($service)->each(fn (Invoice $invoice) => $invoice->cancel());
     }
 
-    /** The next period of a service has just been paid: the other invoices that bill it are closed. Never throws, so that a delivery goes on. */
+    /** The next period of a service has just been paid: the other invoices that bill it are closed, those already delivered stay due. Never throws, so that a delivery goes on. */
     public static function closeInvoicesOfPaidPeriod(Service $service, Invoice $paid): void
     {
         try {
@@ -164,9 +164,9 @@ class ServiceService
                 // Same lock order as the creation of a renewal.
                 Service::query()->whereKey($service->id)->lockForUpdate()->first();
                 $ids = Invoice::where('customer_id', $paid->customer_id)->whereKeyNot($paid->id)
-                    ->whereHas('items', fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id))->pluck('id');
+                    ->whereHas('items', fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id)->whereNull('delivered_at'))->pluck('id');
                 Invoice::whereKey($ids)->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])->lockForUpdate()->get()
-                    ->each(fn (Invoice $invoice) => $invoice->closeForPeriodPaidOn($paid));
+                    ->each(fn (Invoice $invoice) => $invoice->closeForPeriodPaidOn($paid, $service));
             });
         } catch (\Throwable $e) {
             report($e);

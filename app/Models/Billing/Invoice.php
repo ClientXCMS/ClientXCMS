@@ -172,6 +172,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     // Metadata: the invoice that paid the period this one billed too.
     const PERIOD_PAID_ON = 'period_paid_on';
 
+    // Written in the history of the customer, read again to give the balance back.
+    const INSTALMENT_REASON = 'Invoice payment for ';
+
     const FILTERS = [
         'all' => 'all',
         self::STATUS_PENDING => 'pending',
@@ -733,7 +736,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return false;
         }
 
-        if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, 'Invoice payment for '.$this->id)) {
+        if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, self::INSTALMENT_REASON.$this->id)) {
             return false;
         }
 

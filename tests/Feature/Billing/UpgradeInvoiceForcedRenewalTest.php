@@ -479,6 +479,69 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
     }
 
+    /** Written by staff or taken from a quote, an invoice can bill several services: the rest of it stays due as it was agreed. */
+    #[TestWith(['renewal'])]
+    #[TestWith(['upgrade'])]
+    #[TestWith(['custom_item'])]
+    public function test_an_invoice_that_also_bills_something_else_stays_as_it_is(string $type): void
+    {
+        [, $renewal, $upgrade] = $this->renewalThenUpgrade();
+        $other = $this->createServiceModel($this->customer->id);
+        $related = match ($type) {
+            'renewal' => $other->id,
+            'upgrade' => Upgrade::create(['service_id' => $other->id, 'old_product_id' => $this->small->id, 'new_product_id' => $this->big->id, 'customer_id' => $this->customer->id])->id,
+            'custom_item' => \App\Models\Billing\CustomItem::create(['name' => 'Setup', 'description' => ''])->id,
+        };
+        \App\Models\Billing\InvoiceItem::withoutEvents(fn () => $renewal->items()->create(['name' => 'Agreed', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 7, 'unit_price_ttc' => 7, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => $type, 'related_id' => $related, 'data' => ['months' => 1, 'billing' => 'monthly']]));
+        $other->update(['invoice_id' => $renewal->id]);
+        $total = (float) $renewal->fresh()->total;
+
+        $this->pay($upgrade);
+
+        $this->assertSame([$renewal->id], $this->payableInvoices());
+        $this->assertSame($renewal->id, $other->fresh()->invoice_id);
+        $this->assertEqualsWithDelta($total, (float) $renewal->fresh()->total, 0.001);
+        $this->assertSame(0, $renewal->items()->whereNotNull('cancelled_at')->count());
+    }
+
+    public function test_an_option_of_the_service_does_not_keep_its_renewal_open(): void
+    {
+        [, $renewal, $upgrade] = $this->renewalThenUpgrade();
+        \App\Models\Billing\InvoiceItem::withoutEvents(fn () => $renewal->items()->create(['name' => 'Option', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 0, 'unit_price_ttc' => 0, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => 'config_option', 'related_id' => 0, 'parent_id' => $renewal->items->first()->id, 'data' => []]));
+
+        $this->pay($upgrade);
+
+        $this->assertSame([], $this->payableInvoices());
+    }
+
+    /** A reseller gets a period before paying it. */
+    public function test_a_period_delivered_before_its_payment_stays_due_when_the_next_one_is_paid(): void
+    {
+        $service = $this->orderedService();
+        $delivered = $this->linkedRenewal($service);
+        $delivered->items()->where('type', 'renewal')->first()->tryDeliver();
+        ServiceRenewals::where('invoice_id', $delivered->id)->update(['status' => ServiceRenewals::STATUS_PAID]);
+        $next = InvoiceService::createInvoiceFromService(Service::find($service->id));
+
+        $this->pay($next);
+
+        $this->assertSame(Invoice::STATUS_PAID, $next->fresh()->status);
+        $this->assertSame([$delivered->id], $this->payableInvoices());
+    }
+
+    /** Staff note there a payment made elsewhere, a quote the discount that was agreed. */
+    public function test_an_invoice_partly_settled_another_way_stays_open(): void
+    {
+        [, $renewal, $upgrade] = $this->renewalThenUpgrade();
+        $renewal->update(['balance' => 2]);
+
+        $this->pay($upgrade);
+
+        $this->assertSame([$renewal->id], $this->payableInvoices());
+        $this->assertEqualsWithDelta(2, (float) $renewal->fresh()->balance, 0.001);
+        $this->assertEqualsWithDelta(95 - (float) $upgrade->total, (float) $this->customer->fresh()->balance, 0.001);
+    }
+
     /** @return array{0: Service, 1: Invoice, 2: Invoice} */
     private function renewalThenUpgrade(): array
     {
