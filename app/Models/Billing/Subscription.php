@@ -26,6 +26,7 @@ use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
@@ -192,7 +193,7 @@ class Subscription extends Model
             throw new \Exception('No gateway found for service '.$service->id);
         }
 
-        $result = $gateway->payInvoice($invoice, $source);
+        $result = SavedPaymentService::charge($invoice, $gateway, $source);
         if (! $result->success) {
             $this->notifyUser($source);
             throw new \Exception('Failed to pay invoice for service '.$service->id.'('.$result->invoice->id.') :'.$result->message);
@@ -208,7 +209,6 @@ class Subscription extends Model
                 'end_date' => app(RecurringService::class)->addFrom($service->expires_at, $service->billing),
             ]);
             $result->invoice->attachMetadata('subscription_id', $this->id);
-            $result->invoice->update(['payment_method_id' => $this->payment_method_id, 'paymethod' => $source->gateway_uuid]);
             $this->last_payment_at = now();
             $this->cycles++;
             $this->save();

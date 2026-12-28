@@ -282,8 +282,6 @@ class BasketController extends \App\Http\Controllers\Controller
                 if (! $result->success) {
                     return redirect()->route('front.store.basket.checkout')->with('error', __('client.alerts.invoice_payment_failed'));
                 } else {
-                    $invoice->update(['payment_method_id' => $source->id, 'paymethod' => $source->gateway_uuid]);
-
                     return redirect()->route('front.invoices.show', $invoice)->with(...$result->notice());
                 }
             }

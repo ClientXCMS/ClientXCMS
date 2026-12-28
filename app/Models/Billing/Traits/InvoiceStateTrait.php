@@ -223,10 +223,10 @@ trait InvoiceStateTrait
             || (filled($this->invoice_number) && ! InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
-    /** A gateway fills paymethod, external_id and fees before the call: they are stored only when its payment settles the invoice. */
+    /** A gateway fills paymethod, payment_method_id, external_id and fees before the call: they are stored only when its payment settles the invoice. */
     public function complete(bool $clearBasket = true, bool $allowClosed = false)
     {
-        $payment = Arr::only($this->getDirty(), ['paymethod', 'external_id', 'fees']);
+        $payment = Arr::only($this->getDirty(), ['paymethod', 'payment_method_id', 'external_id', 'fees']);
         if ($this->status === self::STATUS_PAID || (! $allowClosed && ! $this->canPay())) {
             $this->leavePayment($this->status, $payment, $allowClosed);
 
