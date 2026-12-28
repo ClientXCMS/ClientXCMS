@@ -56,6 +56,18 @@ class PayPalNotificationTest extends TestCase
         $this->assertSame('PAID-TXN', $fresh->external_id);
     }
 
+    #[TestWith([null])]
+    #[TestWith(['unknown'])]
+    #[TestWith(['-1.00'])]
+    public function test_a_payment_announced_without_its_fee_pays_invoice(?string $fee): void
+    {
+        $invoice = $this->createPayPalInvoice(['status' => Invoice::STATUS_PENDING, 'external_id' => null]);
+
+        $this->assertEmptyOk($this->postIpn($invoice, ['payment_status' => 'Completed', 'txn_id' => 'PAID-TXN', 'mc_fee' => $fee]));
+
+        $this->assertSame([Invoice::STATUS_PAID, 'PAID-TXN', 0.0], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
+    }
+
     public function test_reversal_of_own_txn_refunds(): void
     {
         $invoice = $this->createPayPalInvoice();

@@ -45,6 +45,7 @@ namespace PayPalHttp {
 
 namespace Tests\Feature\Security {
 
+    use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
@@ -160,6 +161,29 @@ namespace Tests\Feature\Security {
             $calls = PayPalApiStub::$calls;
             $this->returnFromPayPal($customer, $invoice);
             $this->assertSame($calls, PayPalApiStub::$calls);
+        }
+
+        public function test_a_saved_account_charged_without_its_fee_settles_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $customer->attachMetadata('paypal_vault_id', 'VAULT-1');
+            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [201, ['id' => self::ORDER, 'status' => 'COMPLETED', 'purchase_units' => [['payments' => ['captures' => [['id' => 'CAPTURE-1', 'status' => 'COMPLETED']]]]]]];
+
+            (new PayPalExpressCheckoutType)->payInvoice($invoice->fresh(), new PaymentMethodSourceDTO('VAULT-1', 'paypal', '', '', '', $customer->id, PayPalExpressCheckoutType::UUID));
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 0.0], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
+        }
+
+        public function test_a_capture_without_its_fee_settles_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00');
+            data_forget(PayPalApiStub::$routes['POST /v2/checkout/orders/'.self::ORDER.'/capture'], '1.purchase_units.0.payments.captures.0.seller_receivable_breakdown');
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 0.0], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
         }
 
         #[TestWith([Invoice::STATUS_PAID])]

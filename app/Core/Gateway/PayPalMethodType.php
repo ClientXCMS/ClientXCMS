@@ -134,7 +134,7 @@ class PayPalMethodType extends AbstractGatewayType
             return $this->ignoreNotification('amount mismatch', $paymentId);
         }
         if ($invoice->canPay()) {
-            $invoice->fill(['external_id' => $paymentId, 'fees' => $request->input('mc_fee')])->complete();
+            $invoice->fill(['external_id' => $paymentId, 'fees' => max(0, (float) $request->input('mc_fee'))])->complete();
         } else {
             $invoice->recordUnappliedPayment($paymentId, $amount, $currency, self::UUID);
         }

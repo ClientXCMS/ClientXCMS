@@ -151,7 +151,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
                     return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
                 }
-                $invoice->fill(['external_id' => $capture->id, 'fees' => $capture->seller_receivable_breakdown->paypal_fee->value])->complete();
+                $invoice->fill(['external_id' => $capture->id, 'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? 0])->complete();
 
                 return redirect()->route('front.invoices.show', $invoice);
             }
@@ -393,7 +393,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
         $invoice->fill([
             'external_id' => $capture->id,
-            'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? null,
+            'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? 0,
         ])->complete();
 
         return new GatewayPayInvoiceResultDTO(true, 'Done', $invoice, $sourceDTO);
