@@ -44,4 +44,18 @@ class InvoiceControllerRbacTest extends TestCase
         );
         $this->assertNotEquals(403, $response->status(), 'Admin with MANAGE_INVOICES must not be blocked');
     }
+
+    public function test_export_requires_the_permission_to_export_invoices(): void
+    {
+        $this->invoiceWithItem();
+
+        $this->performAdminAction('POST', route('admin.invoices.export'), ['format' => 'csv'], ['admin.show_invoices'])->assertForbidden();
+    }
+
+    public function test_export_gives_the_file_to_a_role_that_can_export_invoices(): void
+    {
+        $this->invoiceWithItem();
+
+        $this->performAdminAction('POST', route('admin.invoices.export'), ['format' => 'csv'], ['admin.export_invoices'])->assertDownload();
+    }
 }

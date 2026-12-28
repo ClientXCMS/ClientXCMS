@@ -408,7 +408,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNull('cancelled_at')
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->addDays(setting('days_before_creation_renewal_invoice')))
-            ->get();
+            ->get()
+            // Not in the query: the column belongs to the pack addon, which may not be installed.
+            ->reject(fn (Service $service) => $service->isIncludedInPack());
     }
 
     public static function getShouldExpire()
@@ -419,7 +421,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereDoesntHave('metadata', fn ($query) => $query->where('key', 'disable_expiration'))
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($expireAfterDays))
-            ->get();
+            ->get()
+            ->reject(fn (Service $service) => $service->isKeptByItsPack('disable_expiration'));
     }
 
     public static function getSubscriptionCanBeRenew()
@@ -447,7 +450,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             })
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($suspendAfterDays))
-            ->get();
+            ->get()
+            ->reject(fn (Service $service) => $service->isKeptByItsPack('disable_suspension'));
     }
 
     public static function getShouldCancel()
@@ -479,7 +483,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
                 foreach ($days as $day) {
                     $query->orWhereDate('expires_at', now()->addDays((int) $day)->toDateString());
                 }
-            })->get();
+            })->get()->reject(fn (Service $service) => $service->isIncludedInPack());
     }
 
     public function scopeAccessibleBy($query, Customer $customer, string $permission = 'service.show')
@@ -821,9 +825,21 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $reason === self::SUSPEND_REASON_EXPIRED ? __($reason, [], $locale) : $reason;
     }
 
+    /** The pack is billed and renewed for the services it includes. */
+    public function isIncludedInPack(): bool
+    {
+        return $this->pack_id !== null;
+    }
+
+    /** A pack that has ended no longer keeps its services, whatever its settings. */
+    private function isKeptByItsPack(string $setting): bool
+    {
+        return $this->isIncludedInPack() && $this->pack?->isTerminated() === false && $this->pack->getMetadata($setting) !== null;
+    }
+
     public function canRenew()
     {
-        if ($this->pack_id !== null) {
+        if ($this->isIncludedInPack()) {
             return false;
         }
         if ($this->expires_at == null) {

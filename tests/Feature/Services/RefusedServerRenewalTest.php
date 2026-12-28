@@ -4,10 +4,12 @@ namespace Tests\Feature\Services;
 
 use App\Abstracts\AbstractServerType;
 use App\Events\Core\Service\ServiceRenewed;
+use App\Models\Account\Customer;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\RecordingProductType;
@@ -173,6 +175,17 @@ class RefusedServerRenewalTest extends TestCase
         $type = new class extends AbstractServerType {};
 
         $this->assertTrue($type->onRenew($this->service)->success);
+    }
+
+    public function test_only_the_services_with_a_refused_renewal_are_counted(): void
+    {
+        $renewed = $this->createServiceModel($this->service->customer_id);
+        $renewed->attachMetadata('note', 'kept');
+        DB::table('metadata')->insert(['model_type' => Customer::class, 'model_id' => $renewed->id, 'key' => Service::REFUSED_RENEWAL_KEY, 'value' => '{}']);
+        $this->driver->renewRefusal = 'Quota reached';
+        $this->service->renew('quarterly');
+
+        $this->assertSame([$this->service->id], Service::withRefusedServerRenewal()->pluck('id')->all());
     }
 
     public function test_a_retry_needs_the_delivery_permission_and_a_service_in_use(): void

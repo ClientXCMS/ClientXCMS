@@ -41,4 +41,22 @@ class ServiceControllerRbacTest extends TestCase
         );
         $this->assertNotEquals(403, $response->status(), 'Admin with SHOW_SERVICES must not be blocked');
     }
+
+    public function test_renew_requires_the_permission_to_create_invoices(): void
+    {
+        $service = $this->service();
+
+        $this->performAdminAction('POST', route('admin.services.renew', $service), ['invoice_id' => 'none', 'billing' => 'monthly'], ['admin.manage_services', 'admin.show_services'])->assertForbidden();
+
+        $this->assertNull($service->fresh()->invoice_id);
+    }
+
+    public function test_renew_creates_the_invoice_for_a_role_that_can_create_invoices(): void
+    {
+        $service = $this->service();
+
+        $this->performAdminAction('POST', route('admin.services.renew', $service), ['invoice_id' => 'none', 'billing' => 'monthly'], ['admin.create_invoices'])->assertRedirect();
+
+        $this->assertNotNull($service->fresh()->invoice_id);
+    }
 }

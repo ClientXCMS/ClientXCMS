@@ -82,6 +82,9 @@ trait ServerTypeTrait
             event(new ServiceDeliveryFailed($this, $result));
         }
         $this->save();
+        if ($success && $this->status === self::STATUS_ACTIVE) {
+            $this->followTransferredDomain();
+        }
 
         return new ServiceStateChangeDTO($this, $success, $message);
 

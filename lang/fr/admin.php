@@ -98,6 +98,8 @@ return [
     'queue_jobs_blocked' => ':count tâche(s) attendent leur exécution depuis plus de 15 minutes.',
     'queue_jobs_reserved' => ':count tâche(s) sont réservées par un worker depuis trop longtemps.',
     'queue_jobs_failed' => ':count tâche(s) de la file d’attente ont échoué.',
+    'renewals_refused' => 'Renouvellements payés mais refusés par le serveur : :count service(s) concerné(s). Ouvrez chaque service, lisez le motif, puis relancez le renouvellement.',
+    'renewals_refused_link' => 'Voir les services au renouvellement refusé',
     'tooltips' => [
       'users' => [
         'label' => 'Utilisateurs',

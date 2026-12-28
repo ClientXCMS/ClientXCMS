@@ -32,6 +32,7 @@ use App\Http\Requests\Provisioning\UpdateServiceRequest;
 use App\Http\Requests\Provisioning\UpgradeServiceRequest;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Server;
@@ -48,6 +49,7 @@ use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Spatie\QueryBuilder\AllowedFilter;
 use Spatie\QueryBuilder\QueryBuilder;
 
 class ServiceController extends AbstractCrudController
@@ -86,7 +88,7 @@ class ServiceController extends AbstractCrudController
     {
         return collect(Service::FILTERS)->mapWithKeys(function ($k, $v) {
             return [$k => __('global.states.'.$v)];
-        })->toArray();
+        })->put('refused', [__('provisioning.admin.services.renewals.refused.filter'), 'renewal_refused'])->toArray();
     }
 
     protected function getMassActions()
@@ -396,7 +398,7 @@ class ServiceController extends AbstractCrudController
 
     public function renew(Request $request, Service $service)
     {
-        $this->checkPermission('create_invoices', $service);
+        $this->checkPermission(Permission::CREATE_INVOICES, $service);
         if ($service->invoice_id != null) {
             ServiceRenewals::where('invoice_id', $service->invoice_id)->delete();
             $service->invoice->cancelUnlessPaid();
@@ -645,7 +647,7 @@ class ServiceController extends AbstractCrudController
     protected function queryIndex(): LengthAwarePaginator
     {
         return QueryBuilder::for($this->model)
-            ->allowedFilters(array_merge(array_keys($this->getSearchFields()), [$this->filterField, 'status']))
+            ->allowedFilters(array_merge(array_keys($this->getSearchFields()), [$this->filterField, 'status', AllowedFilter::callback('renewal_refused', fn ($query) => $query->withRefusedServerRenewal())]))
             ->allowedSorts($this->sorts)
             ->with($this->relations)
             ->when(! request()->has('filter.status'), function ($query) {
