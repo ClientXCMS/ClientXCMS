@@ -408,7 +408,9 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNull('cancelled_at')
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->addDays(setting('days_before_creation_renewal_invoice')))
-            ->get();
+            ->get()
+            // Not in the query: the column belongs to the pack addon, which may not be installed.
+            ->reject(fn (Service $service) => $service->isIncludedInPack());
     }
 
     public static function getShouldExpire()
@@ -821,9 +823,15 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $reason === self::SUSPEND_REASON_EXPIRED ? __($reason, [], $locale) : $reason;
     }
 
+    /** The pack is billed and renewed for the services it includes. */
+    public function isIncludedInPack(): bool
+    {
+        return $this->pack_id !== null;
+    }
+
     public function canRenew()
     {
-        if ($this->pack_id !== null) {
+        if ($this->isIncludedInPack()) {
             return false;
         }
         if ($this->expires_at == null) {

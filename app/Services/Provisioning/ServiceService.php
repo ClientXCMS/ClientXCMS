@@ -84,6 +84,10 @@ class ServiceService
             throw new WrongPaymentException('Cannot create invoice for onetime billing');
         }
 
+        if ($service->isIncludedInPack()) {
+            throw new WrongPaymentException(__('provisioning.admin.services.renewals.included_in_pack'));
+        }
+
         if (! in_array($mode, [InvoiceService::CREATE_INVOICE, InvoiceService::APPEND_SERVICE], true)) {
             throw new WrongPaymentException('Invalid mode for invoice creation');
         }

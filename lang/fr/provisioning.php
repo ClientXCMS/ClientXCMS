@@ -423,6 +423,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'remove' => 'Retirer la facture',
         'removed' => 'La facture a été retirée avec succès',
         'fromexistinginvoice' => 'Ajouter sur une facture existante en attente',
+        'included_in_pack' => 'Ce service est compris dans un pack. Renouvelez le pack : ses services suivent sa date de fin.',
         'refused' => [
           'title' => 'Renouvellement refusé par le serveur',
           'filter' => 'Renouvellement refusé',
