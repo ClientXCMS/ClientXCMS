@@ -12,8 +12,10 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Fixtures\DatedDomainRegistrar;
 use Tests\Fixtures\PackServerType;
 use Tests\Fixtures\RecordingProductType;
 use Tests\Fixtures\RecordingServerType;
@@ -255,6 +257,217 @@ class PackDomainRenewalTest extends TestCase
 
         $this->assertSame([1], $this->registrar->years);
         $this->assertNull($domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+    }
+
+    /** @param array<int, int> $expected */
+    #[DataProvider('orderedPacks')]
+    public function test_the_end_given_by_the_registrar_does_not_move_the_year_of_an_ordered_pack(string $billing, int $renewals, array $expected): void
+    {
+        $registrar = $this->useDatedRegistrar();
+        $this->orderPack($billing);
+        $registrar->end = now()->addYears(max(1, (int) (app(RecurringService::class)->get($billing)['months'] / 12)));
+
+        $this->assertSame($expected, $this->yearsByPayment($billing, $renewals));
+    }
+
+    /** @param array<int, int> $expected */
+    #[DataProvider('endsOfPack')]
+    public function test_the_end_given_by_the_registrar_does_not_move_the_first_year_of_a_domain(string $today, string $end, string $billing, array $expected): void
+    {
+        $this->travelTo(Carbon::parse($today));
+        $registrar = $this->useDatedRegistrar();
+        $this->orderPack($billing, Carbon::parse($end));
+        $registrar->end = now()->addYear();
+
+        $this->assertSame($expected, $this->yearsByPayment('monthly', 12));
+    }
+
+    /** @param list<int> $years */
+    #[DataProvider('endsAtRegistrar')]
+    public function test_a_payment_of_the_pack_follows_the_end_given_by_the_registrar(?string $counter, ?string $end, array $years, string $left, string $billing = 'monthly', string $status = 'ACT', ?string $createdAt = null): void
+    {
+        $registrar = $this->useDatedRegistrar($end);
+        $registrar->status = $status;
+        $registrar->createdAt = $createdAt === null ? null : Carbon::parse($createdAt);
+        $this->payOn('2027-03-10 13:45', '2027-03-13 13:45', $billing, $counter);
+
+        $this->assertSame($years, $registrar->years);
+        $this->assertSame($left, $this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+    }
+
+    // The pack paid on the 10th of March 2027 ends on the 13th, then on the 13th of April 2027 once renewed for a month.
+    public static function endsAtRegistrar(): array
+    {
+        return [
+            'before the end of the pack' => ['3', '2027-03-20', [1], '1'],
+            'the day before the end of the pack' => ['3', '2027-04-12 23:59', [1], '0'],
+            'before today' => ['3', '2027-02-20', [1], '2'],
+            'before today, domain no longer active' => ['3', '2027-02-20', [1], '2', 'monthly', 'expired'],
+            'earlier in the day the pack ends' => ['3', '2027-04-13 00:00', [], '4'],
+            'the day the pack ends, in another time zone' => ['3', '2027-04-12T23:30:00Z', [], '4'],
+            'later in the day the pack ends' => ['3', '2027-04-13 23:59', [], '4'],
+            'a few days after the end of the pack' => ['11', '2027-04-20', [1], '0'],
+            'sooner than the months paid announce' => ['3', '2027-05-01', [], '12'],
+            'more than a year ahead' => ['11', '2028-05-01', [], '0'],
+            'some months ahead' => ['11', '2027-10-13', [], '6'],
+            'renewed just before, pack without a known history' => [null, '2028-03-20', [], '1'],
+            'before the end of a pack without a known history' => [null, '2027-03-20', [1], '1'],
+            'some months ahead of a pack paid for a year' => ['5', '2028-10-13', [], '5', 'annually'],
+            'a few days before the previous end of a pack paid for a year' => ['12', '2027-03-01', [1], '13', 'annually'],
+            'more than a year before the end of a pack paid for a year' => ['5', '2027-02-01', [2], '2', 'annually'],
+            'partly ahead of a pack paid for three years' => ['12', '2029-01-01', [2], '3', 'triennially'],
+            'no date' => ['3', null, [], '4'],
+            'no date, twelve months paid' => ['11', null, [1], '0'],
+            'years ago' => ['3', '1970-01-01', [], '4'],
+            'beyond what a registry allows' => ['11', '2099-12-31', [1], '0'],
+            'not after the creation of the domain' => ['3', '2027-03-10 18:00', [], '4', 'monthly', 'ACT', '2027-03-10 09:00'],
+            'operation in progress' => ['3', '2027-03-20', [], '4', 'monthly', 'REQ'],
+            'operation in progress, today' => ['3', '2027-03-10', [], '4', 'monthly', 'REQ'],
+            'domain no longer active, far ahead' => ['11', '2029-03-10', [1], '0', 'monthly', 'deleted'],
+        ];
+    }
+
+    public function test_the_domain_transferred_to_the_registrar_follows_its_own_end(): void
+    {
+        $registrar = $this->useDatedRegistrar();
+        $this->orderPack('monthly');
+        $registrar->end = now()->addMonths(3)->addDays(10);
+
+        $this->assertSame([2 => 1, 14 => 1], $this->yearsByPayment('monthly', 14));
+    }
+
+    #[DataProvider('readingFailures')]
+    public function test_the_months_paid_decide_when_the_registrar_cannot_be_read(\Throwable $failure, bool $reported): void
+    {
+        Exceptions::fake();
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $registrar->readingFailure = $failure;
+
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '3');
+        $this->assertSame([], $registrar->years);
+        $this->assertSame('2027-04-13', $this->pack->fresh()->expires_at->toDateString());
+        $this->assertSame('4', $this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '11');
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame('read-at-the-registrar', $this->domain->fresh()->data['registrar_id'] ?? null, 'what the registrar stored is kept');
+        $reported ? Exceptions::assertReportedCount(2) : Exceptions::assertNothingReported();
+    }
+
+    public static function readingFailures(): array
+    {
+        return [
+            'registrar down' => [new \RuntimeException('Timeout'), true],
+            'wrong type' => [new \TypeError('Wrong type'), true],
+            'registrar without domain information' => [new \BadMethodCallException('Not supported'), false],
+        ];
+    }
+
+    public function test_a_date_that_does_not_follow_the_orders_gives_way_to_the_months_paid(): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $registrar->frozen = true;
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '3');
+        $this->assertSame([1], $registrar->years);
+
+        $this->assertSame([11 => 1], $this->yearsByPayment('monthly', 12));
+    }
+
+    public function test_a_payment_soon_after_an_order_does_not_order_again_from_the_date(): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $registrar->frozen = true;
+        $registrar->readingFailure = new \BadMethodCallException('Not supported');
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '11');
+        $this->assertSame([1], $registrar->years);
+        $registrar->readingFailure = null;
+
+        $this->pack->fresh()->renew('monthly');
+        $this->assertSame([1], $registrar->years);
+
+        $this->travelTo(Carbon::parse('2027-03-26'));
+        $this->pack->fresh()->renew('monthly');
+        $this->assertSame([1, 1], $registrar->years, 'the date is read again later');
+    }
+
+    public function test_a_refused_year_sent_again_with_a_payment_is_ordered_once(): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $registrar->refusal = 'Insufficient funds';
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '3');
+        $this->assertSame(['annually'], $this->domain->fresh()->refusedServerRenewal()['billings'] ?? null);
+
+        $this->assertSame([1 => 1], $this->yearsByPayment('monthly', 1));
+        $this->assertCount(1, $this->domain->fresh()->refusedServerRenewal()['billings'], 'refused again, due once');
+
+        $registrar->refusal = null;
+        $registrar->frozen = true;
+        $this->assertSame([1 => 1], $this->yearsByPayment('monthly', 3), 'the date given is not up to date yet');
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+    }
+
+    public function test_a_refused_year_sent_again_is_ordered_once_when_the_date_was_unknown_at_first(): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $registrar->refusal = 'Insufficient funds';
+        $registrar->readingFailure = new \BadMethodCallException('Not supported');
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '11');
+        $this->assertNotNull($this->domain->fresh()->refusedServerRenewal());
+        $registrar->refusal = null;
+        $registrar->readingFailure = null;
+        $registrar->frozen = true;
+
+        $this->assertSame([1 => 1], $this->yearsByPayment('monthly', 1));
+    }
+
+    public function test_what_the_registrar_stores_on_the_service_while_it_is_read_is_kept(): void
+    {
+        $this->useDatedRegistrar('2027-03-20');
+
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '3');
+
+        $this->assertSame('read-at-the-registrar', $this->domain->fresh()->data['registrar_id'] ?? null);
+    }
+
+    public function test_the_registrar_is_read_once_for_each_payment_of_the_pack(): void
+    {
+        $registrar = $this->useDatedRegistrar('2028-03-10');
+
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '1');
+
+        $this->assertSame(1, $registrar->readings);
+    }
+
+    private function useDatedRegistrar(?string $end = null): DatedDomainRegistrar
+    {
+        $registrar = new DatedDomainRegistrar;
+        $registrar->end = $end === null ? null : Carbon::parse($end);
+        app(DomainRegistrarManager::class)->register($registrar);
+
+        return $this->registrar = $registrar;
+    }
+
+    private function payOn(string $today, string $end, string $billing, ?string $counter): void
+    {
+        $this->travelTo(Carbon::parse($today));
+        Service::whereKey([$this->pack->id, $this->domain->id])->update(['expires_at' => Carbon::parse($end)]);
+        if ($counter !== null) {
+            $this->domain->fresh()->attachMetadata(Service::REGISTRAR_MONTHS_KEY, $counter);
+        }
+        $this->pack->fresh()->renew($billing);
+    }
+
+    /** @return array<int, int> like yearsByRenewal(), each payment made some days before the end of the pack */
+    private function yearsByPayment(string $billing, int $payments): array
+    {
+        $years = [];
+        for ($payment = 1; $payment <= $payments; $payment++) {
+            $this->travelTo($this->pack->fresh()->expires_at->subDays(5)->max(now()));
+            $years[$payment] = $this->yearsByRenewal($billing, 1)[1] ?? null;
+        }
+
+        return array_filter($years);
     }
 
     private function orderPack(string $billing, ?Carbon $end = null): void

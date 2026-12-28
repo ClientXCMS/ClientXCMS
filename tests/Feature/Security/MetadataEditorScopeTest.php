@@ -93,6 +93,7 @@ class MetadataEditorScopeTest extends TestCase
         $this->assertWrittenByAFullAdministratorOnly($this->createServiceModel($customer->id), [
             'proxmox_reserved_addresses' => '105', 'proxmox_vmid_since' => '1760000000', 'database_withdrawn_rights' => '{"u1":{"d1":"SELECT"}}',
             'openprovider_renewal_attempt' => '{"renewals":1}', 'reselling_product' => '3', 'registrar_paid_months' => '5',
+            'registrar_last_order' => '{"end":"2027-03-20"}',
         ]);
         $this->assertWrittenByAFullAdministratorOnly($this->createServerModel(), [
             'accept_unencrypted_connection' => 'false', 'accept_unencrypted_connection_set_by' => 'wisp', 'fingerprint' => 'aa:bb', 'sso_key' => 'own',

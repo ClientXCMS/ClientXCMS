@@ -6,6 +6,12 @@ fail explicitly by default. New optional methods added to DomainRegistrarInterfa
 must also have a default in the abstract class. Signature changes remain breaking;
 modules implementing the interface directly must implement any new methods.
 
+`getDomain` gives the end date kept by the registrar. When a pack is renewed, the
+core compares it with the new end of the pack to order the years its domain needs.
+Return the date read at the registrar, never a date of the service, and null when it
+is unknown. A status other than `active` or `act` means that the date is not settled.
+A registrar without `getDomain` keeps one year ordered for twelve months paid.
+
 Optional capabilities:
 
 * `DomainCatalogInterface::catalogPage(Server, offset, limit)` returns a
