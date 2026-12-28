@@ -64,6 +64,7 @@ class AdminController extends AbstractCrudController
     {
         $this->checkPermission('show', $staff);
         $params['item'] = $staff;
+        $params['canDisable2fa'] = $staff->twoFactorEnabled() && $this->canDisable2faOf($staff);
         $params['roles'] = Role::all()->pluck('name', 'id');
         $params['logs'] = $staff->getLogsAction([ActionLog::NEW_LOGIN, ActionLog::FAILED_LOGIN])->paginate(10);
         $params['locales'] = \App\Services\Core\LocaleService::getLocalesNames();
@@ -165,13 +166,35 @@ class AdminController extends AbstractCrudController
         ]);
         if ($request->user('admin')->twoFactorEnabled()) {
             $request->user('admin')->twoFactorDisable();
+            $request->user('admin')->markTwoFactorStep();
 
             return back()->with('success', __('client.profile.2fa.disabled'));
         }
         $request->user('admin')->twoFactorEnable($request->session()->get('2fa_secret_admin'));
+        $request->user('admin')->markTwoFactorStep();
         $request->user('admin')->trustTwoFactorIp($request->ip(), $request->userAgent());
 
         return back()->with('success', __('client.profile.2fa.enabled'));
+    }
+
+    public function disableStaff2fa(Request $request, Admin $staff): RedirectResponse
+    {
+        $this->checkPermission('update', $staff);
+        abort_unless($this->canDisable2faOf($staff), 403);
+        if ($staff->twoFactorEnabled()) {
+            $staff->twoFactorDisable();
+            ActionLog::log(ActionLog::TWO_FACTOR_DISABLED, Admin::class, $staff->id, $request->user('admin')->id);
+        }
+
+        return back()->with('success', __('client.profile.2fa.disabled'));
+    }
+
+    private function canDisable2faOf(Admin $staff): bool
+    {
+        $current = auth('admin')->user();
+
+        // The own account goes through the profile, which asks for a code.
+        return $current->role->is_admin && ! $staff->is($current);
     }
 
     public function save2faOptions(Request $request)

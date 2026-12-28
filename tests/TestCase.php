@@ -77,6 +77,18 @@ abstract class TestCase extends BaseTestCase
         return $this->be($admin, 'admin')->json($method, $url, $data);
     }
 
+    protected function createAdminWithPermissions(array $permissions): Admin
+    {
+        $this->seed(AdminSeeder::class);
+        $this->seed(PermissionSeeder::class);
+        $admin = Admin::first();
+        $admin->role->permissions()->sync(Permission::whereIn('name', $permissions)->pluck('id'));
+        $admin->role->is_admin = false;
+        $admin->role->save();
+
+        return $admin->fresh();
+    }
+
     protected function createGroupModel(string $status = 'active', ?int $groupId = null)
     {
         $group = new Group;

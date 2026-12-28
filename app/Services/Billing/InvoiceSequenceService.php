@@ -24,11 +24,18 @@ use Illuminate\Support\Facades\DB;
 
 class InvoiceSequenceService
 {
+    private const PROFORMA_SUFFIX = '-PROFORMA';
+
+    public static function isProforma(string $number): bool
+    {
+        return str_contains($number, self::PROFORMA_SUFFIX.'-');
+    }
+
     public static function nextNumber(?string $date = null, bool $creation = true): string
     {
         $prefix = setting('billing_invoice_prefix', 'CTX');
         if ($creation && InvoiceService::getBillingType() === InvoiceService::PRO_FORMA) {
-            $prefix = $prefix.'-PROFORMA';
+            $prefix = $prefix.self::PROFORMA_SUFFIX;
         }
 
         $yearMonth = $date ?? now()->format('Y-m');

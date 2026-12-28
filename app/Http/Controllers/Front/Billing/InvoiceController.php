@@ -80,9 +80,12 @@ class InvoiceController extends Controller
         $customer = $invoice->customer;
         $address = $invoice->billing_address;
         $fiscalParties = $invoice->fiscalPartiesForPdf();
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($invoice->currency);
         if ($invoice->isDraft()) {
             return abort(404);
+        }
+        if ($invoice->isClosedForPeriodPaidElsewhere() && ! session()->has('error')) {
+            session()->now('warning', $invoice->notPayableMessage());
         }
 
         return view('front.billing.invoices.show', compact('invoice', 'address', 'fiscalParties', 'customer', 'gateways'));
@@ -107,7 +110,7 @@ class InvoiceController extends Controller
                 return $invoice->pay($gateway, request());
             }
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.invoice_not_payable'));
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $invoice->notPayableMessage());
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
@@ -117,14 +120,14 @@ class InvoiceController extends Controller
 
     public function download(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download') || $invoice->isDraft(), 404);
 
         return $invoice->download();
     }
 
     public function pdf(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download') || $invoice->isDraft(), 404);
 
         return $invoice->pdf();
     }
@@ -134,8 +137,14 @@ class InvoiceController extends Controller
         abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.balance'), 404);
         abort_if(! setting('allow_add_balance_to_invoices'), 404);
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0',
+            'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
+        if (! $invoice->canPayWithBalance()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
+        }
+        if (! $invoice->canPay()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $invoice->notPayableMessage());
+        }
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;
         if ($amount > $userBalance) {
@@ -143,6 +152,9 @@ class InvoiceController extends Controller
         }
         if ($amount > $invoice->total) {
             $amount = (float) $invoice->total;
+        }
+        if ($amount < (float) $invoice->total && ! $invoice->acceptsInstalments()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.full_only'));
         }
         if (! $invoice->addBalance($amount)) {
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.balance_not_enough'));

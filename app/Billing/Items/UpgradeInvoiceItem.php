@@ -29,6 +29,9 @@ class UpgradeInvoiceItem implements InvoiceItemInterface
         if ($upgrade == null) {
             throw new \Exception("Upgrade not found for invoice item {$item->id}");
         }
+        if ($item->isForEndedService()) {
+            $item->logRefusedDelivery($upgrade->service_id);
+        }
         $result = $upgrade->deliver();
         if ($result->success) {
             $item->delivered_at = now();

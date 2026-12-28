@@ -24,11 +24,15 @@ use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Events\Core\Invoice\InvoiceFailed;
 use App\Events\Core\Invoice\InvoiceRefunded;
+use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Provisioning\Service;
 use App\Models\Store\Basket\Basket;
+use App\Services\Billing\InvoiceSequenceService;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Support\Facades\DB;
 
 trait InvoiceStateTrait
 {
@@ -38,8 +42,11 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_CANCELLED) {
             return;
         }
-        $this->status = self::STATUS_CANCELLED;
-        $this->save();
+        DB::transaction(function () {
+            $this->returnInstalments();
+            $this->status = self::STATUS_CANCELLED;
+            $this->save();
+        });
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
@@ -49,6 +56,107 @@ trait InvoiceStateTrait
             $this->generatePdf(true);
         }
         event(new InvoiceCancelled($this));
+    }
+
+    /** Closes this invoice while it waits for a payment, leaves a paid one as it is: the stored state decides, as a payment can be confirmed meanwhile. */
+    public function cancelUnlessPaid(): void
+    {
+        DB::transaction(function () {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored?->isDraft() || $stored?->canPay()) {
+                $stored->cancel();
+            }
+        });
+        $this->refresh();
+    }
+
+    /**
+     * Closes this unpaid invoice, as the period of the service it bills was paid on another one.
+     * It stays open when it bills anything else, or when a part of it was paid another way.
+     */
+    public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
+    {
+        if (! $this->canCloseFor($service)) {
+            return;
+        }
+        $this->attachMetadata(self::PERIOD_PAID_ON, $paid->id);
+        $this->cancel();
+    }
+
+    /** False when it bills anything else than this service, or when a part of it was paid another way. */
+    private function canCloseFor(Service $service): bool
+    {
+        return ! $this->billsMoreThan($service) && $this->instalmentToReturn() >= (float) $this->balance;
+    }
+
+    private function billsMoreThan(Service $service): bool
+    {
+        return $this->items->whereNull('parent_id')->contains(fn (InvoiceItem $item) => match ($item->type) {
+            'renewal' => $item->related_id !== $service->id,
+            'upgrade' => $service->upgrades()->whereKey($item->related_id)->doesntExist(),
+            default => true,
+        });
+    }
+
+    /** Gives back, once, what the customer paid from the balance on this invoice that closes unpaid. A paid invoice is given back by a credit note. */
+    public function returnInstalments(): void
+    {
+        DB::transaction(function () {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            $customer = Customer::whereKey($stored?->customer_id)->lockForUpdate()->first();
+            if ($customer === null || in_array($stored->status, [self::STATUS_PAID, self::STATUS_REFUNDED, self::STATUS_CANCELLED], true)) {
+                return;
+            }
+            $amount = $stored->instalmentToReturn();
+            if ($amount > 0) {
+                // The reason ends like the one of the payment, so that the history adds up to what is still on the invoice.
+                $customer->addFund($amount, __('client.invoices.balance.returned', ['number' => $stored->identifier()]).' - '.self::INSTALMENT_REASON.$this->id);
+                $stored->balance = round((float) $stored->balance - $amount, 2);
+                // The amounts of an issued invoice are final.
+                $stored->total = $stored->isElectronicallyLocked() ? $stored->total : round((float) $stored->total + $amount, 2);
+                $stored->save();
+            }
+            $this->forceFill($stored->only('balance', 'total'))->syncOriginalAttributes(['balance', 'total']);
+        });
+    }
+
+    /** Staff or a quote can also set the balance of an invoice: only what the customer paid is theirs. */
+    private function instalmentToReturn(): float
+    {
+        return max(0.0, min($this->paidFromBalance(), (float) $this->balance));
+    }
+
+    /** What the customer paid on this invoice with the balance and did not get back, as their history tells it. */
+    private function paidFromBalance(): float
+    {
+        return round((float) ActionLog::where('action', ActionLog::BALANCE_CHANGED)
+            ->where('model', Customer::class)->where('model_id', (string) $this->customer_id)
+            ->where('payload->reason', 'like', '% '.self::INSTALMENT_REASON.$this->id)
+            ->with('entries')->get()->flatMap->entries->where('attribute', 'balance')
+            ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value), 2);
+    }
+
+    public function isClosedForPeriodPaidElsewhere(): bool
+    {
+        return $this->status === self::STATUS_CANCELLED && $this->getMetadata(self::PERIOD_PAID_ON) !== null;
+    }
+
+    /** What the customer reads when this invoice cannot be paid. */
+    public function notPayableMessage(): string
+    {
+        if (! $this->isClosedForPeriodPaidElsewhere()) {
+            return __('client.invoices.invoice_not_payable');
+        }
+
+        return __($this->items->contains('type', 'upgrade') ? 'client.invoices.period_already_paid_upgrade' : 'client.invoices.period_already_paid');
+    }
+
+    /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */
+    public function isDisposable(): bool
+    {
+        return ! $this->isElectronicallyLocked()
+            && ($this->isDraft() || $this->canPay())
+            && (blank($this->invoice_number) || InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
     public function complete(bool $clearBasket = true, bool $allowClosed = false)

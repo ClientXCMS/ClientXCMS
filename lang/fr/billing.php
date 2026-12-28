@@ -1,6 +1,12 @@
 <?php
 
 return [
+  'service_nature' => [
+    'label' => 'Nature du service',
+    'online' => 'Service en ligne',
+    'human' => 'Prestation assurée par une personne',
+    'help' => 'TVA d\'un particulier à l\'étranger : celle de son pays pour un service en ligne ou une formation à distance (aucune hors de l\'Union européenne), celle de votre boutique pour une prestation (dépannage, installation, formation sur place).',
+  ],
   'admin' => [
     'upgrades' => [
       'title' => 'Améliorations des services',
@@ -13,6 +19,18 @@ return [
       'success' => 'Les paramètres de facturation ont été enregistrés avec succès.',
       'webhookoncheckout' => 'Webhook au checkout',
       'tax' => 'Gestion de la TVA',
+      'vat_rates' => [
+        'country' => 'Pays (code à deux lettres)',
+        'rate' => 'Taux (en %)',
+        'from' => 'Date d\'effet',
+        'source' => 'Source',
+        'unlisted' => 'Taux hors de l\'Union européenne (en %)',
+        'unlisted_help' => 'Pour les clients hors de l\'Union européenne, Royaume-Uni et Suisse compris. Laissez vide pour ne pas leur facturer de TVA : le numéro de TVA de votre entreprise, plus haut, doit alors être celui d\'un État membre. Sans ce numéro, ils paient votre taux fixe ou, à défaut, 20 %.',
+        'in_force' => 'Taux en vigueur aujourd\'hui, par pays',
+        'corrections' => 'Corriger ou ajouter un taux',
+        'corrections_help' => 'Pour un même pays, le taux dont la date d\'effet est la plus récente s\'applique, dès le jour indiqué. Videz une ligne pour la retirer. Enregistrez pour obtenir de nouvelles lignes. Les factures déjà créées gardent leur taux.',
+        'field_of_line' => ':field, ligne :line',
+      ],
       'fields' => [
         'store_vat_enabled' => 'Activer la TVA',
         'customermustbeconfirmed' => 'Le client doit être confirmé pour commander',
@@ -32,9 +50,10 @@ return [
           'delete' => 'Supprimer',
           'cancel' => 'Annuler',
         ],
-        'vat_default_country' => 'Pays par défaut pour la TVA',
+        'store_fixed_vat_rate' => 'Taux de TVA fixe (en %)',
         'rates' => [
           'title' => 'Taux de TVA',
+          'help' => 'Les règles s’appliquent dans cet ordre : le taux propre du client (métadonnée vat_percent), son exonération (métadonnée vat_disabled), l’autoliquidation d’une entreprise d’un autre État membre dont le numéro de TVA est confirmé, le taux hors de l’Union européenne, le taux fixe, puis le taux de son pays. Le taux fixe convient tant que vos ventes en ligne aux particuliers des autres États membres restent sous 10 000 € par an. Les factures déjà émises ne changent pas.',
           'vat_rate_by_country' => 'Taux de TVA par pays du client',
           'vat_rate_fixed' => 'Taux de TVA fixe',
           'vat_rate_by_company_country' => 'Taux de TVA du pays de l\'entreprise payante (sinon pays du client)',

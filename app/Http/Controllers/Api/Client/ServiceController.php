@@ -157,7 +157,7 @@ class ServiceController extends Controller
 
         if ($detailed) {
             // Add service-specific data
-            $data['data'] = $service->data ?? [];
+            $data['data'] = Service::withoutSecrets($service->data ?? []);
 
             // Add renewal info
             if ($service->canRenew()) {
@@ -170,7 +170,7 @@ class ServiceController extends Controller
             // Add suspension info if suspended
             if ($service->isSuspended()) {
                 $data['suspension'] = [
-                    'reason' => $service->suspend_reason,
+                    'reason' => $service->suspendReasonLabel(),
                     'suspended_at' => $service->suspended_at?->toIso8601String(),
                 ];
             }

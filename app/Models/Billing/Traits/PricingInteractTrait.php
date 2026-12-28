@@ -23,6 +23,7 @@ use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Pricing;
 use App\Services\Store\CurrencyService;
 use App\Services\Store\PricingService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Support\Collection;
 
 trait PricingInteractTrait
@@ -35,20 +36,30 @@ trait PricingInteractTrait
         });
     }
 
+    public function serviceNature(): ServiceNature
+    {
+        return ServiceNature::Online;
+    }
+
+    private function priced(float $price, ?float $setup, string $currency, string $recurring): ProductPriceDTO
+    {
+        return (new ProductPriceDTO($price, $setup, $currency, $recurring))->forNature($this->serviceNature());
+    }
+
     public function getFirstPrice(): ProductPriceDTO
     {
         /** @var array|null $pricing */
         $pricing = PricingService::for($this->id, $this->pricing_key ?? 'product')->first();
         if ($pricing == null) {
-            return new ProductPriceDTO(0, 0, currency(), 'monthly');
+            return $this->priced(0, 0, currency(), 'monthly');
         }
         $pricing = new Pricing($pricing);
         $first = $pricing->getFirstRecurringType();
         if ($first === null) {
-            return new ProductPriceDTO(0, 0, currency(), 'monthly');
+            return $this->priced(0, 0, currency(), 'monthly');
         }
 
-        return new ProductPriceDTO($pricing->$first, $pricing->{"setup_$first"}, $pricing->currency, 'monthly');
+        return $this->priced($pricing->$first, $pricing->{"setup_$first"}, $pricing->currency, 'monthly');
     }
 
     public function pricingAvailable(?string $currency = null): array
@@ -73,7 +84,7 @@ trait PricingInteractTrait
                     if (! is_float($price[$recurring])) {
                         continue;
                     }
-                    $available[] = new ProductPriceDTO($price[$recurring], $price['setup_'.$recurring], $price['currency'], $recurring);
+                    $available[] = $this->priced($price[$recurring], $price['setup_'.$recurring], $price['currency'], $recurring);
                 }
             }
         }
@@ -87,7 +98,26 @@ trait PricingInteractTrait
             $currency = app(CurrencyService::class)->retrieveCurrency();
         }
 
-        return $this->getPriceByCurrency($currency) !== null;
+        return $this->pricingSoldIn($currency) !== null;
+    }
+
+    public function hasPriceFor(string $currency, string $billing): bool
+    {
+        return in_array($billing, Pricing::getRecurringTypes(), true)
+            && is_float($this->pricingSoldIn($currency)[$billing] ?? null);
+    }
+
+    /**
+     * The store currency sells with the prices the product has, any other currency only with its own.
+     */
+    private function pricingSoldIn(string $currency): ?array
+    {
+        $pricing = $this->getAllPricingCurrency($this->id, $currency);
+        if ($pricing === null && $currency === setting('store_currency', 'EUR')) {
+            return $this->getAllPricing($this->id)->first();
+        }
+
+        return $pricing;
     }
 
     public function hasBilling(string $billing): bool
@@ -138,7 +168,7 @@ trait PricingInteractTrait
             }
         }
 
-        return new ProductPriceDTO($price, $setup, $currency, $recurring);
+        return $this->priced($price, $setup, $currency, $recurring);
     }
 
     public function getAllPricing(int $related_id): Collection

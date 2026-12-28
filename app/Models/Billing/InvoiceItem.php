@@ -23,10 +23,15 @@ use App\Addons\Freetrial\DTO\FreetrialDTO;
 use App\Addons\Fund\DTO\AddFundDTO;
 use App\Addons\Giftcard\Models\Giftcard;
 use App\Casts\JsonToObject;
-use App\DTO\Store\ProductDataDTO;
+use App\Contracts\Store\ProductTypeInterface;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HidesSecretData;
+use App\Services\Store\ServiceNature;
+use App\Services\Store\TaxesService;
+use App\Services\Store\TaxRateResolver;
+use App\Support\OrderForm;
 use Database\Factories\Core\InvoiceItemFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -125,7 +130,11 @@ class InvoiceItem extends Model
 {
     use HasFactory;
     use HasMetadata;
+    use HidesSecretData;
     use SoftDeletes;
+
+    /** Each has its mention in the einvoicing translations. */
+    public const UNTAXED_CATEGORIES = ['reverse_charge', 'out_of_scope'];
 
     protected $fillable = [
         'invoice_id',
@@ -201,6 +210,11 @@ class InvoiceItem extends Model
         return $this->unit_price_ht * $this->quantity + $this->unit_setup_ht * $this->quantity;
     }
 
+    public function netAmount(): float
+    {
+        return round($this->price() - $this->discountTotal(), 2);
+    }
+
     public function canDisplayDescription()
     {
         if (Str::startsWith($this->description, 'Created from') || Str::startsWith($this->description, 'Add extra')) {
@@ -246,7 +260,7 @@ class InvoiceItem extends Model
                 return '';
             }
 
-            return $this->relatedType()->productType()->data($this->relatedType())->render(new ProductDataDTO($this->relatedType(), $this->data + ['in_admin' => true], [], []));
+            return OrderForm::render($this->relatedType(), $this->data ?? [], ['in_admin' => true]);
         }
     }
 
@@ -344,7 +358,8 @@ class InvoiceItem extends Model
             return 0;
         }
 
-        return $discount->sub_price + $discount->sub_setup;
+        // Discounts recorded before this version write a thousands separator.
+        return (float) str_replace(',', '', $discount->sub_price) + (float) str_replace(',', '', $discount->sub_setup);
     }
 
     public function couponId()
@@ -376,6 +391,34 @@ class InvoiceItem extends Model
         return false;
     }
 
+    /** True for the renewal or the upgrade of a service that was cancelled, expired or deleted after this line was written. */
+    public function isForEndedService(): bool
+    {
+        if ($this->type === 'renewal') {
+            $service = Service::withTrashed()->find($this->related_id);
+
+            return $service === null || $service->wasTerminatedSince($this->created_at ?? now());
+        }
+        if ($this->type === 'upgrade') {
+            $upgrade = Upgrade::find($this->related_id);
+
+            return $upgrade !== null && ($upgrade->service === null || $upgrade->service->isTerminated());
+        }
+
+        return false;
+    }
+
+    /** A paid line that is not delivered is written once in the history of its invoice, for staff to act on. */
+    public function logRefusedDelivery(int $serviceId): void
+    {
+        $known = InvoiceLog::where('invoice_id', $this->invoice_id)->where('status', InvoiceLog::DELIVERY_REFUSED)->get()
+            ->contains(fn (InvoiceLog $log) => ($log->context['line'] ?? null) === $this->id);
+        if (! $known) {
+            logger()->error('Paid invoice line not delivered: its service has ended', ['invoice_id' => $this->invoice_id, 'line' => $this->id, 'service_id' => $serviceId]);
+            InvoiceLog::log($this->invoice, InvoiceLog::DELIVERY_REFUSED, ['line' => $this->id, 'name' => $this->name, 'service_id' => $serviceId]);
+        }
+    }
+
     public function childrens()
     {
         return $this->hasMany(InvoiceItem::class, 'parent_id');
@@ -395,5 +438,68 @@ class InvoiceItem extends Model
     public function configoptions()
     {
         return $this->childrens()->where('type', 'config_option')->get();
+    }
+
+    // Kept on the line: changing the product later leaves the invoices already written as they are.
+    public function serviceNature(): ServiceNature
+    {
+        return ServiceNature::of($this->data);
+    }
+
+    /** What the line sells, when nobody chose its nature. */
+    public function natureOfOrigin(): ServiceNature
+    {
+        $source = match (true) {
+            $this->parent_id !== null => $this->parent,
+            in_array($this->type, ProductTypeInterface::ALL, true) => Product::withTrashed()->find($this->related_id),
+            $this->type === 'renewal' => Service::withTrashed()->find($this->related_id),
+            $this->type === 'upgrade' => Upgrade::find($this->related_id)?->newProduct,
+            default => null,
+        };
+
+        return $source?->serviceNature() ?? ServiceNature::Online;
+    }
+
+    /** The amount the store enters its prices in stays, the other one follows the rate of the new nature. */
+    public function changeNature(ServiceNature $nature): static
+    {
+        $customer = $this->invoice?->customer;
+        $before = TaxesService::getVatPercent(null, $customer, $this->serviceNature());
+        $this->data = $nature->writeOn($this->data);
+        $rate = TaxesService::getVatPercent(null, $customer, $nature);
+        if ((float) $before === (float) $rate) {
+            return $this;
+        }
+        foreach (['unit_price', 'unit_setup'] as $amount) {
+            if (setting('store_mode_tax', TaxesService::MODE_TAX_EXCLUDED) === TaxesService::MODE_TAX_INCLUDED) {
+                $this->{$amount.'_ht'} = $this->{$amount.'_ttc'} / (1 + $rate / 100);
+            } else {
+                $this->{$amount.'_ttc'} = $this->{$amount.'_ht'} * (1 + $rate / 100);
+            }
+        }
+        $this->vat_rate = $rate;
+
+        return $this;
+    }
+
+    // A line older than the stored rates says its own; one without any price with tax follows the customer.
+    public function appliedVatRate(): float
+    {
+        return (float) ($this->vat_rate ?? ((float) $this->unit_price_ttc > 0 ? $this->vatRateOfAmounts() : TaxesService::getVatPercent(null, $this->invoice?->customer, $this->serviceNature())));
+    }
+
+    // An extension writes amounts without a rate: a line written without tax, or at the rate of an older quote, keeps the rate its amounts say.
+    public function vatRateOfAmounts(): float
+    {
+        $ht = (float) $this->unit_price_ht + (float) $this->unit_setup_ht;
+        $ttc = (float) $this->unit_price_ttc + (float) $this->unit_setup_ttc;
+        foreach ([$this->vat_rate, app(TaxRateResolver::class)->percentFor($this->invoice?->customer, null, $this->serviceNature())] as $rate) {
+            // Two amounts of a line, each rounded to the cent.
+            if ($rate !== null && abs($ttc - $ht * (1 + (float) $rate / 100)) < 0.011) {
+                return (float) $rate;
+            }
+        }
+
+        return $ht > 0 ? round(($ttc - $ht) / $ht * 100, 4) : 0;
     }
 }

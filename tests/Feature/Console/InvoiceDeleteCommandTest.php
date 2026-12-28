@@ -2,12 +2,16 @@
 
 namespace Tests\Feature\Console;
 
+use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class InvoiceDeleteCommandTest extends TestCase
@@ -71,5 +75,32 @@ class InvoiceDeleteCommandTest extends TestCase
         $this->artisan('clientxcms:invoice-delete')->assertExitCode(Command::SUCCESS);
 
         $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
+    }
+
+    /** The command reads its list first, then works on the invoices one by one. */
+    #[TestWith(['cancel'])]
+    #[TestWith(['delete'])]
+    public function test_an_invoice_paid_after_the_list_was_read_stays_paid(string $type): void
+    {
+        Storage::fake('local');
+        Customer::factory()->create();
+        Setting::updateSettings(['remove_pending_invoice' => 7, 'remove_pending_invoice_type' => $type], null, false);
+        $invoices = Invoice::factory()->count(2)->create(['status' => Invoice::STATUS_PENDING, 'created_at' => now()->subDays(8)]);
+        $paid = null;
+        $payTheOther = function (Invoice $first) use ($invoices, &$paid) {
+            if ($paid === null) {
+                $paid = $invoices->firstWhere('id', '!=', $first->id);
+                Invoice::whereKey($paid->id)->update(['status' => Invoice::STATUS_PAID, 'paid_at' => now()]);
+            }
+        };
+        Event::listen(InvoiceCancelled::class, fn (InvoiceCancelled $event) => $payTheOther($event->invoice));
+        Invoice::deleted($payTheOther);
+
+        $this->artisan('clientxcms:invoice-delete')->assertExitCode(Command::SUCCESS);
+
+        $this->assertNotNull($paid);
+        $this->assertSame(Invoice::STATUS_PAID, $paid->fresh()?->status);
+        $this->assertNull($paid->fresh()->deleted_at);
+        $this->assertSame(1, Invoice::withTrashed()->whereKeyNot($paid->id)->where(fn ($query) => $query->whereNotNull('deleted_at')->orWhere('status', Invoice::STATUS_CANCELLED))->count());
     }
 }

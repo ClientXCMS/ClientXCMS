@@ -41,6 +41,19 @@
                 @endif
             </div>
         @endif
+        @if ($refusedRenewal = $item->refusedServerRenewal())
+            <div class="card mb-4">
+                <h2 class="font-semibold text-gray-800 dark:text-gray-200">{{ __($translatePrefix . '.renewals.refused.title') }}</h2>
+                <p class="text-sm text-gray-600 dark:text-gray-400">{{ __($translatePrefix . '.renewals.refused.help') }}</p>
+                <p class="mt-2 text-red-700 dark:text-red-400 break-words">{{ __($translatePrefix . '.renewals.refused.reason', ['date' => $refusedRenewal['failed_at'], 'count' => count($refusedRenewal['billings']), 'error' => $refusedRenewal['message']]) }}</p>
+                @if ($item->canRetryServerRenewal() && staff_has_permission('admin.deliver_services'))
+                    <form method="POST" action="{{ route('admin.services.retry_renewal', ['service' => $item]) }}">
+                        @csrf
+                        <button class="btn btn-primary mt-3">{{ __($translatePrefix . '.renewals.refused.retry') }}</button>
+                    </form>
+                @endif
+            </div>
+        @endif
         @if ($item->pack_id !== null)
             <div class="alert text-blue-800 bg-blue-100 mt-2 mb-4" role="alert">
                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
@@ -854,12 +867,12 @@
 
                     @csrf
                     @if ($item->isActivated())
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason', $item->suspend_reason)])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => old('reason')])
                         <div class="mt-2">
                             @include('/admin/shared/checkbox', ['name' => 'notify', 'label' => __('provisioning.admin.services.suspend.notify')])
                         </div>
                     @elseif ($item->suspended_at != null)
-                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => $item->suspend_reason, 'disabled' => true])
+                        @include('/admin/shared/textarea', ['name' => 'reason', 'label' => __('provisioning.admin.services.suspend.reason'), 'value' => $item->suspendReasonLabel(), 'disabled' => true])
                         @include('/admin/shared/input', ['name' => 'suspend_at', 'label' => __('provisioning.admin.services.suspend.suspend_at'), 'disabled' => true,'value' => $item->suspended_at->format('d/m/y H:i')])
                     @endif
                     @if ($item->isActivated())
@@ -885,7 +898,7 @@
             <div class="p-4">
                 <form method="POST" action="{{ route('admin.services.update_data', ['service' => $item]) }}#metadata">
                     @csrf
-                    @include('/admin/shared/textarea', ['name' => 'data', 'label' => __('provisioning.admin.services.data.orderdata'), 'value' => old('data', json_encode($item->data, JSON_PRETTY_PRINT)), 'rows' => 10])
+                    @include('/admin/shared/textarea', ['name' => 'data', 'label' => __('provisioning.admin.services.data.orderdata'), 'value' => old('data', json_encode(\App\Models\Provisioning\Service::withoutSecrets($item->data), JSON_PRETTY_PRINT)), 'rows' => 10])
                     <button class="btn btn-primary w-full mt-2"> <i class="bi bi-check mr-2"></i>  {{ __('global.save') }}</button>
                 </form>
             </div>

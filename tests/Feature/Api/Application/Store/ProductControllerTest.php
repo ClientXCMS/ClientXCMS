@@ -3,6 +3,7 @@
 namespace Tests\Feature\Api\Application\Store;
 
 use App\Models\Store\Product;
+use App\Services\Store\ServiceNature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -47,6 +48,20 @@ class ProductControllerTest extends TestCase
             'pinned' => false,
         ]);
         $response->assertStatus(201);
+    }
+
+    /** An integration creates and updates by two different paths: both have to keep the nature. */
+    public function test_the_nature_of_a_product_is_set_by_the_api(): void
+    {
+        $abilities = [self::ABILITY_STORE, self::ABILITY_UPDATE];
+        $product = ['name' => 'Repair', 'description' => 'One hour', 'status' => 'active', 'type' => 'none', 'stock' => 10, 'group_id' => $this->createGroupModel()->id];
+        $id = $this->performAction('POST', self::API_URL, $abilities, $product + ['service_nature' => 'human'])->assertCreated()->json('id');
+        $this->assertSame(ServiceNature::Human, Product::find($id)->serviceNature());
+
+        $this->performAction('POST', self::API_URL.'/'.$id, $abilities, ['service_nature' => 'online'])->assertOk();
+        $this->assertSame(ServiceNature::Online, Product::find($id)->serviceNature());
+
+        $this->performAction('POST', self::API_URL, $abilities, $product + ['service_nature' => 'goods'])->assertJsonValidationErrors('service_nature');
     }
 
     public function test_api_application_product_invalid_type_store(): void

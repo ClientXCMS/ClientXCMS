@@ -149,6 +149,7 @@ class InvoiceControllerTest extends TestCase
         /** @var Invoice $invoice */
         $invoice = $invoiceItem->invoice;
         $invoice->customer_id = $customer->id;
+        $invoice->currency = 'EUR';
         $invoice->save();
         $this->actingAs($customer)->post(route('front.invoices.balance', ['invoice' => $invoice]), [
             'amount' => 1,
@@ -170,6 +171,7 @@ class InvoiceControllerTest extends TestCase
         /** @var Invoice $invoice */
         $invoice = $invoiceItem->invoice;
         $invoice->customer_id = $customer->id;
+        $invoice->currency = 'EUR';
         $invoice->save();
         $this->actingAs($customer)->post(route('front.invoices.balance', ['invoice' => $invoice]), [
             'amount' => 50,
@@ -193,6 +195,7 @@ class InvoiceControllerTest extends TestCase
         /** @var Invoice $invoice */
         $invoice = $invoiceItem->invoice;
         $invoice->customer_id = $customer->id;
+        $invoice->currency = 'EUR';
         $invoice->save();
         $this->actingAs($customer)->post(route('front.invoices.balance', ['invoice' => $invoice]), [
             'amount' => 150,

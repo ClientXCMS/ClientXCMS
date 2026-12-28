@@ -38,7 +38,7 @@
                             {{ __('provisioning.admin.services.data.orderdata') }}
                         </summary>
                         <pre class="mt-2 overflow-x-auto rounded bg-gray-100 dark:bg-gray-800 p-2 text-xs text-gray-700 dark:text-gray-300">
-                        {{ json_encode($item->data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}
+                        {{ json_encode(\App\Models\Billing\InvoiceItem::withoutSecrets($item->data), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}
                         </pre>
                     </details>
                     @endif

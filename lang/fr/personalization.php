@@ -279,6 +279,7 @@ return [
                 'dark' => 'Sombre',
                 'both' => 'Les deux',
             ],
+            'theme_default_mode' => 'Thème par défaut (quand les deux sont autorisés)',
         ],
     ],
 ];

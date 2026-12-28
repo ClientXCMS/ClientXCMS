@@ -89,25 +89,28 @@ if (! function_exists('is_demo')) {
     }
 }
 
+if (! function_exists('theme_default_mode')) {
+    function theme_default_mode(): string
+    {
+        return setting('theme_default_mode') ?: 'light';
+    }
+}
+
 if (! function_exists('is_darkmode')) {
     function is_darkmode(bool $admin = false): bool
     {
-        if (setting('theme_switch_mode', 'both') == 'dark') {
+        $switchMode = setting('theme_switch_mode', 'both');
+        if ($switchMode == 'dark') {
             return true;
         }
-        if (! $admin && auth('web')->check()) {
-            return auth('web')->user()->dark_mode;
+        if (! $admin && $switchMode == 'light') {
+            return false;
         }
-        if ($admin && auth('admin')->check()) {
-            return auth('admin')->user()->dark_mode;
-        }
-        if (\Illuminate\Support\Facades\Session::get('dark_mode', false)) {
-            return true;
+        if ($user = auth($admin ? 'admin' : 'web')->user()) {
+            return (bool) $user->dark_mode;
         }
 
-        $defaultMode = app('theme')->getTheme()->json['default_theme_mode'] ?? 'both';
-
-        return \Illuminate\Support\Facades\Session::get('dark_mode', setting('theme_switch_mode', $defaultMode) == 'dark');
+        return (bool) \Illuminate\Support\Facades\Session::get('dark_mode', theme_default_mode() == 'dark');
     }
 }
 
@@ -176,9 +179,9 @@ if (! function_exists('currency')) {
         return app(CurrencyService::class)->getCurrencies();
     }
 
-    function tax_percent(?string $iso = null): float
+    function tax_percent(?string $iso = null, ?\App\Models\Account\Customer $customer = null, \App\Services\Store\ServiceNature $nature = \App\Services\Store\ServiceNature::Online): float
     {
-        return \App\Services\Store\TaxesService::getVatPercent($iso);
+        return \App\Services\Store\TaxesService::getVatPercent($iso, $customer, $nature);
     }
 
     function formatted_price(float $price, ?string $currency = null): string
@@ -190,7 +193,10 @@ if (! function_exists('currency')) {
             return $price.' '.$currency;
         }
 
-        return (new NumberFormatter($locale, NumberFormatter::CURRENCY))->formatCurrency($price, $currency);
+        $formatted = (new NumberFormatter($locale, NumberFormatter::CURRENCY))->formatCurrency($price, $currency);
+
+        // The fonts of the PDFs have no narrow no-break space and print "?" in its place.
+        return str_replace("\u{202F}", "\u{A0}", $formatted);
     }
 }
 

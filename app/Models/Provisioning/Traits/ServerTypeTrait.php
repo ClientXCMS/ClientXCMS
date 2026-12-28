@@ -39,6 +39,11 @@ use Carbon\Carbon;
 
 trait ServerTypeTrait
 {
+    use ServerRenewalTrait;
+
+    /** Billing cycle of the paid renewal renew() is applying, null otherwise. Not stored. */
+    public ?string $renewingBilling = null;
+
     public function deliver()
     {
         $success = false;
@@ -95,12 +100,18 @@ trait ServerTypeTrait
     public function renew(?string $billing = null)
     {
         $billing = $billing ?? $this->billing;
+        // Settled first, while the counter still designates the renewal that the server refused.
+        if ($this->refusedServerRenewal() !== null) {
+            $this->retryServerRenewal();
+        }
+        // While set, onRenew() is called here only, not by ServiceObserver.
+        $this->renewingBilling = $billing;
         try {
             $this->renewals++;
             $this->invoice_id = null;
             $this->last_expires_at = $this->expires_at;
             $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
-            if ($this->expires_at > now()) {
+            if ($this->expires_at > now() && $this->canBeUnsuspendedByRenewal()) {
                 $this->unsuspend();
             }
             $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
@@ -108,14 +119,23 @@ trait ServerTypeTrait
             $this->save();
 
             event(new ServiceRenewed($this));
-            $server = $this->productType()->server();
-
-            if ($server != null) {
-                $server->onRenew($this);
+            $result = $this->renewOnServer($billing);
+            if (! $result->success) {
+                $this->keepRefusedRenewal($billing, $result->message);
             }
         } catch (ExternalApiException|\Exception $e) {
-            $this->delivery_errors = $e->getMessage();
+            // Raised before the server was called: the renewal is applied here and still owed there.
             $this->save();
+            $this->keepRefusedRenewal($billing, $e->getMessage());
+        } catch (\Error $e) {
+            // Raised again only while the renewal is not stored: the caller then retries it without renewing twice.
+            if (static::whereKey($this->id)->value('renewals') < $this->renewals) {
+                throw $e;
+            }
+            report($e);
+            $this->keepRefusedRenewal($billing, $e->getMessage());
+        } finally {
+            $this->renewingBilling = null;
         }
     }
 
@@ -129,7 +149,7 @@ trait ServerTypeTrait
                     $this->detachMetadata('disable_expiration');
                     $this->status = self::STATUS_EXPIRED;
                     if ($this->invoice_id != null && $this->invoice) {
-                        $this->invoice->cancel();
+                        $this->invoice->cancelUnlessPaid();
                     }
                     if ($this->expires_at && $this->expires_at->isFuture()) {
                         $this->expires_at = now();
@@ -147,7 +167,7 @@ trait ServerTypeTrait
                 $this->status = self::STATUS_EXPIRED;
 
                 if ($this->invoice_id != null) {
-                    $this->invoice->cancel();
+                    $this->invoice->cancelUnlessPaid();
                 }
                 if ($this->expires_at && $this->expires_at->isFuture()) {
                     $this->expires_at = now();
@@ -162,6 +182,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_expiration');
                 $this->status = self::STATUS_EXPIRED;
                 $this->save();
+                ActionLog::log(ActionLog::SERVICE_EXPIRED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Service expired']);
                 event(new ServiceExpired($this));
             }
             $this->delivery_errors = $e->getMessage();
@@ -199,6 +220,7 @@ trait ServerTypeTrait
                 $this->detachMetadata('disable_suspension');
                 $this->status = self::STATUS_SUSPENDED;
                 $this->suspended_at = now();
+                $this->suspend_reason = $reason;
                 $this->save();
                 ActionLog::log(ActionLog::SERVICE_SUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['reason' => $reason, 'notify' => $notify]);
                 event(new ServiceSuspended($this));
@@ -215,6 +237,54 @@ trait ServerTypeTrait
         return $result;
     }
 
+    /**
+     * A renewal only lifts a suspension caused by the expiry of the service. A suspension
+     * decided by staff (abuse, fraud, blocked customer...) stays until staff lifts it.
+     * Suspensions without a stored reason keep the previous behaviour.
+     */
+    public function canBeUnsuspendedByRenewal(): bool
+    {
+        if ($this->status !== self::STATUS_SUSPENDED && $this->suspended_at === null) {
+            return true;
+        }
+        if ($this->suspend_reason === null || $this->suspend_reason === '') {
+            return true;
+        }
+
+        return $this->isSuspendedForExpiry();
+    }
+
+    /** A state chosen in the edit form records its suspension like the matching action. Called before the service is saved. */
+    public function recordSuspensionOfChosenStatus(): void
+    {
+        if (! $this->isDirty('status')) {
+            return;
+        }
+        if ($this->status === self::STATUS_ACTIVE) {
+            $this->suspended_at = null;
+            $this->suspend_reason = null;
+        } elseif ($this->status === self::STATUS_SUSPENDED && ! $this->wasCancelledWhileSuspendedByStaff()) {
+            $this->suspended_at = now();
+            $this->suspend_reason = 'No reason provided';
+        }
+    }
+
+    private function wasCancelledWhileSuspendedByStaff(): bool
+    {
+        return $this->getOriginal('status') === self::STATUS_CANCELLED && $this->suspended_at !== null
+            && filled($this->suspend_reason) && ! $this->isSuspendedForExpiry();
+    }
+
+    /** Used by services:expire: a cancelled service still suspended by staff keeps its reason, without a second notice. */
+    public function suspendForExpiry(): ServiceStateChangeDTO
+    {
+        if ($this->status === self::STATUS_CANCELLED && $this->suspended_at !== null && ! $this->isSuspendedForExpiry()) {
+            return $this->suspend($this->suspend_reason, false);
+        }
+
+        return $this->suspend(self::SUSPEND_REASON_EXPIRED);
+    }
+
     public function unsuspend(): ServiceStateChangeDTO
     {
         try {
@@ -225,6 +295,7 @@ trait ServerTypeTrait
                     ActionLog::log(ActionLog::SERVICE_UNSUSPENDED, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'Server unsuspended']);
                     $this->status = self::STATUS_ACTIVE;
                     $this->suspended_at = null;
+                    $this->suspend_reason = null;
                     $this->save();
                     event(new ServiceUnsuspended($this));
                 }
@@ -233,6 +304,7 @@ trait ServerTypeTrait
                 $result = new ServiceStateChangeDTO($this, true, 'Server '.$this->id.' unsuspended');
                 $this->status = self::STATUS_ACTIVE;
                 $this->suspended_at = null;
+                $this->suspend_reason = null;
                 $this->save();
                 event(new ServiceUnsuspended($this));
             }
@@ -270,7 +342,7 @@ trait ServerTypeTrait
             ActionLog::log(ActionLog::SERVICE_CANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['reason' => $reason, 'date' => $date->format('Y-m-d H:i:s')]);
         }
         if ($this->invoice != null) {
-            $this->invoice->cancel();
+            $this->invoice->cancelUnlessPaid();
         }
         $this->save();
 
@@ -285,7 +357,13 @@ trait ServerTypeTrait
         $this->cancelled_at = null;
         $this->cancelled_reason = null;
         $this->cancellation_reason_id = null;
-        $this->status = self::STATUS_ACTIVE;
+        // Undoing a cancellation must not lift a suspension that is still in place,
+        // nor suspend an active service because of a stale suspension date.
+        if ($this->status === self::STATUS_CANCELLED) {
+            $this->status = $this->suspended_at !== null ? self::STATUS_SUSPENDED : self::STATUS_ACTIVE;
+        } elseif ($this->status !== self::STATUS_SUSPENDED) {
+            $this->status = self::STATUS_ACTIVE;
+        }
         ActionLog::log(ActionLog::SERVICE_UNCANCELLED, get_class($this), $this->id, auth('admin')->id(), auth('web')->id(), ['message' => 'Service uncanceled']);
         $this->save();
 
@@ -311,7 +389,7 @@ trait ServerTypeTrait
     {
         $this->status = self::STATUS_CANCELLED;
         if ($this->invoice != null) {
-            $this->invoice->cancel();
+            $this->invoice->cancelUnlessPaid();
         }
         $this->is_cancelled = true;
         if ($this->notes != null) {
@@ -337,6 +415,27 @@ trait ServerTypeTrait
         } catch (ExternalApiException|\Exception $e) {
         }
         event(new ServiceCancelled($this));
+    }
+
+    public function isTerminated(): bool
+    {
+        return $this->trashed() || in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_HIDDEN], true);
+    }
+
+    /** Staff may still sell a renewal of an ended service: only what was invoiced before the end is out of date. */
+    public function wasTerminatedSince(\DateTimeInterface $date): bool
+    {
+        if ($this->trashed()) {
+            return true;
+        }
+        $end = $this->status === self::STATUS_CANCELLED ? $this->cancelled_at : $this->expires_at;
+        if ($this->status !== self::STATUS_CANCELLED) {
+            // The account is removed some days after the expiry date, or before it by staff: a renewal written until then is out of date as well.
+            $removed = ActionLog::where('action', ActionLog::SERVICE_EXPIRED)->where('model', get_class($this))->where('model_id', $this->id)->latest('id')->first()?->created_at;
+            $end = $end?->isPast() ? $end->max($removed ?? $end) : $removed;
+        }
+
+        return $this->isTerminated() && $end !== null && $end->isPast() && $end >= $date;
     }
 
     public function addDays(int $days): ServiceStateChangeDTO

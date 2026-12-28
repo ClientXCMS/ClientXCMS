@@ -33,7 +33,9 @@ use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use App\Services\Billing\InvoiceService;
 use App\Services\Domain\DomainPricingService;
+use App\Services\Store\GatewayService;
 use App\Services\Store\ProductConfigurationPricingService;
+use App\Support\OrderForm;
 use Illuminate\Http\Request;
 
 class BasketController extends \App\Http\Controllers\Controller
@@ -106,7 +108,7 @@ class BasketController extends \App\Http\Controllers\Controller
         }
         $context = ['product' => $product, 'options' => [], 'billing' => $billing, 'row' => $row];
         if ($product->productType()->data($product) !== null) {
-            $context['data_html'] = $product->productType()->data($product)->render(new ProductDataDTO($product, $row->data ?? [], $context['options'] ?? [], []));
+            $context['data_html'] = OrderForm::render($product, $row->data ?? []);
         } else {
             $context['data_html'] = '';
         }
@@ -138,6 +140,9 @@ class BasketController extends \App\Http\Controllers\Controller
         if (array_key_exists('error', $data)) {
             return back()->with('error', $data['error']);
         }
+        if (! $product->hasPricesForCurrency($request->currency)) {
+            return back()->with('error', __('store.basket.no_prices'));
+        }
         $row->billing = $request->billing;
         $row->currency = $request->currency;
         if ($product->isNotValid(true)) {
@@ -158,7 +163,8 @@ class BasketController extends \App\Http\Controllers\Controller
 
     public function previewConfig(Product $product, BasketConfigRequest $request, ProductConfigurationPricingService $pricingService)
     {
-        if ($product->isNotValid(true) || $product->hasPricesForCurrency() !== true) {
+        // The posted currency is checked below (and by BasketConfigRequest), not the session one.
+        if ($product->isNotValid(true)) {
             return response()->json(['message' => __('store.basket.not_valid')], 422);
         }
         try {
@@ -235,7 +241,7 @@ class BasketController extends \App\Http\Controllers\Controller
         return view('front.store.basket.checkout', [
             'basket' => $basket,
             'countries' => Countries::names(),
-            'gateways' => \App\Models\Billing\Gateway::getAvailable()->get(),
+            'gateways' => GatewayService::getAvailableFor($basket->currency()),
             'providers' => $providers,
         ]);
     }

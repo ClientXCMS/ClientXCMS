@@ -16,22 +16,12 @@ class EReportingService
     public function recordInvoice(Invoice $invoice): void
     {
         $invoice->loadMissing('items');
+        $taxes = $invoice->lineTaxes();
         foreach ($invoice->items as $item) {
-            $ht = round(((float) $item->unit_price_ht + (float) $item->unit_setup_ht) * $item->quantity - (float) $item->discountTotal(), 2);
-            $tax = round($ht * (float) $item->vat_rate / 100, 2);
-            $this->record($invoice, EReportingPeriod::TYPE_TRANSACTION, $invoice->issued_at ?? $invoice->created_at, $ht, $tax, [
+            $this->record($invoice, EReportingPeriod::TYPE_TRANSACTION, $invoice->issued_at ?? $invoice->created_at, $item->netAmount(), $taxes[$item->id], [
                 'vat_rate' => $item->vat_rate ?? 0, 'tax_category' => $item->tax_category ?? 'standard',
                 'operation_category' => $item->operation_category ?? data_get($invoice->billing_snapshot, 'tax.operation_category', 'services'),
             ], 'invoice:'.$invoice->uuid.':'.$item->id);
-        }
-        if ((float) $invoice->balance > 0 && $invoice->items->isNotEmpty()) {
-            $item = $invoice->items->first();
-            $rate = (float) ($item->vat_rate ?? 0);
-            $ht = -(float) $invoice->balance;
-            $this->record($invoice, EReportingPeriod::TYPE_TRANSACTION, $invoice->issued_at ?? $invoice->created_at, $ht, round($ht * $rate / 100, 2), [
-                'vat_rate' => $rate, 'tax_category' => $item->tax_category ?? 'standard',
-                'operation_category' => $item->operation_category ?? data_get($invoice->billing_snapshot, 'tax.operation_category', 'services'),
-            ], 'invoice:'.$invoice->uuid.':balance');
         }
     }
 

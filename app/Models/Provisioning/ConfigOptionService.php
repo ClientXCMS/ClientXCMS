@@ -22,6 +22,7 @@ namespace App\Models\Provisioning;
 use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Traits\PricingInteractTrait;
+use App\Services\Store\ServiceNature;
 use Carbon\Carbon;
 
 /**
@@ -84,6 +85,11 @@ class ConfigOptionService extends \Illuminate\Database\Eloquent\Model
     public function service()
     {
         return $this->belongsTo(Service::class)->withTrashed();
+    }
+
+    public function serviceNature(): ServiceNature
+    {
+        return $this->service?->serviceNature() ?? ServiceNature::Online;
     }
 
     public function renew(?string $expires_at = null)

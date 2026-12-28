@@ -70,6 +70,8 @@ class InvoiceLog extends Model
 
     const PAID_INVOICE = 'paid_invoice';
 
+    const PAYMENT_MISMATCH = 'payment_mismatch';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';
@@ -81,6 +83,8 @@ class InvoiceLog extends Model
     const DELETE_INVOICE = 'delete_invoice';
 
     const UPDATE_BALANCE = 'update_balance';
+
+    const DELIVERY_REFUSED = 'delivery_refused';
 
     protected $fillable = [
         'invoice_id',

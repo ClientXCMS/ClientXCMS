@@ -19,15 +19,16 @@
 
 namespace App\Http\Controllers\Auth;
 
+use App\Models\Account\Customer;
 use App\Rules\Valid2FACodeInput;
 use App\Services\Auth\MfaConfig;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 // Customer 2FA flow. On untrusted IP + TOTP enabled, requires BOTH device
-// factor (TOTP/recovery) AND email code in two steps. Session keys:
-// 2fa_totp_verified (step 1 done), 2fa_verified (full flow done, read by
-// Validate2FAMiddleware). Single-factor flows collapse to one step.
+// factor (TOTP/recovery) AND email code in two steps. Session keys, per guard, holding
+// the account ID: 2fa_totp_verified_* (step 1 done), 2fa_verified_* (full flow done, read
+// by Validate2FAMiddleware). Single-factor flows collapse to one step.
 class TwoFactorAuthenticationController
 {
     public function show(Request $request)
@@ -38,7 +39,7 @@ class TwoFactorAuthenticationController
         }
 
         $needs = $user->twoFactorFactors('web', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified', false);
+        $totpDone = $user->passedTwoFactorStep('totp_verified');
 
         if ($needs['totp'] && ! $totpDone) {
             return view('front.auth.2fa', [
@@ -84,7 +85,7 @@ class TwoFactorAuthenticationController
 
     public function reset(Request $request): RedirectResponse
     {
-        $request->session()->forget('2fa_totp_verified');
+        $request->session()->forget(Customer::twoFactorSessionKeyFor('web', 'totp_verified'));
 
         return redirect()->route('auth.2fa');
     }
@@ -103,7 +104,7 @@ class TwoFactorAuthenticationController
 
         $code = $request->input('2fa');
         $needs = $user->twoFactorFactors('web', $request->ip());
-        $totpDone = $request->session()->get('2fa_totp_verified', false);
+        $totpDone = $user->passedTwoFactorStep('totp_verified');
 
         if ($needs['totp'] && ! $totpDone) {
             return $this->handleDeviceStep($request, $user, $code, $needs['email']);
@@ -139,7 +140,7 @@ class TwoFactorAuthenticationController
             return redirect()->route('auth.2fa')->withErrors(['2fa' => __('validation.2fa_code')]);
         }
 
-        $request->session()->put('2fa_totp_verified', true);
+        $user->markTwoFactorStep('totp_verified');
 
         if (! $emailWillFollow) {
             // Single-factor flow: TOTP alone is enough.
@@ -161,8 +162,8 @@ class TwoFactorAuthenticationController
     private function completeFlow(Request $request, $user): RedirectResponse
     {
         $request->session()->regenerate();
-        \Session::put('2fa_verified', true);
-        $request->session()->forget('2fa_totp_verified');
+        $user->markTwoFactorStep();
+        $request->session()->forget(Customer::twoFactorSessionKeyFor('web', 'totp_verified'));
 
         if ($request->boolean('trust_device')) {
             $user->trustTwoFactorIp($request->ip(), $request->userAgent());

@@ -38,6 +38,14 @@ class BalanceType extends AbstractGatewayType
 
     protected string $icon = 'bi bi-currency-dollar';
 
+    /**
+     * The account balance carries no currency of its own: it is held in the store currency.
+     */
+    public static function acceptsCurrency(?string $currency): bool
+    {
+        return strtoupper((string) $currency) === strtoupper((string) setting('store_currency', 'EUR'));
+    }
+
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $transactionId = 'ctx-'.Str::uuid();
@@ -48,6 +56,9 @@ class BalanceType extends AbstractGatewayType
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
+        if (! $invoice->canPayWithBalance()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
+        }
         // Atomic balance debit: the UPDATE ... WHERE balance >= total runs as a
         // single SQL statement, so two parallel invoice payments cannot both
         // succeed with a stale balance read. If the debit fails (insufficient

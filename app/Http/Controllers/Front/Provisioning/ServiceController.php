@@ -49,7 +49,7 @@ class ServiceController extends Controller
                 return redirect()->route('front.services.index');
             }
             if (in_array($filter, Service::FILTERS)) {
-                $services = Service::accessibleBy($user)
+                $services = Service::accessibleBy($user)->with('product.metadata')
                     ->when($filter !== 'all', function ($query) use ($filter) {
                         $query->where('status', $filter);
                     })
@@ -66,7 +66,7 @@ class ServiceController extends Controller
                         $products = $products->merge($subgroup->products->pluck('id'));
                     }
                 }
-                $services = Service::accessibleBy($user)
+                $services = Service::accessibleBy($user)->with('product.metadata')
                     ->whereIn('product_id', $products)
                     ->where('status', '!=', 'hidden')
                     ->orderBy('created_at', 'desc')
@@ -74,7 +74,7 @@ class ServiceController extends Controller
             }
         } else {
             $filter = null;
-            $services = Service::accessibleBy($user)
+            $services = Service::accessibleBy($user)->with('product.metadata')
                 ->where('status', '!=', 'hidden')
                 ->orderBy('created_at', 'desc')
                 ->paginate(10);
@@ -93,11 +93,11 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
             abort(404);
         }
-        abort_if($service->state == 'pending', 404);
+        abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
-        $products = $service->product->getUpgradeProducts();
+        $gateways = GatewayService::getAvailableFor($service->currency);
+        $products = $service->upgradeProducts();
 
         return view('front.provisioning.services.upgrade', compact('service', 'customer', 'gateways', 'products'));
     }
@@ -109,7 +109,7 @@ class ServiceController extends Controller
         }
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
 
         return view('front.provisioning.services.options', compact('service', 'customer', 'gateways'));
     }
@@ -119,10 +119,10 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.upgrade')) {
             abort(404);
         }
-        abort_if($service->state == 'pending', 404);
+        abort_if($service->status !== Service::STATUS_ACTIVE, 404);
         abort_if(! $service->canUpgrade(), 404);
         abort_if(! $product->isValid(), 404);
-        if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
+        if (! $service->upgradeProducts()->contains('id', $product->id)) {
             return redirect()->route('front.services.upgrade', ['service' => $service->uuid])->with('error', __('client.alerts.service_upgrade_not_allowed'));
         }
         try {
@@ -141,7 +141,7 @@ class ServiceController extends Controller
         }
         abort_if($service->state == 'pending', 404);
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         $panel_html = ProvisioningTabDTO::renderPanel($service);
         if ($service->hasMetadata('renewal_error')) {
             \Session::flash('error', __('client.services.subscription.failed', ['date' => $service->getMetadata('renewal_last_try'), 'tries' => $service->getMetadata('renewal_tries')]));
@@ -257,7 +257,7 @@ class ServiceController extends Controller
             abort(404);
         }
         $customer = $service->customer;
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($service->currency);
         $renewals = $service->serviceRenewals()->whereNotNull('renewed_at')->orderBy('created_at', 'desc')->paginate(10);
 
         return view('front.provisioning.services.renewal', compact('gateways', 'service', 'customer', 'renewals'));
@@ -268,10 +268,14 @@ class ServiceController extends Controller
         if (! auth('web')->user()->hasServicePermission($service, 'service.billing')) {
             abort(404);
         }
-        $recurrings = collect($service->pricingAvailable($service->currency))->map(function ($recurring) {
+        $recurrings = collect($service->billingCyclesAvailable())->map(function ($recurring) {
             return $recurring->recurring;
         })->join(',');
         $gateways = Gateway::getAvailable();
+        // Paying from here creates and pays a renewal: the rules of the renew action apply.
+        if ($request->has('pay') && ! $service->canRenew()) {
+            return redirect()->route('front.services.show', ['service' => $service->uuid])->with('error', __('client.alerts.cannot_renew'));
+        }
         $this->validate($request, [
             'billing' => 'required|in:'.$recurrings,
             'gateway' => 'nullable|in:'.$gateways->pluck('uuid')->join(','),
@@ -324,6 +328,9 @@ class ServiceController extends Controller
             $request->request->set('expiration', 'now');
         }
         if ($service->cancelled_at != null) {
+            if (! $service->canUncancel()) {
+                return redirect()->route('front.services.show', ['service' => $service->uuid])->with('error', __('client.alerts.cannot_cancel'));
+            }
             $service->uncancel();
 
             return redirect()->route('front.services.show', ['service' => $service->uuid])->with('success', __('client.alerts.service_uncancelled'));

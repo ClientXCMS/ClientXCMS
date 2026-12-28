@@ -49,7 +49,7 @@ class CreateRenewalsInvoiceCommand extends Command
         $this->info('Running services:renewals at '.now()->format('Y-m-d H:i:s'));
         foreach ($services as $service) {
             try {
-                $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+                $invoice = ServiceService::createScheduledRenewalInvoice($service);
                 logger()->info("Created invoice for service #{$service->id}");
                 $service->invoice_id = $invoice->id;
                 $service->save();

@@ -126,7 +126,7 @@ class InvoiceController extends Controller
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($invoice->currency);
 
         return response()->json([
             'data' => $this->formatInvoice($invoice, true),
@@ -165,6 +165,10 @@ class InvoiceController extends Controller
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
+        if ($invoice->isDraft()) {
+            return response()->json(['error' => __('client.invoices.not_found')], 404);
+        }
+
         return $invoice->pdf();
     }
 
@@ -192,6 +196,10 @@ class InvoiceController extends Controller
     public function download(Request $request, Invoice $invoice)
     {
         if ($invoice->customer_id !== $request->user()->id) {
+            return response()->json(['error' => __('client.invoices.not_found')], 404);
+        }
+
+        if ($invoice->isDraft()) {
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
@@ -261,7 +269,7 @@ class InvoiceController extends Controller
 
             if (! $invoice->canPay()) {
                 return response()->json([
-                    'error' => __('client.invoices.invoice_not_payable'),
+                    'error' => $invoice->notPayableMessage(),
                 ], 400);
             }
 
@@ -317,7 +325,7 @@ class InvoiceController extends Controller
      *         response=200,
      *         description="Balance added"
      *     ),
-     *     @OA\Response(response=400, description="Insufficient balance")
+     *     @OA\Response(response=400, description="Insufficient balance, invoice not in the store currency, or part payment of an issued invoice")
      * )
      */
     public function balance(Request $request, Invoice $invoice): JsonResponse
@@ -331,8 +339,16 @@ class InvoiceController extends Controller
         }
 
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0',
+            'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
+
+        if (! $invoice->canPayWithBalance()) {
+            return response()->json(['error' => __('client.invoices.balance.currency_mismatch')], 400);
+        }
+
+        if (! $invoice->canPay()) {
+            return response()->json(['error' => $invoice->notPayableMessage()], 400);
+        }
 
         $customer = $request->user();
         if ($validated['amount'] > $customer->balance) {
@@ -345,6 +361,10 @@ class InvoiceController extends Controller
             return response()->json([
                 'error' => __('client.invoices.balance.exceeds_total'),
             ], 400);
+        }
+
+        if ((float) $validated['amount'] < (float) $invoice->total && ! $invoice->acceptsInstalments()) {
+            return response()->json(['error' => __('client.invoices.balance.full_only')], 400);
         }
 
         if (! $invoice->addBalance((float) $validated['amount'])) {

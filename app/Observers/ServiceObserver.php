@@ -53,7 +53,8 @@ class ServiceObserver
             $model->last_expires_at = $model->getOriginal('expires_at');
             $server = $model->productType()->server();
             try {
-                if ($server != null) {
+                // Service::renew() tells the server type itself.
+                if ($server != null && $model->renewingBilling === null) {
                     $server->onRenew($model);
                 }
             } catch (\Exception $e) {
@@ -107,12 +108,11 @@ class ServiceObserver
     {
         $invoice = $model->invoice;
         if ($invoice != null) {
-            $active = setting('remove_pending_invoice_type', 'cancel');
-            if ($active === 'delete') {
+            if ($invoice->isDisposable() && setting('remove_pending_invoice_type', 'cancel') === 'delete') {
                 $invoice->items()->delete();
                 $invoice->delete();
             } else {
-                $invoice->cancel();
+                $invoice->cancelUnlessPaid();
             }
         }
         $model->configoptions()->delete();

@@ -4,6 +4,7 @@ namespace Tests\Feature\Core\Gateway;
 
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\TestCase;
@@ -111,6 +112,17 @@ class StripeNotificationTest extends TestCase
         $this->postStripeEvent($this->checkoutSession($invoice, ['amount_subtotal' => 12000, 'amount_total' => 14400]))->assertOk();
 
         $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+    }
+
+    public function test_a_session_paid_without_the_tax_keeps_invoice_pending(): void
+    {
+        $invoice = $this->pendingInvoice(['total' => 120, 'subtotal' => 100, 'tax' => 20]);
+        Log::spy();
+
+        $this->postStripeEvent($this->checkoutSession($invoice, ['amount_subtotal' => 12000, 'amount_total' => 10000]))->assertOk();
+
+        $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        Log::shouldHaveReceived('warning')->withArgs(fn ($message, $context) => $context['amount_total'] === 10000 && $context['payment_intent'] === 'pi_test_proof')->once();
     }
 
     public function test_decimal_total_is_rounded_not_truncated(): void

@@ -90,6 +90,9 @@ class ServiceRenewals extends Model
 
     public const STATUS_CANCELLED = 'cancelled';
 
+    // The next period billed by an upgrade that is not paid: it does not take the place of the pending renewal.
+    public const STATUS_WITH_UPGRADE = 'upgrade';
+
     protected $fillable = [
         'service_id',
         'invoice_id',
@@ -122,7 +125,7 @@ class ServiceRenewals extends Model
     {
         $rows = self::where('invoice_id', $invoiceId)
             ->whereNull('renewed_at')
-            ->where('status', self::STATUS_PENDING)
+            ->whereIn('status', [self::STATUS_PENDING, self::STATUS_WITH_UPGRADE])
             ->get();
 
         foreach ($rows as $row) {

@@ -34,12 +34,14 @@
                 <div>
                 @include('admin/shared/input', ['name' => 'app_name', 'label' => __('admin.settings.core.app.fields.app_name'), 'value' => setting('app.name')])
                 </div>
+                @if (auth('admin')->user()->role->is_admin)
                 <div>
                     @include('admin/shared/select', ['name' => 'app_env', 'label' => __('admin.settings.core.app.fields.app_env'), 'value' => setting('app.env'), 'options' => ['local' => 'local', 'production' => 'production']])
                 </div>
                 <div>
                     @include('admin/shared/select', ['name' => 'app_debug', 'label' => __('admin.settings.core.app.fields.app_debug'), 'value' => setting('app.debug') ? 'true' : 'false', 'options' => ['true' => __('global.enabled'), 'false' => __('global.disabled')]])
                 </div>
+                @endif
                 <div>
                     @include('admin/shared/select', ['name' => 'app_timezone', 'label' => __('admin.settings.core.app.fields.app_timezone'), 'value' => setting('app.timezone'), 'options' => $timezones])
                 </div>

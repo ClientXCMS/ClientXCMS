@@ -19,9 +19,11 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\EnsureApplicationApiPrincipal;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Events\RouteMatched;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 
@@ -49,6 +51,14 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('passkey-login', fn (Request $request) => Limit::perMinute(12)->by($request->ip()));
         RateLimiter::for('passkey-confirm', fn (Request $request) => Limit::perMinute(6)->by(($request->user('web')?->getAuthIdentifier() ?? $request->ip()).'|'.$request->ip()));
         RateLimiter::for('passkey-management', fn (Request $request) => Limit::perMinute(6)->by(($request->user('web')?->getAuthIdentifier() ?? $request->ip()).'|'.$request->ip()));
+        RateLimiter::for('install-setup', fn (Request $request) => Limit::perMinutes(10, 10)->by($request->ip()));
+        // Extensions declare their own groups under this prefix: the account check follows the path, whatever the group.
+        Route::matched(function (RouteMatched $event) {
+            $attached = in_array(EnsureApplicationApiPrincipal::class, $event->route->middleware(), true);
+            if (! $attached && $event->request->is('api/application', 'api/application/*')) {
+                $event->route->middleware(EnsureApplicationApiPrincipal::class);
+            }
+        });
         Route::middleware(['api', 'auth:sanctum', \App\Http\Middleware\AuthorizeApplicationApi::class])
             ->prefix('api/application')
             ->name('api.application.')

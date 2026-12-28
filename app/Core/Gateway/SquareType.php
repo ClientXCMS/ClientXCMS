@@ -53,7 +53,7 @@ class SquareType extends AbstractGatewayType
                     'quick_pay' => [
                         'name' => __('global.invoice').' #'.$invoice->id,
                         'price_money' => [
-                            'amount' => (int) ($invoice->total * 100),
+                            'amount' => $invoice->amountInMinorUnits(),
                             'currency' => strtoupper($invoice->currency),
                         ],
                         'location_id' => env('SQUARE_LOCATION_ID'),
@@ -96,6 +96,15 @@ class SquareType extends AbstractGatewayType
                         if ($orderResponse->successful()) {
                             $order = $orderResponse->json('order');
                             if (($order['state'] ?? null) === 'COMPLETED') {
+                                $money = $order['total_money'] ?? [];
+                                $paid = (int) ($money['amount'] ?? -1);
+                                // Links created before the version that asks for every cent asked for this truncated amount.
+                                $paid = $paid === (int) ($invoice->total * 100) ? $invoice->amountInMinorUnits() : $paid;
+                                if (! $invoice->matchesPayment($paid, (string) ($money['currency'] ?? ''))) {
+                                    $invoice->recordMismatchedPayment($invoice->external_id, isset($money['amount']) ? $money['amount'] / 100 : null, $money['currency'] ?? null);
+
+                                    return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+                                }
                                 $invoice->complete();
 
                                 return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));

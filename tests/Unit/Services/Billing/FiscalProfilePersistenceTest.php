@@ -55,6 +55,20 @@ class FiscalProfilePersistenceTest extends TestCase
             $table->string('billing_details')->nullable();
             $table->timestamps();
         });
+        Schema::create('action_logs', function (Blueprint $table) {
+            $table->id();
+            foreach (['customer_id', 'staff_id', 'action', 'model', 'model_id', 'payload'] as $column) {
+                $table->string($column)->nullable();
+            }
+            $table->timestamps();
+        });
+        Schema::create('action_log_entries', function (Blueprint $table) {
+            $table->id();
+            foreach (['action_log_id', 'attribute', 'old_value', 'new_value'] as $column) {
+                $table->string($column)->nullable();
+            }
+            $table->timestamps();
+        });
     }
 
     public function test_legacy_company_name_is_synchronized_to_the_canonical_name(): void

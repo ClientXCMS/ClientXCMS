@@ -68,6 +68,10 @@ trait HasPaymentMethods
 
     public function payInvoiceWithPaymentMethod(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO)
     {
+        // The page may have been opened before the invoice was closed: read its status again before anything is charged.
+        if (! $invoice->refresh()->canPay()) {
+            throw new WrongPaymentException($invoice->notPayableMessage());
+        }
         $gateway = Gateway::getAvailable()->where('uuid', $sourceDTO->gateway_uuid)->first();
 
         if ($gateway === null) {

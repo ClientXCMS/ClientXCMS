@@ -24,8 +24,10 @@ use App\Contracts\Store\GatewayTypeInterface;
 use App\Mail\Invoice\SubscriptionFailedEmail;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
 use App\Services\Core\PaymentTypeService;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -165,7 +167,16 @@ class Subscription extends Model
         }
 
         $invoice = $service->invoice;
-        if (! $invoice || $invoice->status !== 'pending') {
+        if ($invoice && $invoice->status === 'pending') {
+            // An upgrade is paid only by a customer who chose to.
+            if (ServiceService::cancelUpgradesWithRenewal($service)->contains($invoice)) {
+                $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+            }
+        } else {
+            // A draft or an invoice just paid still holds its period until the renewal is recorded: never bill it twice.
+            if ($invoice && ServiceRenewals::where('invoice_id', $invoice->id)->where('service_id', $service->id)->whereNull('renewed_at')->exists()) {
+                throw new \Exception('The next period of service '.$service->id.' is already billed by invoice '.$invoice->id);
+            }
             $invoice = InvoiceService::createInvoiceFromService($service);
             $service->update(['invoice_id' => $invoice->id]);
         }

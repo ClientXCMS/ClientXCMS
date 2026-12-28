@@ -30,7 +30,7 @@ if (addItemBtn) {
             }
             contentElement.innerHTML = data;
             openDraftItemOverlay();
-            tryBillingSection();
+            tryBillingSection(contentElement, true);
         }).catch(error => {
             console.error('Error:', error);
             alert('Error: ' + error.message)
@@ -39,7 +39,8 @@ if (addItemBtn) {
             addItemBtn.removeAttribute('disabled');
         })
     });
-    tryBillingSection();
+    // A line already written keeps the price typed until another period is chosen.
+    tryBillingSection(document, false);
 
     function openDraftItemOverlay() {
         const overlayTrigger = document.getElementById('btn-draftitem');
@@ -59,25 +60,29 @@ if (addItemBtn) {
         HSOverlay.open(overlayTrigger);
     }
 
-    function tryBillingSection() {
-        const checkboxes = document.querySelectorAll(".basket-billing-section input[type=radio]");
-        console.log(checkboxes);
+    function tryBillingSection(container, isNew) {
+        const checkboxes = container.querySelectorAll(".basket-billing-section input[type=radio]");
         checkboxes.forEach(function (checkbox) {
-            if (checkbox.checked) {
-                const pricing = JSON.parse(checkbox.dataset.pricing);
-                updateSummary(pricing, checkbox.form);
+            const nature = checkbox.form.querySelector('select[name="service_nature"]');
+            const updateIfChecked = function () {
+                if (checkbox.checked) {
+                    updateSummary(JSON.parse(checkbox.getAttribute('data-pricing-' + nature.value)), checkbox.form);
+                }
+            };
+            checkbox.addEventListener('change', updateIfChecked);
+            if (isNew) {
+                updateIfChecked();
+                nature.addEventListener('change', updateIfChecked);
             }
-            checkbox.addEventListener('change', function () {
-                const pricing = JSON.parse(checkbox.dataset.pricing);
-                updateSummary(pricing, checkbox.form);
-            });
         });
     }
 
     function updateSummary(pricing, form) {
-        const unitPriceTTC = form.querySelector('input[name="unit_price_ttc"]');
-        const unitSetupTTC = form.querySelector('input[name="unit_setup_ttc"]');
-        unitSetupTTC.value = pricing.setup_ttc;
-        unitPriceTTC.value = pricing.price_ttc;
+        ['price_ttc', 'setup_ttc', 'price_ht', 'setup_ht'].forEach(function (amount) {
+            const input = form.querySelector('input[name="unit_' + amount + '"]');
+            if (input) {
+                input.value = pricing[amount];
+            }
+        });
     }
 }

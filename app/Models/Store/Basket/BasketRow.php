@@ -26,6 +26,7 @@ use App\DTO\Store\ProductPriceDTO;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
 use App\Services\Domain\DomainPricingService;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -112,6 +113,19 @@ class BasketRow extends Model
         return $this->product->getPriceByCurrency($this->currency, $billing);
     }
 
+    public function hasValidPricing(): bool
+    {
+        if (! $this->product) {
+            return true;
+        }
+        if ($this->product->type === ProductTypeInterface::DOMAIN) {
+            return $this->hasValidDomainPricing();
+        }
+
+        return is_string($this->currency) && is_string($this->billing)
+            && $this->product->hasPriceFor($this->currency, $this->billing);
+    }
+
     public function hasValidDomainPricing(?string $billing = null): bool
     {
         if (! $this->product || $this->product->type !== ProductTypeInterface::DOMAIN) {
@@ -189,12 +203,17 @@ class BasketRow extends Model
         return $this->applyCoupon($amount, self::PRICE);
     }
 
+    private function serviceNature(): ServiceNature
+    {
+        return $this->product?->serviceNature() ?? ServiceNature::Online;
+    }
+
     /**
      * Renvoie le pourcentage de taxes de la commande
      */
     public function taxPercent(): float
     {
-        return tax_percent();
+        return tax_percent(null, null, $this->serviceNature());
     }
 
     /**
@@ -204,7 +223,7 @@ class BasketRow extends Model
      */
     public function tax()
     {
-        return TaxesService::getVatPrice($this->amountBillable());
+        return TaxesService::getVatPrice($this->subtotal(), null, null, $this->serviceNature());
     }
 
     /**
@@ -313,8 +332,8 @@ class BasketRow extends Model
             'applied_month' => $coupon->applied_month,
             'free_setup' => $coupon->free_setup,
             'pricing' => $coupon->pricing()->first(),
-            'sub_price' => number_format($this->recurringPaymentWithoutCoupon() - $this->recurringPayment() + $this->onetimePaymentWithoutCoupon() - $this->onetimePayment(), 2),
-            'sub_setup' => number_format($this->setupWithoutCoupon() - $this->setup(), 2),
+            'sub_price' => number_format($this->recurringPaymentWithoutCouponWithoutOptions() - $this->recurringPayment() + $this->onetimePaymentWithoutCouponWithoutOptions() - $this->onetimePayment(), 2, '.', ''),
+            'sub_setup' => number_format($this->setupWithoutCouponWithoutOptions() - $this->setup(), 2, '.', ''),
             'value_price' => (float) $coupon->getPricingRecurring($this->billing, self::PRICE) ?? 0,
             'value_setup' => (float) $coupon->getPricingRecurring($this->billing, self::SETUP_FEES) ?? 0,
         ];

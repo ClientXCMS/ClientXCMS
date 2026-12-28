@@ -53,6 +53,12 @@ class NoneGatewayType extends \App\Abstracts\AbstractGatewayType
 
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
         }
+        // An invoice left half-built has a total of 0.00 but still holds a priced renewal: only its lines tell that it is not free.
+        if ($invoice->items->contains('type', 'renewal') && round($invoice->items->sum(fn ($item) => $item->netAmount()) - (float) $invoice->balance, 2) > 0) {
+            logger()->warning('None gateway refused an invoice whose lines are not free', ['invoice_id' => $invoice->id]);
+
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+        }
         $invoice->complete();
 
         return redirect()->route('front.invoices.show', $invoice);

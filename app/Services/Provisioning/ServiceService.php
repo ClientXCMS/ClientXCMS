@@ -21,6 +21,7 @@ namespace App\Services\Provisioning;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\UpgradeDTO;
+use App\Exceptions\ExternalApiException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\CancellationReason;
@@ -28,6 +29,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -43,11 +45,12 @@ class ServiceService
             $result = $service->expire(true);
             $status = 'terminate';
         } elseif ($status == 'cancel_delivery') {
-            $invoice = $service->serviceRenewals->first();
-            if ($invoice) {
-                $invoice->invoice->cancel();
-            }
+            $invoice = $service->serviceRenewals->first()?->invoice;
+            $invoice?->cancelUnlessPaid();
+            // A paid invoice stays open for delivery: its line is closed, or the next scheduled run delivers the service.
+            $service->pendingInvoiceItems()->get()->each->cancel();
             $result = $service->cancel('Cancelled by delivery', new \DateTime, true);
+            $result->data['paid_invoice'] = $invoice?->status === Invoice::STATUS_PAID ? $invoice->invoice_number : null;
             $status = 'cancel';
         } elseif ($status == 'cancel') {
             if ($service->cancelled_at != null) {
@@ -90,6 +93,9 @@ class ServiceService
             if (! $exists) {
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
+            if ($mode === InvoiceService::CREATE_INVOICE) {
+                self::cancelUpgradesWithRenewal($service);
+            }
             $service->refresh();
             if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN && ! $service->hasBilling($billing)) {
                 throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
@@ -125,6 +131,55 @@ class ServiceService
 
             return $invoice;
         });
+    }
+
+    /**
+     * The invoices a customer can still pay for an upgrade of this service that also bill its next period.
+     *
+     * @return Collection<int, Invoice>
+     */
+    private static function unpaidUpgradesWithRenewal(Service $service): Collection
+    {
+        return Invoice::whereIn('id', $service->upgrades()->select('invoice_id'))
+            ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
+            ->whereHas('items', fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id))
+            ->latest('id')->get();
+    }
+
+    /**
+     * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too.
+     *
+     * @return Collection<int, Invoice>
+     */
+    public static function cancelUpgradesWithRenewal(Service $service): Collection
+    {
+        return self::unpaidUpgradesWithRenewal($service)->each(fn (Invoice $invoice) => $invoice->cancel());
+    }
+
+    /** The next period of a service has just been paid: the other invoices that bill it are closed, those already delivered stay due. Never throws, so that a delivery goes on. */
+    public static function closeInvoicesOfPaidPeriod(Service $service, Invoice $paid): void
+    {
+        try {
+            DB::transaction(function () use ($service, $paid) {
+                // Same lock order as the creation of a renewal.
+                Service::query()->whereKey($service->id)->lockForUpdate()->first();
+                $ids = Invoice::where('customer_id', $paid->customer_id)->whereKeyNot($paid->id)
+                    ->whereHas('items', fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id)->whereNull('delivered_at'))->pluck('id');
+                Invoice::whereKey($ids)->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])->lockForUpdate()->get()
+                    ->each(fn (Invoice $invoice) => $invoice->closeForPeriodPaidOn($paid, $service));
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /** The scheduled renewal of a service: the upgrade its customer asked for already bills the next period, so no other invoice is added. */
+    public static function createScheduledRenewalInvoice(Service $service): Invoice
+    {
+        $upgrade = self::unpaidUpgradesWithRenewal($service)->where('status', Invoice::STATUS_PENDING)
+            ->first(fn (Invoice $invoice) => ($invoice->items->where('related_id', $service->id)->firstWhere('type', 'renewal')->data['billing'] ?? null) === $service->billing);
+
+        return $upgrade ?? self::createRenewalInvoice($service, $service->billing);
     }
 
     /**
@@ -213,7 +268,10 @@ class ServiceService
         } elseif ($type == UpgradeDTO::MODE_NO_INVOICE) {
             $dto = new UpgradeDTO($service);
             $upgrade = $dto->createUpgrade($product);
-            $upgrade->deliver();
+            $result = $upgrade->deliver();
+            if (! $result->success) {
+                throw new ExternalApiException($result->message);
+            }
 
             return $upgrade;
         } else {

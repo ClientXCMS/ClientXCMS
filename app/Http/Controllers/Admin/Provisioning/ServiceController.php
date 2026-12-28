@@ -25,11 +25,13 @@ use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
+use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Provisioning\StoreServiceRequest;
 use App\Http\Requests\Provisioning\UpdateServiceRequest;
 use App\Http\Requests\Provisioning\UpgradeServiceRequest;
 use App\Models\Account\Customer;
+use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Server;
@@ -91,7 +93,7 @@ class ServiceController extends AbstractCrudController
     {
         return [
             new MassActionDTO('suspend', __('provisioning.admin.services.suspend.btn'), function (Service $service, ?string $reason = null) {
-                return $service->suspend($reason ?? null);
+                return $service->suspend(! empty($reason) ? $reason : 'No reason provided');
             }, __('provisioning.admin.services.suspend.reason')),
             new MassActionDTO('unsuspend', __('provisioning.admin.services.unsuspend.btn'), function (Service $service) {
                 return $service->unsuspend();
@@ -107,9 +109,13 @@ class ServiceController extends AbstractCrudController
             }, __('provisioning.admin.services.add_days_question')),
 
             new MassActionDTO('sub_days', __('provisioning.admin.services.sub_days'), function (Service $service, ?string $days = null) {
-                return $service->addDays((int) $days);
+                return $service->subDays(abs((int) $days));
             }, __('provisioning.admin.services.sub_days_question')),
             new MassActionDTO('deliver', __('provisioning.admin.services.delivery.btn'), function (Service $service) {
+                if (! $service->isPending()) {
+                    throw new \Exception(__('provisioning.admin.services.delivery.not_pending'));
+                }
+
                 return $service->deliver();
             }),
             new MassActionDTO('disable_suspension', __('provisioning.admin.services.automation.disable_suspension'), function (Service $service) {
@@ -214,11 +220,21 @@ class ServiceController extends AbstractCrudController
         return redirect()->route($this->routePath.'.show', [$service])->with('success', __('client.services.subscription.success', ['date' => $subscription->getNextPaymentDate()->format('d/m')]));
     }
 
+    public function massAction(Request $request)
+    {
+        // Mass delivery provisions services like the delivery route, which has its own permission.
+        if ($request->get('action') === 'deliver') {
+            staff_aborts_permission('admin.deliver_services');
+        }
+
+        return parent::massAction($request);
+    }
+
     public function upgrade(UpgradeServiceRequest $request, Service $service)
     {
-        $this->checkPermission('show', $service);
+        $this->checkPermission('update', $service);
         $validated = $request->validated();
-        abort_if(! $service->canUpgrade(), 404);
+        abort_if($service->product === null, 404);
         $product = Product::find($validated['product_id']);
         if (! in_array($product->id, $service->product->getUpgradeProducts()->pluck('id')->toArray())) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', __('client.alerts.service_upgrade_not_allowed'));
@@ -230,7 +246,7 @@ class ServiceController extends AbstractCrudController
             } else {
                 return redirect()->route('admin.services.show', ['service' => $service])->with('success', __($this->translatePrefix.'.upgrade.success'));
             }
-        } catch (ExternalApiException $e) {
+        } catch (ExternalApiException|WrongPaymentException $e) {
             return redirect()->route('admin.services.show', ['service' => $service])->with('error', $e->getMessage());
         }
     }
@@ -367,7 +383,12 @@ class ServiceController extends AbstractCrudController
         $validated = $request->validate([
             'data' => 'required|json|max:65535',
         ]);
-        $service->data = json_decode($validated['data']);
+        $data = json_decode($validated['data'], true);
+        if (is_array($data) && is_array($service->data)) {
+            // The form never shows the stored passwords: they are kept unless new values are typed in.
+            $data += Service::onlySecrets($service->data);
+        }
+        $service->data = $data;
         $service->save();
 
         return $this->updateRedirect($service);
@@ -378,7 +399,7 @@ class ServiceController extends AbstractCrudController
         $this->checkPermission('create_invoices', $service);
         if ($service->invoice_id != null) {
             ServiceRenewals::where('invoice_id', $service->invoice_id)->delete();
-            $service->invoice->cancel();
+            $service->invoice->cancelUnlessPaid();
             $service->invoice_id = null;
             $service->save();
 
@@ -396,6 +417,20 @@ class ServiceController extends AbstractCrudController
         }
 
         return redirect()->route('admin.invoices.show', ['invoice' => $invoice->id]);
+    }
+
+    public function retryServerRenewal(Service $service): \Illuminate\Http\RedirectResponse
+    {
+        staff_aborts_permission('admin.deliver_services');
+        if (! $service->canRetryServerRenewal()) {
+            return back()->with('error', __('provisioning.admin.services.renewals.refused.none'));
+        }
+        $result = $service->retryServerRenewal();
+        ActionLog::log(ActionLog::OTHER, Service::class, $service->id, auth('admin')->id(), null, ['message' => 'service:retry-renewal']);
+
+        return $result->success
+            ? back()->with('success', __('provisioning.admin.services.renewals.refused.retried'))
+            : back()->with('error', __('provisioning.admin.services.renewals.refused.failed', ['error' => $result->message]));
     }
 
     public function changeStatus(Request $request, Service $service, string $status)
@@ -423,6 +458,10 @@ class ServiceController extends AbstractCrudController
         }
         [$result, $status] = ServiceService::changeServiceStatus($request, $service, $status);
         if ($result->success) {
+            if (isset($result->data['paid_invoice'])) {
+                \Session::flash('warning', __('provisioning.admin.services.cancel.paid_invoice', ['number' => $result->data['paid_invoice']]));
+            }
+
             return back()->with('success', __('provisioning.admin.services.'.$status.'.success'));
         } else {
             return back()->with('error', __('provisioning.admin.services.status_change_failed', ['error' => $result->message]));
@@ -434,6 +473,7 @@ class ServiceController extends AbstractCrudController
         $this->checkPermission('update', $service);
         try {
             $service->fill($request->validated());
+            $service->recordSuspensionOfChosenStatus();
             $service->save();
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());

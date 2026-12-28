@@ -68,12 +68,14 @@ class ServerConnectionTestPayloadTest extends TestCase
         $this->assertSame('caller-secret', $resolved['password']);
     }
 
-    public function test_credentials_are_required_for_another_address_or_hostname(): void
+    public function test_credentials_are_required_for_another_address_hostname_port_or_type(): void
     {
         $server = $this->storedServer();
 
         $this->assertTrue($this->payload->requiresCredentials(['address' => 'attacker.example.net'], $server));
         $this->assertTrue($this->payload->requiresCredentials(['hostname' => 'attacker.example.net'], $server));
+        $this->assertTrue($this->payload->requiresCredentials(['port' => 22], $server));
+        $this->assertTrue($this->payload->requiresCredentials(['type' => 'domain'], $server));
     }
 
     public function test_credentials_are_not_required_for_the_stored_destination(): void
@@ -82,7 +84,7 @@ class ServerConnectionTestPayloadTest extends TestCase
 
         $this->assertFalse($this->payload->requiresCredentials([], $server));
         $this->assertFalse($this->payload->requiresCredentials(['address' => '', 'hostname' => '  '], $server));
-        $this->assertFalse($this->payload->requiresCredentials(['address' => '  Panel.Example.COM ', 'hostname' => 'PANEL.example.com', 'port' => 22], $server));
+        $this->assertFalse($this->payload->requiresCredentials(['address' => '  Panel.Example.COM ', 'hostname' => 'PANEL.example.com', 'port' => (string) $server->port, 'type' => $server->type], $server));
     }
 
     public function test_credentials_are_not_required_when_the_server_stores_none(): void

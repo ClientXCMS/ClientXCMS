@@ -81,6 +81,7 @@ class InvoiceObserver
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice cannot be deleted.');
         }
+        $invoice->returnInstalments();
     }
 
     public function creating(Invoice $model)

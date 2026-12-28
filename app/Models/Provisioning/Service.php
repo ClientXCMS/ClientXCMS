@@ -26,9 +26,11 @@ use App\Contracts\Store\ProductTypeInterface;
 use App\Core\NoneProductType;
 use App\DTO\Store\ConfigOptionDTO;
 use App\DTO\Store\ProductPriceDTO;
+use App\DTO\Store\UpgradeDTO;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Account\Customer;
 use App\Models\Billing\ConfigOption;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\Traits\PricingInteractTrait;
 use App\Models\Billing\Upgrade;
@@ -38,14 +40,17 @@ use App\Models\Store\DomainTld;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HidesSecretData;
 use App\Models\Traits\Loggable;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -138,7 +143,7 @@ use Illuminate\Support\Str;
  */
 class Service extends Model implements HasNotifiableVariablesInterface, ProvidesMailData
 {
-    use HasFactory, HasMetadata, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
+    use HasFactory, HasMetadata, HidesSecretData, Loggable, SoftDeletes, SupportRelateItemTrait, Traits\ServerTypeTrait;
     use PricingInteractTrait {
         pricingAvailable as private traitPricingAvailable;
         getPriceByCurrency as private traitGetPriceByCurrency;
@@ -149,6 +154,14 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     const STATUS_ACTIVE = 'active';
 
     const STATUS_SUSPENDED = 'suspended';
+
+    /** Suspension reason stored by services:expire (a translation key, translated on display). */
+    const SUSPEND_REASON_EXPIRED = 'client.alerts.suspended_reason_expired';
+
+    /** Suspension reasons stored when the customer is banned or suspended, lifted by its reactivation only. */
+    const SUSPEND_REASON_CUSTOMER_BANNED = 'Customer banned';
+
+    const SUSPEND_REASON_CUSTOMER_SUSPENDED = 'Customer suspended';
 
     const STATUS_CANCELLED = 'cancelled';
 
@@ -558,6 +571,11 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->sortByDesc(fn (string $tld) => strlen($tld))->first();
     }
 
+    public function serviceNature(): ServiceNature
+    {
+        return $this->product?->serviceNature() ?? ServiceNature::Online;
+    }
+
     public function getBillingPrice(?string $billing = null): ProductPriceDTO
     {
         if ($billing == null) {
@@ -571,12 +589,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         } else {
             $pricing = PricingService::for($this->id, 'service')->first();
             if ($pricing) {
-                return new ProductPriceDTO(
-                    $pricing[$billing] ?? 0,
-                    $pricing['setup_'.$billing] ?? 0,
-                    $this->currency,
-                    $billing
-                );
+                return $this->priced($pricing[$billing] ?? 0, $pricing['setup_'.$billing] ?? 0, $this->currency, $billing);
             }
             $pricing = $this->product->getPriceByCurrency($this->currency, $billing);
         }
@@ -771,6 +784,43 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $this->belongsTo(CancellationReason::class, 'cancellation_reason_id');
     }
 
+    /**
+     * Whether the stored suspension reason is the one set by services:expire.
+     * Older rows stored that reason translated in the locale of the install,
+     * so the translations of every installed locale are accepted too.
+     */
+    public function isSuspendedForExpiry(): bool
+    {
+        $reason = $this->suspend_reason;
+        if ($reason === self::SUSPEND_REASON_EXPIRED) {
+            return true;
+        }
+        if ($reason === null || $reason === '') {
+            return false;
+        }
+        foreach (glob(lang_path('*'), GLOB_ONLYDIR) ?: [] as $directory) {
+            if ($reason === trans(self::SUSPEND_REASON_EXPIRED, [], basename($directory))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The suspension reason as shown to people: the expiry reason is stored as a
+     * translation key and is translated here.
+     */
+    public function suspendReasonLabel(?string $locale = null): ?string
+    {
+        return self::translateSuspendReason($this->suspend_reason, $locale);
+    }
+
+    public static function translateSuspendReason(?string $reason, ?string $locale = null): ?string
+    {
+        return $reason === self::SUSPEND_REASON_EXPIRED ? __($reason, [], $locale) : $reason;
+    }
+
     public function canRenew()
     {
         if ($this->pack_id !== null) {
@@ -790,7 +840,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        if ($this->status == self::STATUS_SUSPENDED && $this->suspend_reason !== 'client.alerts.suspended_reason_expired') {
+        if ($this->status == self::STATUS_SUSPENDED && ! $this->isSuspendedForExpiry()) {
             return false;
         }
 
@@ -938,7 +988,46 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             return false;
         }
 
-        return $this->product->getUpgradeProducts()->count() != 0;
+        return $this->upgradeProducts()->isNotEmpty();
+    }
+
+    /** The products a customer can move this service to: sold in its currency, never at the amount of another one. */
+    public function upgradeProducts(): Collection
+    {
+        return collect($this->product?->getUpgradeProducts())->filter(fn (Product $product) => (new UpgradeDTO($this))->isChargeable($product))->values();
+    }
+
+    /**
+     * The cycles a customer may switch to: those of its product in its currency, or its own, which are billed whatever their label.
+     * While a paid upgrade awaits its delivery, the new product must be sold for them too.
+     *
+     * @return ProductPriceDTO[]
+     */
+    public function billingCyclesAvailable(): array
+    {
+        $own = PricingService::for($this->id, $this->pricing_key)->isNotEmpty();
+        $next = $this->cyclesOfAwaitedUpgrade();
+
+        return collect($this->pricingAvailable($this->currency))
+            ->filter(fn (ProductPriceDTO $price) => $own || ($price->currency === $this->currency
+                // The current cycle stays: it is how the service is billed today.
+                && ($next === null || $price->recurring === $this->billing || $next->contains($price->recurring))))
+            ->values()->all();
+    }
+
+    /** The cycles of the product of a paid upgrade not delivered yet, null without one. */
+    private function cyclesOfAwaitedUpgrade(): ?Collection
+    {
+        $upgrade = Upgrade::where('service_id', $this->id)->where('old_product_id', $this->product_id)->where('upgraded', false)
+            ->whereHas('invoice', fn ($invoice) => $invoice->where('status', Invoice::STATUS_PAID)
+                ->whereHas('items', fn ($line) => $line->where('type', 'upgrade')->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])))
+            ->latest('id')->first();
+        if ($upgrade?->newProduct === null) {
+            return null;
+        }
+
+        return collect($upgrade->newProduct->pricingAvailable($this->currency))
+            ->filter(fn (ProductPriceDTO $price) => $price->currency === $this->currency)->pluck('recurring');
     }
 
     public function getOptionValue(string $key, $default = null)

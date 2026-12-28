@@ -1,0 +1,205 @@
+<?php
+
+// The Stancer library calls curl unqualified from its namespace: this stand-in answers in its place, nothing leaves the process.
+
+namespace Stancer\Http {
+    if (! function_exists('Stancer\Http\curl_exec')) {
+        function curl_exec($handle)
+        {
+            return json_encode(\Tests\Feature\Security\GatewayReturnAmountCheckTest::$stancerPayment);
+        }
+    }
+}
+
+namespace Tests\Feature\Security {
+
+    use App\Models\Account\Customer;
+    use App\Models\Billing\Gateway;
+    use App\Models\Billing\Invoice;
+    use App\Models\Billing\InvoiceLog;
+    use App\Services\Core\LocaleService;
+    use Database\Seeders\EmailTemplateSeeder;
+    use Database\Seeders\GatewaySeeder;
+    use Illuminate\Database\Events\QueryExecuted;
+    use Illuminate\Foundation\Testing\RefreshDatabase;
+    use Illuminate\Support\Facades\Cache;
+    use Illuminate\Support\Facades\DB;
+    use Illuminate\Support\Facades\Http;
+    use Illuminate\Support\Facades\Log;
+    use PHPUnit\Framework\Attributes\DataProvider;
+    use Tests\Fixtures\SetsEnvironment;
+    use Tests\TestCase;
+
+    class GatewayReturnAmountCheckTest extends TestCase
+    {
+        use RefreshDatabase;
+        use SetsEnvironment;
+
+        public static array $stancerPayment = [];
+
+        protected function setUp(): void
+        {
+            parent::setUp();
+            $this->putEnvironment([
+                'SUMUP_API_KEY' => 'sup_test_key', 'SUMUP_MERCHANT_CODE' => 'MC_TEST',
+                'SQUARE_ACCESS_TOKEN' => 'sq_test_token', 'SQUARE_LOCATION_ID' => 'LOC_TEST',
+                'STANCER_SECRET_KEY' => 'stest_'.str_repeat('a', 24), 'STANCER_PUBLIC_KEY' => 'ptest_'.str_repeat('a', 24),
+            ]);
+            $this->seed(GatewaySeeder::class);
+            $this->seed(EmailTemplateSeeder::class);
+            foreach (['sumup', 'square', 'stancer'] as $uuid) {
+                Gateway::updateOrCreate(['uuid' => $uuid], ['name' => $uuid, 'status' => 'active']);
+            }
+            Cache::forget('gateways');
+            Http::preventStrayRequests();
+            Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+        }
+
+        public static function payments(): array
+        {
+            $cases = [];
+            foreach (['sumup', 'square', 'stancer'] as $gateway) {
+                $cases[$gateway.', amount of the invoice'] = [$gateway, 10000, 'EUR', true];
+                $cases[$gateway.', another amount'] = [$gateway, 1200, 'EUR', false];
+                $cases[$gateway.', another currency'] = [$gateway, 10000, 'USD', false];
+            }
+
+            return $cases;
+        }
+
+        #[DataProvider('payments')]
+        public function test_a_payment_settles_the_invoice_of_its_amount_and_currency(string $gateway, int $amountMinor, string $currency, bool $settles): void
+        {
+            $invoice = $this->invoice($gateway);
+            $this->fakePayment($gateway, $amountMinor, $currency);
+            Log::spy();
+
+            $response = $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]));
+
+            $response->assertRedirect(route('front.invoices.show', $invoice));
+            $this->assertSame($settles ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $invoice->fresh()->status);
+            if ($settles) {
+                $response->assertSessionMissing('error');
+                $this->assertSame(0, $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->count());
+
+                return;
+            }
+            $response->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => ($context['invoice_id'] ?? null) === $invoice->id
+                && filled($context['external_id'] ?? null) && strcasecmp((string) ($context['currency'] ?? ''), $currency) === 0
+                && (int) round($context['amount'] * 100) === $amountMinor)->once();
+        }
+
+        public static function references(): array
+        {
+            return ['sumup' => ['sumup', 'txn_1'], 'square' => ['square', 'pay_1'], 'stancer' => ['stancer', 'pay_1']];
+        }
+
+        #[DataProvider('references')]
+        public function test_a_payment_that_does_not_match_is_written_once_however_often_the_payer_returns(string $gateway, string $reference): void
+        {
+            $invoice = $this->invoice($gateway);
+            $this->fakePayment($gateway, 1200, 'USD');
+            $locked = false;
+            $writes = [];
+            DB::listen(function (QueryExecuted $query) use (&$locked, &$writes) {
+                $locked = $locked || (str_contains($query->sql, '`invoices`') && str_ends_with($query->sql, 'for update'));
+                if (str_starts_with($query->sql, 'insert into `invoice_logs`')) {
+                    $writes[] = $locked;
+                }
+            });
+
+            foreach (range(1, 2) as $ignored) {
+                $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]));
+            }
+
+            $this->assertEquals([['payment_mismatch', ['gateway' => $gateway, 'external_id' => $reference, 'amount' => '12.00', 'currency' => 'USD']]],
+                $invoice->logs()->get()->map(fn (InvoiceLog $log) => [$log->status, $log->context])->all());
+            $this->assertSame([true], $writes, 'two returns at once wait for each other');
+        }
+
+        public function test_each_payment_that_does_not_match_has_its_own_line(): void
+        {
+            $invoice = $this->invoice('sumup');
+
+            foreach (['txn_1', 'txn_2', 'txn_1'] as $reference) {
+                $invoice->recordMismatchedPayment($reference, 12.0, 'EUR');
+            }
+
+            $this->assertSame(['txn_1', 'txn_2'], $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->orderBy('id')->get()->pluck('context.external_id')->all());
+        }
+
+        public function test_the_invoice_history_shows_the_payment_to_check(): void
+        {
+            $invoice = $this->invoice('sumup');
+            $this->fakePayment('sumup', 1200, 'USD');
+            $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'sumup']));
+
+            $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_invoices'])->assertOk()
+                ->assertSeeInOrder(['Paiement reçu non appliqué', 'txn_1', '12.00', 'USD']);
+        }
+
+        public static function squareLinks(): array
+        {
+            return [
+                'the amount an earlier link asked for' => [19.99, 1998, 'EUR', true],
+                'every cent of the invoice' => [19.99, 1999, 'EUR', true],
+                'less than any link asked for' => [19.99, 1997, 'EUR', false],
+                'another currency' => [19.99, 1998, 'USD', false],
+                'one cent less than every link asked for' => [100.00, 9999, 'EUR', false],
+            ];
+        }
+
+        #[DataProvider('squareLinks')]
+        public function test_square_settles_an_invoice_for_the_amount_its_link_asked_for(float $total, int $amountMinor, string $currency, bool $settles): void
+        {
+            $invoice = $this->invoice('square');
+            $invoice->forceFill(['subtotal' => $total, 'total' => $total])->saveQuietly();
+            $this->fakePayment('square', $amountMinor, $currency);
+
+            $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'square']));
+
+            $this->assertSame($settles ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $invoice->fresh()->status);
+            $this->assertSame($settles ? 0 : 1, $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->count());
+        }
+
+        public function test_square_is_asked_for_every_cent_of_the_invoice(): void
+        {
+            $invoice = $this->invoice('square');
+            $invoice->forceFill(['subtotal' => 19.99, 'total' => 19.99])->saveQuietly();
+            Http::fake(['*/online-checkout/payment-links' => Http::response(['payment_link' => ['id' => 'pl_2', 'url' => 'https://example.com/pay']])]);
+
+            $this->actingAs($invoice->customer)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'square']))
+                ->assertRedirect('https://example.com/pay');
+
+            Http::assertSent(fn ($request) => data_get($request->data(), 'quick_pay.price_money') === ['amount' => 1999, 'currency' => 'EUR']);
+        }
+
+        private function invoice(string $gateway): Invoice
+        {
+            return Invoice::factory()->create([
+                'customer_id' => Customer::factory()->create()->id,
+                'status' => Invoice::STATUS_PENDING,
+                'currency' => 'EUR',
+                'subtotal' => 100,
+                'tax' => 0,
+                'total' => 100,
+                'paymethod' => $gateway,
+                'external_id' => 'pay_1',
+            ]);
+        }
+
+        private function fakePayment(string $gateway, int $amountMinor, string $currency): void
+        {
+            self::$stancerPayment = [];
+            match ($gateway) {
+                'sumup' => Http::fake(['*/v0.1/checkouts/pay_1' => Http::response(['id' => 'pay_1', 'status' => 'PAID', 'amount' => $amountMinor / 100, 'currency' => $currency, 'transaction_id' => 'txn_1'])]),
+                'square' => Http::fake([
+                    '*/online-checkout/payment-links/pay_1' => Http::response(['payment_link' => ['id' => 'pay_1', 'order_id' => 'ord_1']]),
+                    '*/orders/ord_1' => Http::response(['order' => ['id' => 'ord_1', 'state' => 'COMPLETED', 'total_money' => ['amount' => $amountMinor, 'currency' => $currency]]]),
+                ]),
+                'stancer' => self::$stancerPayment = ['id' => 'pay_1', 'status' => 'captured', 'amount' => $amountMinor, 'currency' => strtolower($currency)],
+            };
+        }
+    }
+}

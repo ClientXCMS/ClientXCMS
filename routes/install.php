@@ -20,7 +20,7 @@
 use App\Http\Controllers\InstallController;
 
 Route::get('/settings', [InstallController::class, 'showSettings'])->name('settings');
-Route::post('/settings', [InstallController::class, 'storeSettings']);
+Route::post('/settings', [InstallController::class, 'storeSettings'])->middleware('throttle:install-setup');
 Route::get('/register', [InstallController::class, 'showRegister'])->name('register');
 Route::post('/register', [InstallController::class, 'storeRegister']);
 Route::get('/summary', [InstallController::class, 'showSummary'])->name('summary');

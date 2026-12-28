@@ -21,6 +21,7 @@ namespace App\Http\Requests\Billing;
 
 use App\Contracts\Store\ProductTypeInterface;
 use App\Models\Store\Product;
+use App\Services\Store\ServiceNature;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -39,6 +40,7 @@ use Illuminate\Foundation\Http\FormRequest;
  *     @OA\Property(property="related_id", type="integer"),
  *     @OA\Property(property="related", type="string", enum={"product", "service", "custom_item"}),
  *     @OA\Property(property="billing", type="string"),
+ *     @OA\Property(property="service_nature", type="string", enum={"online", "human"}, description="Decides the VAT of an individual. By default, the nature of the product or of the service"),
  * )
  */
 class InvoiceDraftRequest extends FormRequest
@@ -59,6 +61,7 @@ class InvoiceDraftRequest extends FormRequest
             'related_id' => 'required|int',
             'related' => 'required|string|in:product,service,custom_item',
             'billing' => ['nullable', 'string'],
+            ServiceNature::KEY => ServiceNature::rules(),
         ];
         if ($this->related_id && $this->related == 'product') {
             $rules['related_id'] = 'exists:products,id';

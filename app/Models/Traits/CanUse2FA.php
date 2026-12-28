@@ -21,7 +21,9 @@ namespace App\Models\Traits;
 
 use App\Mail\Auth\TwoFactorCodeEmail;
 use App\Services\Auth\MfaConfig;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Session;
 use PragmaRX\Google2FAQRCode\Google2FA;
@@ -38,16 +40,39 @@ trait CanUse2FA
         return $this->hasMetadata('2fa_secret');
     }
 
+    // Keyed per guard: the customer area and the administration each ask for their own second factor in a shared session.
+    public static function twoFactorSessionKeyFor(string $guard, string $step = 'verified'): string
+    {
+        return '2fa_'.$step.'_'.$guard;
+    }
+
+    // Holds the ID of the account that passed. Only for the account signed in to the current session, never for one that a staff member edits.
+    public function markTwoFactorStep(string $step = 'verified'): void
+    {
+        Session::put(self::twoFactorSessionKeyFor($this->twoFactorGuard(), $step), $this->getKey());
+    }
+
+    public function passedTwoFactorStep(string $step = 'verified'): bool
+    {
+        $passed = Session::get(self::twoFactorSessionKeyFor($this->twoFactorGuard(), $step));
+
+        return ! is_bool($passed) && $passed !== null && (string) $passed === (string) $this->getKey();
+    }
+
+    private function twoFactorGuard(): string
+    {
+        return $this instanceof \App\Models\Admin\Admin ? 'admin' : 'web';
+    }
+
     public function twoFactorDisable(): void
     {
-        Session::put('2fa_verified', true);
         $this->detachMetadata('2fa_secret');
         $this->detachMetadata('2fa_recovery_codes');
+        $this->detachMetadata('2fa_totp_last_step');
     }
 
     public function twoFactorEnable(string $secret): void
     {
-        Session::put('2fa_verified', true);
         $codes = $this->generateRecoveryCodes();
         $this->storeRecoveryCodes($codes);
         $this->attachMetadata('2fa_secret', \Crypt::encryptString($secret));
@@ -468,23 +493,42 @@ trait CanUse2FA
     public function verifyDeviceFactor(string $code): bool
     {
         $code = str_replace(' ', '', $code);
+        try {
+            // One check at a time, on fresh data: each code is accepted once.
+            return Cache::lock('2fa-device|'.static::class.'|'.$this->getKey(), 10)->block(5, function () use ($code) {
+                $this->updateMetadataCache();
+
+                return $this->acceptTotpCode($code) || $this->acceptRecoveryCode($code);
+            });
+        } catch (LockTimeoutException) {
+            return false;
+        }
+    }
+
+    private function acceptTotpCode(string $code): bool
+    {
         $secret = $this->twoFactorSecret();
-
-        if ($secret && (new Google2FA)->verifyKey($secret, $code)) {
-            return true;
+        $step = $secret ? (new Google2FA)->verifyKeyNewer($secret, $code, (int) $this->getMetadata('2fa_totp_last_step')) : false;
+        if ($step === false) {
+            return false;
         }
+        $this->attachMetadata('2fa_totp_last_step', $step);
 
-        if ($this->isValidRecoveryCode($code)) {
-            $this->useRecoveryCode($code);
+        return true;
+    }
 
-            return true;
+    private function acceptRecoveryCode(string $code): bool
+    {
+        if (! $this->isValidRecoveryCode($code)) {
+            return false;
         }
+        $this->useRecoveryCode($code);
 
-        return false;
+        return true;
     }
 
     public function twoFactorVerified(): bool
     {
-        return Session::get('2fa_verified', false);
+        return $this->passedTwoFactorStep();
     }
 }

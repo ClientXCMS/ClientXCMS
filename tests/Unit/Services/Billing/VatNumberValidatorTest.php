@@ -3,8 +3,10 @@
 namespace Tests\Unit\Services\Billing;
 
 use App\Services\Billing\VatNumberValidator;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 class VatNumberValidatorTest extends TestCase
@@ -102,5 +104,26 @@ class VatNumberValidatorTest extends TestCase
         $this->assertTrue($validator->supports('el 123456789'));
         $this->assertSame(VatNumberValidator::INVALID, $validator->check('CHE-123.456.789')->status);
         Http::assertNothingSent();
+    }
+
+    public function test_a_failed_check_records_the_reason_and_only_the_start_of_the_number(): void
+    {
+        $replies = [Http::failedConnection(), Http::response(['vatNumber' => '123456789', 'errorWrappers' => [['error' => 'MS_UNAVAILABLE', 'message' => 'DE123456789']]]), Http::response('No answer for DE123456789', 503)];
+        $contexts = [];
+        Log::shouldReceive('warning')->times(3)->withArgs(function (string $message, array $context) use (&$contexts) {
+            $contexts[] = $context;
+
+            return true;
+        });
+
+        foreach ($replies as $reply) {
+            Http::swap(new Factory);
+            Http::fake(['ec.europa.eu/*' => $reply]);
+            (new VatNumberValidator)->check('DE123456789');
+        }
+
+        $this->assertStringNotContainsString('123456789', json_encode($contexts));
+        $this->assertSame(['DE12…', 'DE12…', 'DE12…'], array_column($contexts, 'vat_number'));
+        $this->assertSame([200, ['MS_UNAVAILABLE']], [$contexts[1]['status'], $contexts[1]['errors']]);
     }
 }

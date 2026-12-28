@@ -28,6 +28,8 @@ use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
 use Stripe\Exception\ApiErrorException;
@@ -48,6 +50,9 @@ class StripeType extends AbstractGatewayType
         'checkout.session.async_payment_failed',
     ];
 
+    // An example, not the secret of a Stripe account.
+    private const EXAMPLE_WEBHOOK_SECRET = 'sandbox';
+
     protected string $name = 'Stripe';
 
     protected string $uuid = self::UUID;
@@ -61,8 +66,10 @@ class StripeType extends AbstractGatewayType
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $this->initStripe();
-        $rate = $invoice->tax != 0 ? [$this->getStripeRate($invoice->customer)] : null;
         $customer = $this->getCustomerStripe($invoice->customer);
+        // Stripe takes an included tax off the price of a customer it does not tax, while the invoice is due in full.
+        $oneRate = $invoice->items->map(fn (InvoiceItem $item) => $item->appliedVatRate())->unique()->count() <= 1;
+        $rate = $oneRate && $invoice->tax != 0 && ($customer->tax_exempt ?? 'none') === 'none' ? [$this->getStripeRate($invoice->customer, $invoice->items->first()?->serviceNature() ?? ServiceNature::Online)] : null;
         try {
             $session = \Stripe\Checkout\Session::create([
                 'customer' => $customer->id,
@@ -101,7 +108,9 @@ class StripeType extends AbstractGatewayType
     public function notification(Gateway $gateway, Request $request)
     {
         $signature = $request->header('Stripe-Signature');
-        if (env('STRIPE_WEBHOOK_SECRET') == null) {
+        if (! self::hasWebhookSecret()) {
+            logger()->warning('Stripe webhook refused', ['reason' => 'No webhook secret of the Stripe account is saved']);
+
             return response()->json(['error' => 'Stripe webhook secret not found'], 400);
         }
         try {
@@ -136,9 +145,9 @@ class StripeType extends AbstractGatewayType
 
                     return response()->json(['success' => 'Invoice failed']);
                 }
-                // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation.
-                if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency)) {
-                    logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type]);
+                // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation. A lower amount_total means that an included tax was taken off.
+                if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency) || (int) $object->amount_total < (int) $object->amount_subtotal) {
+                    logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type, 'amount_total' => $object->amount_total, 'payment_intent' => $object->payment_intent]);
 
                     return response()->json(['success' => false, 'message' => 'Invoice left pending']);
                 }
@@ -152,6 +161,13 @@ class StripeType extends AbstractGatewayType
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
+    }
+
+    public static function hasWebhookSecret(): bool
+    {
+        $secret = strtolower(trim((string) env('STRIPE_WEBHOOK_SECRET')));
+
+        return $secret !== '' && $secret !== self::EXAMPLE_WEBHOOK_SECRET;
     }
 
     public function saveConfig(array $data)
@@ -169,7 +185,7 @@ class StripeType extends AbstractGatewayType
         return [
             'private_key' => 'required|string',
             'public_key' => 'required|string',
-            'webhook_secret' => 'required|string',
+            'webhook_secret' => 'required|string|not_regex:/^\s*'.self::EXAMPLE_WEBHOOK_SECRET.'\s*$/i',
             'payment_types' => 'required|array',
         ];
     }
@@ -235,7 +251,7 @@ class StripeType extends AbstractGatewayType
         return explode(',', env('STRIPE_PAYMENT_TYPES', 'card'));
     }
 
-    private function getStripeRate(Customer $customer): ?string
+    private function getStripeRate(Customer $customer, ServiceNature $nature): ?string
     {
         try {
             $this->initStripe();
@@ -245,20 +261,21 @@ class StripeType extends AbstractGatewayType
 
             return null;
         }
-        $country = TaxesService::resolveVatCountry($customer);
-        $percentage = TaxesService::getVatPercent(null, $customer);
+        $country = TaxesService::resolveVatCountry($customer, $nature);
+        $percentage = TaxesService::getVatPercent(null, $customer, $nature);
         foreach ($rates as $rate) {
-            if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive == is_tax_included()) {
+            if ($rate->country == $country && $rate->percentage == $percentage && $rate->active && $rate->inclusive) {
                 return $rate->id;
             }
         }
 
         return $this->stripe->taxRates->create([
             'display_name' => 'TVA',
-            'description' => 'VAT '.$country.' '.(is_tax_excluded() ? 'Excluded' : 'Included'),
+            'description' => 'VAT '.$country.' Included',
             'country' => $country,
             'percentage' => $percentage,
-            'inclusive' => ! is_tax_excluded(),
+            // The amount sent is the total of the invoice: an exclusive rate would be added on top of it.
+            'inclusive' => true,
         ])->id;
     }
 

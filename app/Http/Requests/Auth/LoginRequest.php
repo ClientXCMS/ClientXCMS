@@ -19,16 +19,18 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Http\Requests\Concerns\CountsSignInsPerAccount;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    use CountsSignInsPerAccount;
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -107,12 +109,9 @@ class LoginRequest extends FormRequest
         ]);
     }
 
-    /**
-     * Get the rate limiting throttle key for the request.
-     */
-    public function throttleKey(): string
+    protected function signInGuard(): string
     {
-        return Str::transliterate(Str::lower($this->input('email')).'|'.$this->ip());
+        return 'web';
     }
 
     protected function getRedirectUrl()

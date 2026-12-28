@@ -81,7 +81,7 @@ class SubUserController extends Controller
         abort_if($service->customer_id !== auth()->id(), 404);
 
         $validated = $request->validate([
-            'email' => ['required', 'email'],
+            'email' => ['required', 'email', 'regex:/^[^<>]*$/'],
             'permissions' => ['required', 'array', 'min:1'],
             'permissions.*' => ['required', 'in:'.implode(',', CustomerAccountAccess::PERMISSIONS)],
         ]);
@@ -249,7 +249,7 @@ class SubUserController extends Controller
             'services.*' => ['integer', 'exists:services,id'],
         ];
         if ($requireEmail) {
-            $rules['email'] = ['required', 'email'];
+            $rules['email'] = ['required', 'email', 'regex:/^[^<>]*$/'];
         }
 
         $validated = $request->validate($rules);

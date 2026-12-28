@@ -29,6 +29,7 @@ use App\Http\Requests\Billing\InvoiceDraftRequest;
 use App\Http\Requests\Billing\StoreInvoiceRequest;
 use App\Http\Requests\Billing\UpdateInvoiceRequest;
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -38,8 +39,11 @@ use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\InvoiceExporterService;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
+use App\Support\OrderForm;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Spatie\QueryBuilder\QueryBuilder;
 
 class InvoiceController extends AbstractCrudController
@@ -175,12 +179,15 @@ class InvoiceController extends AbstractCrudController
     public function draft(Invoice $invoice, InvoiceDraftRequest $request)
     {
         $this->checkPermission('update');
+        if ($invoice->isElectronicallyLocked()) {
+            return back()->with('error', __('admin.invoices.draft.notallowed'));
+        }
         $validatedData = $request->validated();
         $related = $validatedData['related'];
         $relatedId = $validatedData['related_id'];
         if ($related == 'service') {
             $service = Service::find($relatedId);
-            $invoice->addService($service);
+            $invoice->addService($service, ServiceNature::chosen($validatedData));
         } elseif ($related == 'product') {
             $product = Product::find($relatedId);
             if ($product->productType()->data($product) != null) {
@@ -219,7 +226,9 @@ class InvoiceController extends AbstractCrudController
     {
         $this->checkPermission('update');
         $invoiceItem->cancel();
-        $invoice->recalculate();
+        if (! $invoice->isElectronicallyLocked()) {
+            $invoice->recalculate();
+        }
 
         return back()->with('success', __('admin.invoices.itemcancelled'));
     }
@@ -240,6 +249,7 @@ class InvoiceController extends AbstractCrudController
             'description' => 'nullable|string|max:255',
             'coupon_id' => 'nullable',
             'billing' => 'nullable|string|in:'.implode(',', app(RecurringService::class)->getRecurringTypes()),
+            ServiceNature::KEY => ServiceNature::rules(),
         ];
 
         $product = null;
@@ -255,7 +265,9 @@ class InvoiceController extends AbstractCrudController
             }
         }
 
-        $validatedData = $request->validate($rules);
+        $validatedData = Validator::make(OrderForm::input($request, $invoiceItem->data ?? []), $rules)->validate();
+        $nature = ServiceNature::chosen($validatedData);
+        unset($validatedData[ServiceNature::KEY]);
 
         if ($product !== null) {
             if ($product->productType()->data($product) != null) {
@@ -276,19 +288,25 @@ class InvoiceController extends AbstractCrudController
         if (array_key_exists('billing', $validatedData)) {
             $validatedData['data']['billing'] = $validatedData['billing'];
         }
+        $validatedData['data'] = ServiceNature::chosen($invoiceItem->data)?->writeOn($validatedData['data']) ?? $validatedData['data'];
         $validatedData['description'] = $validatedData['description'] ?? '';
+        $billing = $invoiceItem->billing();
+        $invoiceItem->fill($validatedData);
+        if ($nature !== null) {
+            $invoiceItem->changeNature($nature);
+        }
         if (array_key_exists('coupon_id', $validatedData)) {
             /** @var Coupon $coupon */
             $coupon = Coupon::find($validatedData['coupon_id']);
             if ($coupon != null) {
-                $validatedData['discount'] = $coupon->discountArray($validatedData['unit_price_ht'], $validatedData['unit_setup_ht'], $invoiceItem->billing());
+                $invoiceItem->discount = $coupon->discountArray($invoiceItem->unit_price_ht, $invoiceItem->unit_setup_ht, $billing);
             } else {
-                $validatedData['discount'] = [];
+                $invoiceItem->discount = [];
             }
         } else {
-            $validatedData['discount'] = [];
+            $invoiceItem->discount = [];
         }
-        $invoiceItem->update($validatedData);
+        $invoiceItem->save();
         $invoiceItem->invoice->recalculate();
 
         return back()->with('success', __('admin.invoices.draft.itemupdated'));
@@ -428,6 +446,7 @@ class InvoiceController extends AbstractCrudController
     public function payInvoice(Invoice $invoice, Request $request)
     {
         $this->checkPermission('update');
+        staff_aborts_permission(Permission::SHOW_PAYMENT_METHODS);
         $validatedData = $request->validate([
             'source' => 'required|string|max:255',
         ]);

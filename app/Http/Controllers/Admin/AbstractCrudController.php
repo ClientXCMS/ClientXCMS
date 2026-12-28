@@ -309,7 +309,7 @@ abstract class AbstractCrudController extends Controller
         $massAction->setResponse($ids, $request->get('input') ?? null);
         [$success, $errors] = $massAction->execute($this->model);
 
-        return back()->with('success', __('admin.flash.updated_elements', ['counts' => count($success)]))->with('errors', implode(',', $errors));
+        return back()->with('success', __('admin.flash.updated_elements', ['counts' => count($success)]))->with('error', implode('<br>', $errors));
     }
 
     protected function getCreateParams()

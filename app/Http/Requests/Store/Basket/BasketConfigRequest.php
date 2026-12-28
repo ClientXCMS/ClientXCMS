@@ -21,9 +21,11 @@ namespace App\Http\Requests\Store\Basket;
 
 use App\Contracts\Store\ProductTypeInterface;
 use App\Core\Domain\Nameserver;
+use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\DomainTld;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\CurrencyService;
+use App\Support\OrderForm;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -49,6 +51,11 @@ class BasketConfigRequest extends FormRequest
         }
     }
 
+    public function validationData(): array
+    {
+        return OrderForm::input($this, BasketRow::findByProductOnSession($this->product, false)->data ?? []);
+    }
+
     /**
      * Get the validation rules that apply to the request.
      *
@@ -62,15 +69,23 @@ class BasketConfigRequest extends FormRequest
                 ? app(DomainPricingService::class)->billingsFor($this->input('tld'), $currency, $this->input('operation') === 'transfer' ? DomainPricingService::ACTION_TRANSFER : DomainPricingService::ACTION_REGISTER)->toArray()
                 : [];
         } else {
-            $authorizedBilling = collect($this->product->pricingAvailable())->map(function ($price) {
-                return $price->recurring;
-            })->unique()->toArray();
+            // pricingAvailable() lists the cycles of every currency when the chosen one has no price of its own.
+            $currency = $this->input('currency');
+            $authorizedBilling = is_string($currency) && $this->product->hasPricesForCurrency($currency)
+                ? collect($this->product->pricingAvailable($currency))->map(function ($price) {
+                    return $price->recurring;
+                })->unique()->filter(fn ($billing) => $this->product->type === ProductTypeInterface::DOMAIN || $this->product->hasPriceFor($currency, $billing))->values()->toArray()
+                : [];
         }
         /** @var ProductTypeInterface $productType */
         $productType = $this->product->productType();
         $rules = [
             'billing' => ['required', 'string', Rule::in($authorizedBilling)],
-            'currency' => ['required', 'string', Rule::in(app(CurrencyService::class)->getCurrenciesKeys())],
+            'currency' => ['required', 'string', Rule::in(app(CurrencyService::class)->getCurrenciesKeys()), function ($attribute, $value, $fail) {
+                if (is_string($value) && ! $this->product->hasPricesForCurrency($value)) {
+                    $fail(__('store.basket.no_prices'));
+                }
+            }],
         ];
         if ($this->product->type === ProductTypeInterface::DOMAIN) {
             // A domain must use an active catalog entry and an exact tariff.
