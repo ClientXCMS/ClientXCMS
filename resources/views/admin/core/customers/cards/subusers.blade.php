@@ -41,7 +41,7 @@
                             @foreach ($permissions as $permission)
                                 <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                                     <input type="checkbox" name="permissions[]" value="{{ $permission }}" class="rounded border-gray-300 text-indigo-600" @checked(in_array($permission, $access->permissions ?? [], true))>
-                                    {{ __('permissions.subusers.' . str_replace('.', '_', $permission)) }}
+                                    <span>{{ __('permissions.subusers.' . str_replace('.', '_', $permission)) }} <code class="block text-xs break-all">{{ $permission }}</code></span>
                                 </label>
                             @endforeach
                         @endforeach

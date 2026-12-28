@@ -41,7 +41,7 @@
         @if ($label || isset($help))
         <div class="ms-3">
             @if ($label)
-            <label for="{{ $__checkboxId }}" class="text-sm text-gray-500 dark:text-gray-400">{{ $label }}</label>
+            <label for="{{ $__checkboxId }}" class="text-sm text-gray-500 dark:text-gray-400">{{ $label }}@isset($technicalKey) <code class="block text-xs break-all">{{ $technicalKey }}</code>@endisset</label>
             @endif
             @isset($help)
             <p id="{{ $__checkboxId }}-help" class="text-sm text-gray-500 dark:text-gray-400">{{ $help }}</p>

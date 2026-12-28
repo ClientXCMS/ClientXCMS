@@ -92,7 +92,7 @@
                                                     </h3>
                                                     @foreach($row as $permission)
                                                         <div class="mb-1">
-                                                            @include('admin/shared/checkbox', ['name' => 'permissions[]', 'label' => $permission->translate(), 'value' => $permission->id, 'checked' => in_array($permission->id, $item->permissions->pluck('id')->toArray())])
+                                                            @include('admin/shared/checkbox', ['name' => 'permissions[]', 'label' => $permission->translate(), 'technicalKey' => $permission->name, 'value' => $permission->id, 'checked' => in_array($permission->id, $item->permissions->pluck('id')->toArray())])
                                                         </div>
                                                     @endforeach
                                             </div>
