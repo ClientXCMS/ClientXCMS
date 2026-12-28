@@ -15,6 +15,7 @@ return [
   'manage_configoptions' => 'Gérer les options de configuration',
   'show_email_messages' => 'Voir les emails',
   'send_email_messages' => 'Envoyer des emails',
+  'manage_emails' => 'Gérer les emails',
   'dashboard_last_login' => 'Dernière connexion à l\'espace client',
   'show_logs' => 'Voir l\'historique des actions',
   'manage_queues' => 'Relancer, libérer et supprimer les tâches des files d\'attente',
