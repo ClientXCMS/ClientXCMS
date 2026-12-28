@@ -218,17 +218,10 @@
                                                     </td>
                                                     <td class="h-px w-px whitespace-nowrap">
 
-                                                        <form method="POST" action="{{ route($routePath . '.deleteusage', ['coupon_usage' => $usage]) }}" class="inline" onsubmit="return confirmation();">
-                                                            @method('DELETE')
-                                                            @csrf
-                                                            <button>
-                                          <span class="py-1 px-2 inline-flex justify-center items-center gap-2 rounded-lg border font-medium bg-red text-red-700 shadow-sm align-middle hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-white focus:ring-blue-600 transition-all text-sm dark:bg-red-900 dark:hover:bg-red-800 dark:border-red-700 dark:text-white dark:hover:text-white dark:focus:ring-offset-gray-800">
-
-                                              <svg class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
-                                            {{ __('global.delete') }}
-                                          </span>
-                                                            </button>
-                                                        </form>
+                                                        <button type="submit" form="delete-usage-{{ $usage->id }}" aria-label="{{ __('global.delete') }} : {{ $usage->customer?->excerptFullName() ?? __('global.deleted') }}, {{ $usage->used_at->format('d/m/y H:i') }}" class="py-1 px-2 inline-flex justify-center items-center gap-2 rounded-lg border font-medium bg-red text-red-700 shadow-sm align-middle hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-white focus:ring-blue-600 transition-all text-sm dark:bg-red-900 dark:hover:bg-red-800 dark:border-red-700 dark:text-white dark:hover:text-white dark:focus:ring-offset-gray-800">
+                                                            <svg aria-hidden="true" class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
+                                                            {{ __('global.delete') }}
+                                                        </button>
                                                     </td>
                                                 </tr>
                                             @endforeach
@@ -245,6 +238,12 @@
                     </div>
                 </div>
             </form>
+            @foreach ($usages as $usage)
+                <form method="POST" action="{{ route($routePath . '.deleteusage', ['coupon_usage' => $usage]) }}" id="delete-usage-{{ $usage->id }}" class="hidden confirmation-popup">
+                    @method('DELETE')
+                    @csrf
+                </form>
+            @endforeach
         </div>
         <div id="calculator" class="hs-overlay hs-overlay-open:translate-x-0 hidden translate-x-full fixed top-0 end-0 transition-all duration-300 transform h-full max-w-xs w-full z-[80] bg-white border-s dark:bg-gray-800 dark:border-gray-700" tabindex="-1">
             <div class="flex justify-between items-center py-3 px-4 border-b dark:border-gray-700">
