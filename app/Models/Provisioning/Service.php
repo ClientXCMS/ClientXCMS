@@ -421,7 +421,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereDoesntHave('metadata', fn ($query) => $query->where('key', 'disable_expiration'))
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($expireAfterDays))
-            ->get();
+            ->get()
+            ->reject(fn (Service $service) => $service->isKeptByItsPack('disable_expiration'));
     }
 
     public static function getSubscriptionCanBeRenew()
@@ -450,7 +451,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($suspendAfterDays))
             ->get()
-            ->reject(fn (Service $service) => $service->isIncludedInPack() && $service->pack?->getMetadata('disable_suspension') !== null);
+            ->reject(fn (Service $service) => $service->isKeptByItsPack('disable_suspension'));
     }
 
     public static function getShouldCancel()
@@ -828,6 +829,12 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     public function isIncludedInPack(): bool
     {
         return $this->pack_id !== null;
+    }
+
+    /** A pack that has ended no longer keeps its services, whatever its settings. */
+    private function isKeptByItsPack(string $setting): bool
+    {
+        return $this->isIncludedInPack() && $this->pack?->isTerminated() === false && $this->pack->getMetadata($setting) !== null;
     }
 
     public function canRenew()

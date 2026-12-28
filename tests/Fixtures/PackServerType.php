@@ -20,4 +20,18 @@ class PackServerType extends RecordingServerType
 
         return parent::onRenew($service);
     }
+
+    public function suspendAccount(Service $service): ServiceStateChangeDTO
+    {
+        Service::where('pack_id', $service->id)->get()->each(fn (Service $child) => $child->suspend('Suspended with its pack'));
+
+        return parent::suspendAccount($service);
+    }
+
+    public function expireAccount(Service $service): ServiceStateChangeDTO
+    {
+        Service::where('pack_id', $service->id)->get()->each(fn (Service $child) => $child->expire());
+
+        return parent::expireAccount($service);
+    }
 }

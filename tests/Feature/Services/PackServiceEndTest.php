@@ -5,7 +5,10 @@ namespace Tests\Feature\Services;
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Provisioning\Service;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\AddsPackColumn;
+use Tests\Fixtures\PackServerType;
+use Tests\Fixtures\RecordingProductType;
 use Tests\TestCase;
 
 /** The services included in a pack follow the end of their pack. */
@@ -21,7 +24,12 @@ class PackServiceEndTest extends TestCase
     {
         parent::setUp();
         Notification::fake();
+        app('extension')->addProductType(new class(new PackServerType) extends RecordingProductType
+        {
+            protected string $uuid = 'pack';
+        });
         $this->pack = $this->service();
+        $this->pack->forceFill(['type' => 'pack'])->saveQuietly();
         $this->included = $this->service($this->pack);
     }
 
@@ -53,6 +61,64 @@ class PackServiceEndTest extends TestCase
         $this->artisan('services:expire')->assertSuccessful();
 
         $this->assertSame([Service::STATUS_SUSPENDED, Service::STATUS_SUSPENDED], $this->statuses());
+    }
+
+    public function test_the_services_of_a_pack_do_not_expire_while_the_expiration_of_the_pack_is_disabled(): void
+    {
+        $this->travelTo($this->pack->expires_at->addDays(2));
+        $this->artisan('services:expire')->assertSuccessful();
+        $this->pack->fresh()->attachMetadata('disable_expiration', true);
+        $this->travelTo($this->pack->expires_at->addDays(20));
+
+        $this->artisan('services:expire')->assertSuccessful();
+
+        $this->assertSame([Service::STATUS_SUSPENDED, Service::STATUS_SUSPENDED], $this->statuses());
+
+        $this->pack->fresh()->detachMetadata('disable_expiration');
+        $this->artisan('services:expire')->assertSuccessful();
+
+        $this->assertSame([Service::STATUS_EXPIRED, Service::STATUS_EXPIRED], $this->statuses());
+    }
+
+    public function test_the_services_of_a_pack_are_suspended_then_expire_with_it(): void
+    {
+        $this->travelTo($this->pack->expires_at->addDays(2));
+        $this->artisan('services:expire')->assertSuccessful();
+        $this->assertSame([Service::STATUS_SUSPENDED, Service::STATUS_SUSPENDED], $this->statuses());
+
+        $this->travelTo($this->pack->expires_at->addDays(20));
+        $this->artisan('services:expire')->assertSuccessful();
+        $this->assertSame([Service::STATUS_EXPIRED, Service::STATUS_EXPIRED], $this->statuses());
+    }
+
+    public function test_a_service_still_active_in_a_suspended_pack_is_suspended_at_the_next_run(): void
+    {
+        $this->pack->forceFill(['status' => Service::STATUS_SUSPENDED])->saveQuietly();
+        $this->travelTo($this->pack->expires_at->addDays(2));
+
+        $this->artisan('services:expire')->assertSuccessful();
+
+        $this->assertSame([Service::STATUS_SUSPENDED, Service::STATUS_SUSPENDED], $this->statuses());
+    }
+
+    #[DataProvider('ends')]
+    public function test_a_service_left_open_by_a_pack_that_has_ended_ends_too(string $status): void
+    {
+        $this->pack->attachMetadata('disable_suspension', true);
+        $this->pack->attachMetadata('disable_expiration', true);
+        $this->pack->forceFill(['status' => $status])->saveQuietly();
+
+        $this->travelTo($this->pack->expires_at->addDays(20));
+        $this->artisan('services:expire')->assertSuccessful();
+        $this->assertSame(Service::STATUS_SUSPENDED, $this->included->fresh()->status);
+
+        $this->artisan('services:expire')->assertSuccessful();
+        $this->assertSame(Service::STATUS_EXPIRED, $this->included->fresh()->status);
+    }
+
+    public static function ends(): array
+    {
+        return ['cancelled' => [Service::STATUS_CANCELLED], 'expired' => [Service::STATUS_EXPIRED]];
     }
 
     private function statuses(): array
