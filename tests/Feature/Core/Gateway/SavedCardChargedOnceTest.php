@@ -260,6 +260,54 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([$status, [$payment]], [$this->invoice->fresh()->status, $this->logged(InvoiceLog::PAYMENT_NOT_APPLIED)]);
     }
 
+    /** An extension can name its payment on the invoice that it settled, and leave it to the core to store it. */
+    public function test_the_reference_named_after_the_payment_is_stored(): void
+    {
+        $gateway = new class extends ScriptedGatewayType
+        {
+            public function payInvoice(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): GatewayPayInvoiceResultDTO
+            {
+                $invoice->complete();
+
+                return new GatewayPayInvoiceResultDTO(true, 'paid', $invoice->fill(['external_id' => 'tr_1']), $sourceDTO);
+            }
+        };
+
+        $this->charge($gateway);
+
+        $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], array_values($this->invoice->fresh()->only('status', 'external_id')));
+    }
+
+    /** @return array<string, array> */
+    public static function answers(): array
+    {
+        $cases = [];
+        foreach (self::closings() as $name => [$gateway, , $close]) {
+            foreach (['processing' => 'open', 'succeeded' => 'paid', 'canceled' => 'failed'] as $stripe => $mollie) {
+                $cases[$name.', '.$mollie] = [$gateway, $close, $stripe, $mollie];
+            }
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('answers')]
+    public function test_a_charge_leaves_the_payment_method_of_an_invoice_closed_meanwhile(string $gateway, \Closure $close, string $stripe, string $mollie): void
+    {
+        [$this->stripe->status, $this->mollie->status] = [$stripe, $mollie];
+        $closed = [];
+        $stored = fn () => $this->invoice->fresh()->only('status', 'paymethod', 'payment_method_id', 'external_id');
+        $this->stripe->onCharge = $this->mollie->onCharge = function () use ($close, &$closed, $stored) {
+            $close($this->invoice->fresh());
+            $closed = $stored();
+        };
+
+        $this->charge(new $gateway);
+
+        $this->assertNotEmpty($closed);
+        $this->assertSame($closed, $stored());
+    }
+
     #[TestWith([StripeType::class, 'pi_2'])]
     #[TestWith([MollieType::class, 'tr_2'])]
     public function test_a_card_is_charged_again_for_an_invoice_reopened_after_its_payment(string $gateway, string $payment): void

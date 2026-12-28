@@ -310,7 +310,7 @@ class MollieType extends AbstractGatewayType
                 ],
             ]);
 
-            $invoice->update(['external_id' => $payment->id]);
+            $invoice->fill(['external_id' => $payment->id]);
             $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
 
             if ($payment->isPaid() && $this->settle($invoice, $payment)) {

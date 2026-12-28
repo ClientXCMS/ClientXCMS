@@ -10,6 +10,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class SavedPaymentService
 {
@@ -51,12 +52,23 @@ class SavedPaymentService
 
             return $result;
         } finally {
-            if ($success) {
+            if ($success && ! $invoice->canPay()) {
+                // Settled by this charge: a gateway can name its payment afterwards.
                 $invoice->save();
-            } elseif ($invoice->canPay()) {
-                $invoice->fill($previous)->save();
+            } else {
+                self::store($invoice->fill($success ? [] : $previous));
             }
         }
+    }
+
+    /** An invoice paid or closed during the charge keeps the payment method that it names. */
+    private static function store(Invoice $invoice): void
+    {
+        DB::transaction(function () use ($invoice) {
+            if (Invoice::whereKey($invoice->id)->lockForUpdate()->first()?->canPay()) {
+                $invoice->save();
+            }
+        });
     }
 
     /** What the gateway answers for a payment that it took and did not confirm yet. */
