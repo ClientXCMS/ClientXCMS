@@ -137,11 +137,14 @@ trait ServerRenewalTrait
             : new ServiceStateChangeDTO($this, true, 'Service expiration date updated');
     }
 
-    /** The registrar has just accepted the domain: the period paid with the order is the first one counted. */
+    /** The registrar has just accepted the domain: the months until the end of its pack are the first ones counted. */
     public function startRegistrarMonths(): void
     {
-        if ($this->pack_id !== null) {
-            $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, $this->monthsPaidFor($this->billing));
+        $end = $this->pack?->expires_at;
+        if ($end !== null) {
+            // A month from the 31st of January ends on the 3rd of March, more than a month after a delivery on the 1st of February.
+            $months = (int) ceil(now()->addDays(3)->diffInMonths($end));
+            $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, max(1, $months));
         }
     }
 
