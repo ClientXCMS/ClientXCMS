@@ -376,14 +376,20 @@ class PackDomainRenewalTest extends TestCase
         $this->assertSame([11 => 1], $this->yearsByPayment('monthly', 12));
     }
 
-    public function test_a_registrar_that_repeats_the_end_of_the_service_gives_way_to_the_months_paid(): void
+    #[DataProvider('repeatedEnds')]
+    public function test_a_registrar_that_repeats_the_end_of_the_service_gives_way_to_the_months_paid(string $repeats): void
     {
         $registrar = $this->useDatedRegistrar();
-        $registrar->repeatsService = true;
+        $registrar->{$repeats} = true;
         $this->packDriver->leavesServices = true;
         $this->orderPack('monthly');
 
         $this->assertSame([11 => 1], $this->yearsByPayment('monthly', 12));
+    }
+
+    public static function repeatedEnds(): array
+    {
+        return ['the end of the service' => ['repeatsService'], 'the end kept in its data' => ['repeatsData']];
     }
 
     public function test_a_payment_soon_after_an_order_does_not_order_again_from_the_date(): void
@@ -490,13 +496,13 @@ class PackDomainRenewalTest extends TestCase
 
     /** @param list<int> $expected */
     #[DataProvider('firstDates')]
-    public function test_a_refused_year_whose_date_was_unknown_is_settled_by_a_date_beyond_the_pack_only(string $end, bool $repeatsService, array $expected): void
+    public function test_a_refused_year_whose_date_was_unknown_is_settled_by_a_date_beyond_the_pack_only(string $end, bool $repeatsService, array $expected, string $serviceEnd = '2027-06-01'): void
     {
         $registrar = $this->refuseOn(null, 'monthly', '11');
         $registrar->end = Carbon::parse($end);
         $registrar->repeatsService = $repeatsService;
         $registrar->years = [];
-        Service::whereKey($this->domain->id)->update(['expires_at' => Carbon::parse('2027-06-01')]);
+        Service::whereKey($this->domain->id)->update(['expires_at' => Carbon::parse($serviceEnd)]);
 
         $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
 
@@ -510,7 +516,30 @@ class PackDomainRenewalTest extends TestCase
             'end of the pack' => ['2027-04-13', false, [1]],
             'before the end of the pack' => ['2027-04-10', false, [1]],
             'end of the service' => ['2028-04-20', true, [1]],
+            'end of the pack, after the service' => ['2027-04-13', false, [1], '2027-04-01'],
         ];
+    }
+
+    public function test_a_refused_year_settled_by_the_date_of_the_registrar_counts_the_months_from_it(): void
+    {
+        $registrar = $this->refuseOn(null, 'monthly', '11');
+        $registrar->end = Carbon::parse('2027-12-20');
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame('4', (string) $this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+    }
+
+    public function test_the_registrar_is_not_read_for_the_other_services_of_a_pack(): void
+    {
+        $registrar = $this->useDatedRegistrar('2028-04-20');
+        $hosting = Service::where('pack_id', $this->pack->id)->where('type', RecordingServerType::UUID)->sole();
+        $hosting->attachMetadata(Service::REFUSED_RENEWAL_KEY, json_encode(['billings' => ['monthly']]));
+
+        $this->assertTrue($hosting->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame(0, $registrar->readings);
+        $this->assertCount(1, $this->driver->renewed);
     }
 
     public function test_a_payment_does_not_order_a_year_that_is_being_sent_again(): void

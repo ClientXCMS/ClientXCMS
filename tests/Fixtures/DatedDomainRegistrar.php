@@ -32,6 +32,9 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
     /** Answers with the end date of the service. */
     public bool $repeatsService = false;
 
+    /** Answers with the end date kept in the data of the service. */
+    public bool $repeatsData = false;
+
     public function renew(Service $service, int $years): ServiceStateChangeDTO
     {
         $this->years[] = $years;
@@ -42,7 +45,7 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
             $this->end = $this->end?->copy()->addYears($years);
         }
         if ($this->end !== null) {
-            $this->store($service);
+            $this->store($service, []);
         }
 
         return new ServiceStateChangeDTO($service, true, 'Domain renewed');
@@ -51,17 +54,22 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
     public function getDomain(Service $service): DomainInfoDTO
     {
         $this->readings++;
-        $this->store($service);
+        $end = match (true) {
+            $this->repeatsService => $service->expires_at,
+            $this->repeatsData => Carbon::make($service->data['expires_at'] ?? null),
+            default => $this->end?->copy(),
+        };
+        $this->store($service, ['registrar_id' => 'read-at-the-registrar']);
         if ($this->readingFailure !== null) {
             throw $this->readingFailure;
         }
 
-        return new DomainInfoDTO('example.com', $this->status, $this->createdAt, $this->repeatsService ? $service->expires_at : $this->end?->copy());
+        return new DomainInfoDTO('example.com', $this->status, $this->createdAt, $end);
     }
 
-    private function store(Service $service): void
+    private function store(Service $service, array $data): void
     {
-        $service->data = array_merge($service->data ?? [], ['registrar_id' => 'read-at-the-registrar', 'expires_at' => $this->end?->toDateString()]);
+        $service->data = array_merge($service->data ?? [], $data, ['expires_at' => $this->end?->toDateString()]);
         $service->save();
     }
 }

@@ -98,9 +98,9 @@ trait ServerRenewalTrait
             if ($refusal === null) {
                 return new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.renewals.refused.none'));
             }
-            if ($this->type === 'domain' && $this->pack_id !== null) {
-                $paidUntil ??= $this->pack?->expires_at;
-                if ($paidUntil !== null && $this->isRenewedAtRegistrar($paidUntil)) {
+            $paidUntil ??= $this->type === 'domain' ? $this->pack?->expires_at : null;
+            if ($paidUntil !== null) {
+                if ($this->isRenewedAtRegistrar($paidUntil)) {
                     $this->storeRefusedRenewals([], '', null);
                     ActionLog::log(ActionLog::OTHER, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'service:renewal-already-done']);
 
@@ -255,7 +255,7 @@ trait ServerRenewalTrait
         // A date that has moved is not a copy of ours, and the few weeks of dueUntil() are accepted.
         $renewed = $before === null
             ? $end->toDateString() > max($paidUntil->toDateString(), $this->expires_at?->toDateString())
-            : $end->toDateString() > $before && $end->copy()->addMonth() >= $paidUntil->copy()->startOfDay();
+            : $end->toDateString() > $before && $end->copy()->addMonth() >= $paidUntil;
         if ($renewed) {
             $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, max(0, $this->monthsOfPack($end->copy()->subYear(), $paidUntil)));
         }
