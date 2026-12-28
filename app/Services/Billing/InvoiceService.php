@@ -453,7 +453,7 @@ class InvoiceService
             self::warnAboutABorrowedPrice($service, $billing ?? $service->billing);
         }
         if ($price) {
-            $price = $price->price_ht;
+            $price = $service->discounted($price->price_ht);
         } elseif ($service->discountAmount() != 0) {
             $price = $service->discountAmount();
         } else {

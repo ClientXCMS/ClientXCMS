@@ -99,7 +99,7 @@ class UpgradeDTO
             return $this->withUpgradeSetup($product->getPriceByCurrency($this->service->currency, 'onetime'));
         }
         $price = $product->getPriceByCurrency($this->service->currency, $billing);
-        $datetime = new \DateTime;
+        $datetime = Carbon::now()->toDateTime();
         $diff = $datetime->diff($this->service->expires_at);
         $diffInDays = self::remainingDays($this->service);
         // The service counts half a month for a week, which is the length shown and not the one billed.
@@ -107,7 +107,7 @@ class UpgradeDTO
         $periodMonths = $months($billing);
         // Sold for another period only, the product costs its price brought to the length of the one of the service.
         $newPrice = $price->price_ht * ($price->recurring === 'onetime' ? 1 : $periodMonths / $months($price->recurring));
-        $periodDifference = $newPrice - $this->service->getBillingPrice()->price_ht;
+        $periodDifference = $this->service->discounted($newPrice) - $this->service->discounted($this->service->getBillingPrice()->price_ht);
         if ($billing === 'weekly' && $price->recurring === 'weekly') {
             return $this->withUpgradeSetup($price, max(0.0, round($diffInDays / 7 * $periodDifference, 2)));
         }
@@ -117,6 +117,10 @@ class UpgradeDTO
             $prorata = round(($diffInDays / $datetime->format('t')) * $priceDifference, 2);
         } else {
             $prorata = round($diffInDays / 30 * $priceDifference, 2);
+        }
+        // The days left of a single period never cost more than this period.
+        if ($this->service->expires_at <= app(RecurringService::class)->addFromNow($billing)) {
+            $prorata = min($prorata, round($periodDifference, 2));
         }
 
         // When the renewal is forced, the next period is charged (and credited to the
