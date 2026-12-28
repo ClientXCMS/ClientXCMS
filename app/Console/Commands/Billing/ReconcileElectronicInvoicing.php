@@ -4,9 +4,11 @@ namespace App\Console\Commands\Billing;
 
 use App\Jobs\Billing\SubmitElectronicInvoice;
 use App\Jobs\Billing\SubmitEReportingPeriod;
+use App\Models\Billing\CreditNote;
 use App\Models\Billing\ElectronicDocument;
 use App\Models\Billing\ElectronicDocumentEvent;
 use App\Models\Billing\EReportingPeriod;
+use App\Models\Billing\Invoice;
 use App\Services\Billing\ElectronicProviderRegistry;
 use Illuminate\Console\Command;
 
@@ -29,7 +31,15 @@ class ReconcileElectronicInvoicing extends Command
                 }
             }
         });
-        ElectronicDocument::with('documentable')->where('status', ElectronicDocument::STATUS_FAILED)->where('provider', '!=', 'manual')->where('updated_at', '<=', now()->subMinutes(5))->each(fn ($document) => SubmitElectronicInvoice::dispatch($document->documentable, $document->provider));
+        ElectronicDocument::with('documentable')->whereHasMorph('documentable', [Invoice::class, CreditNote::class])
+            ->where('status', ElectronicDocument::STATUS_FAILED)->where('provider', '!=', 'manual')->where('updated_at', '<=', now()->subMinutes(5))
+            // Only the last attempt of an invoice counts, and none does once the provider has accepted one.
+            ->whereNotExists(ElectronicDocument::from('electronic_documents as others')
+                ->whereColumn('others.documentable_type', 'electronic_documents.documentable_type')
+                ->whereColumn('others.documentable_id', 'electronic_documents.documentable_id')
+                ->whereColumn('others.provider', 'electronic_documents.provider')
+                ->where(fn ($query) => $query->whereColumn('others.id', '>', 'electronic_documents.id')->orWhere(fn ($query) => $query->accepted())))
+            ->each(fn ($document) => SubmitElectronicInvoice::dispatch($document->documentable, $document->provider));
         EReportingPeriod::where('status', 'failed')->where('due_at', '<=', now())->each(fn ($period) => SubmitEReportingPeriod::dispatch($period));
 
         return self::SUCCESS;

@@ -40,6 +40,12 @@ class ElectronicDocument extends Model
         return $this->hasMany(ElectronicDocumentEvent::class);
     }
 
+    /** The provider answered with its own reference and did not turn the document down: it is not sent again. */
+    public function scopeAccepted($query)
+    {
+        return $query->whereNotNull('provider_document_id')->whereNotIn('status', [self::STATUS_FAILED, self::STATUS_REJECTED]);
+    }
+
     public static function idempotencyKey(Invoice|CreditNote $document, string $provider, string $payloadHash): string
     {
         return hash('sha256', implode('|', [$provider, $document::class, $document->getKey(), $document->identifier(), $payloadHash]));
