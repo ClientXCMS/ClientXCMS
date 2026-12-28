@@ -409,17 +409,42 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             && strcasecmp($currency, (string) $this->currency) === 0;
     }
 
-    public function recordMismatchedPayment(string $payment, ?float $amount, ?string $currency): void
+    public function recordMismatchedPayment(mixed $payment, mixed $amount, mixed $currency, ?string $gateway = null): void
     {
-        $context = ['gateway' => $this->paymethod, 'external_id' => $payment, 'amount' => $amount === null ? null : number_format($amount, 2, '.', ''), 'currency' => strtoupper((string) $currency)];
-        logger()->warning('Payment does not settle the invoice', ['invoice_id' => $this->id] + $context);
-        // The payer can open the return address again, even twice at once.
-        DB::transaction(function () use ($payment, $context) {
-            static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
-            if ($this->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->where('context->external_id', $payment)->doesntExist()) {
-                InvoiceLog::log($this, InvoiceLog::PAYMENT_MISMATCH, $context);
+        $this->recordPaymentToCheck(InvoiceLog::PAYMENT_MISMATCH, 'Payment does not settle the invoice', $payment, $amount, $currency, $gateway);
+    }
+
+    /** A payment that a gateway confirmed while the invoice is paid, closed or waits for another gateway. */
+    public function recordUnappliedPayment(mixed $payment, mixed $amount, mixed $currency, ?string $gateway = null): void
+    {
+        $this->recordPaymentToCheck(InvoiceLog::PAYMENT_NOT_APPLIED, 'Payment not applied to the invoice', $payment, $amount, $currency, $gateway);
+    }
+
+    private function recordPaymentToCheck(string $status, string $message, mixed $payment, mixed $amount, mixed $currency, ?string $gateway): void
+    {
+        $context = [
+            'gateway' => $gateway ?? $this->paymethod,
+            'external_id' => is_scalar($payment) ? substr(preg_replace('/[^\x21-\x7E]/', '', (string) $payment), 0, 255) : '',
+            'amount' => is_numeric($amount) ? number_format((float) $amount, 2, '.', '') : null,
+            'currency' => is_string($currency) && preg_match('/^[a-z]{3}$/iD', $currency) ? strtoupper($currency) : '',
+        ];
+        // The payer can open the return address again, and a gateway can send its notification again, even twice at once.
+        DB::transaction(function () use ($status, $message, $context) {
+            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
+            if ($stored?->wasSettledBy($context['gateway'], $context['external_id'])) {
+                return;
+            }
+            logger()->warning($message, ['invoice_id' => $this->id] + $context);
+            if ($this->logs()->whereIn('status', [InvoiceLog::PAYMENT_MISMATCH, InvoiceLog::PAYMENT_NOT_APPLIED])->where('context->external_id', $context['external_id'])->doesntExist()) {
+                InvoiceLog::log($this, $status, $context);
             }
         });
+    }
+
+    private function wasSettledBy(?string $gateway, string $payment): bool
+    {
+        return in_array($this->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)
+            && $payment !== '' && $this->external_id === $payment && $this->paymethod === $gateway;
     }
 
     public function canDelete()

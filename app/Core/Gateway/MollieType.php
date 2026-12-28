@@ -102,16 +102,14 @@ class MollieType extends AbstractGatewayType
             return response()->json(['error' => 'Invoice not found'], 404);
         }
 
-        $invoice->update(['external_id' => $payment->id]);
-
         if ($payment->isPaid()) {
             $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
             if ($amountMinor === null || ! $invoice->matchesPayment($amountMinor, (string) ($payment->amount->currency ?? ''))) {
-                logger()->warning('Mollie payment does not settle the invoice', ['invoice_id' => $invoice->id]);
+                $invoice->recordMismatchedPayment($payment->id, $payment->amount->value ?? null, $payment->amount->currency ?? null, self::UUID);
 
                 return response()->json(['success' => false, 'message' => 'Invoice left pending']);
             }
-            $invoice->complete();
+            $invoice->fill(['paymethod' => self::UUID, 'external_id' => $payment->id])->complete();
 
             return response()->json(['success' => true, 'message' => 'Payment completed']);
         }

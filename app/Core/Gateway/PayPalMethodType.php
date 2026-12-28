@@ -96,10 +96,21 @@ class PayPalMethodType extends AbstractGatewayType
         }
 
         $invoice = Invoice::find($request->input('custom'));
-        if ($invoice === null || $invoice->paymethod !== $gateway->uuid) {
+        if ($invoice === null) {
             return $this->ignoreNotification('unknown invoice', $paymentId);
         }
+        if ($invoice->paymethod !== $gateway->uuid) {
+            if ($status === 'Completed') {
+                $invoice->recordUnappliedPayment($paymentId, $amount, $currency, self::UUID);
+            }
+
+            return $this->ignoreNotification('invoice of another gateway', $paymentId);
+        }
         if ($currency !== $invoice->currency) {
+            if ($status === 'Completed') {
+                $invoice->recordMismatchedPayment($paymentId, $amount, $currency, self::UUID);
+            }
+
             return $this->ignoreNotification('currency mismatch', $paymentId);
         }
 
@@ -117,11 +128,16 @@ class PayPalMethodType extends AbstractGatewayType
             return response('', 200);
         }
 
-        if ($amount < $invoice->total) {
+        if (! is_numeric($amount) || $amount < $invoice->total) {
+            $invoice->recordMismatchedPayment($paymentId, $amount, $currency, self::UUID);
+
             return $this->ignoreNotification('amount mismatch', $paymentId);
         }
-        $invoice->update(['external_id' => $paymentId, 'fees' => $request->input('mc_fee')]);
-        $invoice->complete();
+        if ($invoice->canPay()) {
+            $invoice->fill(['external_id' => $paymentId, 'fees' => $request->input('mc_fee')])->complete();
+        } else {
+            $invoice->recordUnappliedPayment($paymentId, $amount, $currency, self::UUID);
+        }
 
         return response('', 200);
 

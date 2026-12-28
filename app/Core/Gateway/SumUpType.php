@@ -95,7 +95,7 @@ class SumUpType extends AbstractGatewayType
                         }
                         $transactionId = $checkout['transaction_id'] ?? null;
                         if ($transactionId) {
-                            $invoice->update(['external_id' => $transactionId]);
+                            $invoice->fill(['external_id' => $transactionId]);
                         }
                         $invoice->complete();
 

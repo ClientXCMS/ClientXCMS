@@ -566,6 +566,7 @@ return [
           'send_invoice' => 'Facture envoyée',
           'paid_invoice' => 'Paiement confirmé',
           'payment_mismatch' => 'Paiement reçu non appliqué, son montant ou sa devise diffère de la facture : à vérifier',
+          'payment_not_applied' => 'Paiement reçu non appliqué, la facture est déjà réglée, fermée ou passée à un autre moyen de paiement : à vérifier',
           'failed_invoice' => 'Paiement échoué',
           'pending_invoice' => 'Paiement en attente',
           'add_line' => 'Ligne ajoutée',

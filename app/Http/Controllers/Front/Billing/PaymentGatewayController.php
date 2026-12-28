@@ -19,6 +19,9 @@
 
 namespace App\Http\Controllers\Front\Billing;
 
+use App\Core\Gateway\SquareType;
+use App\Core\Gateway\StancerType;
+use App\Core\Gateway\SumUpType;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
@@ -57,6 +60,11 @@ class PaymentGatewayController extends Controller
     {
         try {
             abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
+            if ($this->mayHoldALatePayment($invoice, $gateway)) {
+                rescue(fn () => Gateway::where('uuid', $gateway)->first()?->processPayment($invoice, $request));
+                // The message of the gateway speaks of an invoice to pay.
+                $request->session()->forget(['success', 'error', 'warning']);
+            }
             if (! $invoice->canPay() || $invoice->waitsForANewAttempt()) {
                 return redirect()->route('front.invoices.show', $invoice);
             }
@@ -75,6 +83,16 @@ class PaymentGatewayController extends Controller
 
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
         }
+    }
+
+    /** These gateways send no notification: the return of the payer is the only time to learn that a cancelled invoice was paid. */
+    private function mayHoldALatePayment(Invoice $invoice, string $gateway): bool
+    {
+        return in_array($gateway, [SumUpType::UUID, SquareType::UUID, StancerType::UUID], true)
+            && $invoice->status === Invoice::STATUS_CANCELLED
+            && $invoice->paid_at === null
+            && $invoice->paymethod === $gateway
+            && filled($invoice->external_id);
     }
 
     public function sourceReturn(Request $request, string $gateway)

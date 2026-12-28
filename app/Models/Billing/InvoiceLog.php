@@ -72,6 +72,8 @@ class InvoiceLog extends Model
 
     const PAYMENT_MISMATCH = 'payment_mismatch';
 
+    const PAYMENT_NOT_APPLIED = 'payment_not_applied';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';

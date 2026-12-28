@@ -5,10 +5,12 @@ namespace Tests\Feature\Core\Gateway;
 use App\Core\Gateway\PayPalMethodType;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class PayPalNotificationTest extends TestCase
@@ -174,6 +176,45 @@ class PayPalNotificationTest extends TestCase
         foreach ($responses as $response) {
             $this->assertEmptyOk($response);
         }
+    }
+
+    #[TestWith([['paymethod' => 'stripe', 'status' => 'pending'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['paymethod' => 'stripe', 'status' => 'paid'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['status' => 'paid'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['status' => 'cancelled'], ['mc_gross' => '15.00'], InvoiceLog::PAYMENT_NOT_APPLIED, '15.00', 'EUR'])]
+    #[TestWith([['status' => 'refunded'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '1.00'], InvoiceLog::PAYMENT_MISMATCH, '1.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => 'twelve'], InvoiceLog::PAYMENT_MISMATCH, null, 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_currency' => 'USD'], InvoiceLog::PAYMENT_MISMATCH, '12.00', 'USD'])]
+    public function test_a_payment_that_cannot_be_applied_is_written_once_in_the_history(array $attributes, array $ipn, string $expected, ?string $amount, string $currency): void
+    {
+        $invoice = $this->createPayPalInvoice($attributes);
+
+        foreach (range(1, 2) as $ignored) {
+            $this->assertEmptyOk($this->postIpn($invoice, $ipn + ['payment_status' => 'Completed', 'txn_id' => 'TXN-NEW']));
+        }
+
+        $this->assertInvoiceUntouched($invoice, $attributes['status']);
+        $this->assertEquals([[$expected, ['gateway' => 'paypal_method', 'external_id' => 'TXN-NEW', 'amount' => $amount, 'currency' => $currency]]], $this->trace($invoice));
+    }
+
+    public function test_only_a_completed_payment_to_the_merchant_is_written_in_the_history(): void
+    {
+        $other = $this->createPayPalInvoice(['paymethod' => 'stripe', 'status' => Invoice::STATUS_PENDING]);
+        $paid = $this->createPayPalInvoice();
+
+        $this->postIpn($other, ['payment_status' => 'Pending']);
+        $this->postIpn($other, ['payment_status' => 'Pending', 'mc_currency' => 'USD']);
+        $this->postIpn($other, ['payment_status' => 'Completed', 'receiver_email' => 'someone-else@example.test']);
+        $this->postIpn($paid, ['payment_status' => 'Completed', 'txn_id' => $paid->external_id]);
+        $this->postIpn($paid, ['payment_status' => 'Pending', 'mc_currency' => 'USD']);
+
+        $this->assertSame([[], []], [$this->trace($other), $this->trace($paid)]);
+    }
+
+    private function trace(Invoice $invoice): array
+    {
+        return $invoice->logs()->whereIn('status', [InvoiceLog::PAYMENT_MISMATCH, InvoiceLog::PAYMENT_NOT_APPLIED])->get()->map(fn (InvoiceLog $log) => [$log->status, $log->context])->all();
     }
 
     private function setEnv(string $key, string $value): void

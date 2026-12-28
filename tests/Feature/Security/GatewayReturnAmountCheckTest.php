@@ -122,9 +122,44 @@ namespace Tests\Feature\Security {
             $invoice = $this->invoice($gateway, $status);
             $this->fakePayment($gateway, 10000, 'EUR');
 
+            foreach (range(1, 2) as $ignored) {
+                $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing(['success', 'error', 'warning']);
+            }
+
+            $this->assertSame([$status, null, 'pay_1'], [$invoice->fresh()->status, $invoice->fresh()->paid_at, $invoice->fresh()->external_id]);
+            $this->assertEquals($status === Invoice::STATUS_REFUNDED ? [] : [['gateway' => $gateway, 'external_id' => $gateway === 'sumup' ? 'txn_1' : 'pay_1', 'amount' => '100.00', 'currency' => 'EUR']],
+                $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->get()->pluck('context')->all());
+        }
+
+        #[TestWith([['paid_at' => '2026-01-01 00:00:00']])]
+        #[TestWith([['paymethod' => 'stripe']])]
+        public function test_only_the_payment_a_cancelled_invoice_waited_for_is_read_again(array $attributes): void
+        {
+            $invoice = $this->invoice('square', Invoice::STATUS_CANCELLED);
+            $invoice->forceFill($attributes)->saveQuietly();
+            $this->fakePayment('square', 10000, 'EUR');
+
+            $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'square']))->assertRedirect(route('front.invoices.show', $invoice));
+
+            $this->assertSame(0, $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->count());
+        }
+
+        public function test_the_payer_reads_a_cancelled_invoice_when_the_gateway_does_not_answer(): void
+        {
+            $invoice = $this->invoice('stancer', Invoice::STATUS_CANCELLED);
+            $this->putEnvironment(['STANCER_SECRET_KEY' => null]);
+
+            $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing(['success', 'error', 'warning']);
+        }
+
+        public function test_a_cancelled_invoice_stays_cancelled_when_stancer_refused_the_payment(): void
+        {
+            $invoice = $this->invoice('stancer', Invoice::STATUS_CANCELLED);
+            self::$stancerPayment = ['id' => 'pay_1', 'status' => 'refused', 'amount' => 10000, 'currency' => 'eur'];
+
             $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice));
 
-            $this->assertSame([$status, null], [$invoice->fresh()->status, $invoice->fresh()->paid_at]);
+            $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
         }
 
         /** Staff can set a paid invoice back to failed or to pending. */

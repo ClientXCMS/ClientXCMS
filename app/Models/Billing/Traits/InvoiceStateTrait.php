@@ -34,6 +34,7 @@ use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceSequenceService;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 trait InvoiceStateTrait
@@ -205,14 +206,13 @@ trait InvoiceStateTrait
             && (blank($this->invoice_number) || InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
+    /** A gateway fills paymethod, external_id and fees before the call: they are stored only when its payment settles the invoice. */
     public function complete(bool $clearBasket = true, bool $allowClosed = false)
     {
         $wasIssued = $this->issued_at !== null;
-        if ($this->status === self::STATUS_PAID) {
-            return;
-        }
-        if (! $allowClosed && ! $this->canPay()) {
-            $this->logIgnoredPayment();
+        $payment = Arr::only($this->getDirty(), ['paymethod', 'external_id', 'fees']);
+        if ($this->status === self::STATUS_PAID || (! $allowClosed && ! $this->canPay())) {
+            $this->leavePayment($this->status, $payment, $allowClosed);
 
             return;
         }
@@ -230,15 +230,13 @@ trait InvoiceStateTrait
         } else {
             $query->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED]);
         }
-        $affected = $query->update([
+        $affected = $query->update($payment + [
             'status' => self::STATUS_PAID,
             'paid_at' => $paidAt,
             'invoice_number' => $newInvoiceNumber,
         ]);
         if ($affected === 0) {
-            if (! $allowClosed && static::whereKey($this->id)->value('status') !== self::STATUS_PAID) {
-                $this->logIgnoredPayment();
-            }
+            $this->leavePayment(static::whereKey($this->id)->value('status'), $payment, $allowClosed);
 
             return;
         }
@@ -329,9 +327,13 @@ trait InvoiceStateTrait
         event(new InvoiceFailed($this));
     }
 
-    private function logIgnoredPayment(): void
+    private function leavePayment(?string $status, array $payment, bool $allowClosed): void
     {
-        logger()->warning('Payment ignored on a closed invoice', ['invoice_id' => $this->id]);
+        // Without a declared payment, a paid invoice is only completed again.
+        if (! $allowClosed && ($status !== self::STATUS_PAID || $payment !== [])) {
+            $this->recordUnappliedPayment($this->external_id, $this->total, $this->currency);
+        }
+        $this->fill(Arr::only($this->getOriginal(), array_keys($payment)));
     }
 
     private function clearBasket(bool $clearBasket = true)
