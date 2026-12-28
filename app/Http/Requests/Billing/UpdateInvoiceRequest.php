@@ -23,6 +23,7 @@ use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * @OA\Schema(
@@ -102,6 +103,8 @@ use Illuminate\Support\Facades\DB;
  */
 class UpdateInvoiceRequest extends FormRequest
 {
+    private const NOT_PAID = [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED, Invoice::STATUS_DRAFT];
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -136,6 +139,32 @@ class UpdateInvoiceRequest extends FormRequest
     /** False when nothing was written, as the state of the invoice changed since it was read. */
     public function update(Invoice $invoice): bool
     {
+        if (! in_array($this->validated('status'), self::NOT_PAID, true)) {
+            return $this->write($invoice);
+        }
+
+        return DB::transaction(function () use ($invoice) {
+            // Locked: a payment confirmed at the same time is either seen here or waits for the end of the change.
+            if (Invoice::whereKey($invoice->id)->lockForUpdate()->value('status') === Invoice::STATUS_PAID) {
+                $this->refuseToReopen();
+            }
+
+            return $this->write($invoice);
+        });
+    }
+
+    private function refuseToReopen(): never
+    {
+        $message = __('admin.invoices.paid_stays_paid', ['state' => Invoice::getStatuses()[$this->validated('status')]]);
+        if ($this->hasSession()) {
+            // The tab of the form is closed when the page comes back, the message of the field would not be seen.
+            $this->session()->flash('error', $message);
+        }
+        throw ValidationException::withMessages(['status' => $message]);
+    }
+
+    private function write(Invoice $invoice): bool
+    {
         $validatedData = $this->validated();
         if ($validatedData['status'] != $invoice->status) {
             if ($validatedData['status'] == Invoice::STATUS_PAID) {
@@ -150,6 +179,10 @@ class UpdateInvoiceRequest extends FormRequest
             if ($validatedData['status'] == Invoice::STATUS_FAILED) {
                 $invoice->fail();
             }
+        }
+        // The invoice has settled its own state above: writing the one of the form again could undo it.
+        if (! in_array($validatedData['status'], [Invoice::STATUS_PENDING, Invoice::STATUS_DRAFT], true)) {
+            unset($validatedData['status']);
         }
         $invoice->update($validatedData);
         if (! $invoice->isElectronicallyLocked()) {
