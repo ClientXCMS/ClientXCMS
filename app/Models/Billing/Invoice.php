@@ -692,13 +692,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return \App\Services\Billing\InvoiceSequenceService::nextNumber($date, $creation);
     }
 
-    public static function updateInvoicePrefix(string $new): void
-    {
-        $all = Invoice::withTrashed()->where('invoice_number', 'like', setting('billing_invoice_prefix', 'CTX').'%')->get();
-        foreach ($all as $invoice) {
-            $invoice->update(['invoice_number' => str_replace(setting('billing_invoice_prefix', 'CTX'), $new, $invoice->invoice_number)]);
-        }
-    }
+    /** @deprecated Does nothing: an invoice keeps its number, a new prefix applies to the next ones. Kept for the extensions that call it. */
+    public static function updateInvoicePrefix(string $new): void {}
 
     public function resolveRouteBinding($value, $field = null)
     {
