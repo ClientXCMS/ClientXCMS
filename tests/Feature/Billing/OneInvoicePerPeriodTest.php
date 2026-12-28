@@ -1,0 +1,497 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\DTO\Store\UpgradeDTO;
+use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
+use App\Models\Billing\CustomItem;
+use App\Models\Billing\Gateway;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
+use App\Models\Billing\Subscription;
+use App\Models\Billing\Upgrade;
+use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
+use App\Models\Store\Product;
+use App\Services\Billing\InvoiceService;
+use App\Services\Core\PaymentTypeService;
+use App\Services\Provisioning\ServiceService;
+use App\Services\Store\GatewayService;
+use App\Services\Store\PricingService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
+use Tests\TestCase;
+
+/** A customer has one invoice to pay for the next period of a service, and one for its next product: the last one asked for. */
+class OneInvoicePerPeriodTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Customer $customer;
+
+    private Product $small;
+
+    private Product $medium;
+
+    private Product $big;
+
+    private Service $service;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Notification::fake();
+        Storage::fake('local');
+        $this->withoutVite();
+        Setting::updateSettings([
+            'store_vat_enabled' => false,
+            'store_currency' => 'USD',
+            'billing_mode' => 'proforma',
+            'minimum_days_to_force_renewal_with_upgrade' => 3,
+            'add_setupfee_on_upgrade' => 'false',
+        ]);
+        Gateway::updateOrCreate(['uuid' => 'balance'], ['name' => 'Balance', 'status' => 'active', 'minimal_amount' => 0]);
+        GatewayService::forgotAvailable();
+        [$this->small, $this->medium, $this->big] = array_map(fn (int $price) => $this->createProductModel('active', 10, ['monthly' => $price, 'quarterly' => $price * 3]), [5, 20, 50]);
+        PricingService::forgot();
+        $this->customer = Customer::factory()->create(['balance' => 100]);
+        $this->customer->markEmailAsVerified();
+        $this->service = $this->serviceOf($this->small);
+    }
+
+    #[TestWith(['proforma'])]
+    #[TestWith(['invoice'])]
+    public function test_an_upgrade_takes_the_place_of_the_renewal_it_bills_too(string $billingMode): void
+    {
+        Setting::updateSettings(['billing_mode' => $billingMode]);
+        $renewal = $this->renewal();
+
+        $upgrade = $this->upgrade($this->big);
+
+        $this->assertSame([$upgrade->id], $this->payable());
+        $this->assertSame($upgrade->id, $this->service->fresh()->invoice_id);
+        $this->assertSame(1, InvoiceLog::where('invoice_id', $renewal->id)->where('status', InvoiceLog::CANCEL_INVOICE)->count());
+        $this->assertCustomerReads($renewal, 'client.invoices.replaced_by_upgrade');
+        $this->assertSame([], ServiceRenewals::where('invoice_id', $renewal->id)->pluck('id')->all());
+    }
+
+    /** The customer who gives up the upgrade renews from the page of the service, even once it is suspended for its expiry. */
+    #[TestWith([0, Service::STATUS_ACTIVE])]
+    #[TestWith([4, Service::STATUS_SUSPENDED])]
+    public function test_the_renew_button_gives_the_renewal_back(int $daysLater, string $status): void
+    {
+        $this->renewal();
+        $upgrade = $this->upgrade($this->big);
+        $this->travel($daysLater)->days();
+        $this->artisan('services:expire')->run();
+        $this->assertSame($status, $this->service->fresh()->status);
+        $expiresAt = $this->service->fresh()->expires_at;
+
+        $this->renew();
+
+        $renewal = $this->service->fresh()->invoice;
+        $this->assertSame([$renewal->id], $this->payable());
+        $this->assertSame(['renewal'], $renewal->items->pluck('type')->all());
+        $this->assertEqualsWithDelta(5, (float) $renewal->total, 0.001);
+        $this->assertCustomerReads($upgrade, 'client.invoices.replaced');
+
+        $renewal->complete();
+        $this->assertEquals($expiresAt->copy()->addMonth(), $this->service->fresh()->expires_at);
+        $this->assertSame([Service::STATUS_ACTIVE, $this->small->id], [$this->service->fresh()->status, $this->service->fresh()->product_id]);
+    }
+
+    /** Whatever closes the unpaid upgrade, the next run of the scheduled task invoices the renewal before the service ends. */
+    #[TestWith(['cancel'])]
+    #[TestWith(['delete'])]
+    public function test_the_scheduled_task_gives_the_renewal_back_once_the_upgrade_is_closed(string $closing): void
+    {
+        $this->renewal();
+        $this->upgrade($this->big);
+
+        Setting::updateSettings(['remove_pending_invoice' => 1, 'remove_pending_invoice_type' => $closing]);
+        $this->travel(25)->hours();
+        $this->artisan('clientxcms:invoice-delete')->run();
+        $this->assertSame([], $this->payable());
+        $this->artisan('services:renewals')->run();
+
+        $renewal = $this->service->fresh()->invoice;
+        $this->assertSame([$renewal->id], $this->payable());
+        $this->assertSame(['renewal'], $renewal->items->pluck('type')->all());
+        $this->assertEqualsWithDelta(5, (float) $renewal->total, 0.001);
+        $this->assertTrue($this->service->fresh()->expires_at->isFuture());
+    }
+
+    public function test_the_automatic_payment_still_takes_the_renewal_alone(): void
+    {
+        $this->renewal();
+        $upgrade = $this->upgrade($this->big);
+
+        $debits = $this->automaticPayment();
+
+        $this->assertSame([5.0], array_values($debits));
+        $this->assertSame([array_key_first($debits)], $this->payable());
+        $this->assertCustomerReads($upgrade, 'client.invoices.replaced');
+    }
+
+    public function test_what_the_customer_paid_on_the_replaced_renewal_goes_back_once(): void
+    {
+        $renewal = $this->renewal();
+        $this->assertTrue($renewal->fresh()->addBalance(2));
+        $this->assertEqualsWithDelta(98, (float) $this->customer->fresh()->balance, 0.001);
+
+        $this->upgrade($this->big);
+        $this->upgrade($this->medium);
+
+        $this->assertEqualsWithDelta(100, (float) $this->customer->fresh()->balance, 0.001);
+        $this->assertSame([Invoice::STATUS_CANCELLED, 0.0, 5.0], [$renewal->fresh()->status, (float) $renewal->fresh()->balance, (float) $renewal->fresh()->total]);
+    }
+
+    /** Agreed with staff or in a quote, the rest of the invoice stays due as it was. */
+    #[TestWith(['another service'])]
+    #[TestWith(['custom item'])]
+    #[TestWith(['settled another way'])]
+    public function test_an_invoice_that_is_more_than_the_period_stays_as_it_is(string $more): void
+    {
+        $renewal = $this->renewal();
+        $other = $this->serviceOf($this->small);
+        match ($more) {
+            'another service' => $renewal->addService($other),
+            'custom item' => $this->addLine($renewal, 'custom_item', CustomItem::create(['name' => 'Setup', 'description' => ''])->id),
+            'settled another way' => $renewal->update(['balance' => 2]),
+        };
+        $total = (float) $renewal->fresh()->total;
+
+        $upgrade = $this->upgrade($this->big);
+
+        $this->assertSame([$renewal->id, $upgrade->id], $this->payable());
+        $this->assertEqualsWithDelta($total, (float) $renewal->fresh()->total, 0.001);
+        $this->assertSame(0, $renewal->items()->whereNotNull('cancelled_at')->count());
+        $this->assertSame($renewal->id, $this->service->fresh()->invoice_id);
+    }
+
+    /** A reseller gets a period before paying it. */
+    public function test_a_period_already_delivered_stays_due(): void
+    {
+        $renewal = $this->renewal();
+        $renewal->items()->update(['delivered_at' => now()]);
+
+        $upgrade = $this->upgrade($this->big);
+
+        $this->assertSame([$renewal->id, $upgrade->id], $this->payable());
+    }
+
+    /** Once an invoice is closed, a payment that its provider confirms later would only be announced to staff. */
+    #[TestWith(['provider page'])]
+    #[TestWith(['saved method'])]
+    #[TestWith(['checked by staff'])]
+    public function test_a_renewal_being_paid_stays_open_and_settles_the_period(string $payment): void
+    {
+        $renewal = $this->renewal();
+        InvoiceLog::log($renewal, match ($payment) {
+            'provider page' => InvoiceLog::PAY_INVOICE,
+            'saved method' => InvoiceLog::PENDING_INVOICE,
+            'checked by staff' => InvoiceLog::PAYMENT_MISMATCH,
+        }, ['gateway' => 'stripe', 'external_id' => 'pi_1']);
+
+        $upgrade = $this->upgrade($this->big);
+        $this->assertSame([$renewal->id, $upgrade->id], $this->payable());
+        $renewal->fresh()->complete();
+
+        $this->assertSame(Invoice::STATUS_PAID, $renewal->fresh()->status);
+        $this->assertSame([], $this->payable());
+    }
+
+    public function test_the_renew_button_gives_back_the_renewal_being_paid(): void
+    {
+        $renewal = $this->renewal();
+        InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $upgrade = $this->upgrade($this->big);
+
+        $this->renew();
+
+        $this->assertSame([$renewal->id], $this->payable());
+        $this->assertCustomerReads($upgrade, 'client.invoices.replaced');
+    }
+
+    #[TestWith(['stripe', 'refused'])]
+    #[TestWith(['stripe', 'left'])]
+    #[TestWith(['balance'])]
+    #[TestWith(['none'])]
+    public function test_a_renewal_whose_payment_is_over_is_replaced(string $gateway, ?string $end = null): void
+    {
+        $renewal = $this->renewal();
+        InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway]);
+        match ($end) {
+            'refused' => $renewal->fresh()->fail(),
+            'left' => $renewal->fresh()->recordPaymentLeft($gateway),
+            null => null,
+        };
+
+        $upgrade = $this->upgrade($this->big);
+
+        $this->assertSame([$upgrade->id], $this->payable());
+    }
+
+    /** Neither the customer nor the scheduled task would get this renewal back. */
+    public function test_a_renewal_that_the_customer_cannot_ask_for_again_stays_open(): void
+    {
+        $renewal = $this->renewal();
+        $this->service->fresh()->update(['max_renewals' => 1, 'renewals' => 1]);
+
+        $upgrade = $this->upgrade($this->big);
+
+        $this->assertSame([$renewal->id, $upgrade->id], $this->payable());
+        $this->assertSame($renewal->id, $this->service->fresh()->invoice_id);
+    }
+
+    /** The price of an upgrade starts from the product of the service: only the last one asked for is payable. */
+    #[TestWith([2])]
+    #[TestWith([20])]
+    public function test_an_upgrade_takes_the_place_of_the_previous_one(int $daysLeft): void
+    {
+        $this->service->update(['expires_at' => now()->addDays($daysLeft)->startOfMinute()]);
+        $first = $this->upgrade($this->medium);
+
+        $second = $this->upgrade($this->big);
+
+        $this->assertSame([$second->id], $this->payable());
+        $this->assertCustomerReads($first, 'client.invoices.replaced');
+    }
+
+    public function test_the_upgrade_of_another_service_stays_open(): void
+    {
+        $service = $this->service;
+        $this->service = $this->serviceOf($this->small);
+        $other = $this->upgrade($this->medium);
+        $this->service = $service;
+
+        $upgrade = $this->upgrade($this->big);
+
+        $this->assertSame([$other->id, $upgrade->id], $this->payable());
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_an_upgrade_paid_while_another_one_waits_closes_it(bool $firstPaid): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(20)->startOfMinute()]);
+        $first = $this->upgrade($this->medium);
+        InvoiceLog::log($first, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $second = $this->upgrade($this->big);
+        $this->assertSame([$first->id, $second->id], $this->payable());
+        [$paid, $other] = $firstPaid ? [$first, $second] : [$second, $first];
+
+        $paid->fresh()->complete();
+
+        $this->assertSame([], $this->payable());
+        $this->assertCustomerReads($other, 'client.invoices.upgrade_outdated');
+        $this->artisan('invoices:delivery')->run();
+        $this->assertSame($firstPaid ? $this->medium->id : $this->big->id, $this->service->fresh()->product_id);
+    }
+
+    public function test_an_upgrade_applied_by_staff_closes_the_one_that_waits(): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(20)->startOfMinute()]);
+        $upgrade = $this->upgrade($this->medium);
+
+        ServiceService::upgradeService($this->service->fresh(), $this->big, UpgradeDTO::MODE_NO_INVOICE);
+
+        $this->assertSame([], $this->payable());
+        $this->assertCustomerReads($upgrade, 'client.invoices.upgrade_outdated');
+    }
+
+    /** A reseller gets an upgrade before paying it. */
+    public function test_an_upgrade_already_delivered_stays_due(): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(20)->startOfMinute()]);
+        $delivered = $this->upgrade($this->medium);
+        $delivered->items()->sole()->tryDeliver();
+        $this->assertSame([$delivered->id], $this->payable());
+
+        $next = $this->upgrade($this->big);
+        $this->assertSame([$delivered->id, $next->id], $this->payable());
+        $next->fresh()->complete();
+
+        $this->assertSame([$delivered->id], $this->payable());
+    }
+
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_a_renewal_asked_for_after_a_refused_payment_replaces_the_first(bool $automatic): void
+    {
+        $refused = $this->renewal();
+        $refused->fresh()->fail();
+
+        $automatic ? $this->automaticPayment() : $this->renew();
+
+        $renewal = $this->service->fresh()->invoice;
+        $this->assertNotSame($refused->id, $renewal->id);
+        $this->assertSame([$renewal->id], $this->payable());
+        $this->assertCustomerReads($refused, 'client.invoices.replaced');
+    }
+
+    public function test_a_renewal_for_another_cycle_tells_why_the_first_is_closed(): void
+    {
+        $monthly = $this->renewal();
+
+        $quarterly = ServiceService::createRenewalInvoice($this->service->fresh(), 'quarterly');
+
+        $this->assertSame([$quarterly->id], $this->payable());
+        $this->assertCustomerReads($monthly, 'client.invoices.replaced');
+    }
+
+    public function test_a_renewal_for_another_cycle_leaves_an_invoice_of_several_services_open(): void
+    {
+        $grouped = $this->renewal();
+        $other = $this->serviceOf($this->small);
+        $grouped->addService($other);
+
+        $quarterly = ServiceService::createRenewalInvoice($this->service->fresh(), 'quarterly');
+
+        $this->assertSame([$grouped->id, $quarterly->id], $this->payable());
+        $this->assertSame($grouped->id, $other->fresh()->invoice_id);
+        $this->assertSame($quarterly->id, $this->service->fresh()->invoice_id);
+    }
+
+    /** A draft is not payable: it takes the place of the upgrade when staff validate it. */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_a_draft_takes_the_place_of_the_upgrade_once_validated(bool $api): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $upgrade = $this->upgrade($this->big);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', 'staff');
+        $draft->addService($this->service->fresh());
+        $this->assertSame([$upgrade->id], $this->payable());
+        $this->flushSession();
+        $this->app['auth']->forgetGuards();
+
+        $api
+            ? $this->performAction('POST', '/api/application/invoices/'.$draft->id.'/validate')->assertOk()
+            : $this->performAdminAction('POST', route('admin.invoices.validate', $draft))->assertSessionHas('success');
+
+        $this->assertSame([$draft->id], $this->payable());
+        $this->assertSame($draft->id, $this->service->fresh()->invoice_id);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_a_renewal_added_by_staff_to_a_payable_invoice_takes_the_place_of_the_upgrade(bool $fromService): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $upgrade = $this->upgrade($this->big);
+        $invoice = Invoice::factory()->create(['customer_id' => $this->customer->id, 'currency' => 'USD', 'status' => Invoice::STATUS_PENDING, 'total' => 0]);
+
+        $fromService
+            ? ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly', InvoiceService::APPEND_SERVICE, $invoice->id)
+            : $invoice->addService($this->service->fresh());
+
+        $this->assertSame([$invoice->id], $this->payable());
+        $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
+    }
+
+    /** The task reads its list first: the customer can ask for an upgrade before the turn of the service comes. */
+    public function test_the_scheduled_task_keeps_an_upgrade_asked_for_while_it_runs(): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $upgrade = null;
+        // Another request gets the lock of the service first: its work is over when the task gets it.
+        DB::connection()->beforeExecuting(function (string $query) use (&$upgrade) {
+            if ($upgrade === null && str_contains($query, '`services`') && str_ends_with($query, 'for update')) {
+                $upgrade = false;
+                $upgrade = InvoiceService::createInvoiceFromUpgrade($this->service->fresh(), $this->big);
+            }
+        });
+
+        $invoice = ServiceService::createScheduledRenewalInvoice($this->service->fresh());
+
+        $this->assertSame($upgrade->id, $invoice->id);
+        $this->assertSame([$upgrade->id], $this->payable());
+    }
+
+    public function test_the_only_invoice_of_a_service_is_left_alone(): void
+    {
+        $renewal = $this->renewal();
+
+        $this->renew();
+        $this->artisan('services:renewals')->run();
+
+        $this->assertSame([$renewal->id], $this->payable());
+        $this->assertSame(1, Invoice::count());
+        $this->assertSame(1, InvoiceLog::where('invoice_id', $renewal->id)->where('status', InvoiceLog::ADD_LINE)->count());
+    }
+
+    private function serviceOf(Product $product): Service
+    {
+        $service = $this->createServiceModel($this->customer->id, prices: []);
+        $service->update(['billing' => 'monthly', 'product_id' => $product->id]);
+
+        return $service->fresh();
+    }
+
+    private function renewal(): Invoice
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $this->artisan('services:renewals')->run();
+
+        return Invoice::findOrFail($this->service->fresh()->invoice_id);
+    }
+
+    private function upgrade(Product $product): Invoice
+    {
+        $this->actingAs($this->customer)->get(route('front.services.upgrade_process', ['service' => $this->service->uuid, 'product' => $product->id]))->assertSessionMissing('error')->assertRedirect();
+
+        return Upgrade::where('service_id', $this->service->id)->latest('id')->firstOrFail()->invoice;
+    }
+
+    private function renew(): void
+    {
+        $this->actingAs($this->customer)->get(route('front.services.renew', ['service' => $this->service->uuid, 'gateway' => 'balance']))->assertSessionMissing('error')->assertRedirect();
+    }
+
+    private function addLine(Invoice $invoice, string $type, int $relatedId): void
+    {
+        InvoiceItem::withoutEvents(fn () => $invoice->items()->create(['name' => 'Agreed', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 7, 'unit_price_ttc' => 7, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => $type, 'related_id' => $relatedId, 'data' => []]));
+    }
+
+    /** @return array<int, float> the totals debited, by invoice id */
+    private function automaticPayment(): array
+    {
+        app(PaymentTypeService::class)->add(RecordingSourcesGatewayType::UUID, RecordingSourcesGatewayType::class);
+        Gateway::create(['uuid' => RecordingSourcesGatewayType::UUID, 'name' => 'Recording', 'status' => 'active', 'minimal_amount' => 0]);
+        GatewayService::forgotAvailable();
+        Cache::forget('payment_methods_'.$this->customer->id);
+        RecordingSourcesGatewayType::$debits = [];
+        Subscription::createOrUpdateForService($this->service->fresh(), 'src_'.$this->customer->id)->update(['billing_day' => now()->day]);
+
+        $this->artisan('services:notify-expiration')->run();
+
+        return RecordingSourcesGatewayType::$debits;
+    }
+
+    /** @return array<int, int> */
+    private function payable(): array
+    {
+        return Invoice::where('customer_id', $this->customer->id)->orderBy('id')->get()->filter->canPay()->pluck('id')->values()->all();
+    }
+
+    private function assertCustomerReads(Invoice $invoice, string $message): void
+    {
+        $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
+        $this->actingAs($this->customer)->get(route('front.invoices.show', $invoice))->assertOk()->assertSee(__($message));
+        // The invoice page leaves an output buffer open, as in Client\InvoiceControllerTest::test_invoices_can_show.
+        while (ob_get_level() > 1) {
+            ob_end_clean();
+        }
+        $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'balance']))->assertSessionHas('error', __($message));
+        $this->flushSession();
+    }
+}

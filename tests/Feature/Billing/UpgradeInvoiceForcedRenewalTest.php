@@ -127,12 +127,10 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $this->assertEqualsWithDelta(50, (float) $invoice->total, 0.001);
     }
 
-    public function test_an_upgrade_that_is_only_asked_leaves_the_renewal_as_it_was(): void
+    public function test_an_upgrade_that_is_only_asked_leaves_a_renewal_being_paid_as_it_was(): void
     {
         $service = $this->orderedService();
-        $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
-        $this->artisan('services:renewals')->run();
-        $renewal = Invoice::findOrFail($service->fresh()->invoice_id);
+        $renewal = $this->renewalBeingPaid($service);
         $row = ServiceRenewals::where('invoice_id', $renewal->id)->firstOrFail();
 
         $this->upgrade($service)->assertSessionMissing('error');
@@ -170,7 +168,7 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
     {
         Setting::updateSettings(['minimum_days_to_force_renewal_with_upgrade' => $forcedDays]);
         $service = $this->orderedService();
-        $renewal = $this->linkedRenewal($service);
+        $renewal = $this->renewalBeingPaid($service);
         $this->upgrade($service)->assertSessionMissing('error');
         $upgrade = Upgrade::where('service_id', $service->id)->firstOrFail()->invoice;
         $upgrade->update(['status' => $status]);
@@ -232,7 +230,7 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
     {
         $service = $this->orderedService();
         if ($renewalFirst) {
-            $renewal = $this->linkedRenewal($service);
+            $renewal = $this->renewalBeingPaid($service);
             $this->upgrade($service)->assertSessionMissing('error');
         } else {
             $this->linkedUpgrade($service);
@@ -512,6 +510,7 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $service = $this->orderedService();
         $service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
         $this->upgrade($service)->assertSessionMissing('error');
+        InvoiceLog::log(Upgrade::where('service_id', $service->id)->firstOrFail()->invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
         $this->upgrade($service)->assertSessionMissing('error');
         [$first, $second] = Upgrade::where('service_id', $service->id)->orderBy('id')->get()->map->invoice->all();
         $second->update(['status' => Invoice::STATUS_FAILED]);
@@ -665,7 +664,7 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
     private function renewalThenUpgrade(): array
     {
         $service = $this->orderedService();
-        $renewal = $this->linkedRenewal($service);
+        $renewal = $this->renewalBeingPaid($service);
         $this->upgrade($service)->assertSessionMissing('error');
 
         return [$service, $renewal, Upgrade::where('service_id', $service->id)->firstOrFail()->invoice];
@@ -682,6 +681,15 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $this->artisan('services:renewals')->run();
 
         return Invoice::findOrFail($service->fresh()->invoice_id);
+    }
+
+    /** Its provider can still confirm the payment: the renewal stays open when an upgrade is asked for. */
+    private function renewalBeingPaid(Service $service): Invoice
+    {
+        $renewal = $this->linkedRenewal($service);
+        InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+
+        return $renewal;
     }
 
     /** The service is linked to its upgrade by the scheduled renewal. Earlier versions also gave it the pending renewal row. */

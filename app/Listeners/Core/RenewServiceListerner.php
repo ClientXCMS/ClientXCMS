@@ -20,6 +20,7 @@
 namespace App\Listeners\Core;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
+use App\Services\Provisioning\ServiceService;
 
 class RenewServiceListerner
 {
@@ -39,6 +40,9 @@ class RenewServiceListerner
                     // The payment is settled: invoices:delivery takes this line again, the next ones and the other listeners go on.
                     report($e);
                 }
+            }
+            if ($item->type == 'upgrade' && $item->delivered_at == null && ($upgrade = $item->relatedType())) {
+                ServiceService::closeUpgradesOutdatedBy($upgrade);
             }
         }
     }

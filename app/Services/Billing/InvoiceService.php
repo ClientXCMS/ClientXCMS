@@ -32,6 +32,7 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Server;
 use App\Models\Provisioning\Service;
@@ -40,6 +41,7 @@ use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use App\Services\Store\ServiceNature;
@@ -317,12 +319,27 @@ class InvoiceService
             // The renewal line above loaded the items: reload them so the upgrade line is counted.
             $invoice->unsetRelation('items');
             $invoice->recalculate();
+            ServiceService::closeInvoicesReplacedBy($service, $invoice);
 
             return $invoice;
         });
         event(new InvoiceCreated($invoice));
 
         return $invoice;
+    }
+
+    /** A draft becomes payable: it takes the place of the invoices still to pay for the same period or the same service to upgrade. */
+    public static function validateDraft(Invoice $invoice): void
+    {
+        DB::transaction(function () use ($invoice) {
+            $ids = $invoice->items()->where('type', 'renewal')->pluck('related_id')
+                ->merge(Upgrade::whereIn('id', $invoice->items()->where('type', 'upgrade')->select('related_id'))->pluck('service_id'));
+            $services = Service::whereKey($ids->unique())->orderBy('id')->lockForUpdate()->get();
+            $invoice->status = Invoice::STATUS_PENDING;
+            $invoice->save();
+            $services->each(fn (Service $service) => ServiceService::closeInvoicesReplacedBy($service, $invoice));
+        });
+        event(new InvoiceCreated($invoice));
     }
 
     public static function createInvoiceFromService(Service $service, ?string $billing = null)

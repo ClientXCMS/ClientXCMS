@@ -85,8 +85,8 @@ class InvoiceController extends Controller
         if ($invoice->isDraft()) {
             return abort(404);
         }
-        if ($invoice->isClosedForPeriodPaidElsewhere() && ! session()->has('error')) {
-            session()->now('warning', $invoice->notPayableMessage());
+        if (($reason = $invoice->closingReason()) !== null && ! session()->has('error')) {
+            session()->now('warning', $reason);
         }
         if ($invoice->canPay() && session('error') !== __('store.checkout.payment_to_check') && SavedPaymentService::waitsForStaff($invoice)) {
             session()->now('warning', __('store.checkout.payment_to_check'));

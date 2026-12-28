@@ -124,6 +124,15 @@ class SavedPaymentService
         return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
     }
 
+    /** True while a gateway has yet to confirm a payment that it took for this invoice. */
+    public static function isAwaited(Invoice $invoice): bool
+    {
+        $last = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::FAILED_INVOICE])->latest('id')->get()
+            ->first(fn (InvoiceLog $log) => $log->status === InvoiceLog::FAILED_INVOICE || filled($log->context['external_id'] ?? null));
+
+        return $last?->status === InvoiceLog::PENDING_INVOICE && ! $invoice->alreadyCounted($last->context['gateway'] ?? null, $last->context['external_id']);
+    }
+
     private static function refusesNewCharge(Invoice $invoice): bool
     {
         return isset(self::$withoutNewCharge[$invoice->id]) || self::waitsForStaff($invoice);

@@ -24,6 +24,7 @@ use App\Events\Core\Service\ServiceUpgraded;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -149,6 +150,7 @@ class Upgrade extends Model
                 $service->save();
                 $this->upgraded = true;
                 $this->save();
+                ServiceService::closeUpgradesOutdatedBy($this);
                 event(new ServiceUpgraded($this));
             } else {
                 throw new \Exception($result->message);

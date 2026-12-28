@@ -36,6 +36,7 @@ use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SavedPaymentService;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Theme\ThemeManager;
@@ -175,6 +176,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     // Metadata: the invoice that paid the period this one billed too.
     const PERIOD_PAID_ON = 'period_paid_on';
 
+    // Metadata: the newer invoice that took the place of this one.
+    const REPLACED_BY = 'replaced_by';
+
+    // Metadata: the upgrade of the service that left the price of this one outdated.
+    const OUTDATED_BY = 'outdated_by';
+
     // Written in the history of the customer, read again to give the balance back.
     const INSTALMENT_REASON = 'Invoice payment for ';
 
@@ -277,6 +284,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 $this->unsetRelation('items')->recalculate();
             }
             $service->update(['invoice_id' => $this->id]);
+            ServiceService::closeInvoicesReplacedBy($service, $this);
         });
     }
 
