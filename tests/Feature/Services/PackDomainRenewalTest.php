@@ -6,6 +6,8 @@ use App\Core\Domain\FakeDomainRegistrar;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Models\Provisioning\Service;
 use App\Services\Domain\DomainRegistrarManager;
+use App\Services\Store\RecurringService;
+use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
@@ -128,13 +130,34 @@ class PackDomainRenewalTest extends TestCase
     public static function orderedPacks(): array
     {
         return [
-            'weekly' => ['weekly', 52, [51 => 1]],
+            'weekly' => ['weekly', 52, [48 => 1]],
             'monthly' => ['monthly', 24, [11 => 1, 23 => 1]],
             'quarterly' => ['quarterly', 8, [3 => 1, 7 => 1]],
             'semiannually' => ['semiannually', 4, [1 => 1, 3 => 1]],
             'annually' => ['annually', 2, [1 => 1, 2 => 1]],
             'biennially' => ['biennially', 2, [1 => 2, 2 => 2]],
             'triennially' => ['triennially', 2, [1 => 3, 2 => 3]],
+        ];
+    }
+
+    /** @param array<int, int> $expected */
+    #[DataProvider('endsOfPack')]
+    public function test_the_first_year_of_a_domain_is_counted_from_the_end_of_its_pack_when_it_is_delivered(string $today, string $end, string $billing, array $expected): void
+    {
+        $this->travelTo(Carbon::parse($today));
+        $this->orderPack($billing, Carbon::parse($end));
+
+        $this->assertSame($expected, $this->yearsByRenewal('monthly', 12));
+    }
+
+    public static function endsOfPack(): array
+    {
+        return [
+            'annual pack paid monthly before its delivery' => ['2027-03-10', '2028-03-10', 'monthly', [1 => 1, 12 => 1]],
+            'monthly pack paid annually before its delivery' => ['2027-03-10', '2027-04-10', 'annually', [11 => 1]],
+            'pack already renewed twice' => ['2027-03-10', '2027-06-10', 'monthly', [9 => 1]],
+            'domain delivered late' => ['2027-03-10', '2027-03-12', 'monthly', [11 => 1]],
+            'pack ordered on the 31st of January, delivered the next day' => ['2027-02-01', '2027-03-03', 'monthly', [11 => 1]],
         ];
     }
 
@@ -234,8 +257,9 @@ class PackDomainRenewalTest extends TestCase
         $this->assertNull($domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
     }
 
-    private function orderPack(string $billing): void
+    private function orderPack(string $billing, ?Carbon $end = null): void
     {
+        Service::whereKey($this->pack->id)->update(['expires_at' => $end ?? app(RecurringService::class)->addFromNow($billing)]);
         Service::whereKey([$this->pack->id, $this->domain->id])->update(['billing' => $billing]);
         $this->domain->fresh()->forceFill(['status' => Service::STATUS_PENDING, 'data' => ['domain' => 'example.com', 'tld' => '.com']])->saveQuietly();
         $this->assertTrue($this->domain->fresh()->deliver()->success);
