@@ -33,6 +33,18 @@ class PaymentsToCheckTest extends TestCase
         $this->dashboard(Permission::MANAGE_SETTINGS)->assertDontSee([__('admin.dashboard.payments_to_check', ['count' => 2]), route('admin.invoices.show', $first)]);
     }
 
+    public function test_the_dashboard_opens_after_an_announced_invoice_is_deleted(): void
+    {
+        [$deleted, $other] = [$this->invoice(), $this->invoice()];
+        $deleted->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $other->recordUnappliedPayment('pay_2', 12, 'EUR', 'stripe');
+        $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $deleted));
+        $deleted->delete();
+
+        $this->dashboard(Permission::SHOW_INVOICES)->assertDontSee([route('admin.invoices.show', $deleted), __('admin.dashboard.payments_to_check_link')]);
+        $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $other))->assertSee(__('admin.dashboard.payments_to_check', ['count' => 1]));
+    }
+
     public function test_a_payment_that_staff_checked_is_no_longer_announced(): void
     {
         $invoice = $this->invoice();

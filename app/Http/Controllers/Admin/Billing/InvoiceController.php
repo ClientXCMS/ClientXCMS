@@ -478,7 +478,7 @@ class InvoiceController extends AbstractCrudController
     public function checkPayment(Invoice $invoice, InvoiceLog $invoiceLog)
     {
         $this->checkPermission('update');
-        abort_unless($invoiceLog->invoice_id === $invoice->id && in_array($invoiceLog->status, InvoiceLog::PAYMENTS_TO_CHECK, true), 404);
+        abort_unless((int) $invoiceLog->invoice_id === (int) $invoice->id && in_array($invoiceLog->status, InvoiceLog::PAYMENTS_TO_CHECK, true), 404);
         $invoiceLog->markAsChecked(auth('admin')->user());
 
         return back()->with('success', __('admin.invoices.show.logs.checked'));

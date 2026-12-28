@@ -157,11 +157,17 @@ class DashboardController
             ];
         }
         if (staff_has_permission(Permission::SHOW_INVOICES) && ($payments = InvoiceLog::paymentsToCheck())['count'] > 0) {
-            $heathcheck['red'][] = [
-                'text' => __('admin.dashboard.payments_to_check', ['count' => $payments['count']]),
-                'link' => __('admin.dashboard.payments_to_check_link'),
-                'url' => route('admin.invoices.show', Invoice::findOrFail($payments['invoice'])),
-            ];
+            $oldest = Invoice::find($payments['invoice']);
+            if ($oldest === null) {
+                // Deleted since the count was kept.
+                InvoiceLog::forgetPaymentsToCheck();
+            } else {
+                $heathcheck['red'][] = [
+                    'text' => __('admin.dashboard.payments_to_check', ['count' => $payments['count']]),
+                    'link' => __('admin.dashboard.payments_to_check_link'),
+                    'url' => route('admin.invoices.show', $oldest),
+                ];
+            }
         }
         if (staff_has_permission(Permission::SHOW_LOGS)) {
             $scheduledTasksHealth = app(ScheduledTasksHealthService::class);
