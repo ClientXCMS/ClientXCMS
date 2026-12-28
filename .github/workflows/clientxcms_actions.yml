@@ -15,12 +15,6 @@ on:
       - master
       - develop
       - "v2*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Tag of the release whose assets are built"
-        type: string
-        required: true
 
 permissions:
   contents: read
@@ -28,9 +22,7 @@ jobs:
   release-build:
     name: Build release asset
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && github.event.release.draft == false)
-    env:
-      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    if: github.event_name == 'release' && github.event.release.draft == false
     permissions:
       contents: write
     services:
@@ -52,7 +44,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ env.RELEASE_TAG }}
+          ref: ${{ github.event.release.tag_name }}
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -115,6 +107,7 @@ jobs:
 
       - name: Prepare release archive
         run: |
+          RELEASE_TAG="${{ github.event.release.tag_name }}"
           ARTIFACT_NAME="clientxcms-${RELEASE_TAG//\//-}.zip"
           SQL_ARTIFACT_NAME="clientxcms-${RELEASE_TAG//\//-}.sql"
           echo "ARTIFACT_NAME=${ARTIFACT_NAME}" >> "${GITHUB_ENV}"
@@ -175,7 +168,7 @@ jobs:
       - name: Upload compiled release asset
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
+          tag_name: ${{ github.event.release.tag_name }}
           overwrite_files: true
           files: |
             ${{ env.ARTIFACT_NAME }}
@@ -184,7 +177,7 @@ jobs:
   unit-test:
     name: Unit testing
     runs-on: ubuntu-latest
-    if: github.event_name != 'release' && github.event_name != 'workflow_dispatch'
+    if: github.event_name != 'release'
     services:
       mysql:
         image: mysql:8.0
