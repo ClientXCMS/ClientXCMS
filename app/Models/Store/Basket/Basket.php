@@ -19,6 +19,7 @@
 
 namespace App\Models\Store\Basket;
 
+use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Store\Coupon;
@@ -366,7 +367,7 @@ class Basket extends Model
     public function fingerprint(): string
     {
         $rows = $this->rows->map(fn (BasketRow $row) => json_encode([
-            $row->product_id, $row->billing, $row->currency, $row->quantity, $row->getAttributes()['options'], Arr::sortRecursive((array) $row->data), round($row->subtotal(), 2),
+            $row->product_id, $row->billing, $row->currency, $row->quantity, collect($row->options)->mapWithKeys(fn (ConfigOptionDTO $option) => [$option->option->key => $option->value])->sortKeys(), Arr::sortRecursive((array) $row->data), round($row->subtotal(), 2),
         ]));
 
         return hash('sha256', json_encode([$rows->sort()->values(), $this->coupon_id, round($this->subtotal(), 2), round($this->total(), 2)]));

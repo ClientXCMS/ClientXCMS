@@ -4,6 +4,7 @@ namespace Tests\Feature\Billing;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
+use App\Models\Billing\ConfigOption;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
@@ -13,7 +14,9 @@ use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
+use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -63,6 +66,21 @@ class ReorderedBasketTest extends TestCase
         $this->assertSame([1, Invoice::STATUS_PENDING, []], [Invoice::count(), $again->status, $again->linkNotices()]);
     }
 
+    /** Its options tell it apart by what the customer chose, not by when they were read. */
+    public function test_the_same_options_keep_their_invoice(): void
+    {
+        $option = $this->createOptionModel(ConfigOption::TYPE_DROPDOWN, 'location');
+        $option->products()->attach($this->product);
+        $this->basket->rows()->first()->update(['options' => json_encode(['location' => 'test'])]);
+        PricingService::forgot();
+        $first = $this->order();
+        $this->assertEqualsWithDelta(20, (float) $first->total, 0.001);
+        $this->travel(1)->hours();
+        $option->touch();
+
+        $this->assertTrue($first->is($this->order()));
+    }
+
     #[TestWith(['coupon', 8.0])]
     #[TestWith(['product added', 15.0])]
     #[TestWith(['product replaced at the same price', 10.0])]
@@ -70,6 +88,7 @@ class ReorderedBasketTest extends TestCase
     #[TestWith(['cycle', 27.0])]
     #[TestWith(['details of the order', 10.0])]
     #[TestWith(['price changed since', 12.0])]
+    #[TestWith(['taxes', 12.0])]
     public function test_a_basket_changed_since_is_paid_at_the_amount_it_shows(string $change, float $total): void
     {
         $first = $this->order();
@@ -82,6 +101,7 @@ class ReorderedBasketTest extends TestCase
             'cycle' => $row->update(['billing' => 'quarterly']),
             'details of the order' => $row->update(['data' => ['domain' => 'example.com']]),
             'price changed since' => $this->product->pricing()->first()->update(['monthly' => 12]),
+            'taxes' => Setting::updateSettings(['store_vat_enabled' => true, 'store_vat_rate' => 20, 'store_mode_tax' => TaxesService::MODE_TAX_EXCLUDED]),
         };
         PricingService::forgot();
         $this->assertEqualsWithDelta($total, Basket::find($this->basket->id)->total(), 0.001);
@@ -94,6 +114,32 @@ class ReorderedBasketTest extends TestCase
         $this->assertSame([['replaced_by'], ['replaces']], [array_keys($first->fresh()->linkNotices()), array_keys($paid->linkNotices())]);
         $this->assertStringContainsString($first->identifier(), $paid->billing_snapshot['replaces']);
         $this->assertNotNull($this->basket->fresh()->completed_at);
+    }
+
+    /** The total alone does not tell what is ordered. */
+    #[TestWith(['quantity of a free product'])]
+    #[TestWith(['option'])]
+    #[TestWith(['prices that even out'])]
+    public function test_a_basket_of_the_same_total_can_be_another_order(string $change): void
+    {
+        $this->add($this->other);
+        $price = fn (Product $product, float $monthly) => $product->pricing()->first()->update(['monthly' => $monthly]);
+        $price($this->product, $change === 'quantity of a free product' ? 0 : 10);
+        if ($change === 'option') {
+            $this->createOptionModel(key: 'location')->products()->attach($this->product);
+            $this->basket->rows()->first()->update(['options' => json_encode(['location' => 'Paris'])]);
+        }
+        $first = $this->order();
+        $row = $this->basket->rows()->where('product_id', $this->product->id);
+
+        match ($change) {
+            'quantity of a free product' => $row->update(['quantity' => 2]),
+            'option' => $row->update(['options' => json_encode(['location' => 'Lyon'])]),
+            'prices that even out' => [$price($this->product, 9), $price($this->other, 6)],
+        };
+        $second = $this->order();
+
+        $this->assertSame([false, (float) $first->total], [$first->is($second), (float) $second->total]);
     }
 
     public function test_every_product_of_the_basket_is_delivered(): void
@@ -170,6 +216,9 @@ class ReorderedBasketTest extends TestCase
         $first->fresh()->complete();
 
         $this->assertSame([$this->other->id], $this->basket->rows()->pluck('product_id')->all());
+        $second = $this->order();
+        $second->complete();
+        $this->assertSame([Invoice::STATUS_PAID, Invoice::STATUS_PAID], [$first->fresh()->status, $second->fresh()->status]);
     }
 
     /** A payment under way keeps its invoice open, until the order is paid on the new one. */
@@ -212,6 +261,25 @@ class ReorderedBasketTest extends TestCase
         $this->assertEqualsWithDelta(90, (float) $this->customer->fresh()->balance, 0.001);
     }
 
+    public function test_an_order_paid_during_the_checkout_keeps_its_payment(): void
+    {
+        $first = $this->order();
+        $first->update(['paymethod' => 'none']);
+        $paid = false;
+        DB::listen(function ($query) use ($first, &$paid) {
+            if (! $paid && str_contains($query->sql, '`baskets`') && str_contains($query->sql, 'for update')) {
+                $paid = true;
+                Invoice::find($first->id)->complete();
+            }
+        });
+
+        $response = $this->actingAs($this->customer->fresh(), 'web')->post(route('front.store.basket.checkout'), $this->checkoutData());
+
+        $response->assertRedirect(route('front.invoices.show', $first));
+        $this->assertSame([true, Invoice::STATUS_PAID, 'none'], [$paid, $first->fresh()->status, $first->fresh()->paymethod]);
+        $this->assertFalse($first->logs()->where('status', InvoiceLog::PAY_INVOICE)->exists());
+    }
+
     private function add(Product $product): void
     {
         $this->basket->rows()->create(['product_id' => $product->id, 'quantity' => 1, 'billing' => 'monthly', 'currency' => 'USD']);
@@ -224,9 +292,14 @@ class ReorderedBasketTest extends TestCase
 
     private function checkout(): TestResponse
     {
-        $response = $this->actingAs($this->customer->fresh(), 'web')->post(route('front.store.basket.checkout'), ['gateway' => 'balance', 'accept_tos' => 'on'] + $this->customer->only(['firstname', 'lastname', 'address', 'address2', 'city', 'zipcode', 'phone', 'region', 'country']));
+        $response = $this->actingAs($this->customer->fresh(), 'web')->post(route('front.store.basket.checkout'), $this->checkoutData());
         $this->get($response->headers->get('Location'));
 
         return $response;
+    }
+
+    private function checkoutData(): array
+    {
+        return ['gateway' => 'balance', 'accept_tos' => 'on'] + $this->customer->only(['firstname', 'lastname', 'address', 'address2', 'city', 'zipcode', 'phone', 'region', 'country']);
     }
 }
