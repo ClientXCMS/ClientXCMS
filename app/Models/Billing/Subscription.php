@@ -182,7 +182,7 @@ class Subscription extends Model
                 throw new \Exception('Invoice '.$invoice->id.' of service '.$service->id.' has just been paid');
             }
             if ($closed->contains($invoice) || $invoice->items()->where('type', 'upgrade')->exists()) {
-                $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+                $invoice = ServiceService::createRenewalInvoice($service, $service->billing, closed: $closed);
             }
             $closed->each->markReplacedBy($invoice);
         } else {
