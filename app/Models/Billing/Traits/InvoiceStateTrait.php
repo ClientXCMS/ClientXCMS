@@ -117,12 +117,12 @@ trait InvoiceStateTrait
         $this->refresh();
     }
 
-    /** Same rule for a payment that did not go through. */
+    /** Same rule for a payment that did not go through, unless the invoice already waits for another one. */
     public function failUnlessPaid(): void
     {
         DB::transaction(function () {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
-            if ($stored?->canPay()) {
+            if ($stored?->waitsFor($this->paymethod, $this->external_id)) {
                 $stored->fail();
             }
         });

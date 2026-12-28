@@ -414,6 +414,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $this->status == self::STATUS_FAILED;
     }
 
+    /** False for the page of a gateway that the customer left for another one. */
+    public function waitsFor(?string $gateway, ?string $payment): bool
+    {
+        return $this->canPay() && $this->paymethod === $gateway && $this->external_id === $payment;
+    }
+
     /** True for a payment that already settled this invoice: it counts once, even when staff reopen the invoice. */
     public function wasSettledBy(?string $gateway, ?string $payment): bool
     {

@@ -34,6 +34,8 @@ class PaymentGatewayController extends Controller
 {
     private const WITHOUT_NOTIFICATION = [SumUpType::UUID, SquareType::UUID, StancerType::UUID];
 
+    private const NOTICES = ['success', 'error', 'warning'];
+
     public function notification(Request $request, string $gateway)
     {
         try {
@@ -72,31 +74,39 @@ class PaymentGatewayController extends Controller
         abort_if($payable && ! $type, 404);
         $accepted = $payable && $invoice->paymethod === $gateway && ($type->status !== 'hidden' || $gateway === 'none');
         $belowMinimum = $accepted && $type->minimal_amount > 0 && $invoice->total < $type->minimal_amount;
-        if ($type && in_array($gateway, self::WITHOUT_NOTIFICATION, true)) {
-            $this->tellLatePayments($invoice, $type, $request, $accepted && ! $belowMinimum ? $invoice->external_id : null);
-        }
-        if ($belowMinimum) {
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount'));
+        $settled = $type && in_array($gateway, self::WITHOUT_NOTIFICATION, true)
+            && $this->settledByEarlierPage($invoice, $type, $request, $accepted && ! $belowMinimum ? $invoice->external_id : null);
+        $page = redirect()->route('front.invoices.show', $invoice);
+        if ($belowMinimum && ! $settled) {
+            return $page->with('error', __('store.checkout.minimal_amount'));
         }
         try {
-            return $accepted ? $type->processPayment($invoice, $request) : redirect()->route('front.invoices.show', $invoice);
+            $response = $accepted && ! $belowMinimum ? $type->processPayment($invoice, $request) : $page;
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
-
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            $response = $page->with('error', __('store.checkout.wrong_payment'));
         }
+        if ($settled) {
+            // The message of the gateway speaks of the last page only.
+            $request->session()->forget(self::NOTICES);
+
+            return $page->with('success', __('store.checkout.success'));
+        }
+
+        return $response;
     }
 
     /** The return of the payer is the only time to learn that a page was paid after the invoice stopped waiting for it. */
-    private function tellLatePayments(Invoice $invoice, Gateway $gateway, Request $request, ?string $expected): void
+    private function settledByEarlierPage(Invoice $invoice, Gateway $gateway, Request $request, ?string $expected): bool
     {
         foreach ($invoice->openedPayments($gateway->uuid)->reject(fn (string $reference) => $reference === $expected) as $reference) {
-            // Closed in memory only: the gateway writes the payment in the history and leaves the invoice as it is.
-            $closed = Invoice::findOrFail($invoice->id)->forceFill(['status' => Invoice::STATUS_CANCELLED, 'paymethod' => $gateway->uuid, 'external_id' => $reference]);
-            rescue(fn () => $gateway->processPayment($closed, $request));
-            // The message of the gateway speaks of an invoice to pay.
-            $request->session()->forget(['success', 'error', 'warning']);
+            // Named in memory only: the payment is stored with the invoice that it settles.
+            $earlier = Invoice::findOrFail($invoice->id)->forceFill(['paymethod' => $gateway->uuid, 'external_id' => $reference]);
+            rescue(fn () => $gateway->processPayment($earlier, $request));
+            $request->session()->forget(self::NOTICES);
         }
+
+        return $invoice->canPay() && $invoice->fresh()->status === Invoice::STATUS_PAID;
     }
 
     public function sourceReturn(Request $request, string $gateway)

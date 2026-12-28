@@ -119,11 +119,11 @@ class StancerType extends AbstractGatewayType
                 }
                 $invoice->complete();
             } elseif (in_array($payment->getStatus(), [Status::REFUSED, Status::FAILED], true)) {
-                if ($invoice->canPay()) {
-                    $invoice->fail();
-                }
+                $invoice->failUnlessPaid();
             } else {
-                $invoice->recordPaymentLeft(self::UUID);
+                if ($invoice->fresh()->waitsFor(self::UUID, $paymentId)) {
+                    $invoice->recordPaymentLeft(self::UUID);
+                }
 
                 return redirect()->route('front.invoices.show', $invoice)->with('warning', __('store.checkout.payment_not_completed'));
             }
