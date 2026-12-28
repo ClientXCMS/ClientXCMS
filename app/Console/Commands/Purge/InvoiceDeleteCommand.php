@@ -21,6 +21,7 @@ namespace App\Console\Commands\Purge;
 
 use App\Models\Billing\Invoice;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class InvoiceDeleteCommand extends Command
 {
@@ -53,20 +54,27 @@ class InvoiceDeleteCommand extends Command
 
             return self::SUCCESS;
         }
-        $invoices = Invoice::whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED])->where('created_at', '<', now()->subDays($days))->get();
+        $statuses = [Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED];
+        $invoices = Invoice::whereIn('status', $statuses)->where('created_at', '<', now()->subDays($days))->get();
         foreach ($invoices as $invoice) {
             try {
-                if ($active === 'delete') {
-                    if ($invoice->isElectronicallyLocked()) {
-                        throw new \LogicException('An issued invoice cannot be deleted.');
+                DB::transaction(function () use ($invoice, $statuses, $active) {
+                    // The invoice can be paid after the list was read.
+                    $stored = Invoice::whereKey($invoice->id)->whereIn('status', $statuses)->lockForUpdate()->first();
+                    if ($stored === null) {
+                        $this->info('Invoice #'.$invoice->id.' kept.');
+                    } elseif ($active === 'delete') {
+                        if ($stored->isElectronicallyLocked()) {
+                            throw new \LogicException('An issued invoice cannot be deleted.');
+                        }
+                        $stored->items()->delete();
+                        $stored->delete();
+                        $this->info('Invoice #'.$invoice->id.' deleted.');
+                    } else {
+                        $stored->cancel();
+                        $this->info('Invoice #'.$invoice->id.' canceled.');
                     }
-                    $invoice->items()->delete();
-                    $invoice->delete();
-                    $this->info('Invoice #'.$invoice->id.' deleted.');
-                } else {
-                    $invoice->cancel();
-                    $this->info('Invoice #'.$invoice->id.' canceled.');
-                }
+                });
             } catch (\Throwable $exception) {
                 $successful = false;
                 $this->error("Invoice #{$invoice->id} could not be processed: {$exception->getMessage()}");
