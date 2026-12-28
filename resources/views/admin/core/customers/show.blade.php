@@ -60,7 +60,7 @@
                 </div>
 
                 @if (staff_has_permission('admin.show_invoices'))
-                    <div class="flex gap-4">
+                    <div class="flex flex-wrap sm:flex-nowrap gap-4">
                         <div class="text-center px-4 py-2 bg-green-50 dark:bg-green-900/20 rounded-lg">
                             <p class="text-2xl font-bold text-green-600 dark:text-green-400">
                                 {{ formatted_price($item->invoices->where('status', 'paid')->sum('total')) }}</p>
