@@ -374,6 +374,16 @@ class PackDomainRenewalTest extends TestCase
         $this->assertSame([11 => 1], $this->yearsByPayment('monthly', 12));
     }
 
+    public function test_a_registrar_that_repeats_the_end_of_the_service_gives_way_to_the_months_paid(): void
+    {
+        $registrar = $this->useDatedRegistrar();
+        $registrar->repeatsService = true;
+        $this->packDriver->leavesServices = true;
+        $this->orderPack('monthly');
+
+        $this->assertSame([11 => 1], $this->yearsByPayment('monthly', 12));
+    }
+
     public function test_a_payment_soon_after_an_order_does_not_order_again_from_the_date(): void
     {
         $registrar = $this->useDatedRegistrar('2027-03-20');

@@ -181,7 +181,7 @@ trait ServerRenewalTrait
         return [self::REGISTRAR_BILLINGS[$years] ?? null, $corrected ? $elapsed : $months];
     }
 
-    /** The day the domain ends at the registrar, null when the answer cannot be relied on or is the end of the pack itself. */
+    /** The day the domain ends at the registrar, null when the answer cannot be relied on or is an end date kept here. */
     private function endAtRegistrar(Carbon $paidUntil): ?Carbon
     {
         $order = json_decode((string) $this->getMetadata(self::REGISTRAR_ORDER_KEY), true);
@@ -211,7 +211,7 @@ trait ServerRenewalTrait
             return null;
         }
 
-        return in_array($end->toDateString(), [$paidUntil->toDateString(), $order['end'] ?? null], true) ? null : $end;
+        return in_array($end->toDateString(), [$paidUntil->toDateString(), $this->expires_at?->toDateString(), $order['end'] ?? null], true) ? null : $end;
     }
 
     private function rememberRegistrarOrder(?Carbon $end): void
