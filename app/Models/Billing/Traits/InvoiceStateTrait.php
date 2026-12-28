@@ -405,10 +405,19 @@ trait InvoiceStateTrait
     private function leavePayment(?string $status, array $payment, bool $allowClosed): void
     {
         // Without the reference of a payment, a paid invoice is only completed again.
-        if (! $allowClosed && ($status !== self::STATUS_PAID || filled($this->external_id))) {
+        if (! $allowClosed && ($status !== self::STATUS_PAID || filled($this->external_id)) && ! $this->namesItsSettlement()) {
             $this->recordUnappliedPayment($this->external_id, $this->total, $this->currency);
         }
         $this->fill(Arr::only($this->getOriginal(), array_keys($payment)));
+    }
+
+    /** A gateway can name its payment on the invoice once it settled it: the history then names the gateway only. */
+    private function namesItsSettlement(): bool
+    {
+        $settlement = $this->logs()->where('status', InvoiceLog::PAID_INVOICE)->latest('id')->first()?->context ?? [];
+
+        return filled($settlement['gateway'] ?? null) && $settlement['gateway'] === $this->paymethod && blank($settlement['external_id'] ?? null)
+            && static::whereKey($this->id)->value('external_id') === $this->external_id;
     }
 
     private function clearBasket(bool $clearBasket = true)

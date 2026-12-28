@@ -202,6 +202,36 @@ class ReopenedInvoicePaymentTest extends TestCase
         $this->assertSame([], $this->toCheck($invoice));
     }
 
+    public function test_a_new_payment_received_after_a_reopened_invoice_was_cancelled_is_to_check(): void
+    {
+        $invoice = $this->invoiceOf('mollie');
+        $this->announce('mollie', $invoice, 'tr_1');
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING, 'external_id' => 'tr_2']);
+        $invoice->fresh()->cancel();
+
+        $this->announce('mollie', $invoice, 'tr_2');
+
+        $this->assertSame(['tr_2'], $this->toCheck($invoice));
+    }
+
+    /** An extension can name the payment on the invoice once it settled it. */
+    #[TestWith([ScriptedGatewayType::UUID, 'tr_1', []])]
+    #[TestWith([ScriptedGatewayType::UUID, 'tr_2', ['tr_2']])]
+    #[TestWith(['stripe', 'tr_1', ['tr_1']])]
+    public function test_a_payment_named_after_it_settled_the_invoice_is_to_check_only_when_it_is_another_one(string $gateway, string $payment, array $toCheck): void
+    {
+        $invoice = $this->invoiceOf(ScriptedGatewayType::UUID);
+        $invoice->complete();
+        $invoice->update(['external_id' => 'tr_1']);
+
+        foreach (range(1, 2) as $ignored) {
+            $invoice->fresh()->fill(['paymethod' => $gateway, 'external_id' => $payment])->complete();
+        }
+
+        $this->assertSame($toCheck, $this->toCheck($invoice));
+        $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], $this->settlement($invoice));
+    }
+
     /** The invoice names another gateway until its card is charged. */
     #[TestWith(['stripe', StripeType::class])]
     #[TestWith(['mollie', MollieType::class])]
