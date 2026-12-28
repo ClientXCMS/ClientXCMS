@@ -178,6 +178,9 @@ class Subscription extends Model
         } elseif ($invoice && $invoice->status === 'pending') {
             // An upgrade is paid only by a customer who chose to.
             $closed = ServiceService::cancelUpgradesWithRenewal($service);
+            if ($invoice->refresh()->status === Invoice::STATUS_PAID) {
+                throw new \Exception('Invoice '.$invoice->id.' of service '.$service->id.' has just been paid');
+            }
             if ($closed->contains($invoice) || $invoice->items()->where('type', 'upgrade')->exists()) {
                 $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
             }

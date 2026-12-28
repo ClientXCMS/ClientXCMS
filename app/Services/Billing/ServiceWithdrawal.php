@@ -36,9 +36,7 @@ class ServiceWithdrawal
     public function withdraw(Invoice $invoice, Service $service): bool
     {
         return DB::transaction(function () use ($invoice, $service) {
-            // The locked row, not the snapshot of the transaction, tells whether a payment was confirmed meanwhile.
-            $stored = Invoice::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
-            $invoice->setRawAttributes($stored->getAttributes(), true)->unsetRelation('items');
+            $invoice->refreshLocked();
             $lines = $this->linesOf($invoice, $service);
             if ($lines->isEmpty() || ! $invoice->canPay() || $invoice->isBeingPaid() || $invoice->items->contains(fn (InvoiceItem $line) => $line->delivered_at !== null)) {
                 return false;

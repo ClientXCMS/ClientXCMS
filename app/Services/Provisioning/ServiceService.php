@@ -179,7 +179,12 @@ class ServiceService
      */
     public static function cancelUpgradesWithRenewal(Service $service): Collection
     {
-        return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => ! $invoice->isBeingPaid() && $invoice->closeFor($service))->values();
+        return DB::transaction(function () use ($service) {
+            // Same lock order as the creation of a renewal.
+            Service::query()->whereKey($service->id)->lockForUpdate()->first();
+
+            return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => ! $invoice->isBeingPaid() && $invoice->closeFor($service))->values();
+        });
     }
 
     /**

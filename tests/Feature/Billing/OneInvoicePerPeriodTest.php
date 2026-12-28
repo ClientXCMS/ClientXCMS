@@ -402,6 +402,40 @@ class OneInvoicePerPeriodTest extends TestCase
         $this->assertSame([[], Invoice::STATUS_CANCELLED], [$this->payable(), $refused->fresh()->status]);
     }
 
+    /** The invoice is read, then its payment is confirmed by another request, then it is about to be closed. */
+    #[TestWith(['renew button'])]
+    #[TestWith(['automatic payment'])]
+    #[TestWith(['another cycle'])]
+    public function test_an_invoice_paid_while_its_renewal_is_asked_for_stays_paid(string $asked): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $invoice = $asked === 'another cycle' ? $this->renewal() : $this->upgrade($this->big);
+        $this->service->fresh()->update(['invoice_id' => $invoice->id]);
+        $read = $asked === 'another cycle' ? 'select * from `invoices` where `invoices`.`id` = ?' : 'from `invoices` where `id` in (select `invoice_id` from `upgrades`';
+        $armed = true;
+        DB::listen(function ($query) use ($invoice, $read, &$armed) {
+            if ($armed && str_contains($query->sql, $read) && ! str_ends_with($query->sql, 'for update')) {
+                $armed = false;
+                Invoice::findOrFail($invoice->id)->complete();
+            }
+        });
+
+        $debits = match ($asked) {
+            'renew button' => $this->renew(),
+            'automatic payment' => $this->automaticPayment(),
+            'another cycle' => ServiceService::createRenewalInvoice($this->service->fresh(), 'quarterly'),
+        };
+        $this->assertFalse($armed);
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $this->assertSame(0, $invoice->items()->whereNotNull('cancelled_at')->count());
+        if ($asked === 'automatic payment') {
+            $this->assertSame([[], []], [$debits, $this->payable()]);
+        }
+        $this->artisan('invoices:delivery')->run();
+        $this->assertSame($asked === 'another cycle' ? $this->small->id : $this->big->id, $this->service->fresh()->product_id);
+    }
+
     public function test_a_renewal_for_another_cycle_tells_why_the_first_is_closed(): void
     {
         $monthly = $this->renewal();

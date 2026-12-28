@@ -43,18 +43,28 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays open, as a part of it was paid another way. */
+    /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays as it is: it is paid, or a part of it was paid another way. */
     public function closeFor(Service $service): bool
     {
-        if ($this->isSettledAnotherWay()) {
-            return false;
-        }
-        if ($this->billsMoreThan($service)) {
-            return app(ServiceWithdrawal::class)->withdraw($this, $service);
-        }
-        $this->cancel();
+        return $this->holdingServices(function () use ($service) {
+            $this->refreshLocked();
+            if (! $this->canPay() || $this->isSettledAnotherWay()) {
+                return false;
+            }
+            if ($this->billsMoreThan($service)) {
+                return app(ServiceWithdrawal::class)->withdraw($this, $service);
+            }
+            $this->cancel();
 
-        return $this->status === self::STATUS_CANCELLED;
+            return $this->status === self::STATUS_CANCELLED;
+        });
+    }
+
+    /** The locked row, not the snapshot of the transaction, tells whether a payment was confirmed meanwhile. */
+    public function refreshLocked(): void
+    {
+        $stored = static::whereKey($this->id)->lockForUpdate()->firstOrFail();
+        $this->setRawAttributes($stored->getAttributes(), true)->unsetRelation('items');
     }
 
     /** Nothing bills this service any more: closes this invoice while it waits for a payment, or takes only this service off it when it bills others. */
