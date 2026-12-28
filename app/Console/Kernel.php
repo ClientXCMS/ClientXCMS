@@ -55,6 +55,7 @@ class Kernel extends ConsoleKernel
             ->everyMinute();
         $schedule->command('services:expire')
             ->everyMinute()
+            ->withoutOverlapping(30)
             ->name('services:expire')
             ->sendOutputTo(storage_path('logs/services-expire.log'));
         $schedule->command('services:renewals')
