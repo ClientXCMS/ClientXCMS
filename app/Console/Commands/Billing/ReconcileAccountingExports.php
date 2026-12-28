@@ -5,13 +5,15 @@ namespace App\Console\Commands\Billing;
 use App\Jobs\Billing\ExportAccountingDocument;
 use App\Jobs\Billing\ExportAccountingPayment;
 use App\Models\Billing\AccountingExport;
+use App\Models\Billing\CreditNote;
 use App\Models\Billing\PaymentTransaction;
 use App\Services\Billing\AccountingProviderRegistry;
 use Illuminate\Console\Command;
 
 class ReconcileAccountingExports extends Command
 {
-    protected $signature = 'accounting:reconcile {provider?}';
+    protected $signature = 'accounting:reconcile {provider?}
+                            {--credit-notes : Exporte aussi les avoirs restés sans export alors que leur facture en a un}';
 
     protected $description = 'Réconcilie et relance les exports comptables créés après activation.';
 
@@ -37,7 +39,22 @@ class ReconcileAccountingExports extends Command
                 }
             }
         });
+        if ($this->option('credit-notes')) {
+            $this->exportMissingCreditNotes($registry);
+        }
 
         return self::SUCCESS;
+    }
+
+    private function exportMissingCreditNotes(AccountingProviderRegistry $registry): void
+    {
+        foreach (array_intersect_key(ExportAccountingDocument::INVOICE_REFERENCES, $registry->enabled()) as $provider => $reference) {
+            if ($this->argument('provider') && $this->argument('provider') !== $provider) {
+                continue;
+            }
+            CreditNote::whereHas('invoice.metadata', fn ($metadata) => $metadata->where('key', $reference))
+                ->whereNotExists(AccountingExport::whereColumn('exportable_id', 'credit_notes.id')->where('exportable_type', CreditNote::class)->where('provider', $provider))
+                ->chunkById(100, fn ($creditNotes) => $creditNotes->each(fn (CreditNote $creditNote) => ExportAccountingDocument::dispatch($creditNote, $provider)));
+        }
     }
 }

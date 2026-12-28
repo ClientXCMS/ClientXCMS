@@ -17,6 +17,9 @@ class ExportAccountingDocument implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** The metadata that the extension of each provider writes on an invoice it has exported. */
+    public const INVOICE_REFERENCES = ['abby' => 'abby_income_book_id', 'pennylane' => 'pennylane_invoice_id'];
+
     public int $tries = 4;
 
     public array $backoff = [300, 900, 3600];
@@ -33,8 +36,9 @@ class ExportAccountingDocument implements ShouldQueue
             return;
         }
         $invoice = $this->document instanceof CreditNote ? $this->document->invoice : $this->document;
-        $legacyKey = $provider->key() === 'abby' ? 'abby_income_book_id' : ($provider->key() === 'pennylane' ? 'pennylane_invoice_id' : null);
-        if ($legacyKey && $invoice->hasMetadata($legacyKey)) {
+        $reference = self::INVOICE_REFERENCES[$provider->key()] ?? null;
+        // The reference is the one of the invoice: its credit notes are documents of their own.
+        if ($reference && $this->document instanceof Invoice && $invoice->hasMetadata($reference)) {
             return;
         }
         $event = $this->document instanceof CreditNote ? 'credit_note' : 'invoice';
