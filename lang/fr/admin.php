@@ -449,6 +449,7 @@ return [
     'reason' => 'Raison de l\'avoir',
     'amount_exceeds_remaining' => 'Le montant de l\'avoir ne peut pas dépasser le montant restant de la facture (:remaining)',
     'invoice_not_paid' => 'Un avoir crédite le solde du client : il ne peut être émis que sur une facture payée.',
+    'other_currency' => 'Un avoir crédite le solde du client, tenu en :currency : il ne peut pas être émis sur une facture en :invoice_currency.',
     'subheading' => 'Voici la liste de tous les avoirs du système',
     'fund_reason' => 'Avoir émis pour un ajout de fond au client : :number',
     'created_success' => 'L\'avoir a été émis avec succès',
