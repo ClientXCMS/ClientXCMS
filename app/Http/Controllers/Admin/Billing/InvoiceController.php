@@ -343,6 +343,7 @@ class InvoiceController extends AbstractCrudController
         $params['gateways'] = $this->gateways();
         $params['countries'] = Countries::names();
         $params['logs'] = $invoice->logs;
+        $invoice->flashLinkNotices('admin.invoices.show');
         if ($invoice->isDraft()) {
             $params['products'] = $this->products($invoice);
             $params['coupons'] = $this->coupons();

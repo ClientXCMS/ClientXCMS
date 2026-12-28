@@ -20,6 +20,12 @@ return [
     'replaced' => 'Cette facture est annulée : une facture plus récente la remplace.',
     'replaced_by_upgrade' => 'Cette facture est annulée : la facture de l\'amélioration que vous avez demandée la remplace. Pour garder votre offre actuelle, renouvelez votre service depuis sa page.',
     'upgrade_outdated' => 'Cette facture est annulée : une autre amélioration de votre service a été prise en compte depuis cette demande. Pour changer encore d\'offre, faites une nouvelle demande depuis la page de votre service.',
+    'links' => [
+      'invoice' => 'facture n° :number',
+      'replaced_by' => 'Remplacée par : :invoices.',
+      'period_paid_on' => 'Même période payée sur : :invoices.',
+      'replaces' => 'Cette facture remplace : :invoices.',
+    ],
     'thank' => 'Merci pour votre paiement',
     'thankmessage' => 'Si vous avez des questions, n\'hésitez pas à nous contacter.',
     'details' => 'Détails de la facture',

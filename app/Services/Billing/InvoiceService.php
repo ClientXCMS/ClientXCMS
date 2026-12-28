@@ -342,7 +342,8 @@ class InvoiceService
         event(new InvoiceCreated($invoice));
     }
 
-    public static function createInvoiceFromService(Service $service, ?string $billing = null)
+    /** @param  \Closure(Invoice): void|null  $beforeIssue  what the invoice must carry before it is issued and sent */
+    public static function createInvoiceFromService(Service $service, ?string $billing = null, ?\Closure $beforeIssue = null)
     {
         // Validate domain tariffs before creating an invoice, including scheduled renewals.
         if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN) {
@@ -357,7 +358,7 @@ class InvoiceService
         }
         $service_label = sprintf('%s #%d (%s)', $service->product ? $service->product->trans('name').' ' : '', $service->uuid, $service->name);
         $description = __('client.invoices.renewal_description', ['month_label' => $months_label, 'service_label' => $service_label]);
-        $invoice = DB::transaction(function () use ($service, $billing, $days, $currency, $description) {
+        $invoice = DB::transaction(function () use ($service, $billing, $days, $currency, $description, $beforeIssue) {
             $invoice = Invoice::create([
                 'customer_id' => $service->customer_id,
                 'due_date' => now()->addDays($days),
@@ -366,6 +367,7 @@ class InvoiceService
                 'notes' => $description,
             ]);
             self::appendServiceOnExistingInvoice($service, $invoice, $billing ?? $service->billing);
+            $beforeIssue && $beforeIssue($invoice);
 
             return $invoice;
         });

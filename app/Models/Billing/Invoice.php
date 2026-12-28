@@ -29,6 +29,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Mail\Invoice\InvoiceCreatedEmail;
 use App\Models\Account\Customer;
+use App\Models\Billing\Traits\InvoiceReplacementTrait;
 use App\Models\Billing\Traits\InvoiceStateTrait;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
@@ -159,7 +160,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterface
 {
-    use HasFactory, HasMetadata, InvoiceStateTrait, Loggable, softDeletes, SupportRelateItemTrait;
+    use HasFactory, HasMetadata, InvoiceReplacementTrait, InvoiceStateTrait, Loggable, softDeletes, SupportRelateItemTrait;
 
     const STATUS_PENDING = 'pending';
 
@@ -176,8 +177,13 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     // Metadata: the invoice that paid the period this one billed too.
     const PERIOD_PAID_ON = 'period_paid_on';
 
-    // Metadata: the newer invoice that took the place of this one.
+    // Metadata: the newer invoices that took the place of this one.
     const REPLACED_BY = 'replaced_by';
+
+    // Metadata: the invoices that this one took the place of.
+    const REPLACES = 'replaces';
+
+    const LINKS = [self::REPLACED_BY, self::PERIOD_PAID_ON, self::REPLACES];
 
     // Metadata: the upgrade of the service that left the price of this one outdated.
     const OUTDATED_BY = 'outdated_by';
@@ -275,8 +281,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             Service::whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
             $previous = Invoice::whereKey($service->invoice_id)->whereKeyNot($this->id)->lockForUpdate()->first();
-            if ($previous?->canPay() && $previous->canCloseFor($service)) {
-                $previous->cancel();
+            if ($previous?->canPay() && $previous->closeFor($service)) {
+                $previous->markReplacedBy($this);
             }
             InvoiceService::appendServiceOnExistingInvoice($service, $this);
             if ($nature !== null) {
@@ -378,7 +384,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         Storage::disk('local')->delete($this->getPdfPath());
         $this->forceFill([
             'pdf_sha256' => null,
-            'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this),
+            'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this) + ['replaces' => $this->replacementMention()],
             'issued_at' => now(),
         ])->saveQuietly();
         event(new \App\Events\Core\Invoice\InvoiceIssued($this->fresh(['customer', 'items'])));
@@ -624,6 +630,8 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $seller = $snapshot['seller'] ?? [];
         // Snapshots store the seller address as an array, settings as a plain string
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
+        // An issued invoice keeps the mention it was issued with.
+        $replaces = $this->issued_at === null ? $this->replacementMention() : ($snapshot['replaces'] ?? null);
         $untaxed = $this->items->whereIn('tax_category', InvoiceItem::UNTAXED_CATEGORIES);
         $taxMention = $untaxed->first()?->tax_exemption_reason;
         if ($taxMention !== null && $untaxed->count() < $this->items->count()) {
@@ -660,7 +668,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 'tax_registration_number' => $buyer['tax_registration_number'] ?? ($legacyBuyer['tax_registration_number'] ?? null),
                 'rna_number' => $buyer['rna_number'] ?? ($legacyBuyer['rna_number'] ?? null),
                 // The legal mention goes with the details that the invoices of every theme print.
-                'additional_details' => implode("\n", array_filter([$taxMention, $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null)])) ?: null,
+                'additional_details' => implode("\n", array_filter([$replaces, $taxMention, $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null)])) ?: null,
             ],
         ];
     }

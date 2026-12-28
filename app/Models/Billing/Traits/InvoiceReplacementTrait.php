@@ -1,0 +1,179 @@
+<?php
+
+/*
+ * This file is part of the CLIENTXCMS project.
+ * It is the property of the CLIENTXCMS association.
+ *
+ * Personal and non-commercial use of this source code is permitted.
+ * However, any use in a project that generates profit (directly or indirectly),
+ * or any reuse for commercial purposes, requires prior authorization from CLIENTXCMS.
+ *
+ * To request permission or for more information, please contact our support:
+ * https://clientxcms.com/client/support
+ *
+ * Learn more about CLIENTXCMS License at:
+ * https://clientxcms.com/eula
+ *
+ * Year: 2025
+ */
+
+namespace App\Models\Billing\Traits;
+
+use App\Core\Gateway\BalanceType;
+use App\Core\Gateway\NoneGatewayType;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
+use App\Models\Billing\Upgrade;
+use App\Models\Provisioning\Service;
+use App\Services\Billing\SavedPaymentService;
+use Illuminate\Support\Collection;
+
+/** An unpaid invoice whose period or upgrade is billed by another one: how it closes, and the links its customer and staff follow from one to the other. */
+trait InvoiceReplacementTrait
+{
+    /**
+     * Closes this unpaid invoice, as the period of the service it bills was paid on another one.
+     * It stays open when it bills anything else, or when a part of it was paid another way.
+     */
+    public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
+    {
+        if ($this->closeFor($service)) {
+            $this->linkTo($paid, self::PERIOD_PAID_ON);
+        }
+    }
+
+    /** Closes this unpaid invoice, unless it bills anything else than this service. True once closed. */
+    public function closeFor(Service $service): bool
+    {
+        if ($this->billsMoreThan($service) || $this->instalmentToReturn() < (float) $this->balance) {
+            return false;
+        }
+        $this->cancel();
+
+        return $this->status === self::STATUS_CANCELLED;
+    }
+
+    /** Closes this unpaid invoice, as a newer one takes its place. It stays open while it is being paid: that payment would be lost. */
+    public function closeReplacedBy(Invoice $invoice, Service $service): void
+    {
+        if (! $this->isBeingPaid() && $this->closeFor($service)) {
+            $this->markReplacedBy($invoice);
+        }
+    }
+
+    public function markReplacedBy(Invoice $invoice): void
+    {
+        $this->linkTo($invoice, self::REPLACED_BY);
+    }
+
+    /** Closes this unpaid upgrade, as another one changed the product its price was worked out from. */
+    public function closeOutdatedBy(Upgrade $upgrade, Service $service): void
+    {
+        if ($this->closeFor($service)) {
+            $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
+            if ($upgrade->invoice !== null) {
+                $this->markReplacedBy($upgrade->invoice);
+            }
+        }
+    }
+
+    /** True while a payment asked for can still settle this invoice: a provider was asked to take it, which it can confirm days later, or staff check it. The balance answers at once. */
+    private function isBeingPaid(): bool
+    {
+        $last = $this->logs()->whereIn('status', [InvoiceLog::PAY_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])->latest('id')->first();
+
+        return SavedPaymentService::isAwaited($this) || SavedPaymentService::waitsForStaff($this)
+            || ($last?->status === InvoiceLog::PAY_INVOICE && ! in_array($last->context['gateway'] ?? null, [BalanceType::UUID, NoneGatewayType::UUID], true));
+    }
+
+    private function billsMoreThan(Service $service): bool
+    {
+        return $this->items->whereNull('parent_id')->contains(fn (InvoiceItem $item) => match ($item->type) {
+            'renewal' => $item->related_id !== $service->id,
+            'upgrade' => $service->upgrades()->whereKey($item->related_id)->doesntExist(),
+            default => true,
+        });
+    }
+
+    /** Why another invoice or an upgrade closed this one, null when nothing did. */
+    public function closingReason(): ?string
+    {
+        $upgrade = $this->items->contains('type', 'upgrade');
+
+        return match (true) {
+            $this->status !== self::STATUS_CANCELLED => null,
+            $this->getMetadata(self::PERIOD_PAID_ON) !== null => __($upgrade ? 'client.invoices.period_already_paid_upgrade' : 'client.invoices.period_already_paid'),
+            $this->getMetadata(self::OUTDATED_BY) !== null => __('client.invoices.upgrade_outdated'),
+            $this->getMetadata(self::REPLACED_BY) !== null => __(! $upgrade && $this->linkedInvoices(self::REPLACED_BY)->last()?->items->contains('type', 'upgrade')
+                ? 'client.invoices.replaced_by_upgrade' : 'client.invoices.replaced'),
+            default => null,
+        };
+    }
+
+    /** What the customer reads when this invoice cannot be paid. */
+    public function notPayableMessage(): string
+    {
+        return $this->closingReason() ?? __('client.invoices.invoice_not_payable');
+    }
+
+    /**
+     * The invoices that this one replaces or that replace it, as text or with a link to each when a route is given.
+     *
+     * @return array<string, string> by kind of link
+     */
+    public function linkNotices(?string $route = null): array
+    {
+        return collect(self::LINKS)->mapWithKeys(fn (string $link) => [$link => $this->linkedInvoices($link)])->filter->isNotEmpty()
+            ->map(fn (Collection $invoices, string $link) => __('client.invoices.links.'.$link, ['invoices' => $invoices->map(function (Invoice $invoice) use ($route) {
+                $name = __('client.invoices.links.invoice', ['number' => $invoice->identifier()]);
+
+                return $route === null ? $name : '<a href="'.route($route, $invoice, false).'">'.e($name).'</a>';
+            })->implode(', ')]))->all();
+    }
+
+    /** The mention printed on an invoice that takes the place of others. */
+    public function replacementMention(): ?string
+    {
+        return $this->linkNotices()[self::REPLACES] ?? null;
+    }
+
+    /** Shows these links on the page of this invoice, with the reason of its closing for its customer. */
+    public function flashLinkNotices(string $route, ?string $reason = null): void
+    {
+        $kind = $this->status === self::STATUS_CANCELLED ? 'warning' : 'info';
+        $notices = collect([session($kind), $reason, ...array_values($this->linkNotices($route))])->filter();
+        if ($notices->isNotEmpty()) {
+            session()->now($kind, $notices->implode('<br>'));
+        }
+    }
+
+    private function linkTo(Invoice $other, string $link): void
+    {
+        $this->addLink($link, $other);
+        $other->addLink(self::REPLACES, $this);
+    }
+
+    private function addLink(string $link, Invoice $other): void
+    {
+        $ids = array_filter(explode(',', (string) $this->metadata()->where('key', $link)->value('value')));
+        if (in_array((string) $other->id, $ids, true)) {
+            return;
+        }
+        $this->attachMetadata($link, implode(',', [...$ids, $other->id]));
+        InvoiceLog::log($this, $link, ['invoice' => $other->identifier()]);
+    }
+
+    /** @return Collection<int, Invoice> the invoices of the same customer, in the order they were linked */
+    private function linkedInvoices(string $link): Collection
+    {
+        $ids = $this->exists ? $this->getMetadata($link) : null;
+        if ($ids === null) {
+            return new Collection;
+        }
+        $ids = explode(',', $ids);
+
+        return Invoice::whereKey($ids)->where('customer_id', $this->customer_id)->where('status', '!=', self::STATUS_DRAFT)->get()
+            ->sortBy(fn (Invoice $invoice) => array_search((string) $invoice->id, $ids, true))->values();
+    }
+}

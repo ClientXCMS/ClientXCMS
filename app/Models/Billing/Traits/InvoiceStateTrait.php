@@ -19,8 +19,6 @@
 
 namespace App\Models\Billing\Traits;
 
-use App\Core\Gateway\BalanceType;
-use App\Core\Gateway\NoneGatewayType;
 use App\Events\Core\CheckoutCompletedEvent;
 use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCompleted;
@@ -32,12 +30,10 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\PaymentTransaction;
-use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceSequenceService;
-use App\Services\Billing\SavedPaymentService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
@@ -136,75 +132,6 @@ trait InvoiceStateTrait
         $this->refresh();
     }
 
-    /**
-     * Closes this unpaid invoice, as the period of the service it bills was paid on another one.
-     * It stays open when it bills anything else, or when a part of it was paid another way.
-     */
-    public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
-    {
-        if (! $this->canCloseFor($service)) {
-            return;
-        }
-        $this->attachMetadata(self::PERIOD_PAID_ON, $paid->id);
-        $this->cancel();
-    }
-
-    /** Closes this unpaid invoice, unless it bills anything else than this service. True once closed. */
-    public function closeFor(Service $service): bool
-    {
-        if (! $this->canCloseFor($service)) {
-            return false;
-        }
-        $this->cancel();
-
-        return $this->status === self::STATUS_CANCELLED;
-    }
-
-    /** Closes this unpaid invoice, as a newer one takes its place. It stays open while it is being paid: that payment would be lost. */
-    public function closeReplacedBy(Invoice $invoice, Service $service): void
-    {
-        if (! $this->isBeingPaid() && $this->closeFor($service)) {
-            $this->markReplacedBy($invoice);
-        }
-    }
-
-    public function markReplacedBy(Invoice $invoice): void
-    {
-        $this->attachMetadata(self::REPLACED_BY, $invoice->id);
-    }
-
-    /** Closes this unpaid upgrade, as another one changed the product its price was worked out from. */
-    public function closeOutdatedBy(Upgrade $upgrade, Service $service): void
-    {
-        if ($this->closeFor($service)) {
-            $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
-        }
-    }
-
-    /** True while a payment asked for can still settle this invoice: a provider was asked to take it, which it can confirm days later, or staff check it. The balance answers at once. */
-    private function isBeingPaid(): bool
-    {
-        $last = $this->logs()->whereIn('status', [InvoiceLog::PAY_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])->latest('id')->first();
-
-        return SavedPaymentService::isAwaited($this) || SavedPaymentService::waitsForStaff($this)
-            || ($last?->status === InvoiceLog::PAY_INVOICE && ! in_array($last->context['gateway'] ?? null, [BalanceType::UUID, NoneGatewayType::UUID], true));
-    }
-
-    /** False when it bills anything else than this service, or when a part of it was paid another way. */
-    private function canCloseFor(Service $service): bool
-    {
-        return ! $this->billsMoreThan($service) && $this->instalmentToReturn() >= (float) $this->balance;
-    }
-
-    private function billsMoreThan(Service $service): bool
-    {
-        return $this->items->whereNull('parent_id')->contains(fn (InvoiceItem $item) => match ($item->type) {
-            'renewal' => $item->related_id !== $service->id,
-            'upgrade' => $service->upgrades()->whereKey($item->related_id)->doesntExist(),
-            default => true,
-        });
-    }
-
     /** Gives back, once, what the customer paid from the balance on this invoice that closes unpaid. A paid invoice is given back by a credit note. */
     public function returnInstalments(): void
     {
@@ -241,27 +168,6 @@ trait InvoiceStateTrait
             ->where('payload->reason', 'like', '% '.self::INSTALMENT_REASON.$this->id)
             ->with('entries')->get()->flatMap->entries->where('attribute', 'balance')
             ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value), 2);
-    }
-
-    /** Why another invoice or an upgrade closed this one, null when nothing did. */
-    public function closingReason(): ?string
-    {
-        $upgrade = $this->items->contains('type', 'upgrade');
-
-        return match (true) {
-            $this->status !== self::STATUS_CANCELLED => null,
-            $this->getMetadata(self::PERIOD_PAID_ON) !== null => __($upgrade ? 'client.invoices.period_already_paid_upgrade' : 'client.invoices.period_already_paid'),
-            $this->getMetadata(self::OUTDATED_BY) !== null => __('client.invoices.upgrade_outdated'),
-            $this->getMetadata(self::REPLACED_BY) !== null => __(! $upgrade && Invoice::find($this->getMetadata(self::REPLACED_BY))?->items->contains('type', 'upgrade')
-                ? 'client.invoices.replaced_by_upgrade' : 'client.invoices.replaced'),
-            default => null,
-        };
-    }
-
-    /** What the customer reads when this invoice cannot be paid. */
-    public function notPayableMessage(): string
-    {
-        return $this->closingReason() ?? __('client.invoices.invoice_not_payable');
     }
 
     /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */

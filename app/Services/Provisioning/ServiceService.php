@@ -125,12 +125,11 @@ class ServiceService
             $closed = $closed->merge(self::cancelStalePendingRenewals($service, $billing));
 
             if ($mode === InvoiceService::CREATE_INVOICE) {
-                $invoice = InvoiceService::createInvoiceFromService($service, $billing);
-                $service->update(['invoice_id' => $invoice->id]);
-                $closed->each->markReplacedBy($invoice);
-                self::closeInvoicesReplacedBy($service, $invoice);
-
-                return $invoice;
+                return InvoiceService::createInvoiceFromService($service, $billing, function (Invoice $invoice) use ($service, $closed) {
+                    $service->update(['invoice_id' => $invoice->id]);
+                    $closed->each->markReplacedBy($invoice);
+                    self::closeInvoicesReplacedBy($service, $invoice);
+                });
             }
 
             // APPEND_SERVICE

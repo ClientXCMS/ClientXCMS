@@ -85,9 +85,7 @@ class InvoiceController extends Controller
         if ($invoice->isDraft()) {
             return abort(404);
         }
-        if (($reason = $invoice->closingReason()) !== null && ! session()->has('error')) {
-            session()->now('warning', $reason);
-        }
+        $invoice->flashLinkNotices('front.invoices.show', session()->has('error') ? null : $invoice->closingReason());
         if ($invoice->canPay() && session('error') !== __('store.checkout.payment_to_check') && SavedPaymentService::waitsForStaff($invoice)) {
             session()->now('warning', __('store.checkout.payment_to_check'));
         }
