@@ -30,6 +30,7 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
@@ -161,8 +162,13 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
                         return response()->json(['success' => false, 'message' => 'Invoice not pending']);
                     }
                     $invoice->fail();
+                    $invoice->endPayment(InvoiceLog::FAILED_INVOICE, self::UUID, $object->payment_intent);
 
                     return response()->json(['success' => 'Invoice failed']);
+                }
+                if ($event->type === 'checkout.session.completed' && $object->payment_status === 'unpaid' && $object->payment_intent) {
+                    // A debit accepted by the customer: its result comes days after the page is closed.
+                    SavedPaymentService::recordTaken($invoice, self::UUID, $object->payment_intent);
                 }
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation. A lower amount_total means that an included tax was taken off.
                 if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency) || (int) $object->amount_total < (int) $object->amount_subtotal) {

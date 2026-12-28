@@ -151,13 +151,25 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** True while a payment asked for can still settle this invoice: a provider was asked to take it, which it can confirm days later, or staff check it. The balance answers at once. */
+    /** True while a payment asked for can still settle this invoice: its page is open, for 24 hours at most as at Stripe, a provider has yet to confirm the one it took, or staff check it. The balance answers at once. */
     public function isBeingPaid(): bool
+    {
+        return $this->isOnPaymentPage() || SavedPaymentService::isAwaited($this) || SavedPaymentService::waitsForStaff($this);
+    }
+
+    private function isOnPaymentPage(): bool
     {
         $last = $this->logs()->whereIn('status', [InvoiceLog::PAY_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])->latest('id')->first();
 
-        return SavedPaymentService::isAwaited($this) || SavedPaymentService::waitsForStaff($this)
-            || ($last?->status === InvoiceLog::PAY_INVOICE && ! in_array($last->context['gateway'] ?? null, [BalanceType::UUID, NoneGatewayType::UUID], true));
+        return $last?->status === InvoiceLog::PAY_INVOICE && $last->created_at->isAfter(now()->subHours(24)) && ! in_array($last->context['gateway'] ?? null, [BalanceType::UUID, NoneGatewayType::UUID], true);
+    }
+
+    /** The provider ended this payment without taking it: the invoice waits for another one. */
+    public function endPayment(string $status, string $gateway, ?string $payment): void
+    {
+        if ($this->canPay() && ($payment !== null && SavedPaymentService::isAwaited($this, $payment) || $this->isOnPaymentPage())) {
+            InvoiceLog::log($this, $status, ['gateway' => $gateway, 'external_id' => $payment]);
+        }
     }
 
     private function billsMoreThan(Service $service): bool

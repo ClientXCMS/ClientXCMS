@@ -23,6 +23,9 @@ class SavedPaymentService
     // Mollie forgets an idempotency key after one hour, Stripe after a day.
     private const ATTEMPT_MINUTES = 55;
 
+    // A bank confirms or refuses a direct debit within a few working days.
+    private const CONFIRMATION_DAYS = 14;
+
     private const ATTEMPT = 'saved_payment_attempt_';
 
     /** @var array<int, true> the invoices that only a payment already received can settle for now */
@@ -97,11 +100,19 @@ class SavedPaymentService
     /** What the gateway answers for a payment that it took and did not confirm yet. */
     public static function inProgress(Invoice $invoice, PaymentMethodSourceDTO $source, ?string $payment = null): GatewayPayInvoiceResultDTO
     {
-        if ($payment !== null && $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->doesntExist()) {
-            InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $source->gateway_uuid, 'external_id' => $payment]);
+        if ($payment !== null) {
+            self::recordTaken($invoice, $source->gateway_uuid, $payment);
         }
 
         return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_in_progress'), $invoice, $source, pending: true);
+    }
+
+    /** Names a payment that the gateway took, on its page or from a saved method, and has yet to confirm. */
+    public static function recordTaken(Invoice $invoice, string $gateway, string $payment): void
+    {
+        if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->doesntExist()) {
+            InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $gateway, 'external_id' => $payment]);
+        }
     }
 
     /** What the payer reads while staff check a payment received for the invoice. */
@@ -124,13 +135,25 @@ class SavedPaymentService
         return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
     }
 
-    /** True while a gateway has yet to confirm a payment that it took for this invoice. */
-    public static function isAwaited(Invoice $invoice): bool
+    /** True while a gateway has yet to confirm a payment that it took for this invoice: the one named here, or any of them. */
+    public static function isAwaited(Invoice $invoice, ?string $payment = null): bool
     {
-        $last = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::FAILED_INVOICE])->latest('id')->get()
-            ->first(fn (InvoiceLog $log) => $log->status === InvoiceLog::FAILED_INVOICE || filled($log->context['external_id'] ?? null));
+        $logs = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])
+            ->where('created_at', '>', now()->subDays(self::CONFIRMATION_DAYS))->get();
 
-        return $last?->status === InvoiceLog::PENDING_INVOICE && ! $invoice->alreadyCounted($last->context['gateway'] ?? null, $last->context['external_id']);
+        return $logs->contains(fn (InvoiceLog $log) => $log->status === InvoiceLog::PENDING_INVOICE && filled($log->context['external_id'] ?? null)
+            && in_array($payment, [null, $log->context['external_id']], true)
+            && ! $logs->contains(fn (InvoiceLog $end) => $end->id > $log->id && self::ends($end, $log))
+            && ! $invoice->alreadyCounted($log->context['gateway'], $log->context['external_id']));
+    }
+
+    /** A failure that names no payment is the one of every payment of its gateway. */
+    private static function ends(InvoiceLog $end, InvoiceLog $taken): bool
+    {
+        $payment = $end->context['external_id'] ?? null;
+
+        return $end->status !== InvoiceLog::PENDING_INVOICE && ($end->context['gateway'] ?? null) === $taken->context['gateway']
+            && ($payment === $taken->context['external_id'] || $payment === null && $end->status === InvoiceLog::FAILED_INVOICE);
     }
 
     private static function refusesNewCharge(Invoice $invoice): bool
