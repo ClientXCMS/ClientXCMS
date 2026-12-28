@@ -89,11 +89,11 @@ class SavedPaymentService
         return $invoice->metadata()->where('key', self::ATTEMPT.$gateway)->value('value');
     }
 
-    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. */
-    public static function attempt(Invoice $invoice, string $gateway): string
+    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. */
+    public static function attempt(Invoice $invoice, string $gateway, bool $expires = true): string
     {
         $attempt = self::unansweredAttempt($invoice, $gateway);
-        if ($attempt === null || (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
+        if ($attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
             $attempt = (string) now()->getTimestampMs();
             $invoice->attachMetadata(self::ATTEMPT.$gateway, $attempt);
         }

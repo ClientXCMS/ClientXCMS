@@ -158,14 +158,17 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     }
 
     /** PayPal captures an order once: when its answer is lost or refused, the order tells whether the money was taken. */
-    private function capture(string $orderId): object
+    private function capture(string $orderId, ?string $key = null, ?WrongPaymentException &$error = null): object
     {
         $request = new OrdersCaptureRequest($orderId);
         $request->prefer('return=representation');
+        if ($key !== null) {
+            $request->payPalRequestId($key);
+        }
         try {
             return $this->executeClient($request)->result;
-        } catch (WrongPaymentException $e) {
-            logger()->warning($e->getMessage(), ['order' => $orderId]);
+        } catch (WrongPaymentException $error) {
+            logger()->warning($error->getMessage(), ['order' => $orderId]);
 
             return $this->executeClient(new OrdersGetRequest($orderId))->result;
         }
@@ -331,6 +334,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         $capture = $this->captureToFollow($invoice) ?? $this->charge($invoice, $sourceDTO);
         $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
         $status = $this->applyCapture($invoice, $capture);
+        SavedPaymentService::answered($invoice, self::UUID);
         if ($status === 'PENDING') {
             return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_awaiting_confirmation'), $invoice, $sourceDTO, pending: true);
         }
@@ -376,16 +380,19 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         return $status;
     }
 
+    /** PayPal gives the order back for a key it remembers, then refuses a second payment under the same invoice_id: the reference is kept until it answers. */
     private function charge(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): object
     {
-        $orderReq = new OrdersCreateRequest;
-        $orderReq->prefer('return=representation');
-
-        $orderReq->body = [
+        $reference = $invoice->id.'-'.SavedPaymentService::attempt($invoice, self::UUID, expires: false);
+        $request = new OrdersCreateRequest;
+        $request->prefer('return=representation');
+        $request->headers['PayPal-Request-Id'] = 'order-'.$reference;
+        $request->body = [
             'intent' => 'CAPTURE',
             'purchase_units' => [
                 [
                     'reference_id' => $invoice->id,
+                    'invoice_id' => $reference,
                     'amount' => [
                         'currency_code' => $invoice->currency,
 
@@ -401,46 +408,34 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                 ],
             ],
         ];
+        $order = $error = null;
         try {
-            $orderRes = $this->executeClient($orderReq);
-        } catch (\PayPalHttp\HttpException $e) {
-            logger()->error($e->getMessage());
-            throw new WrongPaymentException('PayPal order creation failed: '.$e->getMessage());
-        } catch (\Exception $e) {
-            logger()->error($e->getMessage());
-            throw new WrongPaymentException('An unexpected error occurred during PayPal order creation: '.$e->getMessage());
-        }
-        $orderId = $orderRes->result->id;
-        $status = $orderRes->result->status;
-        if ($status === 'APPROVED') {
-            $captureReq = new OrdersCaptureRequest($orderId);
-            $captureReq->prefer('return=representation');
-            $captureReq->payPalRequestId((string) Str::uuid());
-            try {
-                $captureRes = $this->executeClient($captureReq);
-            } catch (\PayPalHttp\HttpException $e) {
-                logger()->error($e->getMessage());
-                throw new WrongPaymentException('PayPal capture failed: '.$e->getMessage());
-            } catch (\Exception $e) {
-                logger()->error($e->getMessage());
-                throw new WrongPaymentException('An unexpected error occurred during PayPal capture: '.$e->getMessage());
+            $order = $this->executeClient($request)->result;
+            if (($order->status ?? null) === 'APPROVED') {
+                $order = $this->capture($order->id, 'capture-'.$reference, $error);
             }
-            $finalStatus = $captureRes->result->status ?? 'FAILED';
-        } elseif ($status != 'COMPLETED') {
-            throw new WrongPaymentException('PayPal order was not approved for capture. Status: '.$status);
-        } else {
-            $finalStatus = $status;
-            $captureRes = $orderRes;
+        } catch (WrongPaymentException $e) {
+            $error ??= $e;
         }
-        if ($finalStatus !== 'COMPLETED') {
-            throw new WrongPaymentException('PayPal payment was not completed. Final status: '.$finalStatus);
+        $capture = $order->purchase_units[0]->payments->captures[0] ?? null;
+        if ($capture !== null) {
+            return $capture;
         }
-        $capture = $captureRes->result->purchase_units[0]->payments->captures[0] ?? null;
-        if (! $capture) {
-            throw new WrongPaymentException('Missing capture data from PayPal response.');
-        }
+        $this->readRefusal($invoice, $reference, $error);
 
-        return $capture;
+        throw $error ?? new WrongPaymentException('PayPal payment was not completed. Final status: '.($order->status ?? ''));
+    }
+
+    /** Without an answer, or with one that speaks of an earlier request, the money may have been taken. */
+    private function readRefusal(Invoice $invoice, string $reference, ?WrongPaymentException $error): void
+    {
+        $message = (string) $error?->getMessage();
+        if (Str::contains($message, ['DUPLICATE_INVOICE_ID', 'DUPLICATE_REQUEST_ID'])) {
+            $invoice->recordMismatchedPayment($reference, null, null, self::UUID);
+        } elseif ($error && (! in_array($error->getCode(), [400, 401, 403, 404, 422], true) || str_contains($message, 'ORDER_ALREADY_CAPTURED'))) {
+            return;
+        }
+        SavedPaymentService::answered($invoice, self::UUID);
     }
 
     public function getPaymentDetailsUrl(Invoice $invoice): ?string
@@ -495,7 +490,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
             return $client->execute($request);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('PayPal API request failed: '.$e->getMessage());
+            throw new WrongPaymentException('PayPal API request failed: '.$e->getMessage(), $e instanceof \PayPalHttp\HttpException ? $e->statusCode : 0);
         }
     }
 }

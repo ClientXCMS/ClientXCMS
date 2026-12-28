@@ -72,6 +72,9 @@ namespace Tests\Feature\Security {
         /** @var array<string, array> */
         public static array $bodies = [];
 
+        /** @var array<string, array<int, string>> The PayPal-Request-Id of each call. */
+        public static array $keys = [];
+
         /** @var array<string, callable> What PayPal does before it answers, or before its answer is lost. */
         public static array $effects = [];
 
@@ -80,6 +83,7 @@ namespace Tests\Feature\Security {
             self::$routes = [];
             self::$calls = [];
             self::$bodies = [];
+            self::$keys = [];
             self::$effects = [];
         }
 
@@ -90,6 +94,9 @@ namespace Tests\Feature\Security {
             $key = $method.' '.$path;
             self::$calls[] = $key;
             self::$bodies[$key] = json_decode((string) ($handle->options[CURLOPT_POSTFIELDS] ?? ''), true) ?? [];
+            foreach (preg_grep('/^paypal-request-id: /i', $handle->options[CURLOPT_HTTPHEADER] ?? []) as $header) {
+                self::$keys[$key][] = substr($header, 19);
+            }
             isset(self::$effects[$key]) && (self::$effects[$key])();
             if (! isset(self::$routes[$key])) {
                 $handle->errno = 7;
@@ -342,6 +349,111 @@ namespace Tests\Feature\Security {
             $subscription->fresh()->tryRenew();
             $this->assertSame([1, 1, 1], [$this->charges(), SubscriptionLog::where('subscription_id', $subscription->id)->count(), (int) $subscription->fresh()->cycles]);
             Notification::assertNotSentTo($customer, SubscriptionFailedEmail::class);
+        }
+
+        /** PayPal gives the same order back for a repeated key, and refuses a second payment under the same reference once it forgot the key. */
+        #[TestWith([null, 0])]
+        #[TestWith([503, 48])]
+        #[TestWith([409, 0])]
+        public function test_a_charge_whose_answer_was_lost_is_asked_again_under_its_reference(?int $status, int $hours): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $status === null || PayPalApiStub::$routes['POST /v2/checkout/orders'] = [$status, []];
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+            $reference = PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['invoice_id'];
+            $this->travel($hours)->hours();
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertSame(array_fill(0, 2, 'order-'.$reference), PayPalApiStub::$keys['POST /v2/checkout/orders']);
+            $this->assertLessThanOrEqual(38, strlen('capture-'.$reference));
+            $this->assertSame($reference, PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['invoice_id']);
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1'], [$invoice->fresh()->status, $invoice->fresh()->external_id]);
+        }
+
+        #[TestWith([true])]
+        #[TestWith([false])]
+        public function test_a_charge_that_paypal_answered_leaves_its_reference(bool $declined): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('DECLINED', '100.00');
+            $declined || PayPalApiStub::$routes['POST /v2/checkout/orders'] = [422, ['details' => [['issue' => 'INSTRUMENT_DECLINED']]]];
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+            $this->travel(1)->seconds();
+            $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertCount(2, array_unique(PayPalApiStub::$keys['POST /v2/checkout/orders']));
+        }
+
+        public function test_an_approved_order_is_captured_under_the_reference_of_its_charge(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubApprovedCharge();
+            foreach (range(1, 2) as $ignored) {
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+            }
+            $this->stubCapture('100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $reference = PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['invoice_id'];
+            $this->assertSame(array_fill(0, 3, 'capture-'.$reference), PayPalApiStub::$keys['POST /v2/checkout/orders/'.self::ORDER.'/capture']);
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1'], [$invoice->fresh()->status, $invoice->fresh()->external_id]);
+        }
+
+        public function test_an_order_captured_without_an_answer_settles_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubApprovedCharge();
+            PayPalApiStub::$effects['POST /v2/checkout/orders/'.self::ORDER.'/capture'] = fn () => $this->stubCapturedOrder($invoice, '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 1], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+        }
+
+        #[TestWith(['ORDER_NOT_APPROVED', 2])]
+        #[TestWith(['ORDER_ALREADY_CAPTURED', 1])]
+        public function test_a_refused_capture_leaves_its_reference_unless_the_money_was_taken(string $issue, int $references): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubApprovedCharge();
+            PayPalApiStub::$routes['POST /v2/checkout/orders/'.self::ORDER.'/capture'] = [422, ['details' => [['issue' => $issue]]]];
+            foreach (range(1, 2) as $ignored) {
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+                $this->travel(1)->seconds();
+            }
+
+            $this->assertCount($references, array_unique(PayPalApiStub::$keys['POST /v2/checkout/orders']));
+        }
+
+        #[TestWith(['DUPLICATE_INVOICE_ID'])]
+        #[TestWith(['DUPLICATE_REQUEST_ID'])]
+        public function test_a_reference_that_paypal_already_took_waits_for_staff(string $issue): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [422, ['details' => [['issue' => $issue]]]];
+            foreach (range(1, 2) as $ignored) {
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+                $this->travel(1)->seconds();
+            }
+            $reference = PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['invoice_id'];
+            $log = $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole();
+            $this->assertSame([1, $reference, PayPalExpressCheckoutType::UUID], [$this->charges(), $log->context['external_id'], $log->context['gateway']]);
+
+            $log->markAsChecked($this->createAdminModel());
+            $this->stubCharge('COMPLETED', '100.00');
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertNotSame($reference, PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['invoice_id']);
+        }
+
+        private function stubApprovedCharge(): void
+        {
+            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [201, ['id' => self::ORDER, 'status' => 'APPROVED', 'purchase_units' => [['reference_id' => '1']]]];
         }
 
         private function invoiceOfASavedAccount(): array
