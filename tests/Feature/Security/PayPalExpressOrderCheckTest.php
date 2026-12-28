@@ -72,11 +72,15 @@ namespace Tests\Feature\Security {
         /** @var array<string, array> */
         public static array $bodies = [];
 
+        /** @var array<string, callable> What PayPal does before it answers, or before its answer is lost. */
+        public static array $effects = [];
+
         public static function reset(): void
         {
             self::$routes = [];
             self::$calls = [];
             self::$bodies = [];
+            self::$effects = [];
         }
 
         public static function handle(\stdClass $handle): string|false
@@ -86,6 +90,7 @@ namespace Tests\Feature\Security {
             $key = $method.' '.$path;
             self::$calls[] = $key;
             self::$bodies[$key] = json_decode((string) ($handle->options[CURLOPT_POSTFIELDS] ?? ''), true) ?? [];
+            isset(self::$effects[$key]) && (self::$effects[$key])();
             if (! isset(self::$routes[$key])) {
                 $handle->errno = 7;
                 $handle->error = 'No stubbed PayPal response for '.$key;
@@ -464,6 +469,84 @@ namespace Tests\Feature\Security {
             $this->assertEquals($payment, $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->context);
         }
 
+        public function test_an_order_captured_before_its_answer_arrives_settles_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            PayPalApiStub::$effects['POST /v2/checkout/orders/'.self::ORDER.'/capture'] = fn () => $this->stubCapturedOrder($invoice, '100.00');
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 0.5], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
+        }
+
+        public function test_an_order_already_captured_settles_the_invoice_once_without_another_capture(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubCapturedOrder($invoice, '100.00');
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
+
+            $this->assertNotCaptured();
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1'], [$invoice->fresh()->status, $invoice->fresh()->external_id]);
+            $this->assertSame([1, 0], [$invoice->logs()->where('status', InvoiceLog::PAID_INVOICE)->count(), $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->count()]);
+        }
+
+        #[TestWith(['12.00', 'EUR'])]
+        #[TestWith(['100.00', 'USD'])]
+        public function test_an_order_already_captured_for_another_amount_is_written_in_the_history(string $amount, string $currency): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubCapturedOrder($invoice, $amount, $currency);
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+
+            $this->assertNotCaptured();
+            $this->assertStillPending($invoice);
+            $this->assertEquals(['gateway' => PayPalExpressCheckoutType::UUID, 'external_id' => 'CAPTURE-1', 'amount' => $amount, 'currency' => $currency],
+                $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->context);
+        }
+
+        public function test_an_order_whose_capture_waits_for_paypal_keeps_the_invoice_waiting(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubCapturedOrder($invoice, '100.00', 'EUR', null, 'PENDING');
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error')->assertSessionHas('warning', __('store.checkout.payment_awaiting_confirmation'));
+
+            $this->assertNotCaptured();
+            $this->assertStillPending($invoice);
+        }
+
+        public function test_an_order_already_captured_settles_its_own_invoice_only(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubCapturedOrder($invoice, '100.00', 'EUR', (string) ($invoice->id + 1000));
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error');
+
+            $this->assertStillPending($invoice);
+            $this->assertSame(0, $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->count());
+        }
+
+        /** The order that the shop created for the invoice is the only one that PayPal is asked about. */
+        #[TestWith(['ORDER-OF-ANOTHER-SHOP', 'ORDER-1'])]
+        #[TestWith(['ORDER-1', null])]
+        #[TestWith(['', null])]
+        #[TestWith([null, null])]
+        #[TestWith([['ORDER-1'], 'ORDER-1'])]
+        public function test_the_order_of_the_invoice_is_the_only_one_read(mixed $token, ?string $reference): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $invoice->forceFill(['external_id' => $reference])->saveQuietly();
+            $this->stubCapturedOrder($invoice, '100.00');
+
+            $this->actingAs($customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => PayPalExpressCheckoutType::UUID, 'token' => $token]))->assertSessionHas('error');
+
+            $this->assertSame([[], Invoice::STATUS_PENDING], [PayPalApiStub::$calls, $invoice->fresh()->status]);
+        }
+
         public function test_an_invoice_waits_for_the_approval_of_the_payer(): void
         {
             [$customer, $invoice] = $this->pendingInvoice();
@@ -596,6 +679,17 @@ namespace Tests\Feature\Security {
                     'amount' => ['currency_code' => $currency, 'value' => $amount],
                 ]],
             ]];
+        }
+
+        private function stubCapturedOrder(Invoice $invoice, string $amount, string $currency = 'EUR', ?string $invoiceId = null, string $captureStatus = 'COMPLETED'): void
+        {
+            $this->stubOrder($invoice, $amount, $currency, $invoiceId, 'COMPLETED');
+            PayPalApiStub::$routes['GET /v2/checkout/orders/'.self::ORDER][1]['purchase_units'][0]['payments'] = ['captures' => [[
+                'id' => 'CAPTURE-1',
+                'status' => $captureStatus,
+                'amount' => ['currency_code' => $currency, 'value' => $amount],
+                'seller_receivable_breakdown' => ['paypal_fee' => ['currency_code' => $currency, 'value' => '0.50']],
+            ]]];
         }
 
         private function stubCapture(string $amount, string $currency = 'EUR', string $captureStatus = 'COMPLETED'): void
