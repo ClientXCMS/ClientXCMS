@@ -200,15 +200,17 @@ class GroupedInvoiceTest extends TestCase
     }
 
     /** Written before the service was cancelled, the renewal stays refused after it moved to another invoice. */
-    public function test_the_lines_of_the_rest_keep_their_date(): void
+    public function test_the_lines_of_the_rest_keep_their_date_and_metadata(): void
     {
         $grouped = $this->grouped('invoice');
-        $written = $grouped->items->firstWhere('type', 'renewal')->created_at;
+        $kept = $grouped->items->where('type', 'renewal')->firstWhere('related_id', $this->kept->id);
+        $kept->attachMetadata('reference', 'A-12');
         $this->travel(1)->days();
 
         $upgrade = $this->upgrade($this->moved);
 
-        $this->assertEquals($written, $this->restOf($grouped, $upgrade)->items->firstWhere('type', 'renewal')->created_at);
+        $line = $this->restOf($grouped, $upgrade)->items->firstWhere('type', 'renewal');
+        $this->assertEquals([$kept->created_at, 'A-12'], [$line->created_at, $line->getMetadata('reference')]);
     }
 
     /** Nothing bills this service any more: the others are renewed as before. */

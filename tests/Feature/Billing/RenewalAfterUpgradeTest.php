@@ -17,6 +17,7 @@ use App\Services\Store\PricingService;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -193,8 +194,10 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->assertEqualsWithDelta($agreed, $this->service->fresh()->getBillingPrice()->price_ht, 0.001);
 
         $upgrade = $this->upgrade(15);
+        Cache::put('pricing', []);
         $this->pay($upgrade);
 
+        $this->assertFalse(Cache::has('pricing'));
         $this->assertEqualsWithDelta([$prorata, $taxed ? 1.2 : 1], [(float) $upgrade->subtotal, round((float) $upgrade->total / (float) $upgrade->subtotal, 2)], 0.001);
         $renewal = $this->renewal($cycle);
         $this->assertEqualsWithDelta([$period, $period * ($taxed ? 1.2 : 1)], [(float) $renewal->subtotal, (float) $renewal->total], 0.001);
