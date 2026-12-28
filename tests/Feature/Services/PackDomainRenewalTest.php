@@ -4,6 +4,7 @@ namespace Tests\Feature\Services;
 
 use App\Core\Domain\FakeDomainRegistrar;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Models\ActionLog;
 use App\Models\Provisioning\Service;
 use App\Services\Domain\DomainRegistrarManager;
 use App\Services\Store\RecurringService;
@@ -11,6 +12,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
@@ -431,6 +433,102 @@ class PackDomainRenewalTest extends TestCase
         $this->assertSame([1 => 1], $this->yearsByPayment('monthly', 1));
     }
 
+    /** @param array<int, int> $expected years ordered by the next payments */
+    #[DataProvider('domainsRenewedByHand')]
+    public function test_a_refused_year_already_renewed_at_the_registrar_is_settled_without_an_order(string $end, string $renewedUntil, string $billing, string $counter, bool $byStaff, array $expected): void
+    {
+        $registrar = $this->refuseOn($end, $billing, $counter);
+        $registrar->end = Carbon::parse($renewedUntil);
+        $registrar->years = [];
+        if ($byStaff) {
+            $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+            $this->assertSame([], $registrar->years);
+            $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+        }
+
+        $this->assertSame($expected, $this->yearsByPayment($billing, array_key_last($expected)));
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+        $this->assertNull($this->domain->fresh()->delivery_errors);
+        $this->assertSame(1, ActionLog::where('model', Service::class)->where('model_id', $this->domain->id)->where('payload->message', 'service:renewal-already-done')->count());
+    }
+
+    public static function domainsRenewedByHand(): array
+    {
+        return [
+            'monthly, next payment' => ['2027-04-20', '2028-04-20', 'monthly', '11', false, [12 => 1]],
+            'monthly, sent again by staff' => ['2027-04-20', '2028-04-20', 'monthly', '11', true, [12 => 1]],
+            'annually, next payment' => ['2027-03-13', '2028-03-13', 'annually', '12', false, [1 => 1, 2 => 1]],
+            'annually, sent again by staff' => ['2027-03-13', '2028-03-13', 'annually', '12', true, [1 => 1, 2 => 1]],
+            'annually, registry that ends a domain early' => ['2027-03-01', '2028-03-01', 'annually', '12', true, [1 => 1]],
+        ];
+    }
+
+    #[DataProvider('domainsStillDue')]
+    public function test_a_refused_year_is_sent_again_when_the_registrar_does_not_show_it(string $end, ?string $renewedUntil, string $billing, string $counter, array $expected, string $status = 'ACT'): void
+    {
+        $registrar = $this->refuseOn($end, $billing, $counter);
+        $registrar->end = $renewedUntil === null ? null : Carbon::parse($renewedUntil);
+        $registrar->status = $status;
+        $registrar->years = [];
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame($expected, $registrar->years);
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+        $this->assertSame(0, ActionLog::where('payload->message', 'service:renewal-already-done')->count());
+    }
+
+    public static function domainsStillDue(): array
+    {
+        return [
+            'same date' => ['2027-04-20', '2027-04-20', 'monthly', '11', [1]],
+            'one year out of three' => ['2027-03-13', '2028-03-13', 'triennially', '12', [3]],
+            'no date' => ['2027-04-20', null, 'monthly', '11', [1]],
+            'domain no longer active' => ['2027-04-20', '2028-04-20', 'monthly', '11', [1], 'deleted'],
+        ];
+    }
+
+    /** @param list<int> $expected */
+    #[DataProvider('firstDates')]
+    public function test_a_refused_year_whose_date_was_unknown_is_settled_by_a_date_beyond_the_pack_only(string $end, bool $repeatsService, array $expected): void
+    {
+        $registrar = $this->refuseOn(null, 'monthly', '11');
+        $registrar->end = Carbon::parse($end);
+        $registrar->repeatsService = $repeatsService;
+        $registrar->years = [];
+        Service::whereKey($this->domain->id)->update(['expires_at' => Carbon::parse('2027-06-01')]);
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame($expected, $registrar->years);
+    }
+
+    public static function firstDates(): array
+    {
+        return [
+            'beyond the pack' => ['2028-04-20', false, []],
+            'end of the pack' => ['2027-04-13', false, [1]],
+            'before the end of the pack' => ['2027-04-10', false, [1]],
+            'end of the service' => ['2028-04-20', true, [1]],
+        ];
+    }
+
+    public function test_a_payment_does_not_order_a_year_that_is_being_sent_again(): void
+    {
+        $registrar = $this->refuseOn('2027-03-20', 'monthly', '3');
+        $registrar->years = [];
+        $this->travelTo(Carbon::parse('2027-04-08'));
+        $registrar->end = Carbon::parse('2027-03-25');
+        $lock = Cache::lock('service-server-renewal:'.$this->domain->id, 60);
+        $lock->get();
+
+        $this->pack->fresh()->renew('monthly');
+
+        $lock->release();
+        $this->assertSame([], $registrar->years);
+        $this->assertNotNull($this->domain->fresh()->refusedServerRenewal());
+    }
+
     public function test_what_the_registrar_stores_on_the_service_while_it_is_read_is_kept(): void
     {
         $this->useDatedRegistrar('2027-03-20');
@@ -456,6 +554,18 @@ class PackDomainRenewalTest extends TestCase
         app(DomainRegistrarManager::class)->register($registrar);
 
         return $this->registrar = $registrar;
+    }
+
+    /** A payment on the 10th of March 2027 whose year is refused, the pack being paid until the 13th of April for a month. */
+    private function refuseOn(?string $end, string $billing, string $counter): DatedDomainRegistrar
+    {
+        $registrar = $this->useDatedRegistrar($end);
+        $registrar->refusal = 'Insufficient funds';
+        $this->payOn('2027-03-10', '2027-03-13', $billing, $counter);
+        $this->assertNotNull($this->domain->fresh()->refusedServerRenewal());
+        $registrar->refusal = null;
+
+        return $registrar;
     }
 
     private function payOn(string $today, string $end, string $billing, ?string $counter): void

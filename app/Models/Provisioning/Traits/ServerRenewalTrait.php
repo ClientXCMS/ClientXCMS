@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning\Traits;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Models\ActionLog;
 use App\Services\Domain\DomainRegistrarManager;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
@@ -64,8 +65,10 @@ trait ServerRenewalTrait
     /**
      * Calls the server again for the oldest refused renewal. The end date and the counter were already moved by renew():
      * neither changes here, so a registrar recognises the renewal it has already tried.
+     *
+     * @param  Carbon|null  $paidUntil  on the domain of a pack, the end that the refused renewals had to reach
      */
-    public function retryServerRenewal(): ServiceStateChangeDTO
+    public function retryServerRenewal(?Carbon $paidUntil = null): ServiceStateChangeDTO
     {
         $lock = Cache::lock('service-server-renewal:'.$this->id, 300);
         if (! $lock->get()) {
@@ -77,6 +80,16 @@ trait ServerRenewalTrait
             $refusal = $this->refusedServerRenewal();
             if ($refusal === null) {
                 return new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.renewals.refused.none'));
+            }
+            if ($this->type === 'domain' && $this->pack_id !== null) {
+                $paidUntil ??= $this->pack?->expires_at;
+                if ($paidUntil !== null && $this->isRenewedAtRegistrar($paidUntil)) {
+                    $this->storeRefusedRenewals([], '', null);
+                    ActionLog::log(ActionLog::OTHER, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'service:renewal-already-done']);
+
+                    return new ServiceStateChangeDTO($this, true, 'Domain already renewed at the registrar');
+                }
+                $this->rememberRegistrarOrder(null);
             }
             $result = $this->renewOnServer($refusal['billings'][0]);
             $result->success
@@ -123,8 +136,7 @@ trait ServerRenewalTrait
         $domains = $this->packServices()->where('type', 'domain')->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_SUSPENDED])->get();
         foreach ($domains as $domain) {
             if ($domain->refusedServerRenewal() !== null) {
-                $domain->rememberRegistrarOrder(null);
-                $domain->retryServerRenewal();
+                $domain->retryServerRenewal($this->last_expires_at ?? $this->expires_at);
             }
             [$due, $months] = $domain->dueAtRegistrar($billing);
             $end = $this->expires_at === null ? null : $domain->endAtRegistrar($this->expires_at);
@@ -184,11 +196,38 @@ trait ServerRenewalTrait
     /** The day the domain ends at the registrar, null when the answer cannot be relied on or is an end date kept here. */
     private function endAtRegistrar(Carbon $paidUntil): ?Carbon
     {
-        $order = json_decode((string) $this->getMetadata(self::REGISTRAR_ORDER_KEY), true);
-        // The date may not show yet a year that was just ordered.
-        if (($order['ordered_at'] ?? '') > now()->subDays(15)->toDateTimeString()) {
+        $order = $this->lastRegistrarOrder();
+        // The date may not show yet a year that was just ordered, or that is being sent again.
+        if ($this->refusedServerRenewal() !== null || ($order['ordered_at'] ?? '') > now()->subDays(15)->toDateTimeString()) {
             return null;
         }
+        $end = $this->readEndAtRegistrar($paidUntil);
+        $known = [$paidUntil->toDateString(), $this->expires_at?->toDateString(), $order['end'] ?? null];
+
+        return in_array($end?->toDateString(), $known, true) ? null : $end;
+    }
+
+    /** Whether the registrar has renewed the domain since the refusal, without an order from here. */
+    private function isRenewedAtRegistrar(Carbon $paidUntil): bool
+    {
+        $end = $this->readEndAtRegistrar($paidUntil);
+        if ($end === null) {
+            return false;
+        }
+        $before = $this->lastRegistrarOrder()['end'] ?? null;
+        // A date that has moved is not a copy of ours, and the few weeks of dueUntil() are accepted.
+        $renewed = $before === null
+            ? $end->toDateString() > max($paidUntil->toDateString(), $this->expires_at?->toDateString())
+            : $end->toDateString() > $before && $end->copy()->addMonth() >= $paidUntil->copy()->startOfDay();
+        if ($renewed) {
+            $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, max(0, $this->monthsOfPack($end->copy()->subYear(), $paidUntil)));
+        }
+
+        return $renewed;
+    }
+
+    private function readEndAtRegistrar(Carbon $paidUntil): ?Carbon
+    {
         try {
             // A registrar that only repeats the dates of the service then gives the end of the pack.
             $copy = clone $this;
@@ -211,13 +250,21 @@ trait ServerRenewalTrait
             return null;
         }
 
-        return in_array($end->toDateString(), [$paidUntil->toDateString(), $this->expires_at?->toDateString(), $order['end'] ?? null], true) ? null : $end;
+        return $end;
     }
 
     private function rememberRegistrarOrder(?Carbon $end): void
     {
-        $previous = json_decode((string) $this->getMetadata(self::REGISTRAR_ORDER_KEY), true);
-        $this->attachMetadata(self::REGISTRAR_ORDER_KEY, json_encode(['end' => $end?->toDateString() ?? $previous['end'] ?? null, 'ordered_at' => now()->toDateTimeString()]));
+        $end = $end?->toDateString() ?? $this->lastRegistrarOrder()['end'] ?? null;
+        $this->attachMetadata(self::REGISTRAR_ORDER_KEY, json_encode(['end' => $end, 'ordered_at' => now()->toDateTimeString()]));
+    }
+
+    /**
+     * @return array{end?: ?string, ordered_at?: string}
+     */
+    private function lastRegistrarOrder(): array
+    {
+        return (array) json_decode((string) $this->getMetadata(self::REGISTRAR_ORDER_KEY), true);
     }
 
     private function monthsOfPack(Carbon $from, Carbon $until): int

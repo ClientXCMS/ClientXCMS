@@ -126,6 +126,9 @@ class DomainRenewalRegistrarTest extends TestCase
 
         $this->assertSame([1], $registrar->years);
         $this->assertSame($expected ?? $service->fresh()->expires_at->toDateString(), $service->fresh()->data['expires_at']);
+
+        $service->fresh()->retryServerRenewal();
+        $this->assertSame(0, $registrar->readings, 'a domain without a pack is not read');
     }
 
     public static function storedEnds(): array
