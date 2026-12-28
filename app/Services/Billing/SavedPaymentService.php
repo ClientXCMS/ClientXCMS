@@ -73,12 +73,14 @@ class SavedPaymentService
     public static function paymentToFollow(Invoice $invoice, string $gateway): ?string
     {
         $payment = $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->gateway', $gateway)->latest('id')->first()?->context['external_id'] ?? null;
-        if (blank($payment)) {
-            return null;
-        }
-        $checked = $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->where('context->external_id', $payment)->whereNotNull('context->checked_at')->exists();
 
-        return $checked ? null : $payment;
+        return blank($payment) || self::wasChecked($invoice, $payment) ? null : $payment;
+    }
+
+    /** Staff dealt with this payment: it no longer holds back another charge. */
+    public static function wasChecked(Invoice $invoice, string $payment): bool
+    {
+        return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->where('context->external_id', $payment)->whereNotNull('context->checked_at')->exists();
     }
 
     /** The charge that a gateway did not answer, as the time it was asked at in milliseconds. */

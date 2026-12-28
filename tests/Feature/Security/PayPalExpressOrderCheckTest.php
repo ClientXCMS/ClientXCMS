@@ -200,6 +200,19 @@ namespace Tests\Feature\Security {
                 $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->context);
         }
 
+        public function test_a_saved_account_is_charged_again_once_staff_dealt_with_the_first_payment(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('COMPLETED', '12.00');
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+            $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
+            $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->markAsChecked($this->createAdminModel());
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2', 2], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+        }
+
         public function test_a_saved_account_is_charged_once_while_paypal_confirms_the_payment(): void
         {
             [$customer, $invoice] = $this->invoiceOfASavedAccount();

@@ -29,6 +29,7 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
+use App\Services\Billing\SavedPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use PayPalCheckoutSdk\Core\ProductionEnvironment;
@@ -343,7 +344,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $reference = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::PAYMENT_MISMATCH])
             ->where('context->gateway', self::UUID)->latest('id')->first()?->context['external_id'] ?? null;
-        if (blank($reference) || $invoice->wasSettledBy(self::UUID, $reference)) {
+        if (blank($reference) || $invoice->wasSettledBy(self::UUID, $reference) || SavedPaymentService::wasChecked($invoice, $reference)) {
             return null;
         }
         $capture = $this->executeClient(new CapturesGetRequest($reference))->result;

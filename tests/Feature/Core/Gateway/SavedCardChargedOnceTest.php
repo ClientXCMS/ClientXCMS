@@ -368,21 +368,25 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame(Invoice::STATUS_PAID, $this->invoice->fresh()->status);
     }
 
-    public function test_a_card_is_charged_again_once_staff_dealt_with_the_first_payment(): void
+    #[TestWith([StripeType::class, 'pi_2'])]
+    #[TestWith([MollieType::class, 'tr_2'])]
+    public function test_a_card_is_charged_again_once_staff_dealt_with_the_first_payment(string $gateway, string $second): void
     {
-        $this->stripe->setStatus('processing');
-        $this->charge(new StripeType);
+        [$this->stripe->status, $this->mollie->status] = ['processing', 'open'];
+        $this->charge(new $gateway);
         Invoice::whereKey($this->invoice->id)->update(['total' => 80]);
         $this->stripe->setStatus('succeeded');
+        $this->mollie->setStatus('paid');
         foreach (range(1, 2) as $ignored) {
-            $this->assertFalse($this->charge(new StripeType)->success);
+            $this->assertFalse($this->charge(new $gateway)->success);
         }
-        $this->assertCount(1, $this->stripe->charges);
+        $this->travel(1)->seconds();
         $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->markAsChecked($this->createAdminModel());
 
-        $this->assertTrue($this->charge(new StripeType)->success);
+        $this->assertTrue($this->charge(new $gateway)->success);
 
-        $this->assertCount(2, $this->stripe->charges);
+        $this->assertSame([Invoice::STATUS_PAID, $second], array_values($this->invoice->fresh()->only('status', 'external_id')));
+        $this->assertSame([$second], $this->logged(InvoiceLog::PAID_INVOICE));
     }
 
     /** A debit started before its history named it is known by the reference of the invoice only. */
