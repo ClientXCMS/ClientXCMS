@@ -202,6 +202,25 @@ class ReopenedInvoicePaymentTest extends TestCase
         $this->assertSame([], $this->toCheck($invoice));
     }
 
+    /** Its page can still be open when staff delete the invoice. */
+    #[TestWith(['stripe'])]
+    #[TestWith(['mollie'])]
+    #[TestWith(['paypal_method'])]
+    public function test_a_payment_received_for_a_deleted_invoice_is_written_in_its_history(string $gateway): void
+    {
+        Event::fake([InvoiceCompleted::class]);
+        $invoice = $this->invoiceOf($gateway);
+        $invoice->delete();
+
+        $this->announce($gateway, $invoice, 'tr_1');
+        $this->announce($gateway, $invoice, 'tr_1');
+
+        $this->assertSame(['tr_1'], $this->toCheck($invoice));
+        $stored = Invoice::withTrashed()->find($invoice->id);
+        $this->assertSame([true, Invoice::STATUS_PENDING, null], [$stored->trashed(), $stored->status, $stored->paid_at]);
+        Event::assertNotDispatched(InvoiceCompleted::class);
+    }
+
     public function test_a_new_payment_received_after_a_reopened_invoice_was_cancelled_is_to_check(): void
     {
         $invoice = $this->invoiceOf('mollie');

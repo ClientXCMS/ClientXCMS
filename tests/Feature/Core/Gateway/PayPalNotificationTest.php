@@ -82,6 +82,16 @@ class PayPalNotificationTest extends TestCase
         $this->assertSame([Invoice::STATUS_PAID, 'PAID-TXN', []], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->trace($invoice)]);
     }
 
+    public function test_a_reversal_leaves_a_deleted_invoice_as_it_is(): void
+    {
+        $invoice = $this->createPayPalInvoice();
+        $invoice->delete();
+
+        $this->assertEmptyOk($this->postIpn($invoice, ['payment_status' => 'Reversed', 'mc_gross' => '-12.00', 'parent_txn_id' => $invoice->external_id]));
+
+        $this->assertSame(Invoice::STATUS_PAID, Invoice::withTrashed()->find($invoice->id)->status);
+    }
+
     public function test_reversal_of_own_txn_refunds(): void
     {
         $invoice = $this->createPayPalInvoice();

@@ -102,7 +102,7 @@ class MollieType extends AbstractGatewayType
             return response()->json(['error' => 'Missing invoice ID in metadata'], 400);
         }
 
-        $invoice = Invoice::find($invoiceId);
+        $invoice = Invoice::withTrashed()->find($invoiceId);
         if (! $invoice) {
             return response()->json(['error' => 'Invoice not found'], 404);
         }

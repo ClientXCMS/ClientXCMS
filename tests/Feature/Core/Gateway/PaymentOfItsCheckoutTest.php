@@ -102,6 +102,16 @@ class PaymentOfItsCheckoutTest extends TestCase
         $this->assertSame($lines === 0 ? [] : [['stripe', 'pi_test_proof', '100.00', 'EUR']], $contexts);
     }
 
+    public function test_a_payment_refused_by_stripe_leaves_a_deleted_invoice_as_it_is(): void
+    {
+        $this->invoice->delete();
+
+        $this->announceStripe(['invoice_uuid' => $this->invoice->uuid, 'shop' => self::SHOP], null, 'checkout.session.async_payment_failed', 'unpaid');
+
+        $this->assertSame(Invoice::STATUS_PENDING, Invoice::withTrashed()->find($this->invoice->id)->status);
+        $this->assertSame([InvoiceLog::DELETE_INVOICE], $this->invoice->logs()->pluck('status')->all());
+    }
+
     public function test_a_mollie_payment_settles_the_invoice_it_was_created_for(): void
     {
         $adapter = $this->fakeMollie(['status' => 'open', '_links' => ['checkout' => ['href' => 'https://www.mollie.com/checkout/x', 'type' => 'text/html']]]);

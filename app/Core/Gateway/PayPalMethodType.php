@@ -95,8 +95,8 @@ class PayPalMethodType extends AbstractGatewayType
             return $this->ignoreNotification('receiver mismatch', $paymentId);
         }
 
-        $invoice = Invoice::find($request->input('custom'));
-        if ($invoice === null) {
+        $invoice = Invoice::withTrashed()->find($request->input('custom'));
+        if ($invoice === null || ($invoice->trashed() && $status !== 'Completed')) {
             return $this->ignoreNotification('unknown invoice', $paymentId);
         }
         if ($invoice->paymethod !== $gateway->uuid) {

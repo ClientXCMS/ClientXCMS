@@ -129,7 +129,7 @@ class StripeType extends AbstractGatewayType
 
                 $object = $event->data->object;
                 $id = $object->metadata->invoice_id ?? 0;
-                $invoice = Invoice::find($id);
+                $invoice = Invoice::withTrashed()->find($id);
                 if ($invoice == null) {
                     return response()->json(['error' => 'Invoice not found'], 400);
                 }
@@ -146,12 +146,12 @@ class StripeType extends AbstractGatewayType
                 // network drops. Combined with the atomic state transition in
                 // Invoice::complete(), an early return here also avoids the
                 // wasteful PaymentIntent API call on every replay.
-                if ($invoice->status === Invoice::STATUS_PAID) {
+                if ($invoice->status === Invoice::STATUS_PAID || $invoice->trashed()) {
                     if ($object->payment_status === 'paid') {
                         $invoice->recordUnappliedPayment($object->payment_intent ?? $object->id, (int) $object->amount_total / 100, $object->currency, self::UUID);
                     }
 
-                    return response()->json(['success' => 'Invoice already paid']);
+                    return response()->json(['success' => $invoice->trashed() ? 'Invoice deleted' : 'Invoice already paid']);
                 }
                 if ($event->type === 'checkout.session.async_payment_failed') {
                     if ($invoice->status !== Invoice::STATUS_PENDING) {
