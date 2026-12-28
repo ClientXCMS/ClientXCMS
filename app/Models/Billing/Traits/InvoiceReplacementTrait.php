@@ -96,6 +96,14 @@ trait InvoiceReplacementTrait
         }
     }
 
+    /** Closes this unpaid upgrade, as the service was renewed since: its price counts the days left before. It stays open while it is being paid. */
+    public function closeRenewedOn(Invoice $paid, Service $service): void
+    {
+        if (! $this->isBeingPaid() && $this->closeFor($service)) {
+            $this->addLink(self::RENEWED_ON, $paid);
+        }
+    }
+
     /** True while a payment asked for can still settle this invoice: a provider was asked to take it, which it can confirm days later, or staff check it. The balance answers at once. */
     public function isBeingPaid(): bool
     {
@@ -123,6 +131,7 @@ trait InvoiceReplacementTrait
             $this->status !== self::STATUS_CANCELLED => null,
             $this->getMetadata(self::PERIOD_PAID_ON) !== null => __($upgrade ? 'client.invoices.period_already_paid_upgrade' : 'client.invoices.period_already_paid'),
             $this->getMetadata(self::OUTDATED_BY) !== null => __('client.invoices.upgrade_outdated'),
+            $this->getMetadata(self::RENEWED_ON) !== null => __('client.invoices.upgrade_before_renewal'),
             $this->getMetadata(self::REPLACED_BY) !== null => __(! $upgrade && $this->linkedInvoices(self::REPLACED_BY)->last()?->items->contains('type', 'upgrade')
                 ? 'client.invoices.replaced_by_upgrade' : 'client.invoices.replaced'),
             default => null,

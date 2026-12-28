@@ -580,6 +580,7 @@ return [
           'update_balance' => 'Solde mis à jour',
           'replaced_by' => 'Remplacée par une autre facture',
           'period_paid_on' => 'Fermée, la même période est payée sur une autre facture',
+          'renewed_on' => 'Amélioration retirée, le service a été renouvelé depuis',
           'service_moved_to' => 'Service retiré, il se paie sur une autre facture',
           'replaces' => 'Remplace une autre facture',
           'takes_service_from' => 'Reprend un service d\'une autre facture',

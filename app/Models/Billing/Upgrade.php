@@ -151,6 +151,7 @@ class Upgrade extends Model
                 $this->upgraded = true;
                 $this->save();
                 ServiceService::closeUpgradesOutdatedBy($this);
+                ServiceService::billRenewalAgainAfter($this);
                 event(new ServiceUpgraded($this));
             } else {
                 throw new \Exception($result->message);

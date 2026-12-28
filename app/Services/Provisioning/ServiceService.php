@@ -81,10 +81,11 @@ class ServiceService
      * @param  string  $billing  - billing type
      * @param  string  $mode  - InvoiceService::CREATE_INVOICE or InvoiceService::APPEND_SERVICE
      * @param  int|null  $invoice_id  - append to existing invoice
+     * @param  Collection<int, Invoice>|null  $closed  - invoices already closed, that this one replaces
      *
      * @throws \WrongPaymentException
      */
-    public static function createRenewalInvoice(Service $service, string $billing, string $mode = InvoiceService::CREATE_INVOICE, ?int $invoice_id = null): Invoice
+    public static function createRenewalInvoice(Service $service, string $billing, string $mode = InvoiceService::CREATE_INVOICE, ?int $invoice_id = null, ?Collection $closed = null): Invoice
     {
         if ($service->billing == 'onetime') {
             throw new WrongPaymentException('Cannot create invoice for onetime billing');
@@ -98,12 +99,12 @@ class ServiceService
             throw new WrongPaymentException('Invalid mode for invoice creation');
         }
 
-        return DB::transaction(function () use ($service, $billing, $mode, $invoice_id) {
+        return DB::transaction(function () use ($service, $billing, $mode, $invoice_id, $closed) {
             $exists = Service::query()->whereKey($service->id)->lockForUpdate()->exists();
             if (! $exists) {
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
-            $closed = $mode === InvoiceService::CREATE_INVOICE ? self::cancelUpgradesWithRenewal($service) : new Collection;
+            $closed = ($closed ?? new Collection)->merge($mode === InvoiceService::CREATE_INVOICE ? self::cancelUpgradesWithRenewal($service) : []);
             $service->refresh();
             if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN && ! $service->hasBilling($billing)) {
                 throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
@@ -225,6 +226,34 @@ class ServiceService
         }
     }
 
+    /** An upgrade was delivered: the next period, when it waits for a payment, is due at the price of the new product. Never throws, so that a delivery goes on. */
+    public static function billRenewalAgainAfter(Upgrade $upgrade): void
+    {
+        try {
+            DB::transaction(function () use ($upgrade) {
+                $service = Service::query()->whereKey($upgrade->service_id)->lockForUpdate()->first();
+                $renewal = fn ($line) => $line->where('type', 'renewal')->where('related_id', $service?->id);
+                // Paid with the upgrade, the next period closes the other invoices that bill it once it is delivered.
+                if (! $service?->canRenew() || $upgrade->invoice?->items()->where($renewal)->exists()) {
+                    return;
+                }
+                $billing = $service->billing;
+                $closed = self::unpaidInvoices($service, $upgrade->invoice_id, $renewal)
+                    ->filter(function (Invoice $invoice) use ($service, $renewal, &$billing) {
+                        $line = $invoice->items()->where($renewal)->latest('id')->first();
+                        $billing = $line->billing();
+
+                        return ! $invoice->isBeingPaid() && InvoiceService::isRenewalPriceOutdated($service, $line) && $invoice->closeFor($service);
+                    });
+                if ($closed->isNotEmpty()) {
+                    self::createRenewalInvoice($service, $billing, closed: $closed);
+                }
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
     /** @return Collection<int, Invoice> */
     private static function unpaidUpgrades(Service $service, ?int $except): Collection
     {
@@ -256,6 +285,8 @@ class ServiceService
                     ->whereHas('items', fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id)->whereNull('delivered_at'))->pluck('id');
                 Invoice::whereKey($ids)->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])->lockForUpdate()->get()
                     ->each(fn (Invoice $invoice) => $invoice->closeForPeriodPaidOn($paid, $service));
+                // The price of an upgrade counts the days left before this payment.
+                self::unpaidUpgrades($service, $paid->id)->each(fn (Invoice $invoice) => $invoice->closeRenewedOn($paid, $service));
             });
         } catch (\Throwable $e) {
             report($e);

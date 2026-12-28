@@ -96,6 +96,8 @@ class InvoiceLog extends Model
 
     const PERIOD_PAID_ON = Invoice::PERIOD_PAID_ON;
 
+    const RENEWED_ON = Invoice::RENEWED_ON;
+
     const REPLACES = Invoice::REPLACES;
 
     const SERVICE_MOVED_TO = Invoice::SERVICE_MOVED_TO;

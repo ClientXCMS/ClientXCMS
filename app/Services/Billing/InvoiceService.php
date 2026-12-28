@@ -450,17 +450,10 @@ class InvoiceService
     private static function writeRenewalLines(Service $service, Invoice $invoice, ?string $billing, ?ProductPriceDTO $price, ?ServiceNature $nature, string $status): void
     {
         $data = $nature?->writeOn([]) ?? [];
-        $nature ??= $service->serviceNature();
         if (! $price) {
             self::warnAboutABorrowedPrice($service, $billing ?? $service->billing);
         }
-        if ($price) {
-            $price = $service->discounted($price->price_ht);
-        } elseif ($service->discountAmount() != 0) {
-            $price = $service->discountAmount();
-        } else {
-            $price = $service->getBillingPrice($billing ?? $service->billing)->price_ht;
-        }
+        $price = $price ? $service->discounted($price->price_ht) : self::renewalPrice($service, $billing ?? $service->billing);
         $months = $billing ? app(RecurringService::class)->get($billing)['months'] : $service->recurring()['months'];
         $current = $service->expires_at->format('d/m/y');
         $expiresAt = app(RecurringService::class)->addFrom($service->expires_at, $billing ?? $service->billing);
@@ -476,7 +469,7 @@ class InvoiceService
             'name' => $service->getInvoiceName($billing ?? $service->billing),
             'description' => $description.($service->description != null ? ' | '.$service->description : ''),
             'quantity' => 1,
-            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoice->customer, $nature),
+            'unit_price_ttc' => TaxesService::getPriceWithVat($price, null, $invoice->customer, $nature ?? $service->serviceNature()),
             'unit_price_ht' => $price,
             'unit_setup_ttc' => 0,
             'unit_setup_ht' => 0,
@@ -505,6 +498,25 @@ class InvoiceService
         $invoice->unsetRelation('items');
         $invoice->recalculate();
         $invoice->refresh();
+    }
+
+    /** The price of a period of this service, tax excluded, less the discount it keeps. */
+    private static function renewalPrice(Service $service, string $billing): float
+    {
+        return (float) ($service->discountAmount() ?: $service->getBillingPrice($billing)->price_ht);
+    }
+
+    /** True when the service would be renewed today at another price than the one of this line. */
+    public static function isRenewalPriceOutdated(Service $service, InvoiceItem $line): bool
+    {
+        $customer = $line->invoice->customer;
+
+        return TaxesService::withCustomer($customer, function () use ($service, $line, $customer) {
+            $price = self::renewalPrice($service, $line->billing());
+
+            return round($price - $line->unit_price_ht, 2) != 0
+                || round(TaxesService::getPriceWithVat($price, null, $customer, $service->serviceNature()) - $line->unit_price_ttc, 2) != 0;
+        });
     }
 
     // Refusing would leave the customer without a renewal invoice, then without a service: staff add the missing price.
