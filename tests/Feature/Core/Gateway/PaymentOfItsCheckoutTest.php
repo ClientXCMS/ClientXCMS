@@ -78,13 +78,28 @@ class PaymentOfItsCheckoutTest extends TestCase
                 [['user_id' => $user], str_replace($uuid, 'another-invoice', $address)],
                 [['user_id' => '0'], $address],
                 [['invoice_uuid' => 'another-invoice', 'shop' => self::SHOP, 'user_id' => $user], null],
-                [['invoice_uuid' => $uuid, 'shop' => 'https://other.example.com', 'user_id' => $user], null],
-                [['invoice_uuid' => $uuid, 'user_id' => $user], null],
             ] as [$metadata, $returnAddress]) {
                 $this->announceStripe($metadata, $returnAddress, $type, $payment);
                 $this->assertSame([$status, 0], $this->state(), json_encode([$metadata, $returnAddress]));
             }
         }
+    }
+
+    /** The address of the shop can change while the customer pays. */
+    #[TestWith([['shop' => 'https://other.example.com'], 'paid', 1])]
+    #[TestWith([['shop' => 'https://other.example.com'], 'unpaid', 0])]
+    #[TestWith([[], 'paid', 1])]
+    public function test_a_stripe_checkout_opened_under_another_address_is_to_check(array $shop, string $payment, int $lines): void
+    {
+        foreach ([Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED] as $status) {
+            Invoice::whereKey($this->invoice->id)->update(['status' => $status]);
+            $this->announceStripe(['invoice_uuid' => $this->invoice->uuid] + $shop, 'https://other.example.com'.$this->returnPath(), payment: $payment);
+
+            $this->assertSame([$status, $lines], $this->state());
+        }
+
+        $contexts = $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->get()->map(fn (InvoiceLog $log) => array_values($log->context))->all();
+        $this->assertSame($lines === 0 ? [] : [['stripe', 'pi_test_proof', '100.00', 'EUR']], $contexts);
     }
 
     public function test_a_mollie_payment_settles_the_invoice_it_was_created_for(): void

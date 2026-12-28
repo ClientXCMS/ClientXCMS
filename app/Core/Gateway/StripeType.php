@@ -134,6 +134,10 @@ class StripeType extends AbstractGatewayType
                     return response()->json(['error' => 'Invoice not found'], 400);
                 }
                 if (! $this->wasCreatedFor($invoice, $object)) {
+                    // The address of the shop may have changed while the customer paid: staff decide.
+                    if (($object->metadata->invoice_uuid ?? null) === $invoice->uuid && $object->payment_status === 'paid') {
+                        $invoice->recordUnappliedPayment($object->payment_intent ?? $object->id, (int) $object->amount_total / 100, $object->currency, self::UUID);
+                    }
                     logger()->warning('Stripe checkout session of another invoice', ['invoice_id' => $invoice->id, 'session' => $object->id]);
 
                     return response()->json(['success' => false, 'message' => 'Checkout of another invoice']);
