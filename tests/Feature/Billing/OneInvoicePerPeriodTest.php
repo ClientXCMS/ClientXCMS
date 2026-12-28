@@ -451,6 +451,23 @@ class OneInvoicePerPeriodTest extends TestCase
         $this->assertSame($asked === 'another cycle' ? $this->small->id : $this->big->id, $this->service->fresh()->product_id);
     }
 
+    /** The stored row, once locked, tells whether an invoice can still be closed. */
+    public function test_a_replaced_invoice_is_read_under_its_lock(): void
+    {
+        $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
+        $this->upgrade($this->big);
+        $reads = [];
+        DB::listen(function ($query) use (&$reads) {
+            if (preg_match('/^select \* from `(services|invoices)` where `\1`\.`id` = \?/', $query->sql, $table)) {
+                $reads[$table[1]] ??= str_ends_with($query->sql, 'for update');
+            }
+        });
+
+        $this->assertCount(1, ServiceService::cancelUpgradesWithRenewal($this->service));
+
+        $this->assertSame(['services' => true, 'invoices' => true], $reads);
+    }
+
     public function test_a_renewal_for_another_cycle_tells_why_the_first_is_closed(): void
     {
         $monthly = $this->renewal();

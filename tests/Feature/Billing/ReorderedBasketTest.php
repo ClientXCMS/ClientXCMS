@@ -243,11 +243,13 @@ class ReorderedBasketTest extends TestCase
         $this->assertNotNull($this->basket->fresh()->completed_at);
     }
 
-    /** Only the orders of the customer who paid are looked for. */
-    public function test_an_order_paid_leaves_the_invoices_of_another_customer_due(): void
+    /** Only the orders of the customer who paid are looked for, and only those of the same basket. */
+    #[TestWith([true, 0])]
+    #[TestWith([false, 1])]
+    public function test_an_order_paid_leaves_the_other_invoices_due(bool $otherCustomer, int $otherBasket): void
     {
-        $other = Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'status' => Invoice::STATUS_PENDING]);
-        $other->attachMetadata('basket', $this->basket->id);
+        $other = Invoice::factory()->create(['customer_id' => $otherCustomer ? Customer::factory()->create()->id : $this->customer->id, 'status' => Invoice::STATUS_PENDING]);
+        $other->attachMetadata('basket', $this->basket->id + $otherBasket);
 
         $this->order()->complete();
 
@@ -344,6 +346,16 @@ class ReorderedBasketTest extends TestCase
         $this->assertTrue($first->is($again));
         $this->assertSame(['ORDER-1', $line], [$again->external_id, $again->items()->sole()->id]);
         $this->assertSame(now()->addDays(7)->toDateString(), $again->due_date->toDateString());
+    }
+
+    public function test_a_basket_that_changed_hands_is_ordered_by_its_new_customer(): void
+    {
+        Setting::updateSettings(['billing_mode' => 'proforma']);
+        $this->order();
+        $customer = Customer::factory()->create(['country' => 'FR']);
+        $this->basket->update(['user_id' => $customer->id]);
+
+        $this->assertSame($customer->id, $this->order()->customer_id);
     }
 
     /** Its payment was refused: the order waits for a new one. */
