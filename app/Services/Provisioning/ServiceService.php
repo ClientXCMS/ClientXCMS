@@ -178,7 +178,7 @@ class ServiceService
      */
     public static function cancelUpgradesWithRenewal(Service $service): Collection
     {
-        return self::unpaidUpgradesWithRenewal($service)->each(fn (Invoice $invoice) => $invoice->cancel());
+        return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => $invoice->closeFor($service))->values();
     }
 
     /**

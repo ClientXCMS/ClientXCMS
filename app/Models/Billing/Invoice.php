@@ -183,7 +183,13 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     // Metadata: the invoices that this one took the place of.
     const REPLACES = 'replaces';
 
-    const LINKS = [self::REPLACED_BY, self::PERIOD_PAID_ON, self::REPLACES];
+    // Metadata: the invoices where a service of this one, still open, is billed since.
+    const SERVICE_MOVED_TO = 'service_moved_to';
+
+    // Metadata: the invoices that this one took a service from.
+    const TAKES_SERVICE_FROM = 'takes_service_from';
+
+    const LINKS = [self::REPLACED_BY, self::PERIOD_PAID_ON, self::SERVICE_MOVED_TO, self::REPLACES, self::TAKES_SERVICE_FROM];
 
     // Metadata: the upgrade of the service that left the price of this one outdated.
     const OUTDATED_BY = 'outdated_by';

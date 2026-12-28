@@ -5,10 +5,8 @@ namespace Tests\Feature\Billing;
 use App\DTO\Store\UpgradeDTO;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
-use App\Models\Billing\CustomItem;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
-use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\Subscription;
 use App\Models\Billing\Upgrade;
@@ -153,19 +151,11 @@ class OneInvoicePerPeriodTest extends TestCase
         $this->assertSame([Invoice::STATUS_CANCELLED, 0.0, 5.0], [$renewal->fresh()->status, (float) $renewal->fresh()->balance, (float) $renewal->fresh()->total]);
     }
 
-    /** Agreed with staff or in a quote, the rest of the invoice stays due as it was. */
-    #[TestWith(['another service'])]
-    #[TestWith(['custom item'])]
-    #[TestWith(['settled another way'])]
-    public function test_an_invoice_that_is_more_than_the_period_stays_as_it_is(string $more): void
+    /** Staff note there a payment made elsewhere, a quote the discount that was agreed. */
+    public function test_a_renewal_partly_settled_another_way_stays_as_it_is(): void
     {
         $renewal = $this->renewal();
-        $other = $this->serviceOf($this->small);
-        match ($more) {
-            'another service' => $renewal->addService($other),
-            'custom item' => $this->addLine($renewal, 'custom_item', CustomItem::create(['name' => 'Setup', 'description' => ''])->id),
-            'settled another way' => $renewal->update(['balance' => 2]),
-        };
+        $renewal->update(['balance' => 2]);
         $total = (float) $renewal->fresh()->total;
 
         $upgrade = $this->upgrade($this->big);
@@ -347,7 +337,7 @@ class OneInvoicePerPeriodTest extends TestCase
         $this->assertCustomerReads($monthly, 'client.invoices.replaced');
     }
 
-    public function test_a_renewal_for_another_cycle_leaves_an_invoice_of_several_services_open(): void
+    public function test_a_renewal_for_another_cycle_leaves_the_other_services_of_the_invoice_due(): void
     {
         $grouped = $this->renewal();
         $other = $this->serviceOf($this->small);
@@ -356,6 +346,7 @@ class OneInvoicePerPeriodTest extends TestCase
         $quarterly = ServiceService::createRenewalInvoice($this->service->fresh(), 'quarterly');
 
         $this->assertSame([$grouped->id, $quarterly->id], $this->payable());
+        $this->assertSame([$other->id], $grouped->items()->pluck('related_id')->all());
         $this->assertSame($grouped->id, $other->fresh()->invoice_id);
         $this->assertSame($quarterly->id, $this->service->fresh()->invoice_id);
     }
@@ -455,11 +446,6 @@ class OneInvoicePerPeriodTest extends TestCase
     private function renew(): void
     {
         $this->actingAs($this->customer)->get(route('front.services.renew', ['service' => $this->service->uuid, 'gateway' => 'balance']))->assertSessionMissing('error')->assertRedirect();
-    }
-
-    private function addLine(Invoice $invoice, string $type, int $relatedId): void
-    {
-        InvoiceItem::withoutEvents(fn () => $invoice->items()->create(['name' => 'Agreed', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 7, 'unit_price_ttc' => 7, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'type' => $type, 'related_id' => $relatedId, 'data' => []]));
     }
 
     /** @return array<int, float> the totals debited, by invoice id */

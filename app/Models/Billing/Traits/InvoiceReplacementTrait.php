@@ -27,15 +27,14 @@ use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Services\Billing\SavedPaymentService;
+use App\Services\Billing\ServiceWithdrawal;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 /** An unpaid invoice whose period or upgrade is billed by another one: how it closes, and the links its customer and staff follow from one to the other. */
 trait InvoiceReplacementTrait
 {
-    /**
-     * Closes this unpaid invoice, as the period of the service it bills was paid on another one.
-     * It stays open when it bills anything else, or when a part of it was paid another way.
-     */
+    /** Closes this unpaid invoice, as the period of the service it bills was paid on another one. */
     public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
     {
         if ($this->closeFor($service)) {
@@ -43,11 +42,14 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** Closes this unpaid invoice, unless it bills anything else than this service. True once closed. */
+    /** Closes this unpaid invoice, or takes this service off it when it bills anything else. False when it still bills it, as a part of it was paid another way. */
     public function closeFor(Service $service): bool
     {
-        if ($this->billsMoreThan($service) || $this->instalmentToReturn() < (float) $this->balance) {
+        if ($this->instalmentToReturn() < (float) $this->balance) {
             return false;
+        }
+        if ($this->billsMoreThan($service)) {
+            return app(ServiceWithdrawal::class)->withdraw($this, $service);
         }
         $this->cancel();
 
@@ -71,7 +73,9 @@ trait InvoiceReplacementTrait
     public function closeOutdatedBy(Upgrade $upgrade, Service $service): void
     {
         if ($this->closeFor($service)) {
-            $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
+            if ($this->status === self::STATUS_CANCELLED) {
+                $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
+            }
             if ($upgrade->invoice !== null) {
                 $this->markReplacedBy($upgrade->invoice);
             }
@@ -79,7 +83,7 @@ trait InvoiceReplacementTrait
     }
 
     /** True while a payment asked for can still settle this invoice: a provider was asked to take it, which it can confirm days later, or staff check it. The balance answers at once. */
-    private function isBeingPaid(): bool
+    public function isBeingPaid(): bool
     {
         $last = $this->logs()->whereIn('status', [InvoiceLog::PAY_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])->latest('id')->first();
 
@@ -135,7 +139,7 @@ trait InvoiceReplacementTrait
     /** The mention printed on an invoice that takes the place of others. */
     public function replacementMention(): ?string
     {
-        return $this->linkNotices()[self::REPLACES] ?? null;
+        return implode(' ', Arr::only($this->linkNotices(), [self::REPLACES, self::TAKES_SERVICE_FROM])) ?: null;
     }
 
     /** Shows these links on the page of this invoice, with the reason of its closing for its customer. */
@@ -150,8 +154,10 @@ trait InvoiceReplacementTrait
 
     private function linkTo(Invoice $other, string $link): void
     {
-        $this->addLink($link, $other);
-        $other->addLink(self::REPLACES, $this);
+        // Still open, it only lost a service.
+        $closed = $this->status === self::STATUS_CANCELLED;
+        $this->addLink($closed ? $link : self::SERVICE_MOVED_TO, $other);
+        $other->addLink($closed ? self::REPLACES : self::TAKES_SERVICE_FROM, $this);
     }
 
     private function addLink(string $link, Invoice $other): void

@@ -71,17 +71,17 @@ class ServiceAddedToDraftTest extends TestCase
         $this->assertSame(1, ServiceRenewals::where('invoice_id', $previous->id)->where('status', ServiceRenewals::STATUS_PENDING)->count());
     }
 
-    public function test_a_previous_invoice_that_bills_another_service_stays_open(): void
+    public function test_a_previous_invoice_that_bills_another_service_keeps_only_that_one(): void
     {
         $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
         $other = $this->createServiceModel($this->customer->id, prices: ['monthly' => 10])->refresh();
         $previous->addService($other);
 
-        rescue(fn () => $this->draft->addService($this->service->fresh()), report: false);
+        $this->addService()->assertSessionHas('success');
 
-        $this->assertSame([Invoice::STATUS_PENDING, 2], [$previous->fresh()->status, $previous->items()->whereNull('cancelled_at')->count()]);
+        $this->assertSame([Invoice::STATUS_PENDING, [$other->id]], [$previous->fresh()->status, $previous->items()->pluck('related_id')->all()]);
         $this->assertSame($previous->id, $other->fresh()->invoice_id);
-        $this->assertSame(Invoice::STATUS_DRAFT, $this->draft->fresh()->status);
+        $this->assertDraftHoldsTheService();
     }
 
     public function test_what_the_customer_paid_on_the_previous_invoice_comes_back(): void
