@@ -21,6 +21,7 @@ namespace App\Http\Requests\Billing;
 
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Arr;
 
 /**
  * @OA\Schema(
@@ -139,6 +140,8 @@ class UpdateInvoiceRequest extends FormRequest
                 $invoice->complete(false, allowClosed: true);
             }
             if ($validatedData['status'] == Invoice::STATUS_CANCELLED) {
+                // The balance typed in the form is read first: the cancellation gives it back.
+                $invoice->update(['balance' => Arr::pull($validatedData, 'balance') ?? $invoice->balance]);
                 $invoice->cancel();
             }
             if ($validatedData['status'] == Invoice::STATUS_REFUNDED) {
@@ -149,6 +152,8 @@ class UpdateInvoiceRequest extends FormRequest
             }
         }
         $invoice->update($validatedData);
-        $invoice->recalculate();
+        if (! $invoice->isElectronicallyLocked()) {
+            $invoice->recalculate();
+        }
     }
 }

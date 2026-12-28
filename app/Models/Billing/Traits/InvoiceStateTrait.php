@@ -42,8 +42,11 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_CANCELLED) {
             return;
         }
-        $this->status = self::STATUS_CANCELLED;
-        $this->save();
+        DB::transaction(function () {
+            $this->returnInstalments();
+            $this->status = self::STATUS_CANCELLED;
+            $this->save();
+        });
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
@@ -68,20 +71,13 @@ trait InvoiceStateTrait
     }
 
     /**
-     * Closes this unpaid invoice, as the period of the service it bills was paid on another one. The balance already used on it goes back to the customer.
+     * Closes this unpaid invoice, as the period of the service it bills was paid on another one.
      * It stays open when it bills anything else, or when a part of it was paid another way.
      */
     public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
     {
-        $instalment = (float) $this->balance;
-        if ($this->billsMoreThan($service) || ($instalment > 0 && ($this->customer === null || round($this->paidFromBalance() - $instalment, 2) < 0))) {
+        if ($this->billsMoreThan($service) || $this->instalmentToReturn() < (float) $this->balance) {
             return;
-        }
-        if ($instalment > 0) {
-            $this->customer->addFund($instalment, __('client.invoices.balance.returned', ['number' => $this->identifier()]));
-            $this->balance = 0;
-            // The amounts of an issued invoice are final.
-            $this->isElectronicallyLocked() ? $this->save() : $this->recalculate();
         }
         $this->attachMetadata(self::PERIOD_PAID_ON, $paid->id);
         $this->cancel();
@@ -96,14 +92,40 @@ trait InvoiceStateTrait
         });
     }
 
-    /** What the customer paid on this invoice with the balance, as their history tells it: staff or a quote can also set the balance of an invoice. */
+    /** Gives back, once, what the customer paid from the balance on this invoice that closes unpaid. A paid invoice is given back by a credit note. */
+    private function returnInstalments(): void
+    {
+        $stored = static::whereKey($this->id)->lockForUpdate()->first();
+        $customer = Customer::whereKey($stored?->customer_id)->lockForUpdate()->first();
+        if ($customer === null || in_array($stored->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)) {
+            return;
+        }
+        $amount = $stored->instalmentToReturn();
+        if ($amount > 0) {
+            // The reason ends like the one of the payment, so that the history adds up to what is still on the invoice.
+            $customer->addFund($amount, __('client.invoices.balance.returned', ['number' => $stored->identifier()]).' - '.self::INSTALMENT_REASON.$this->id);
+            $stored->balance = round((float) $stored->balance - $amount, 2);
+            // The amounts of an issued invoice are final.
+            $stored->total = $stored->isElectronicallyLocked() ? $stored->total : round((float) $stored->total + $amount, 2);
+            $stored->save();
+        }
+        $this->forceFill($stored->only('balance', 'total'))->syncOriginalAttributes(['balance', 'total']);
+    }
+
+    /** Staff or a quote can also set the balance of an invoice: only what the customer paid is theirs. */
+    private function instalmentToReturn(): float
+    {
+        return max(0.0, min($this->paidFromBalance(), (float) $this->balance));
+    }
+
+    /** What the customer paid on this invoice with the balance and did not get back, as their history tells it. */
     private function paidFromBalance(): float
     {
-        return (float) ActionLog::where('action', ActionLog::BALANCE_CHANGED)
+        return round((float) ActionLog::where('action', ActionLog::BALANCE_CHANGED)
             ->where('model', Customer::class)->where('model_id', (string) $this->customer_id)
             ->where('payload->reason', 'like', '% '.self::INSTALMENT_REASON.$this->id)
             ->with('entries')->get()->flatMap->entries->where('attribute', 'balance')
-            ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value);
+            ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value), 2);
     }
 
     public function isClosedForPeriodPaidElsewhere(): bool
