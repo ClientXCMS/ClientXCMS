@@ -19,6 +19,7 @@
 
 namespace App\Http\Controllers\Front\Billing;
 
+use App\Core\Gateway\BalanceType;
 use App\Core\Gateway\SquareType;
 use App\Core\Gateway\StancerType;
 use App\Core\Gateway\SumUpType;
@@ -65,7 +66,9 @@ class PaymentGatewayController extends Controller
     {
         abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
         $type = Gateway::where('uuid', $gateway)->first();
-        $payable = $invoice->canPay() && ! $invoice->wasSettledBy($gateway, $invoice->external_id);
+        // The balance is debited by this page: the other gateways name a payment, which counts once.
+        $debited = $gateway === BalanceType::UUID && $invoice->wasSettledBy($gateway, $invoice->external_id);
+        $payable = $invoice->canPay() && ! $debited;
         abort_if($payable && ! $type, 404);
         $accepted = $payable && $invoice->paymethod === $gateway && ($type->status !== 'hidden' || $gateway === 'none');
         $belowMinimum = $accepted && $type->minimal_amount > 0 && $invoice->total < $type->minimal_amount;

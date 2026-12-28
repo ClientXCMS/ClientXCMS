@@ -9,11 +9,13 @@ use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
+use App\Services\Core\PaymentTypeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
+use Tests\Fixtures\Gateway\ScriptedGatewayType;
 use Tests\TestCase;
 
 class ReopenedInvoicePaymentTest extends TestCase
@@ -178,6 +180,26 @@ class ReopenedInvoicePaymentTest extends TestCase
         $invoice->fresh()->pay(Gateway::where('uuid', 'balance')->sole(), request());
         $this->get($page);
         $this->assertSame([Invoice::STATUS_PAID, 300.0], [$invoice->fresh()->status, $balance()]);
+    }
+
+    /** An extension can name the payment on the invoice when the customer comes back only. */
+    public function test_a_payment_named_at_the_return_of_the_customer_settles_a_reopened_invoice(): void
+    {
+        app(PaymentTypeService::class)->add(ScriptedGatewayType::UUID, ScriptedGatewayType::class);
+        $invoice = $this->invoiceOf(ScriptedGatewayType::UUID);
+        $comeBack = function (string $payment) use ($invoice) {
+            ScriptedGatewayType::$onReturn = fn (Invoice $invoice) => $invoice->fill(['external_id' => $payment])->complete();
+            $this->actingAs($invoice->customer)->get(route('gateways.return', [$invoice, ScriptedGatewayType::UUID]))->assertRedirect(route('front.invoices.show', $invoice));
+
+            return $this->settlement($invoice);
+        };
+        $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], $comeBack('tr_1'));
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+        $this->assertSame([Invoice::STATUS_PENDING, 'tr_1'], $comeBack('tr_1'));
+        $this->assertSame([Invoice::STATUS_PAID, 'tr_2'], $comeBack('tr_2'));
+
+        $this->assertSame([], $this->toCheck($invoice));
     }
 
     /** The invoice names another gateway until its card is charged. */

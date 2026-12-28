@@ -196,6 +196,34 @@ namespace Tests\Feature\Security {
             $this->assertSame([Invoice::STATUS_PAID, 'pay_2'], [$invoice->fresh()->status, $invoice->fresh()->external_id]);
         }
 
+        #[TestWith(['sumup', 'txn_1'])]
+        #[TestWith(['square', 'pay_1'])]
+        #[TestWith(['stancer', 'pay_1'])]
+        #[TestWith(['stripe', 'pi_1'])]
+        public function test_the_return_of_a_payment_already_counted_leaves_a_reopened_invoice_to_pay(string $gateway, string $payment): void
+        {
+            Event::fake([InvoiceCompleted::class]);
+            $invoice = $this->invoice('balance');
+            if ($gateway === 'stripe') {
+                Gateway::updateOrCreate(['uuid' => 'stripe'], ['name' => 'stripe', 'status' => 'active']);
+                $invoice->fill(['paymethod' => 'stripe', 'external_id' => 'pi_1'])->complete();
+            } else {
+                $this->openPage($invoice, $gateway, 'pay_1');
+                $this->fakePayment($gateway, 10000, 'EUR');
+                $this->returnFrom($invoice, $gateway);
+            }
+            $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($invoice->fresh()->only('status', 'external_id')));
+            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+            foreach (range(1, 2) as $ignored) {
+                $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice));
+            }
+
+            $this->assertSame([Invoice::STATUS_PENDING, $payment], array_values($invoice->fresh()->only('status', 'external_id')));
+            $this->assertSame(0, $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->count());
+            Event::assertDispatchedTimes(InvoiceCompleted::class, 1);
+        }
+
         #[TestWith([null])]
         #[TestWith(['canceled'])]
         #[TestWith(['expired'])]
