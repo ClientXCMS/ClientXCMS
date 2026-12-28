@@ -262,7 +262,7 @@ class MetadataEditorScopeTest extends TestCase
         $this->assertWrittenByAFullAdministratorOnly($this->createServiceModel($customer->id), [
             'vpsid' => '12', 'username' => 'vm12', 'datastore_id' => 'ds1', 'reselling_service_id' => '4', 'reselling_product' => '3',
             'proxmox_reserved_addresses' => '105', 'proxmox_vmid_since' => '1760000000',
-            'database_withdrawn_rights' => '{"u1":{"d1":"SELECT"}}', 'openprovider_renewal_attempt' => '{"renewals":1}',
+            'database_withdrawn_rights' => '{"u1":{"d1":"SELECT"}}', 'openprovider_renewal_attempt' => '{"renewals":1}', 'registrar_paid_months' => '5',
         ]);
         $this->assertWrittenByAFullAdministratorOnly($this->createServerModel(), [
             'virtualizor_cloud_url' => 'https://panel.example.com', 'fingerprint' => 'aa:bb',

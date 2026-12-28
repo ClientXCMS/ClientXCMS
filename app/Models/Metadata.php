@@ -77,7 +77,7 @@ class Metadata extends Model
             'vmid', 'vpsid', 'node', 'type', 'config', 'used_config', 'linked_servers', 'user_id', 'webspace_id', 'reseller_id', 'login', 'username', 'domain',
             'datastore_id', 'reselling_service_id', 'proxmox_reinstall', 'proxmox_need_reboot', 'proxmox_need_resize_disk', 'proxmox_backup_storage',
             'proxmox_reserved_addresses', 'proxmox_vmid_since', 'database_withdrawn_rights', 'openprovider_renewal_attempt', 'reselling_product',
-            Service::UNSUSPENSION_DUE, Service::REFUSED_RENEWAL_KEY, Service::UNPRICED_RENEWAL_KEY,
+            Service::UNSUSPENSION_DUE, Service::REFUSED_RENEWAL_KEY, Service::UNPRICED_RENEWAL_KEY, Service::REGISTRAR_MONTHS_KEY,
         ],
         Server::class => [
             'proxmox_url', 'virtualizor_cloud_url', 'network', 'storage_local', 'searchdomain', 'nameserver', 'proxmox_backup_storage', 'fingerprint',
