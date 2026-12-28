@@ -75,14 +75,18 @@ class InvoiceController extends Controller
 
     public function show(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.show'), 404);
+        $this->authorize('access', [$invoice, 'invoice.show']);
 
         $customer = $invoice->customer;
         $address = $invoice->billing_address;
         $fiscalParties = $invoice->fiscalPartiesForPdf();
-        $gateways = GatewayService::getAvailable();
+        $gateways = GatewayService::getAvailableFor($invoice->currency);
         if ($invoice->isDraft()) {
             return abort(404);
+        }
+        // The payment buttons are hidden: say why.
+        if ($invoice->isUnpaid() && $invoice->isOutdated() && ! session()->has('error')) {
+            session()->now('warning', __('client.invoices.outdated'));
         }
 
         return view('front.billing.invoices.show', compact('invoice', 'address', 'fiscalParties', 'customer', 'gateways'));
@@ -90,52 +94,60 @@ class InvoiceController extends Controller
 
     public function pay(Invoice $invoice, string $gateway)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
-        if ($invoice->total == 0) {
+        $this->authorize('access', [$invoice, 'invoice.pay']);
+        if ($invoice->amountDue() == 0) {
             $gateway = \App\Models\Billing\Gateway::where('uuid', 'none')->first();
         } else {
-            $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $gateway)->first();
+            $gateway = GatewayService::findAvailableFor($gateway, $invoice->currency);
             if ($gateway === null) {
+                return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.gateway_not_found'));
+            }
+            if (! auth()->user()->canPayInvoiceWithGateway($invoice, $gateway->uuid)) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.gateway_not_found'));
             }
         }
         try {
-            if ($gateway->minimal_amount > $invoice->total) {
+            if ($gateway->minimal_amount > $invoice->amountDue()) {
                 return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.minimal_amount', ['amount' => formatted_price($gateway->minimal_amount)]));
             }
-            if ($invoice->canPay()) {
-                return $invoice->pay($gateway, request());
-            }
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.invoice_not_payable'));
+            return $invoice->pay($gateway, request());
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $e->customerMessage());
         }
     }
 
     public function download(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        $this->authorize('access', [$invoice, 'invoice.download']);
+        abort_if($invoice->isDraft(), 404);
 
         return $invoice->download();
     }
 
     public function pdf(Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.download'), 404);
+        $this->authorize('access', [$invoice, 'invoice.download']);
+        abort_if($invoice->isDraft(), 404);
 
         return $invoice->pdf();
     }
 
     public function balance(Request $request, Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.balance'), 404);
+        $this->authorize('access', [$invoice, 'invoice.balance']);
         abort_if(! setting('allow_add_balance_to_invoices'), 404);
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:0',
+            'amount' => 'required|numeric|decimal:0,2|min:0.01',
         ]);
+        if (! $invoice->canPayWithBalance()) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
+        }
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $refusal);
+        }
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;
         if ($amount > $userBalance) {

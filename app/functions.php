@@ -17,6 +17,7 @@
  * Year: 2025
  */
 
+use App\Models\Admin\Admin;
 use App\Services\Core\LocaleService;
 use App\Services\SettingsService;
 use App\Services\Store\CurrencyService;
@@ -89,25 +90,28 @@ if (! function_exists('is_demo')) {
     }
 }
 
+if (! function_exists('theme_default_mode')) {
+    function theme_default_mode(): string
+    {
+        return setting('theme_default_mode') ?: 'light';
+    }
+}
+
 if (! function_exists('is_darkmode')) {
     function is_darkmode(bool $admin = false): bool
     {
-        if (setting('theme_switch_mode', 'both') == 'dark') {
+        $switchMode = setting('theme_switch_mode', 'both');
+        if ($switchMode == 'dark') {
             return true;
         }
-        if (! $admin && auth('web')->check()) {
-            return auth('web')->user()->dark_mode;
+        if (! $admin && $switchMode == 'light') {
+            return false;
         }
-        if ($admin && auth('admin')->check()) {
-            return auth('admin')->user()->dark_mode;
-        }
-        if (\Illuminate\Support\Facades\Session::get('dark_mode', false)) {
-            return true;
+        if ($user = auth($admin ? 'admin' : 'web')->user()) {
+            return (bool) $user->dark_mode;
         }
 
-        $defaultMode = app('theme')->getTheme()->json['default_theme_mode'] ?? 'both';
-
-        return \Illuminate\Support\Facades\Session::get('dark_mode', setting('theme_switch_mode', $defaultMode) == 'dark');
+        return (bool) \Illuminate\Support\Facades\Session::get('dark_mode', theme_default_mode() == 'dark');
     }
 }
 
@@ -176,9 +180,9 @@ if (! function_exists('currency')) {
         return app(CurrencyService::class)->getCurrencies();
     }
 
-    function tax_percent(?string $iso = null): float
+    function tax_percent(?string $iso = null, ?\App\Models\Account\Customer $customer = null, \App\Services\Store\ServiceNature $nature = \App\Services\Store\ServiceNature::Online): float
     {
-        return \App\Services\Store\TaxesService::getVatPercent($iso);
+        return \App\Services\Store\TaxesService::getVatPercent($iso, $customer, $nature);
     }
 
     function formatted_price(float $price, ?string $currency = null): string
@@ -190,7 +194,10 @@ if (! function_exists('currency')) {
             return $price.' '.$currency;
         }
 
-        return (new NumberFormatter($locale, NumberFormatter::CURRENCY))->formatCurrency($price, $currency);
+        $formatted = (new NumberFormatter($locale, NumberFormatter::CURRENCY))->formatCurrency($price, $currency);
+
+        // The fonts of the PDFs have no narrow no-break space and print "?" in its place.
+        return str_replace("\u{202F}", "\u{A0}", $formatted);
     }
 }
 
@@ -291,6 +298,37 @@ if (! function_exists('staff_has_permission')) {
     function staff_aborts_permission(string $permission): void
     {
         abort_if(! staff_has_permission($permission), 403);
+    }
+}
+if (! function_exists('current_staff')) {
+    /**
+     * The staff member who acts, for the records only: administration session, else owner of the application key. Never a customer.
+     */
+    function current_staff(): ?Admin
+    {
+        $staff = auth('admin')->user() ?? request()->user();
+
+        return $staff instanceof Admin ? $staff : null;
+    }
+}
+if (! function_exists('report_failure')) {
+    /**
+     * Reports an unexpected failure; its raw message (paths, SQL, provider replies) is only handed back in debug mode.
+     */
+    function report_failure(\Throwable $exception): ?string
+    {
+        report($exception);
+
+        return config('app.debug') ? $exception->getMessage() : null;
+    }
+}
+if (! function_exists('runtime_env')) {
+    /**
+     * Admin-editable environment value: settings table first, then .env.
+     */
+    function runtime_env(string $key, mixed $default = null): mixed
+    {
+        return \App\Core\Environment\RuntimeEnvironment::get($key, $default);
     }
 }
 if (! function_exists('admin_prefix')) {
@@ -593,16 +631,75 @@ if (! function_exists('sanitize')) {
     }
 }
 
+if (! function_exists('rich_text')) {
+    /** Formatted content typed by someone: `{{ rich_text($html) }}` keeps its formatting and removes everything active. */
+    function rich_text(?string $html): \Illuminate\Support\HtmlString
+    {
+        return new \Illuminate\Support\HtmlString((string) app(\App\Services\Content\SafeHtml::class)->sanitize($html));
+    }
+}
+
+if (! function_exists('multiline_text')) {
+    /** Plain text typed by someone: `{{ multiline_text($text) }}` shows it as typed, line breaks included. */
+    function multiline_text(?string $text): \Illuminate\Support\HtmlString
+    {
+        return new \Illuminate\Support\HtmlString(nl2br(e($text)));
+    }
+}
+
+if (! function_exists('is_local_url')) {
+    function is_local_url(mixed $url): bool
+    {
+        if (! is_string($url) || $url === '') {
+            return false;
+        }
+        // Read the target as a browser does: control characters trimmed, tabs and newlines dropped, "\" taken for "/".
+        $target = str_replace(['\\', "\t", "\n", "\r"], ['/', '', '', ''], trim(url($url), "\x00..\x20"));
+
+        return in_array(strtolower((string) parse_url($target, PHP_URL_SCHEME)), ['http', 'https'], true)
+            && parse_url($target, PHP_URL_HOST) === parse_url(url('/'), PHP_URL_HOST);
+    }
+}
+
 if (! function_exists('secure_redirect')) {
     function secure_redirect(string $url): \Illuminate\Http\RedirectResponse
     {
-        $redirectUrl = $url;
-        $redirectDomain = parse_url($redirectUrl, PHP_URL_HOST);
-        $currentDomain = parse_url(url('/'), PHP_URL_HOST);
-        if ($redirectDomain === $currentDomain) {
-            return redirect($redirectUrl);
-        }
+        return redirect(is_local_url($url) ? $url : url('/'));
+    }
+}
 
-        return redirect(url('/'));
+if (! function_exists('form_field_id')) {
+    function form_field_id(string $name, ?string $id = null): string
+    {
+        $used = request()->attributes->get('form_field_ids', []);
+        if ($id === null || $id === '') {
+            $base = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '-', $name), '-') ?: 'field';
+            $id = $base;
+            for ($suffix = 2; isset($used[$id]); $suffix++) {
+                $id = $base.'-'.$suffix;
+            }
+        }
+        $used[$id] = true;
+        request()->attributes->set('form_field_ids', $used);
+
+        return $id;
+    }
+}
+
+if (! function_exists('form_field_key')) {
+    /** Dotted key under which Laravel keeps the error and the sent value of a field. */
+    function form_field_key(string $name): string
+    {
+        return rtrim(str_replace(['[', ']'], ['.', ''], $name), '.');
+    }
+}
+
+if (! function_exists('form_field_value')) {
+    /** What was sent for a field of one value, or else its saved value. */
+    function form_field_value(string $name, mixed $saved = null): mixed
+    {
+        $sent = old(form_field_key($name), $saved);
+
+        return is_array($sent) ? $saved : $sent;
     }
 }

@@ -6,25 +6,25 @@
 @import 'bootstrap-icons/font/bootstrap-icons.min.css';
 @import 'flatpickr/dist/flatpickr.min.css';
 @layer base {
-    /* Build-time fallback, overridden per-request by shared.theme-color-vars once an admin saves a custom color. */
-    :root {
+    /* Same colors as ThemeManager::getColorsArray(), without weight: shared.theme-color-vars and app('seo')->head() replace them. */
+    :where(:root) {
         --color-primary-50: 240 245 255;
         --color-primary-100: 229 237 255;
         --color-primary-200: 205 219 254;
         --color-primary-300: 180 198 252;
         --color-primary-400: 141 162 251;
         --color-primary-500: 104 117 245;
-        --color-primary-600: 39 133 73;
-        --color-primary-700: 29 122 72;
-        --color-primary-800: 22 102 60;
-        --color-primary-900: 12 63 46;
+        --color-primary-600: 88 80 236;
+        --color-primary-700: 81 69 205;
+        --color-primary-800: 66 56 157;
+        --color-primary-900: 54 47 120;
     }
 }
 #mobile-menu {
     --tab-accessibility-limited: false;
 }
 .input-text {
-    @apply py-3 px-4 block w-full border border-gray-200 rounded-lg text-sm focus:border-primary focus:ring-primary disabled:opacity-50 disabled:pointer-events-none;
+    @apply py-3 px-4 block w-full border border-gray-500 rounded-lg text-sm focus:border-primary focus:ring-primary disabled:opacity-50 disabled:pointer-events-none;
 }
 .img-auth {
     border-radius: 63% 37% 54% 46% / 55% 48% 52% 45%;
@@ -76,7 +76,7 @@
     @apply bg-gray-900 text-white
 }
 .dark .input-text {
-    @apply bg-gray-700  border-gray-700 text-gray-400
+    @apply bg-gray-700 border-gray-400 text-white placeholder:text-gray-300
 }
 .dark .text-danger {
     @apply text-red-400
@@ -86,6 +86,22 @@
 }
 .dark .gateway-selected {
     @apply border-red-100
+}
+
+.hs-tooltip-content::before {
+    content: '';
+    position: absolute;
+    inset: -6px;
+}
+
+.hs-tooltip-toggle {
+    position: relative;
+}
+
+.hs-tooltip.show .hs-tooltip-toggle::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
 }
 
 .ProseMirror:focus {

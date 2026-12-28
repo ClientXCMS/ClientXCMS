@@ -1,6 +1,7 @@
 @php
     $name = $name ?? 'phone';
-    $value = $value ?? old($name, '');
+    $value = $value ?? form_field_value($name, '');
+    $__key = form_field_key($name);
     $country = strtolower($country ?? old('country', 'fr'));
     $id = $id ?? $name . '_' . substr(md5($name . random_int(0, 99999)), 0, 6);
 @endphp
@@ -32,9 +33,9 @@
         @if(! empty($required)) required @endif
         autocomplete="tel"
         inputmode="tel"
-        class="input-text @error($name) border-red-500 @enderror"
+        class="input-text @error($__key) border-red-500 @enderror"
     >
-    @error($name)
+    @error($__key)
         <span class="mt-2 text-sm text-red-500">{{ $message }}</span>
     @enderror
 </div>

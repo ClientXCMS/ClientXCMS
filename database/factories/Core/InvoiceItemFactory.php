@@ -24,7 +24,7 @@ class InvoiceItemFactory extends Factory
         }
 
         return [
-            'invoice_id' => Invoice::factory()->create()->id,
+            'invoice_id' => Invoice::factory(),
             'description' => $this->faker->text(),
             'name' => $this->faker->randomElement(['Minecraft Charbon', 'Minecraft Gold', 'Minecraft Diamant']),
             'quantity' => 1,

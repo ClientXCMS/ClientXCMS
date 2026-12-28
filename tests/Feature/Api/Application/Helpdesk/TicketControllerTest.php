@@ -95,6 +95,27 @@ class TicketControllerTest extends TestCase
         ]);
     }
 
+    public function test_api_application_ticket_store_needs_an_existing_customer(): void
+    {
+        $this->seed(StoreSeeder::class);
+        $department = SupportDepartment::factory()->create();
+        $deleted = Customer::factory()->create();
+        $deleted->delete();
+        $body = [
+            'department_id' => $department->id,
+            'subject' => 'Test ticket subject',
+            'priority' => 'medium',
+            'content' => 'This is a test ticket content with more than 5 characters',
+        ];
+
+        foreach ([[], ['customer_id' => $deleted->id + 1000], ['customer_id' => $deleted->id]] as $customer) {
+            $this->performAction('POST', self::API_URL, [self::ABILITY_STORE], $body + $customer)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors('customer_id');
+        }
+        $this->assertDatabaseCount('support_tickets', 0);
+    }
+
     public function test_api_application_ticket_show(): void
     {
         $ticket = SupportTicket::factory()->create();

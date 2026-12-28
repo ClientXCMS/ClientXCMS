@@ -64,6 +64,9 @@ class ProvisioningServiceProvider extends ServiceProvider
             return Service::where('status', 'active')->count();
         }, 'admin.manage_services');
         $this->app['extension']->addAdminCountWidget($serviceWidgets);
+        $this->app['extension']->addAdminCountWidget(new AdminCountWidget('services_server_errors', 'bi bi-exclamation-triangle', 'provisioning.admin.services.server_errors.title', function () {
+            return Service::withServerError()->count();
+        }, 'admin.show_services', false, route('admin.services.index', ['filter' => ['server_error' => 1]])));
         $this->app['extension']->addAdminCardsWidget(new AdminCardWidget('services_canvas', function () {
             $data = Service::selectRaw('count(*) as count, status')->groupBy('status')->get();
             $dto = new \App\DTO\Admin\Dashboard\ServiceStatesCanvaDTO($data->toArray());
@@ -71,7 +74,7 @@ class ProvisioningServiceProvider extends ServiceProvider
             return view('admin.dashboard.cards.services-canvas', ['dto' => $dto]);
         }, 'admin.show_services', 1));
         $this->app['extension']->addAdminCardsWidget(new AdminCardWidget('services', function () {
-            $services = Service::where('status', 'active')->where('expires_at', '<=', \Carbon\Carbon::now()->addDays(setting('core.services.days_before_expiration', 7)))->limit(3)->get();
+            $services = Service::where('status', 'active')->where('expires_at', '<=', \Carbon\Carbon::now()->addDays(setting('days_before_expiration', 7)))->limit(3)->get();
 
             return view('admin.dashboard.cards.services-expiration', ['services' => $services]);
         }, 'admin.show_services', 2));

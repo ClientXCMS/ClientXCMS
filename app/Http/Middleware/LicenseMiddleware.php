@@ -19,39 +19,46 @@
 
 namespace App\Http\Middleware;
 
-use App\Exceptions\LicenseInvalidException;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * Never blocks: CLIENTXCMS runs without a linked account. When one is linked,
+ * the license is refreshed here (cached 24h by LicenseCache) so paid extensions
+ * stay activable; failures surface on the dashboard instead of a 401 wall.
+ */
 class LicenseMiddleware
 {
+    public const ERROR_CACHE_KEY = 'license_check_error';
+
+    private const BACKOFF_CACHE_KEY = 'license_check_backoff';
+
     /**
-     * Handle an incoming request.
-     *
      * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (! is_installed() || $request->is('licensing/return')) {
-            return $next($request);
-        }
-        try {
-            if (app('license')->getLicense() && app('license')->hasExpiredFile() && ! \App::runningUnitTests()) {
-                \Session::flash('error', 'Your license is expired. Please renew your license.');
-                $oauth_url = app('license')->getAuthorizationUrl();
-
-                return new \Illuminate\Http\Response(view('admin.auth.license', ['oauth_url' => $oauth_url]), 401);
-            }
-        } catch (LicenseInvalidException $e) {
-            if (auth('admin')->check() && ! \App::runningUnitTests()) {
-                \Session::flash('error', $e->getMessage());
-                $oauth_url = app('license')->getAuthorizationUrl();
-
-                return new \Illuminate\Http\Response(view('admin.auth.license', ['oauth_url' => $oauth_url]), 401);
-            }
+        if (is_installed() && ! $request->is('licensing/return')) {
+            $this->refreshLicense();
         }
 
         return $next($request);
+    }
+
+    private function refreshLicense(): void
+    {
+        // An unreachable license server would otherwise cost every request a 10s timeout.
+        if (! app('license')->isLinked() || Cache::has(self::BACKOFF_CACHE_KEY)) {
+            return;
+        }
+        try {
+            app('license')->getLicense();
+            Cache::forget(self::ERROR_CACHE_KEY);
+        } catch (\Throwable $e) {
+            Cache::put(self::ERROR_CACHE_KEY, $e->getMessage(), now()->addDay());
+            Cache::put(self::BACKOFF_CACHE_KEY, true, now()->addHour());
+        }
     }
 }

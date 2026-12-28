@@ -117,21 +117,21 @@ class Basket extends Model
     public function recurringPayment(bool $withQuantity = true)
     {
         return $this->rows->reduce(function ($total, BasketRow $row) use ($withQuantity) {
-            return $total + $row->recurringPayment($withQuantity) + $row->optionRecurringPayment();
+            return $total + $row->recurringPayment($withQuantity) + $row->optionRecurringPayment($withQuantity);
         }, 0);
     }
 
     public function onetimePayment(bool $withQuantity = true)
     {
         return $this->rows->reduce(function ($total, BasketRow $row) use ($withQuantity) {
-            return $total + $row->onetimePayment($withQuantity) + $row->optionOnetimePayment();
+            return $total + $row->onetimePayment($withQuantity) + $row->optionOnetimePayment($withQuantity);
         }, 0);
     }
 
     public function setup(bool $withQuantity = true)
     {
         return $this->rows->reduce(function ($total, BasketRow $row) use ($withQuantity) {
-            return $total + $row->setup($withQuantity) + $row->optionSetup();
+            return $total + $row->setup($withQuantity) + $row->optionSetup($withQuantity);
         }, 0);
     }
 
@@ -217,18 +217,39 @@ class Basket extends Model
         return true;
     }
 
+    /** Lines with a paid option and more than one unit: checkValid() takes them back to one. */
+    public function rowsLimitedToOneUnit(): \Illuminate\Support\Collection
+    {
+        return $this->rows->filter(fn (BasketRow $row) => $row->quantity > 1 && $row->product !== null && $row->hasValidPricing() && $row->hasPricedOption());
+    }
+
     /**
      * Permet de vérifier que chaque item de la commande est valide
      */
     public function checkValid(): bool
     {
-        $filter = $this->rows->filter(function ($row) {
+        $severalUnits = $this->rowsLimitedToOneUnit();
+        if ($severalUnits->isNotEmpty()) {
+            BasketRow::whereKey($severalUnits->pluck('id'))->update(['quantity' => 1]);
+            $this->unsetRelation('rows');
+            $this->load('rows');
+
+            return false;
+        }
+        $units = [];
+        $filter = $this->rows->filter(function ($row) use (&$units) {
             if ($row->product == null) {
                 return true;
             }
-            if (! $row->hasValidDomainPricing()) {
+            if (! $row->hasValidPricing()) {
                 return true;
             }
+            // Two lines may hold the same product: the limit per customer counts them together.
+            $wanted = ($units[$row->product_id] ?? 0) + $row->quantity;
+            if (! $row->product->canAddToBasket($wanted)) {
+                return true;
+            }
+            $units[$row->product_id] = $wanted;
             if ($row->product->stock == -1) {
                 return false;
             }
@@ -363,18 +384,11 @@ class Basket extends Model
 
     public function applyCoupon(string $couponName, bool $force = false): bool
     {
-        /** @var Coupon $coupon */
+        /** @var Coupon|null $coupon */
         $coupon = Coupon::where('code', $couponName)->first();
-        if ($coupon == null) {
-            Session::flash('error', __('coupon.not_found'));
-
-            return false;
-        }
-        if (! $coupon->isValid($this, true)) {
-            return false;
-        }
-        if (! $coupon->canBeAppliedToBasket($this) && ! $force) {
-            Session::flash('error', __('coupon.coupon_not_applicable'));
+        // One message for every refusal, so a refusal never tells whether the code exists.
+        if ($coupon === null || ! $coupon->isValid($this, false) || (! $force && ! $coupon->canBeAppliedToBasket($this))) {
+            Session::flash('error', __('coupon.invalid_or_not_applicable'));
 
             return false;
         }
@@ -410,17 +424,17 @@ class Basket extends Model
     {
         if ($type == BasketRow::PRICE) {
             $initial = $this->rows->reduce(function ($total, BasketRow $row) {
-                return $total + $row->recurringPaymentWithoutCoupon();
+                return $total + $row->recurringPaymentWithoutCouponWithoutOptions() + $row->onetimePaymentWithoutCouponWithoutOptions();
             }, 0);
             $discount = $this->rows->reduce(function ($total, BasketRow $row) {
-                return $total + $row->recurringPayment();
+                return $total + $row->recurringPayment() + $row->onetimePayment();
             }, 0);
 
             return $initial - $discount;
         }
         if ($type == BasketRow::SETUP_FEES) {
             $initial = $this->rows->reduce(function ($total, BasketRow $row) {
-                return $total + $row->setupWithoutCoupon();
+                return $total + $row->setupWithoutCouponWithoutOptions();
             }, 0);
             $discount = $this->rows->reduce(function ($total, BasketRow $row) {
                 return $total + $row->setup();

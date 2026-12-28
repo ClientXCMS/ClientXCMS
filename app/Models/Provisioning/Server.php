@@ -97,6 +97,10 @@ class Server extends Model implements HasNotifiableVariablesInterface, ProvidesM
 
     public const TEST_MODE_METADATA_KEY = 'test_mode';
 
+    public const UNVERIFIED_CERTIFICATE_METADATA_KEY = 'accept_unverified_certificate';
+
+    public const RESERVED_ADDRESS_METADATA_KEY = 'accept_reserved_address';
+
     protected $fillable = [
         'name',
         'port',
@@ -125,6 +129,7 @@ class Server extends Model implements HasNotifiableVariablesInterface, ProvidesM
     {
         parent::boot();
         static::deleting(function ($server) {
+            $server->services()->lazyById()->each->releaseStockUnit();
             $server->services()->delete();
         });
     }
@@ -137,6 +142,19 @@ class Server extends Model implements HasNotifiableVariablesInterface, ProvidesM
     public function isTestMode(): bool
     {
         return $this->getMetadata(self::TEST_MODE_METADATA_KEY) === 'true';
+    }
+
+    public function acceptsUnverifiedCertificate(): bool
+    {
+        return filter_var($this->getMetadata(self::UNVERIFIED_CERTIFICATE_METADATA_KEY), FILTER_VALIDATE_BOOL);
+    }
+
+    // Written only when the choice changes: some modules read a missing setting as "not chosen yet".
+    public function acceptUnverifiedCertificate(bool $accept): void
+    {
+        if ($accept !== $this->acceptsUnverifiedCertificate()) {
+            $this->attachMetadata(self::UNVERIFIED_CERTIFICATE_METADATA_KEY, $accept ? 'true' : 'false');
+        }
     }
 
     public function getNotificationVariables(): array

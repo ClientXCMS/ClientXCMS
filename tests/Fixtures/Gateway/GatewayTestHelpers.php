@@ -10,30 +10,10 @@ use Stripe\ApiRequestor;
 
 trait GatewayTestHelpers
 {
-    private array $overriddenEnv = [];
-
     protected function tearDown(): void
     {
-        foreach ($this->overriddenEnv as $key => $previous) {
-            if ($previous === null) {
-                unset($_ENV[$key], $_SERVER[$key]);
-                putenv($key);
-            } else {
-                $_ENV[$key] = $_SERVER[$key] = $previous;
-                putenv("{$key}={$previous}");
-            }
-        }
         ApiRequestor::setHttpClient(null);
         parent::tearDown();
-    }
-
-    protected function setEnvValue(string $key, string $value): void
-    {
-        if (! array_key_exists($key, $this->overriddenEnv)) {
-            $this->overriddenEnv[$key] = $_ENV[$key] ?? null;
-        }
-        $_ENV[$key] = $_SERVER[$key] = $value;
-        putenv("{$key}={$value}");
     }
 
     protected function createGateway(string $uuid, string $status = 'active'): Gateway
@@ -58,9 +38,8 @@ trait GatewayTestHelpers
         ], $attributes));
     }
 
-    protected function postStripeEvent(array $session, string $type = 'checkout.session.completed'): \Illuminate\Testing\TestResponse
+    protected function postStripeEvent(array $session, string $type = 'checkout.session.completed', string $secret = 'whsec_proof_secret'): \Illuminate\Testing\TestResponse
     {
-        $secret = 'whsec_proof_secret';
         $this->setEnvValue('STRIPE_WEBHOOK_SECRET', $secret);
         $this->setEnvValue('STRIPE_PRIVATE_KEY', 'sk_test_proof');
         $this->setEnvValue('STRIPE_PUBLIC_KEY', 'pk_test_proof');

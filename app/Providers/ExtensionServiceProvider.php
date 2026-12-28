@@ -31,6 +31,8 @@ use App\Http\Controllers\Admin\Personalization\ThemeController;
 use App\Models\Admin\Permission;
 use App\Models\Store\Group;
 use App\Theme\ThemeManager;
+use Illuminate\Cache\CacheServiceProvider;
+use Illuminate\Redis\RedisServiceProvider;
 use Illuminate\Support\ServiceProvider;
 
 class ExtensionServiceProvider extends ServiceProvider
@@ -41,6 +43,9 @@ class ExtensionServiceProvider extends ServiceProvider
         $this->app->singleton('extension', ExtensionManager::class);
         $this->app->singleton('addon', AddonManager::class);
         $this->app->singleton('theme', ThemeManager::class);
+        // Deferred by the framework until every provider is registered, while extensions already read the catalog and the theme.
+        $this->app->register(CacheServiceProvider::class);
+        $this->app->register(RedisServiceProvider::class);
         $this->app->make(ExtensionManager::class)->autoload($this->app);
         $service = $this->app->make('settings');
         $service->addCard('personalization', 'personalization.title', 'personalization.description', 10, null, true, 2, 'bi bi-brush');

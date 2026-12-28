@@ -24,13 +24,17 @@ use App\DTO\Core\Extensions\ExtensionDTO;
 use App\Exceptions\ExtensionException;
 use App\Models\Admin\EmailTemplate;
 use App\Models\Admin\Setting;
+use App\Theme\ThemeManager;
 use Composer\Autoload\ClassLoader;
 use Composer\Semver\VersionParser;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Artisan;
 
 class ExtensionManager extends ExtensionCollectionsManager
 {
+    private const CATALOG_UNAVAILABLE_KEY = 'extensions_catalog_unavailable';
+
     private Filesystem $files;
 
     private array $extensions = [];
@@ -104,13 +108,28 @@ class ExtensionManager extends ExtensionCollectionsManager
         if ($cache->has('extensions_array') && $this->extensions == []) {
             $this->extensions = $cache->get('extensions_array');
         }
-        if ($this->extensions !== []) {
+        if ($this->extensions !== [] || \Cache::has(self::CATALOG_UNAVAILABLE_KEY)) {
             return $this->extensions;
         }
-        $extensions = self::makeRequest();
+        try {
+            $extensions = self::makeRequest();
+        } catch (ExtensionException) {
+            // Offline or firewalled installs keep listing what is on disk; retried after a short pause
+            // so an unreachable marketplace does not slow every admin page down.
+            \Cache::put(self::CATALOG_UNAVAILABLE_KEY, true, now()->addMinutes(10));
+
+            return [];
+        }
         $cache->put('extensions_array', $extensions, now()->addDays(7));
 
         return $extensions;
+    }
+
+    public function isCatalogAvailable(): bool
+    {
+        $this->fetch();
+
+        return ! \Cache::has(self::CATALOG_UNAVAILABLE_KEY);
     }
 
     public function getGroupsWithExtensions(): array
@@ -282,6 +301,9 @@ class ExtensionManager extends ExtensionCollectionsManager
         } catch (\Exception $e) {
             throw new ExtensionException('Error in UpdaterManager: '.$e->getMessage());
         }
+        // The files keep the date of the archive, older than the compiled views of the previous version.
+        Artisan::call('view:clear');
+        ThemeManager::clearCache();
     }
 
     /**
@@ -450,6 +472,9 @@ class ExtensionManager extends ExtensionCollectionsManager
         try {
             self::writeExtensionJson($extensions);
         } catch (\Exception $e) {
+        }
+        if ($type == 'themes') {
+            ThemeManager::clearCache();
         }
     }
 

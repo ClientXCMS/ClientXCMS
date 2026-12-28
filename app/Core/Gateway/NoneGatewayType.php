@@ -49,9 +49,12 @@ class NoneGatewayType extends \App\Abstracts\AbstractGatewayType
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         if ($invoice->amountInMinorUnits() !== 0) {
-            logger()->warning('None gateway refused a non-zero invoice', ['invoice_id' => $invoice->id]);
-
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            return $this->rejectUnsettledPayment($invoice, 'None gateway refused a non-zero invoice');
+        }
+        // An invoice left half-built has a total of 0.00 but still holds a priced renewal: paying it would renew for free.
+        $lines = $invoice->items->sum(fn ($item) => $item->price() - $item->discountTotal());
+        if ($invoice->items->contains('type', 'renewal') && round($lines - (float) $invoice->balance, 2) > 0) {
+            return $this->rejectUnsettledPayment($invoice, 'None gateway refused an invoice whose lines are not free');
         }
         $invoice->complete();
 

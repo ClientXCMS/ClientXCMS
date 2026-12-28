@@ -88,6 +88,8 @@ class ActionLog extends Model
 
     const SERVICE_RENEWED = 'service_renewed';
 
+    const SERVICE_RENEWAL_UNPRICED = 'service_renewal_unpriced';
+
     const OTHER = 'other';
 
     const SERVICE_EXPIRED = 'service_expired';
@@ -109,6 +111,10 @@ class ActionLog extends Model
     const ACCOUNT_VERIFIED = 'account_verified';
 
     const PASSWORD_RESET = 'password_reset';
+
+    const PASSWORD_CHANGED = 'password_changed';
+
+    const SECURITY_QUESTION_UPDATED = 'security_question_updated';
 
     const TWO_FACTOR_ENABLED = 'two_factor_enabled';
 
@@ -162,6 +168,7 @@ class ActionLog extends Model
         self::SERVICE_UNSUSPENDED,
         self::INVOICE_PAID,
         self::SERVICE_RENEWED,
+        self::SERVICE_RENEWAL_UNPRICED,
         self::SERVICE_EXPIRED,
         self::EXTENSION_ENABLED,
         self::EXTENSION_DISABLED,
@@ -173,6 +180,8 @@ class ActionLog extends Model
         self::BALANCE_CHANGED,
         self::ACCOUNT_VERIFIED,
         self::PASSWORD_RESET,
+        self::PASSWORD_CHANGED,
+        self::SECURITY_QUESTION_UPDATED,
         self::TWO_FACTOR_ENABLED,
         self::TWO_FACTOR_DISABLED,
         self::TWO_FACTOR_RECOVERY_CODES_GENERATED,
@@ -268,6 +277,8 @@ class ActionLog extends Model
                 return 'bi bi-cash-coin';
             case self::SERVICE_EXPIRED:
                 return 'bi bi-clock';
+            case self::SERVICE_RENEWAL_UNPRICED:
+                return 'bi bi-exclamation-triangle';
             case self::EXTENSION_ENABLED:
                 return 'bi bi-box-arrow-in-up';
             case self::EXTENSION_DISABLED:
@@ -284,6 +295,8 @@ class ActionLog extends Model
             case self::NEW_REGISTERED:
                 return 'bi bi-door-open';
             case self::PASSWORD_RESET:
+            case self::PASSWORD_CHANGED:
+            case self::SECURITY_QUESTION_UPDATED:
                 return 'bi bi-key';
             case self::TWO_FACTOR_ENABLED:
                 return 'bi bi-shield-lock';
@@ -425,7 +438,7 @@ class ActionLog extends Model
         foreach ($old as $attribute => $oldValue) {
             $newValue = Arr::get($new, $attribute);
             if ($oldValue != $newValue && ! in_array($attribute, $ignored, true)) {
-                if (in_array($attribute, (new Setting)->encrypt)) {
+                if ((new Setting)->isEncrypted($attribute)) {
                     $oldValue = 'Encrypted';
                     $newValue = 'Encrypted';
                 }

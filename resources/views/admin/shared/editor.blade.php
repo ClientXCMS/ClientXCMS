@@ -17,20 +17,24 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__key = form_field_key($name);
+    $__content = form_field_value($name, $value ?? '');
+@endphp
 @if(isset($label))
 <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{!! $label !!}</label>
 @endif
 <div class="mt-2 editor-{{ $name }}">
-    <div id="editor-{{ $name }}" data-content="{{ $value ?? old($name) }}"></div>
-    <textarea @if (isset($disabled)) disabled="" @endif @if (isset($rows)) rows="{{ $rows }}" @endif name="{{ $name }}" id="editor_value-{{ $name }}" rows="{{ $rows ?? 3 }}" class="hidden">@if (isset($Inverifiedvalue)){{ $Inverifiedvalue }}@else{{ $value ?? old($name) }}@endif</textarea>
+    <div id="editor-{{ $name }}" data-content="{{ $__content }}"></div>
+    <textarea @if (isset($disabled)) disabled="" @endif name="{{ $name }}" id="editor_value-{{ $name }}" rows="{{ $rows ?? 3 }}" class="hidden">@if (isset($Inverifiedvalue)){{ $Inverifiedvalue }}@else{{ $__content }}@endif</textarea>
 
     @if (isset($translatable) && $translatable)
         <button type="button" class="btn-addon" data-hs-overlay="#translations-overlay-{{ $name }}">
             <i class="bi bi-translate"></i>
         </button>
     @endif
-    @error($name)
+    @error($__key)
     <span class="mt-2 text-sm text-red-500">
             {{ $message }}
         </span>

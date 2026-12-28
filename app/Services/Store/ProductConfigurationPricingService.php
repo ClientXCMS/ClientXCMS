@@ -32,7 +32,7 @@ class ProductConfigurationPricingService
 
         $discountHt = 0.0;
         $couponMeta = null;
-        if ($coupon !== null) {
+        if ($coupon !== null && $coupon->coversProduct($product->id)) {
             $afterCouponRecurringAndOnetime = $coupon->applyAmount(
                 $recurringHt + $onetimeHt,
                 $billing,
@@ -54,7 +54,7 @@ class ProductConfigurationPricingService
             ];
         }
 
-        $taxAmount = TaxesService::getVatPrice($firstPaymentHt);
+        $taxAmount = TaxesService::getVatPrice($firstPaymentHt, null, null, $product->serviceNature());
         $totalTtc = $firstPaymentHt + $taxAmount;
 
         return [
@@ -110,7 +110,7 @@ class ProductConfigurationPricingService
                 'config' => $configOption,
                 'value' => $normalizedValue,
                 'dto' => $normalizedValue !== null
-                    ? new ConfigOptionDTO($configOption, $normalizedValue, $recurringService->addFromNow($billing))
+                    ? new ConfigOptionDTO($configOption, $normalizedValue, $recurringService->addFromNow($billing), true, $product->serviceNature())
                     : null,
             ];
         }

@@ -72,11 +72,10 @@ class UpdateAdminCommand extends Command
             $data['email'] = $this->ask('Admin email', $admin->email);
         }
 
-        if ($this->option('password')) {
-            $data['password'] = \Hash::make($this->option('password'));
-        }
-
         $admin->update($data);
+        if ($this->option('password')) {
+            $admin->changePassword($this->option('password'));
+        }
         $this->info('Admin user updated successfully.');
     }
 }

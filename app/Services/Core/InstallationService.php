@@ -22,10 +22,16 @@ namespace App\Services\Core;
 use App\DTO\Install\Prerequisites;
 use App\Helpers\EnvEditor;
 use App\Providers\AppServiceProvider;
+use Illuminate\Contracts\Session\Session;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\File;
 
 class InstallationService
 {
+    private const SETUP_SECRET_FILE = 'setup-secret';
+
+    private const SETUP_SESSION_KEY = 'install_setup_unlocked';
+
     public function isEnvWritable(): bool
     {
         return is_writable(base_path('.env'));
@@ -119,7 +125,7 @@ class InstallationService
             return false;
         }
         if ($this->isEnvExists() && $this->isEnvWritable()) {
-            return env('OAUTH_CLIENT_ID') && env('OAUTH_CLIENT_SECRET');
+            return runtime_env('OAUTH_CLIENT_ID') && runtime_env('OAUTH_CLIENT_SECRET');
         }
 
         return false;
@@ -135,8 +141,43 @@ class InstallationService
         EnvEditor::updateEnv($params);
     }
 
+    // Shown only on the server, so whoever completes the web installer proves they can read its files.
+    public function setupSecret(): string
+    {
+        $path = storage_path(self::SETUP_SECRET_FILE);
+        // Exclusive creation: concurrent first requests keep a single code.
+        $handle = file_exists($path) ? false : @fopen($path, 'x');
+        if ($handle !== false) {
+            fwrite($handle, bin2hex(random_bytes(16)));
+            fclose($handle);
+        }
+
+        return trim((string) @file_get_contents($path));
+    }
+
+    public function unlockSetup(Session $session, string $secret): bool
+    {
+        $expected = $this->setupSecret();
+        if ($expected === '' || ! hash_equals($expected, trim($secret))) {
+            return false;
+        }
+        $session->migrate(true);
+        $session->put(self::SETUP_SESSION_KEY, hash('sha256', $expected));
+
+        return true;
+    }
+
+    public function isSetupUnlocked(Session $session): bool
+    {
+        $bound = $session->get(self::SETUP_SESSION_KEY);
+        $expected = $this->setupSecret();
+
+        return is_string($bound) && $expected !== '' && hash_equals(hash('sha256', $expected), $bound);
+    }
+
     public function createInstalledFile(): void
     {
         file_put_contents(storage_path('installed'), 'version='.AppServiceProvider::VERSION.';time='.time());
+        File::delete(storage_path(self::SETUP_SECRET_FILE));
     }
 }

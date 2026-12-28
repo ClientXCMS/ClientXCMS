@@ -72,7 +72,7 @@ class ImportFileTranslationCommand extends Command
      */
     protected function pruneStaleModules(string $locale, array $importedModules): void
     {
-        $langDirectory = base_path("lang/{$locale}");
+        $langDirectory = lang_path($locale);
         if (! File::isDirectory($langDirectory)) {
             return;
         }
@@ -92,7 +92,7 @@ class ImportFileTranslationCommand extends Command
 
     protected function writeModule(string $locale, string $module, array $translations): void
     {
-        $langDirectory = base_path("lang/{$locale}");
+        $langDirectory = lang_path($locale);
         if (! File::exists($langDirectory)) {
             File::makeDirectory($langDirectory, 0755, true);
         }

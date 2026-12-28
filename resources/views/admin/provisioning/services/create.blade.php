@@ -28,33 +28,7 @@
     <script src="{{ Vite::asset('resources/global/js/flatpickr.js') }}" type="module"></script>
     <script src="{{ Vite::asset('resources/global/js/admin/pricing.js') }}" type="module"></script>
     <script src="{{ Vite::asset('resources/global/js/admin/tomselect.js') }}" type="module"></script>
-    @if ($step == 2)
-        @include('shared/js/options')
-        <script>
-        window.optionsPrices = @json($options_prices);
-        window.taxPercent = '{{ tax_percent($item->currency) }}';
-        window.recurrings = @json(['setupfee' => __('store.setup_price'), 'recurring' => __('store.config.recurring_payment'), 'onetime' => __('store.config.onetime_payment')]);
-        window.per = '{{ __('store.per') }}';
-
-        document.addEventListener('DOMContentLoaded', function () {
-
-            if (window.optionsPrices === undefined) {
-                return;
-            }
-            /** @var Object */
-            const OptionsPrices = Object.entries(window.optionsPrices);
-            const billingElement = document.querySelector('#billing');
-            const pricings = JSON.parse(window.pricings);
-            billingElement.addEventListener('change', function () {
-                const pricing = pricings[this.value];
-                updateLabels(pricing, OptionsPrices);
-            });
-            const pricing = pricings[billingElement.value];
-            updateLabels(pricing, OptionsPrices);
-        });
-
-    </script>
-    @else
+    @if ($step == 1)
     <script>
         /** @type {Object<string>} */
         window.productTypes = JSON.parse('@json($productTypes)');
@@ -79,8 +53,21 @@
             onChanges(typeElement, window.productTypes, this.value);
         });
         onChanges(typeElement, window.productTypes, document.querySelector('#product_id').value);
-        @endif
     </script>
+    @elseif ($options_prices->isNotEmpty())
+    <script>
+        const optionsPrices = document.querySelector('#options-prices');
+        const prices = JSON.parse(optionsPrices.dataset.prices);
+        const billing = document.querySelector('#billing');
+        const currency = document.querySelector('#currency');
+        const showOptionsPrices = () => optionsPrices.querySelectorAll('li span').forEach((price, line) => {
+            price.textContent = prices[line][currency.value][billing.value];
+        });
+        billing.addEventListener('change', showOptionsPrices);
+        currency.addEventListener('change', showOptionsPrices);
+        showOptionsPrices();
+    </script>
+    @endif
 @endsection
 @section('content')
     <div class="container mx-auto">
@@ -99,7 +86,7 @@
                                 {{ __($translatePrefix . '.create.title') }}
                             </h2>
                             <p class="text-sm text-gray-600 dark:text-gray-400">
-                                {{ __($translatePrefix. '.create.subheading') }}
+                                {{ __($translatePrefix . (empty($importHTML) ? '.create.new' : '.create.subheading')) }}
                             </p>
                         </div>
 
@@ -160,7 +147,7 @@
                                         </select>
                                         <div class="absolute inset-y-0 end-0 flex items-center text-gray-500 pe-px">
                                             <label for="currency" class="sr-only">{{ __('global.currency') }}</label>
-                                            <select id="currency" name="currency" class="store w-full border-transparent rounded-lg focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:bg-gray-700 dark:border-gray-700 dark:text-gray-400">
+                                            <select id="currency" name="currency" class="store w-full border-transparent rounded-lg focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:border-gray-700 dark:text-white">
                                                 @foreach(currencies() as $currency)
                                                     <option value="{{ $currency['code'] }}" @if($currency['code'] == $item->currency) selected @endif>{{ $currency['code'] }}</option>
                                                 @endforeach
@@ -202,11 +189,24 @@
                     @if (!empty($options_html))
                         <div class="card border-b border-gray-900/10 pb-6">
                             <h2 class="text-lg font-semibold">{{ __('store.config.options') }}</h2>
+                            @if ($errors->has('options.*'))
+                                <ul id="options-errors" role="alert" class="mt-2 text-sm text-red-700 dark:text-red-400">
+                                    @foreach (Arr::flatten($errors->get('options.*')) as $message)
+                                        <li>{{ $message }}</li>
+                                    @endforeach
+                                </ul>
+                            @endif
                             {!! $options_html !!}
+                            <h3 class="mt-4 text-sm font-semibold text-gray-900 dark:text-gray-200">{{ __('admin.products.tariff') }}</h3>
+                            <ul id="options-prices" class="mt-2 space-y-1 text-sm text-gray-600 dark:text-gray-400" aria-live="polite" data-prices="{{ json_encode($options_prices->pluck('prices')) }}">
+                                @foreach ($options_prices as $line)
+                                    <li>{{ $line['name'] }} : <span>{{ $line['prices'][$item->currency][$item->billing] ?? '' }}</span></li>
+                                @endforeach
+                            </ul>
                         </div>
                     @endif
                 <div class="card">
-                    <nav class="relative z-0 flex border border-gray-200 rounded-xl overflow-hidden dark:border-gray-700" aria-label="Tabs" role="tablist" aria-orientation="horizontal">
+                    <nav class="relative z-0 flex border border-gray-200 rounded-xl overflow-hidden dark:border-gray-700" aria-label="{{ __('provisioning.admin.services.create.tabs_label') }}" role="tablist" aria-orientation="horizontal">
                         <button type="button" class="hs-tab-active:border-b-blue-600 hs-tab-active:text-gray-900 dark:hs-tab-active:text-white relative dark:hs-tab-active:border-b-blue-600 min-w-0 flex-1 bg-white first:border-s-0 border-s border-b-2 border-gray-200 py-4 px-4 text-gray-500 hover:text-gray-700 text-sm font-medium text-center overflow-hidden hover:bg-gray-50 focus:z-10 focus:outline-hidden focus:text-blue-600 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-l-gray-700 dark:border-b-gray-700 dark:text-gray-400 dark:hover:bg-gray-700 dark:hover:text-gray-400 active" id="bar-create-item" aria-selected="true" data-hs-tab="#bar-create" aria-controls="bar-create" role="tab">
                         {{ __($translatePrefix . '.create.new') }}
                         </button>
@@ -227,14 +227,14 @@
                                     {{ __('admin.create') }}
                                 </button>
                         </div>
+                        @if (!empty($importHTML))
                         <div id="bar-import" class="hidden" role="tabpanel" aria-labelledby="bar-import-item">
-                            @if ($importHTML != null)
-                                {!! $importHTML !!}
-                            @endif
+                            {!! $importHTML !!}
                             <button class="btn btn-primary mt-2" name="import">
                                 {{ __($translatePrefix . '.create.importbtn') }}
                             </button>
                         </div>
+                        @endif
                     </div>
                 </div>
                     @endif

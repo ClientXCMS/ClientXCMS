@@ -19,19 +19,6 @@
 
 @extends('admin/layouts/admin')
 @section('title',  __($translatePrefix . '.create.title'))
-@section('scripts')
-    <script>
-        const changeFormAction = () => {
-            const form = document.querySelector('#subscription-form');
-            const serviceId = document.querySelector('select[name="service_id"]').value;
-            const url = `{{ route('admin.services.subscription', ['service' => ':service']) }}`;
-            form.setAttribute('action', url.replace(':service', serviceId));
-        }
-        document.addEventListener('DOMContentLoaded', function() {
-            changeFormAction();
-            document.querySelector('select[name="service_id"]').addEventListener('change', changeFormAction);
-        });
-    </script>
 @section('content')
 
     <div class="container mx-auto">

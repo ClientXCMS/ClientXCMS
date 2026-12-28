@@ -21,20 +21,27 @@ namespace App\Core\Gateway;
 
 use App\Abstracts\AbstractGatewayType;
 use App\Abstracts\PaymentMethodSourceDTO;
+use App\Core\Environment\RuntimeEnvironment;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
-use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
+use Mollie\Api\Exceptions\ApiException;
+use Mollie\Api\Types\SequenceType;
 use Mollie\Laravel\Facades\Mollie;
 
 class MollieType extends AbstractGatewayType
 {
     const UUID = 'mollie';
+
+    // Invoice metadata: last payment made with a saved method.
+    private const DEBIT_KEY = 'mollie_debit_id';
 
     protected string $name = 'Mollie';
 
@@ -44,6 +51,9 @@ class MollieType extends AbstractGatewayType
 
     protected string $icon = 'bi bi-credit-card';
 
+    /** @var array<string, string> account id written in each Mollie customer read during the request */
+    private array $mollieOwners = [];
+
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
     {
         $this->initMollie();
@@ -51,13 +61,14 @@ class MollieType extends AbstractGatewayType
             $payment = Mollie::api()->payments->create([
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
-                    'value' => number_format($invoice->total, 2, '.', ''),
+                    'value' => number_format($invoice->amountDue(), 2, '.', ''),
                 ],
                 'description' => __('global.invoice').' #'.$invoice->id,
                 'redirectUrl' => $dto->returnUri,
                 'webhookUrl' => $dto->notificationUri,
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
                     'customer_id' => $invoice->customer->id,
                 ],
             ]);
@@ -66,7 +77,7 @@ class MollieType extends AbstractGatewayType
 
             return redirect($payment->getCheckoutUrl(), 303);
         } catch (\Exception $e) {
-            throw new WrongPaymentException('Mollie payment creation failed: '.$e->getMessage());
+            throw $this->providerFailure('createPayment', $e);
         }
     }
 
@@ -87,7 +98,7 @@ class MollieType extends AbstractGatewayType
         try {
             $payment = Mollie::api()->payments->get($paymentId);
         } catch (\Exception $e) {
-            logger()->error('Mollie webhook error: '.$e->getMessage());
+            $this->logProviderError('notification', $e);
 
             return response()->json(['error' => 'Payment not found'], 404);
         }
@@ -102,21 +113,46 @@ class MollieType extends AbstractGatewayType
             return response()->json(['error' => 'Invoice not found'], 404);
         }
 
+        // Invoice numbers repeat between two shops sharing one Mollie account. Payments made before an update have no uuid.
+        $invoiceUuid = $payment->metadata->invoice_uuid ?? null;
+        if ($invoiceUuid !== null && $invoiceUuid !== $invoice->uuid) {
+            return response()->json(['error' => 'Invoice not found'], 404);
+        }
+        if ($invoice->status === Invoice::STATUS_PAID) {
+            if ($payment->isPaid()) {
+                $invoice->recordUnappliedPayment($payment->id, (float) $payment->amount->value, $payment->amount->currency, self::UUID);
+            }
+
+            return response()->json(['success' => true, 'message' => 'Invoice already paid']);
+        }
+
         $invoice->update(['external_id' => $payment->id]);
 
         if ($payment->isPaid()) {
             $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
             if ($amountMinor === null || ! $invoice->matchesPayment($amountMinor, (string) ($payment->amount->currency ?? ''))) {
                 logger()->warning('Mollie payment does not settle the invoice', ['invoice_id' => $invoice->id]);
+                $invoice->recordUnappliedPayment($payment->id, $amountMinor === null ? null : $amountMinor / 100, $payment->amount->currency ?? null, self::UUID);
 
                 return response()->json(['success' => false, 'message' => 'Invoice left pending']);
             }
-            $invoice->complete();
+            // The reference of an invoice settled by another payment is needed for its refund or its dispute.
+            if (! $invoice->canPay()) {
+                $invoice->recordUnappliedPayment($payment->id, $amountMinor / 100, $payment->amount->currency, self::UUID);
+
+                return response()->json(['success' => false, 'message' => 'Invoice not payable']);
+            }
+            $invoice->external_id = $payment->id;
+            if (! $invoice->complete()) {
+                return response()->json(['success' => false, 'message' => 'Payment not applied']);
+            }
 
             return response()->json(['success' => true, 'message' => 'Payment completed']);
         }
 
         if ($payment->isFailed() || $payment->isExpired() || $payment->isCanceled()) {
+            $invoice->clearPaymentInProgress($payment->id);
+
             return response()->json(['success' => false, 'message' => 'Payment '.$payment->status]);
         }
 
@@ -131,9 +167,14 @@ class MollieType extends AbstractGatewayType
         ];
     }
 
+    public function savedSecrets(): array
+    {
+        return ['api_key' => runtime_env('MOLLIE_KEY')];
+    }
+
     public function saveConfig(array $data)
     {
-        EnvEditor::updateEnv([
+        RuntimeEnvironment::put([
             'MOLLIE_KEY' => $data['api_key'],
             'MOLLIE_TEST_MODE' => $data['test_mode'] === 'test' ? 'true' : 'false',
         ]);
@@ -155,7 +196,7 @@ class MollieType extends AbstractGatewayType
 
     private function initMollie(): void
     {
-        $apiKey = env('MOLLIE_KEY');
+        $apiKey = runtime_env('MOLLIE_KEY');
         if (! $apiKey) {
             throw new WrongPaymentException('Mollie API key not configured');
         }
@@ -178,7 +219,7 @@ class MollieType extends AbstractGatewayType
 
         try {
             // Get or create Mollie customer
-            $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+            $mollieCustomerId = $this->ownedMollieCustomerId($customer);
 
             if (! $mollieCustomerId) {
                 $mollieCustomer = Mollie::api()->customers->create([
@@ -205,9 +246,7 @@ class MollieType extends AbstractGatewayType
 
             return redirect($payment->getCheckoutUrl(), 303);
         } catch (\Exception $e) {
-            logger()->error('Mollie add source error: '.$e->getMessage());
-
-            return null;
+            throw $this->providerFailure('addSource', $e);
         }
     }
 
@@ -227,15 +266,60 @@ class MollieType extends AbstractGatewayType
         $this->initMollie();
 
         try {
-            /** @var Customer $customer */
-            $customer = Auth::guard('web')->user();
-            $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+            $customer = Customer::find($sourceDTO->customerId);
+            $mollieCustomerId = $customer ? $this->ownedMollieCustomerId($customer) : null;
 
             if ($mollieCustomerId) {
                 Mollie::api()->mandates->revokeForId($mollieCustomerId, $sourceDTO->id);
             }
         } catch (\Exception $e) {
-            logger()->error('Mollie remove source error: '.$e->getMessage());
+            throw $this->providerFailure('removeSource', $e);
+        }
+    }
+
+    // The stored id is editable metadata: only the Mollie customer created for this account is used.
+    private function ownedMollieCustomerId(Customer $customer): ?string
+    {
+        $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+        if (! $mollieCustomerId) {
+            return null;
+        }
+        try {
+            $this->mollieOwners[$mollieCustomerId] ??= (string) (Mollie::api()->customers->get($mollieCustomerId)->metadata->customer_id ?? '');
+        } catch (ApiException $e) {
+            // Deleted at Mollie, or created with another key.
+            if (in_array($e->getCode(), [404, 410], true)) {
+                return null;
+            }
+            throw $e;
+        }
+
+        return $this->mollieOwners[$mollieCustomerId] === (string) $customer->id ? $mollieCustomerId : null;
+    }
+
+    public function forgetCustomer(Customer $customer): void
+    {
+        $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
+        if (! $mollieCustomerId) {
+            return;
+        }
+        $this->removeEach([$mollieCustomerId], fn (string $id) => $this->forgetReference($id, $customer->id));
+    }
+
+    public function forgetReference(string $reference, int $customerId): void
+    {
+        $this->initMollie();
+        try {
+            // The stored id is editable metadata: only the Mollie customer created for this account is deleted.
+            $mollieCustomer = Mollie::api()->customers->get($reference);
+            if ((string) ($mollieCustomer->metadata->customer_id ?? '') === (string) $customerId) {
+                // Mollie revokes the mandates of a deleted customer.
+                Mollie::api()->customers->delete($reference);
+            }
+        } catch (ApiException $e) {
+            if (! in_array($e->getCode(), [404, 410], true)) {
+                throw $e;
+            }
         }
     }
 
@@ -243,15 +327,14 @@ class MollieType extends AbstractGatewayType
     {
         $this->initMollie();
 
-        $mollieCustomerId = $customer->getMetadata('mollie_customer_id');
-        if (! $mollieCustomerId) {
-            return [];
-        }
-
         try {
+            $mollieCustomerId = $this->ownedMollieCustomerId($customer);
+            if (! $mollieCustomerId) {
+                return [];
+            }
             $mandates = Mollie::api()->mandates->listForId($mollieCustomerId);
         } catch (\Exception $e) {
-            logger()->error('Mollie get sources error: '.$e->getMessage());
+            $this->logProviderError('getSources', $e, ['customer_id' => $customer->id]);
 
             return [];
         }
@@ -259,13 +342,14 @@ class MollieType extends AbstractGatewayType
         $sources = [];
         foreach ($mandates as $mandate) {
             if ($mandate->status === 'valid') {
-                [$year, $month] = explode('-', $mandate->details->cardExpiryDate);
+                // Only a card has an expiry date and a card number: a direct debit mandate has a bank account.
+                [$year, $month] = explode('-', $mandate->details->cardExpiryDate ?? '') + ['', ''];
                 $sources[] = new PaymentMethodSourceDTO(
                     $mandate->id,
                     $mandate->method ?? 'SEPA',
-                    $mandate->details->cardNumber ?? '****',
-                    substr($year, -2),
-                    $month,
+                    substr($mandate->details->cardNumber ?? $mandate->details->consumerAccount ?? '****', -4),
+                    $month ?: '-',
+                    substr($year, -2) ?: '-',
                     $customer->id,
                     self::UUID,
                     $mandate->details->consumerName ?? null
@@ -280,49 +364,106 @@ class MollieType extends AbstractGatewayType
     {
         $this->initMollie();
 
-        $mollieCustomerId = $invoice->customer->getMetadata('mollie_customer_id');
+        // Two attempts at the same time (customer, staff, renewal) must not both find that no debit is in progress.
+        $lock = Cache::lock('mollie-debit:'.$invoice->id, 60);
+        try {
+            $lock->block(20);
+        } catch (LockTimeoutException) {
+            return new GatewayPayInvoiceResultDTO(false, 'Another payment of this invoice is being created', $invoice, $sourceDTO);
+        }
+        try {
+            $current = Invoice::findOrFail($invoice->id);
+            if (! $current->canPay()) {
+                return new GatewayPayInvoiceResultDTO(false, 'Invoice not payable', $invoice, $sourceDTO);
+            }
+            if ($debitId = $this->debitInProgress($current)) {
+                $current->markPaymentInProgress($debitId);
+
+                return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$debitId, $invoice, $sourceDTO, pending: true);
+            }
+
+            return $this->createDebit($invoice, $sourceDTO);
+        } catch (\Exception $e) {
+            $this->logProviderError('payInvoice', $e, ['invoice_id' => $invoice->id]);
+
+            return new GatewayPayInvoiceResultDTO(false, $this->providerFailure('payInvoice', $e)->getMessage(), $invoice, $sourceDTO);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function createDebit(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): GatewayPayInvoiceResultDTO
+    {
+        $mollieCustomerId = $this->ownedMollieCustomerId($invoice->customer);
         if (! $mollieCustomerId) {
             return new GatewayPayInvoiceResultDTO(false, 'Customer has no Mollie ID', $invoice, $sourceDTO);
         }
+        $payment = Mollie::api()->payments->create([
+            'amount' => [
+                'currency' => strtoupper($invoice->currency),
+                'value' => number_format($invoice->amountDue(), 2, '.', ''),
+            ],
+            'customerId' => $mollieCustomerId,
+            'sequenceType' => 'recurring',
+            'mandateId' => $sourceDTO->id,
+            'description' => __('global.invoice').' #'.$invoice->id,
+            'webhookUrl' => route('gateways.notification', ['gateway' => self::UUID]),
+            'metadata' => [
+                'invoice_id' => $invoice->id,
+                'invoice_uuid' => $invoice->uuid,
+                'customer_id' => $invoice->customer->id,
+            ],
+        ]);
 
-        try {
-            $payment = Mollie::api()->payments->create([
-                'amount' => [
-                    'currency' => strtoupper($invoice->currency),
-                    'value' => number_format($invoice->total, 2, '.', ''),
-                ],
-                'customerId' => $mollieCustomerId,
-                'sequenceType' => 'recurring',
-                'mandateId' => $sourceDTO->id,
-                'description' => __('global.invoice').' #'.$invoice->id,
-                'webhookUrl' => route('gateways.notification', ['gateway' => self::UUID]),
-                'metadata' => [
-                    'invoice_id' => $invoice->id,
-                    'customer_id' => $invoice->customer->id,
-                ],
-            ]);
+        $invoice->external_id = $payment->id;
+        $invoice->attachMetadata(self::DEBIT_KEY, $payment->id);
+        $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
 
-            $invoice->update(['external_id' => $payment->id]);
-            $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-
-            if ($payment->isPaid()) {
-                $invoice->complete();
-
-                return new GatewayPayInvoiceResultDTO(true, 'Payment completed', $invoice, $sourceDTO);
+        if ($payment->isPaid()) {
+            if (! $invoice->complete()) {
+                return new GatewayPayInvoiceResultDTO(false, 'Payment taken but not applied: '.$payment->id, $invoice, $sourceDTO);
             }
 
-            return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$payment->status, $invoice, $sourceDTO);
-        } catch (\Exception $e) {
-            logger()->error('Mollie payInvoice error: '.$e->getMessage());
-
-            return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+            return new GatewayPayInvoiceResultDTO(true, 'Payment completed', $invoice, $sourceDTO);
         }
+
+        $invoice->save();
+        $invoice->markPaymentInProgress($payment->id);
+
+        return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$payment->status, $invoice, $sourceDTO, pending: true);
+    }
+
+    // A direct debit stays pending for days: a second payment of the same invoice would take the money twice.
+    private function debitInProgress(Invoice $invoice): ?string
+    {
+        // Any other attempt replaces the external id: it is only read for the debits made before this key existed.
+        $ids = array_unique(array_filter([(string) $invoice->getMetadata(self::DEBIT_KEY), (string) $invoice->external_id]));
+        foreach ($ids as $id) {
+            if (! str_starts_with($id, 'tr_')) {
+                continue;
+            }
+            try {
+                $payment = Mollie::api()->payments->get($id);
+            } catch (ApiException $e) {
+                // Unknown to this Mollie account, after a change of key for instance.
+                if ($e->getCode() === 404) {
+                    continue;
+                }
+                throw $e;
+            }
+            // Paid: the money is taken, the notification that settles the invoice is on its way.
+            if ($payment->sequenceType === SequenceType::SEQUENCETYPE_RECURRING && ($payment->isOpen() || $payment->isPending() || $payment->isPaid())) {
+                return $id;
+            }
+        }
+
+        return null;
     }
 
     public function getPaymentDetailsUrl(Invoice $invoice): ?string
     {
         if ($invoice->external_id) {
-            $testMode = env('MOLLIE_TEST_MODE', 'true') === 'true';
+            $testMode = RuntimeEnvironment::flag('MOLLIE_TEST_MODE', true);
             $baseUrl = $testMode
                 ? 'https://my.mollie.com/dashboard/org_1/payments/'
                 : 'https://my.mollie.com/dashboard/payments/';

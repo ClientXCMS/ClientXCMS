@@ -342,22 +342,18 @@ class Pricing extends Model
         $this->save();
     }
 
-    public static function createOrUpdateIfChanged(array $data, int $from_id, string $from_type, int $id, string $type): void
+    public static function createOrUpdateIfChanged(array $data, int $from_id, string $from_type, int $id, string $type, ?string $currency = null): void
     {
-        $pricing = self::where('related_id', $from_id)->where('related_type', $from_type)->first();
-        $tmp = [];
-        $only = $pricing->only(array_merge($pricing->getRecurringTypes(), array_map(function ($recurring) {
-            return 'setup_'.$recurring;
-        }, $pricing->getRecurringTypes())));
-        foreach ($data['pricing'] as $recurring => $price) {
-            $tmp[$recurring] = $price['price'] ?? null;
-            $tmp['setup_'.$recurring] = $price['setup'] ?? null;
-        }
-        $difference = array_diff($tmp, $only);
-        if (count($difference) > 0) {
+        $pricing = self::where('related_id', $from_id)->where('related_type', $from_type)->when($currency, fn ($query) => $query->where('currency', $currency))->first() ?? new self;
+        // An amount left empty is not a free one.
+        $differs = fn ($typed, $current) => blank($typed) !== ($current === null) || (float) $typed !== (float) $current;
+        // A price of its own follows the form, even back to the one it was copied from.
+        $changed = self::where('related_id', $id)->where('related_type', $type)->exists()
+            || collect($data['pricing'])->contains(fn (array $price, string $recurring) => $differs($price['price'] ?? null, $pricing->getAttribute($recurring))
+                || (array_key_exists('setup', $price) && $differs($price['setup'], $pricing->getAttribute('setup_'.$recurring))));
+        if ($changed) {
             self::createOrUpdateFromArray($data, $id, $type);
             PricingService::forgot();
         }
-
     }
 }

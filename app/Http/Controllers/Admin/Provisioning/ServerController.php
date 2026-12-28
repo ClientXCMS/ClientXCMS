@@ -111,6 +111,9 @@ class ServerController extends AbstractCrudController
         if ($server->type === 'domain') {
             $server->attachMetadata(Server::TEST_MODE_METADATA_KEY, $request->boolean('test_mode') ? 'true' : 'false');
         }
+        if ($request->filled(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY)) {
+            $server->acceptUnverifiedCertificate($request->boolean(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY));
+        }
 
         return $this->storeRedirect($server);
     }
@@ -136,6 +139,9 @@ class ServerController extends AbstractCrudController
         } else {
             $server->detachMetadata(Server::TEST_MODE_METADATA_KEY);
         }
+        if ($request->filled(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY)) {
+            $server->acceptUnverifiedCertificate($request->boolean(Server::UNVERIFIED_CERTIFICATE_METADATA_KEY));
+        }
 
         return $this->updateRedirect($server);
     }
@@ -143,6 +149,10 @@ class ServerController extends AbstractCrudController
     public function test(Request $request, ServerConnectionTestPayload $payload)
     {
         $this->checkPermission('create');
+        // This GET handler connects to the requested host: it must only be reachable from the page's own fetch().
+        $fetchDest = $request->header('Sec-Fetch-Dest');
+        $fetchSite = $request->header('Sec-Fetch-Site');
+        abort_if(($fetchDest !== null && $fetchDest !== 'empty') || ($fetchSite !== null && ! in_array($fetchSite, ['same-origin', 'none'], true)), 403);
         $data = $request->only(['address', 'port', 'type', 'username', 'password', 'hostname', 'test_mode']);
         $copy = new Server;
         $server = null;
@@ -172,6 +182,7 @@ class ServerController extends AbstractCrudController
         }
         try {
             $validator = \Validator::make($data, $serverType->server()->validate());
+            $validator->addRules(ServerConnectionTestPayload::targetRules($serverType->server()));
             if ($validator->fails()) {
                 $errors = collect($validator->errors())->map(function ($item) {
                     return $item[0];
@@ -180,9 +191,9 @@ class ServerController extends AbstractCrudController
                 return response()->json(['success' => false, 'status' => 500, 'message' => $errors]);
             }
             // The driver rebuilds a Server from this payload, so it needs the credentials that $hidden keeps out of every other serialization.
-            $result = $serverType->server()->testConnection(array_merge($copy->makeVisible(['username', 'password'])->toArray(), [
+            $result = ServerConnectionTestPayload::withoutRedirects($serverType->server(), fn () => $serverType->server()->testConnection(array_merge($copy->makeVisible(['username', 'password'])->toArray(), [
                 'test_mode' => filter_var($data['test_mode'] ?? false, FILTER_VALIDATE_BOOL),
-            ]));
+            ], ServerConnectionTestPayload::settings($request, $server))));
             if ($result->successful()) {
                 return response()->json(['success' => true, 'status' => $result->status(), 'message' => $result->toString()]);
             }
@@ -197,9 +208,7 @@ class ServerController extends AbstractCrudController
     public function destroy(Server $server)
     {
         $this->checkPermission('delete', $server);
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        $server->delete();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        DB::transaction(fn () => $server->delete());
 
         return $this->deleteRedirect($server);
     }

@@ -84,7 +84,7 @@ class ProductController extends AbstractCrudController
         try {
             $params['configForm'] = $product->productType()->config() ? $product->productType()->config()->render($product) : null;
         } catch (\Exception $e) {
-            $params['configForm'] = $e->getMessage();
+            $params['configForm'] = e(report_failure($e) ?? __('global.unexpected_error'));
         }
         if ($params['pricing'] == null) {
             $params['pricing'] = new Pricing;
@@ -134,6 +134,7 @@ class ProductController extends AbstractCrudController
         $newProduct = $product->replicate();
         $newProduct->name = $product->name.' - Clone';
         $newProduct->save();
+        $newProduct->setServiceNature($product->serviceNature());
         $pricing = Pricing::where('related_id', $product->id)->where('related_type', 'product')->first();
         if ($pricing != null) {
             $newPricing = $pricing->replicate();

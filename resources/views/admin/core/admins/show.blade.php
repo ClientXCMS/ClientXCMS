@@ -124,7 +124,7 @@
                             </div>
                         </div>
                         <h4 class="text-xl font-semibold text-gray-800 dark:text-gray-200 mt-2 mb-2">{{ __('permissions.staff_permissions') }}</h4>
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 gap-3">
                             @foreach ($item->role->permissions->chunk(3) as $row)
                                 <ul class="space-y-3 text-sm">
 
@@ -134,7 +134,7 @@
       <svg class="flex-shrink-0 size-3.5" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
     </span>
                                             <span class="text-gray-800 dark:text-gray-400">
-      {{ __($permission->label) }}
+      {{ $permission->translate() }} <code class="block text-xs break-all">{{ $permission->name }}</code>
     </span>
                                         </li>
                                     @endforeach
@@ -148,6 +148,16 @@
                         {{ __('admin.metadata.title') }}
                     </button>
                         @endif
+                    @if ($canDisable2fa)
+                        <form method="POST" action="{{ route('admin.staffs.2fa.disable', $item) }}" onsubmit="return confirm(@js(__('admin.doyouwantreally')))">
+                            @csrf
+                            @method('DELETE')
+                            <button class="btn btn-danger w-full text-left mt-2" type="submit">
+                                <i class="bi bi-shield-lock mr-2" aria-hidden="true"></i>
+                                {{ __('admin.customers.show.disable2fa') }}
+                            </button>
+                        </form>
+                    @endif
                     @if (staff_has_permission('admin.show_logs'))
                         <a class="btn btn-success w-full text-left mt-2" href="{{ route('admin.logs.index') }}?filter[staff_id]={{ $item->id }}" target="_blank">
                             <i class="bi bi-journal mr-2"></i>

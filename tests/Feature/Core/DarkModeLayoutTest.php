@@ -3,6 +3,7 @@
 namespace Tests\Feature\Core;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use Database\Seeders\AdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -66,6 +67,38 @@ class DarkModeLayoutTest extends TestCase
 
         $response->assertOk();
         $this->assertMoonIconVisible($response->getContent());
+    }
+
+    public function test_guest_gets_default_mode_and_can_switch_to_light(): void
+    {
+        Setting::updateSettings(['theme_switch_mode' => 'both', 'theme_default_mode' => 'dark']);
+
+        $this->assertTrue(is_darkmode());
+
+        $this->get(route('darkmode.switch'))->assertSessionHas('dark_mode', 0);
+        $this->assertFalse(is_darkmode());
+
+        $this->get(route('darkmode.switch'))->assertSessionHas('dark_mode', 1);
+        $this->assertTrue(is_darkmode());
+    }
+
+    public function test_theme_declaring_dark_stays_light_until_a_default_is_chosen(): void
+    {
+        app('theme')->getTheme()->json['default_theme_mode'] = 'dark';
+
+        $this->assertFalse(is_darkmode());
+
+        Setting::updateSettings(['theme_default_mode' => 'dark']);
+        $this->assertTrue(is_darkmode());
+    }
+
+    public function test_light_switch_mode_ignores_dark_default_and_account_preference(): void
+    {
+        Setting::updateSettings(['theme_switch_mode' => 'light', 'theme_default_mode' => 'dark']);
+
+        $this->assertFalse(is_darkmode());
+        $this->actingAs(Customer::factory()->create(['dark_mode' => true]), 'web');
+        $this->assertFalse(is_darkmode());
     }
 
     private function assertSunIconVisible(string $html): void

@@ -19,6 +19,8 @@
 
 namespace App\Console\Commands\Services;
 
+use App\Exceptions\Handler;
+use App\Exceptions\MissingRenewalPriceException;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
 
@@ -53,7 +55,13 @@ class NotifyExpirationCommand extends Command
         $services = Service::getShouldNotifyExpiration($days);
         foreach ($services as $service) {
             $this->info("Notifying service {$service->id} of expiration.");
-            if ($service->notifyExpiration()) {
+            try {
+                $notified = $service->notifyExpiration();
+            } catch (\Throwable $e) {
+                $notified = false;
+                report($e);
+            }
+            if ($notified) {
                 $this->info("Service {$service->id} notified of expiration");
             } else {
                 $successful = false;
@@ -76,9 +84,15 @@ class NotifyExpirationCommand extends Command
                 $service->detachMetadata('renewal_error');
                 $service->detachMetadata('renewal_tries');
                 $service->detachMetadata('renewal_last_try');
-            } catch (\Exception $e) {
+            } catch (MissingRenewalPriceException $e) {
+                // The customer has nothing to pay: neither a failed payment nor a reason to cancel the subscription.
+                $this->warn('No invoice for service '.$service->id.' : '.$e->getMessage());
+            } catch (\Throwable $e) {
                 $successful = false;
-                $service->attachMetadata('renewal_error', $e->getMessage().' | last tried at '.now()->format('Y-m-d H:i:s'));
+                if ($e instanceof \Error) {
+                    report($e);
+                }
+                $service->attachMetadata('renewal_error', Handler::withoutQueryValues($e)->getMessage().' | last tried at '.now()->format('Y-m-d H:i:s'));
                 $service->attachMetadata('renewal_tries', $service->getMetadata('renewal_tries', 0) + 1);
                 $service->attachMetadata('renewal_last_try', now()->format('Y-m-d H:i:s'));
                 if ($service->getMetadata('renewal_tries', 0) >= setting('max_subscription_tries') && setting('max_subscription_tries') > 0) {

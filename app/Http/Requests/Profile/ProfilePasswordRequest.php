@@ -33,7 +33,7 @@ class ProfilePasswordRequest extends FormRequest
         return [
             'password' => ['required', 'confirmed', Password::default()],
             'currentpassword' => ['required', 'current_password'],
-            '2fa' => [new RequiredIf($user->twoFactorEnabled()), 'string', 'size:6', new Valid2FACodeRule],
+            '2fa' => [new RequiredIf($user->twoFactorEnabled()), 'string', 'size:6', Valid2FACodeRule::forAccount($user)],
             'security_answer' => [new RequiredIf($user->hasSecurityQuestion()), 'nullable', 'string'],
         ];
     }

@@ -36,7 +36,7 @@ class ConfigOptionServiceInvoiceItem implements InvoiceItemInterface
             if (! $configOptionService->option->automatic) {
                 return true;
             }
-            $configOptionService->renew($item->data['expires_at']);
+            // The option was renewed with its service: the line carries the former end date.
             $item->delivered_at = now();
             $item->save();
         }

@@ -17,30 +17,15 @@ class PayPalNotificationTest extends TestCase
 
     private const MERCHANT_EMAIL = 'merchant@example.test';
 
-    private array $envSnapshot = [];
-
     protected function setUp(): void
     {
         parent::setUp();
 
-        foreach (['PAYPAL_EMAIL', 'PAYPAL_SANDBOX'] as $key) {
-            $this->envSnapshot[$key] = [$_ENV[$key] ?? null, $_SERVER[$key] ?? null];
-        }
-        $this->setEnv('PAYPAL_EMAIL', self::MERCHANT_EMAIL);
-        $this->setEnv('PAYPAL_SANDBOX', 'sandbox');
+        $this->setEnvValue('PAYPAL_EMAIL', self::MERCHANT_EMAIL);
+        $this->setEnvValue('PAYPAL_SANDBOX', 'sandbox');
 
         Gateway::firstOrCreate(['uuid' => PayPalMethodType::UUID], ['name' => 'PayPal', 'status' => 'active']);
         Http::fake(['*' => Http::response('VERIFIED', 200)]);
-    }
-
-    protected function tearDown(): void
-    {
-        foreach ($this->envSnapshot as $key => [$env, $server]) {
-            $this->restoreEnv($_ENV, $key, $env);
-            $this->restoreEnv($_SERVER, $key, $server);
-        }
-
-        parent::tearDown();
     }
 
     public function test_completed_ipn_pays_invoice(): void
@@ -99,7 +84,7 @@ class PayPalNotificationTest extends TestCase
 
     public function test_ipn_is_ignored_when_merchant_email_is_not_configured(): void
     {
-        $this->setEnv('PAYPAL_EMAIL', '');
+        $this->setEnvValue('PAYPAL_EMAIL', '');
         $invoice = $this->createPayPalInvoice(['status' => Invoice::STATUS_PENDING]);
 
         $this->postIpn($invoice, ['payment_status' => 'Completed', 'receiver_email' => '']);
@@ -174,22 +159,6 @@ class PayPalNotificationTest extends TestCase
         foreach ($responses as $response) {
             $this->assertEmptyOk($response);
         }
-    }
-
-    private function setEnv(string $key, string $value): void
-    {
-        $_ENV[$key] = $value;
-        $_SERVER[$key] = $value;
-    }
-
-    private function restoreEnv(array &$target, string $key, ?string $value): void
-    {
-        if ($value === null) {
-            unset($target[$key]);
-
-            return;
-        }
-        $target[$key] = $value;
     }
 
     private function createPayPalInvoice(array $attributes = []): Invoice

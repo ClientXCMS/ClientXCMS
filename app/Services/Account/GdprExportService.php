@@ -21,20 +21,20 @@ namespace App\Services\Account;
 
 use App\Models\Account\Customer;
 use App\Models\Account\CustomerAccountInvitation;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Billing\Upgrade;
 use App\Models\Metadata;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\CouponUsage;
+use App\Services\Billing\FiscalProfileService;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Storage;
 use ZipArchive;
 
 class GdprExportService
 {
     public const STORAGE_DIR = 'gdpr';
-
-    // Catch-all for the keys extensions add: a value named like a credential never goes in the archive.
-    private const METADATA_EXCLUDED_PATTERNS = ['secret', 'password', 'token', 'code', 'key'];
 
     public function buildArchive(Customer $customer): string
     {
@@ -82,7 +82,7 @@ class GdprExportService
         $zip->addFromString('metadata.json', $this->encode($this->metadata($customer)));
 
         // Attach each invoice's PDF - generated on demand if missing.
-        foreach ($customer->invoices ?? [] as $invoice) {
+        foreach ($this->visibleInvoices($customer) as $invoice) {
             try {
                 $pdfBytes = $invoice->invoiceOutput();
                 if ($pdfBytes !== '') {
@@ -168,9 +168,26 @@ class GdprExportService
             'email_verified_at',
             'is_confirmed',
             'gdpr_compliment',
+            'terms_accepted_at',
+            'terms_accepted_link',
             'last_login',
             'last_ip',
         ]);
+        $row['fiscal_profile'] = $c->only([
+            'customer_type',
+            'tax_subject_status',
+            'legal_name',
+            'siren',
+            'siret',
+            'vat_number',
+            'vat_number_validated_at',
+            'tax_registration_number',
+            'company_country',
+            'rna_number',
+            'is_public_entity',
+            'chorus_service_code',
+            'chorus_commitment_number',
+        ]) + ['evidence' => app(FiscalProfileService::class)->evidence($c)];
         $row['has_two_factor'] = $c->twoFactorEnabled();
         $row['history'] = $c->getLogsAction()->get()->map(fn ($h) => [
             'action' => $h->action,
@@ -181,9 +198,15 @@ class GdprExportService
         return $row;
     }
 
+    // A draft is the work of the staff: the customer sees it nowhere else.
+    private function visibleInvoices(Customer $c): Collection
+    {
+        return $c->invoices()->where('status', '!=', Invoice::STATUS_DRAFT)->get();
+    }
+
     private function invoices(Customer $c): array
     {
-        return $c->invoices()->get()->map(fn ($i) => [
+        return $this->visibleInvoices($c)->map(fn ($i) => [
             'id' => $i->id,
             'invoice_number' => $i->invoice_number,
             'status' => $i->status,
@@ -195,6 +218,8 @@ class GdprExportService
             // Gateway identifier only; never expose the provider's payment-method token.
             'payment_gateway' => $i->paymethod,
             'paid_at' => $i->paid_at,
+            'terms_accepted_at' => $i->terms_accepted_at,
+            'terms_accepted_link' => $i->terms_accepted_link,
             'created_at' => $i->created_at,
             'items' => $i->items()->get()->map(fn ($item) => [
                 'id' => $item->id,
@@ -367,23 +392,8 @@ class GdprExportService
     private function metadata(Customer $c): array
     {
         return collect($c->getCachedMetadata())
-            ->reject(fn ($value, $key) => $this->isCredential((string) $key))
+            ->reject(fn ($value, $key) => Metadata::isSecret((string) $key))
             ->all();
-    }
-
-    private function isCredential(string $key): bool
-    {
-        if (in_array($key, Metadata::CREDENTIAL_KEYS, true)) {
-            return true;
-        }
-
-        foreach (self::METADATA_EXCLUDED_PATTERNS as $pattern) {
-            if (str_contains(strtolower($key), $pattern)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function encode(array $data): string

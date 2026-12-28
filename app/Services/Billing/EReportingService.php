@@ -3,6 +3,7 @@
 namespace App\Services\Billing;
 
 use App\Contracts\Billing\EReportingScheduleInterface;
+use App\Models\Billing\ElectronicDocument;
 use App\Models\Billing\EReportingEntry;
 use App\Models\Billing\EReportingPeriod;
 use App\Models\Billing\Invoice;
@@ -13,25 +14,37 @@ class EReportingService
 {
     public function __construct(private EReportingScheduleInterface $schedule) {}
 
+    /** The only currency a report adds up. */
+    public function currency(): string
+    {
+        return strtoupper((string) setting('currency', 'EUR'));
+    }
+
+    /** Entries recorded in another currency by an earlier version. */
+    public function reviewOtherCurrencies(EReportingPeriod $period): void
+    {
+        $period->entries()->where('currency', '!=', $this->currency())->with('source')->eachById(function (EReportingEntry $entry) {
+            $invoice = $entry->source instanceof PaymentTransaction ? $entry->source->invoice : $entry->source;
+            if ($invoice !== null) {
+                $this->requestReview($invoice);
+            }
+        });
+    }
+
+    private function requestReview(Invoice $invoice): void
+    {
+        ElectronicDocument::requestManualReview($invoice, __('einvoicing.currency_outside_report', ['currency' => strtoupper($invoice->currency), 'report' => $this->currency()]));
+    }
+
     public function recordInvoice(Invoice $invoice): void
     {
         $invoice->loadMissing('items');
+        $taxes = $invoice->lineTaxes();
         foreach ($invoice->items as $item) {
-            $ht = round(((float) $item->unit_price_ht + (float) $item->unit_setup_ht) * $item->quantity - (float) $item->discountTotal(), 2);
-            $tax = round($ht * (float) $item->vat_rate / 100, 2);
-            $this->record($invoice, EReportingPeriod::TYPE_TRANSACTION, $invoice->issued_at ?? $invoice->created_at, $ht, $tax, [
+            $this->record($invoice, EReportingPeriod::TYPE_TRANSACTION, $invoice->issued_at ?? $invoice->created_at, $item->netAmount(), $taxes[$item->id], [
                 'vat_rate' => $item->vat_rate ?? 0, 'tax_category' => $item->tax_category ?? 'standard',
                 'operation_category' => $item->operation_category ?? data_get($invoice->billing_snapshot, 'tax.operation_category', 'services'),
             ], 'invoice:'.$invoice->uuid.':'.$item->id);
-        }
-        if ((float) $invoice->balance > 0 && $invoice->items->isNotEmpty()) {
-            $item = $invoice->items->first();
-            $rate = (float) ($item->vat_rate ?? 0);
-            $ht = -(float) $invoice->balance;
-            $this->record($invoice, EReportingPeriod::TYPE_TRANSACTION, $invoice->issued_at ?? $invoice->created_at, $ht, round($ht * $rate / 100, 2), [
-                'vat_rate' => $rate, 'tax_category' => $item->tax_category ?? 'standard',
-                'operation_category' => $item->operation_category ?? data_get($invoice->billing_snapshot, 'tax.operation_category', 'services'),
-            ], 'invoice:'.$invoice->uuid.':balance');
         }
     }
 
@@ -53,6 +66,12 @@ class EReportingService
 
     private function record(Model $source, string $type, $date, float $ht, float $tax, array $taxData, string $fingerprintSeed): void
     {
+        $invoice = $source instanceof Invoice ? $source : $source->invoice;
+        if (strtoupper($invoice->currency) !== $this->currency()) {
+            $this->requestReview($invoice);
+
+            return;
+        }
         $regime = (string) setting('einvoicing_vat_regime', 'real_normal_monthly');
         $timezone = (string) setting('einvoicing_timezone', 'Europe/Paris');
         $provider = app(ElectronicProviderResolver::class)->forReporting();
@@ -63,7 +82,6 @@ class EReportingService
         $period = EReportingPeriod::firstOrCreate([
             'type' => $type, 'provider' => $provider, 'period_start' => $window['start'], 'period_end' => $window['end'],
         ], ['regime' => $regime, 'due_at' => $window['due_at'], 'status' => 'open', 'idempotency_key' => hash('sha256', implode('|', [$provider, $type, $window['start'], $window['end']]))]);
-        $invoice = $source instanceof Invoice ? $source : $source->invoice;
         $sign = $source instanceof PaymentTransaction && $source->type === 'refund' ? -1 : 1;
         EReportingEntry::firstOrCreate(['fingerprint' => hash('sha256', $fingerprintSeed)], [
             'period_id' => $period->id, 'source_type' => $source::class, 'source_id' => $source->getKey(), 'type' => $type,

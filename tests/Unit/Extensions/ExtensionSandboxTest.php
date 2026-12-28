@@ -116,21 +116,8 @@ class ExtensionSandboxTest extends TestCase
         };
         $dto = ExtensionDTO::fromArray(['uuid' => 'x', 'type' => 'module', 'enabled' => true, 'installed' => true, 'version' => '1.0.0']);
 
-        $originalSafeBoot = $_ENV['APP_SAFE_BOOT'] ?? null;
-        putenv('APP_SAFE_BOOT=true');
-        $_ENV['APP_SAFE_BOOT'] = 'true';
-        try {
-            $ok = ExtensionSandbox::autoload($manager, $dto, app(), require base_path('vendor/autoload.php'));
-            $this->assertFalse($ok);
-            $this->assertFalse($manager->called, 'safe boot must not invoke autoload');
-        } finally {
-            if ($originalSafeBoot === null) {
-                putenv('APP_SAFE_BOOT');
-                unset($_ENV['APP_SAFE_BOOT']);
-            } else {
-                putenv('APP_SAFE_BOOT='.$originalSafeBoot);
-                $_ENV['APP_SAFE_BOOT'] = $originalSafeBoot;
-            }
-        }
+        $this->setEnvValue('APP_SAFE_BOOT', 'true');
+        $this->assertFalse(ExtensionSandbox::autoload($manager, $dto, app(), require base_path('vendor/autoload.php')));
+        $this->assertFalse($manager->called, 'safe boot must not invoke autoload');
     }
 }

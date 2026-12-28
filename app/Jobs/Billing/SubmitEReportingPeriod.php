@@ -6,6 +6,7 @@ use App\Models\Billing\ElectronicDocument;
 use App\Models\Billing\ElectronicDocumentEvent;
 use App\Models\Billing\EReportingPeriod;
 use App\Services\Billing\ElectronicProviderRegistry;
+use App\Services\Billing\EReportingService;
 use App\Services\Billing\ReportPayloadFactory;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,13 +27,14 @@ class SubmitEReportingPeriod implements ShouldQueue
         $this->afterCommit();
     }
 
-    public function handle(ElectronicProviderRegistry $registry, ReportPayloadFactory $factory): void
+    public function handle(ElectronicProviderRegistry $registry, ReportPayloadFactory $factory, EReportingService $reporting): void
     {
         $period = $this->period->fresh();
         if (in_array($period->status, ['accepted', 'submitted'], true)) {
             return;
         }
         try {
+            $reporting->reviewOtherCurrencies($period);
             $payload = $factory->make($period);
             $provider = $registry->get($period->provider);
             $document = ElectronicDocument::firstOrCreate(['idempotency_key' => hash('sha256', $period->idempotency_key.'|'.$payload->sha256)], [

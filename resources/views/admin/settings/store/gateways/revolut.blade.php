@@ -22,14 +22,15 @@
         @include('admin/shared/password', [
             'name' => 'client_id',
             'label' => __('admin.settings.store.gateways.fields.client_id'),
-            'value' => env('REVOLUT_CLIENT_ID')
+            'value' => env('REVOLUT_CLIENT_ID'),
+            'keepSent' => true,
         ])
     </div>
     <div>
         @include('admin/shared/password', [
             'name' => 'client_secret',
             'label' => __('admin.settings.store.gateways.fields.client_secret'),
-            'value' => env('REVOLUT_CLIENT_SECRET')
+            'savedSecret' => filled(env('REVOLUT_CLIENT_SECRET')), 'clearable' => false
         ])
     </div>
     <div>

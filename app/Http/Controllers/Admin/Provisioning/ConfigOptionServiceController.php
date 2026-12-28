@@ -109,6 +109,9 @@ class ConfigOptionServiceController extends AbstractCrudController
         $validated = $request->validate([
             'value' => $dto->validate(),
         ]);
+        if (! $configoption->pricedBy($validated['value'])->isPricedIn($service->currency)) {
+            return back()->with('error', __($this->translatePrefix.'.no_price', ['option' => $configoption->name, 'currency' => $service->currency]));
+        }
         $service->saveOptions([$configoption->key => $validated['value']]);
 
         return back()->with('success', __($this->flashs['created']));

@@ -91,6 +91,21 @@ class ProfileControllerTest extends TestCase
         $this->assertEquals('123 New Street', $customer->address);
     }
 
+    public function test_a_country_that_does_not_exist_is_refused(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $customer->update(['country' => 'FR']);
+
+        foreach (['ZZ', '12'] as $country) {
+            $this->withHeaders($this->authHeaders($token))->putJson('/api/client/profile', ['country' => $country])
+                ->assertUnprocessable()->assertJsonValidationErrors('country');
+        }
+        $this->assertSame('FR', $customer->fresh()->country);
+
+        $this->withHeaders($this->authHeaders($token))->putJson('/api/client/profile', ['country' => 'BE'])->assertOk();
+        $this->assertSame('BE', $customer->fresh()->country);
+    }
+
     public function test_customer_can_change_password(): void
     {
         [$customer, $token] = $this->authenticatedCustomer();
@@ -154,10 +169,11 @@ class ProfileControllerTest extends TestCase
     public function test_customer_can_get_recovery_codes(): void
     {
         [$customer, $token] = $this->authenticatedCustomer();
-        $customer->twoFactorEnable('TESTSECRET1234567');
+        $customer->twoFactorEnable('SOMESECRET2FAKEY');
+        $code = app(\PragmaRX\Google2FA\Google2FA::class)->getCurrentOtp('SOMESECRET2FAKEY');
 
         $response = $this->withHeaders($this->authHeaders($token))
-            ->getJson('/api/client/profile/2fa/recovery-codes');
+            ->postJson('/api/client/profile/2fa/recovery-codes', ['code' => $code]);
 
         $response->assertOk()
             ->assertJsonStructure([
@@ -165,12 +181,36 @@ class ProfileControllerTest extends TestCase
             ]);
     }
 
+    public function test_recovery_codes_require_a_two_factor_code(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $customer->twoFactorEnable('SOMESECRET2FAKEY');
+
+        $this->withHeaders($this->authHeaders($token))
+            ->postJson('/api/client/profile/2fa/recovery-codes')
+            ->assertUnprocessable()
+            ->assertJsonMissingPath('recovery_codes');
+    }
+
+    public function test_recovery_codes_take_the_two_factor_code_in_the_request_body(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $customer->twoFactorEnable('SOMESECRET2FAKEY');
+        $code = app(\PragmaRX\Google2FA\Google2FA::class)->getCurrentOtp('SOMESECRET2FAKEY');
+
+        $response = $this->withHeaders($this->authHeaders($token))
+            ->getJson('/api/client/profile/2fa/recovery-codes?code='.$code);
+
+        $response->assertClientError();
+        $this->assertStringNotContainsString('recovery_codes', $response->getContent());
+    }
+
     public function test_customer_without_2fa_cannot_get_recovery_codes(): void
     {
         [$customer, $token] = $this->authenticatedCustomer();
 
         $response = $this->withHeaders($this->authHeaders($token))
-            ->getJson('/api/client/profile/2fa/recovery-codes');
+            ->postJson('/api/client/profile/2fa/recovery-codes');
 
         $response->assertBadRequest();
     }

@@ -38,11 +38,11 @@
                 {{ $locale['name'] }}
             </h2>
             @if ($value == 'text')
-                @include('admin/shared/input', ['name' => "translations[". $_key . "][". $key ."]", 'value' => $item->trans($key, '', $_key)])
+                @include('admin/shared/input', ['name' => "translations[". $_key . "][". $key ."]", 'value' => $item->trans($key, '', $_key), 'attributes' => ['aria-label' => $locale['name']]])
             @elseif ($value == 'editor')
                 @include('admin/shared/editor', ['name' => "translations[". $_key . "][". $key ."]", 'value' => $item->trans($key, '', $_key)])
             @elseif ($value == 'textarea')
-                @include('admin/shared/textarea', ['name' => "translations[". $_key . "][". $key ."]", 'value' => $item->trans($key, '', $_key)])
+                @include('admin/shared/textarea', ['name' => "translations[". $_key . "][". $key ."]", 'value' => $item->trans($key, '', $_key), 'attributes' => ['aria-label' => $locale['name']]])
             @endif
         @endforeach
         <button class="btn btn-primary mt-3">{{ __('global.save') }}</button>

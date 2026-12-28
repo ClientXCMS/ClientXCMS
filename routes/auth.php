@@ -37,7 +37,15 @@ Route::get('/register', [RegisterController::class, 'showForm'])
     ->name('register');
 
 Route::post('/register', [RegisteredUserController::class, 'store'])
-    ->middleware('guest');
+    ->middleware(['guest', 'throttle:register']); // no mass account creation
+
+Route::get('/register/confirm/{token}', [RegisteredUserController::class, 'showConfirm'])
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->name('register.confirm');
+
+Route::post('/register/confirm/{token}', [RegisteredUserController::class, 'confirm'])
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->name('register.confirm.store');
 
 Route::post('/login', [AuthenticatedSessionController::class, 'store'])
     ->middleware('guest');
@@ -54,20 +62,20 @@ Route::middleware(EnsurePasskeysEnabled::class)->group(function () {
 });
 
 Route::get('/confirm-password', [ConfirmPasswordController::class, 'show'])->middleware('auth:web')->name('password.confirm');
-Route::post('/confirm-password', [ConfirmPasswordController::class, 'store'])->middleware(['auth:web', 'throttle:6,1'])->name('password.confirm.store');
+Route::post('/confirm-password', [ConfirmPasswordController::class, 'store'])->middleware(['auth:web', 'throttle:profile-secret'])->name('password.confirm.store');
 
 Route::get('/forgot-password', [PasswordResetLinkController::class, 'showForm'])
     ->middleware('guest')
     ->name('password.request');
 
 Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])
-    ->middleware('guest')->name('password.email');
+    ->middleware(['guest', 'throttle:password-email'])->name('password.email'); // no mail bombing
 
 Route::get('/reset-password/{token}', [NewPasswordController::class, 'showForm'])
     ->middleware('guest')
     ->name('password.reset');
 Route::post('/reset-password', [NewPasswordController::class, 'store'])
-    ->middleware('guest')
+    ->middleware(['guest', 'throttle:password-store'])
     ->name('password.store');
 
 Route::get('/verify-email/{id}/{hash}', VerifyEmailController::class)
@@ -91,4 +99,4 @@ Route::post('/2fa/reset', [TwoFactorAuthenticationController::class, 'reset'])
     ->middleware(['auth', 'throttle:6,1'])
     ->name('auth.2fa.reset');
 Route::post('/2fa', [TwoFactorAuthenticationController::class, 'verify'])
-    ->middleware(['auth', 'throttle:6,1']);
+    ->middleware(['auth', 'throttle:profile-secret']);

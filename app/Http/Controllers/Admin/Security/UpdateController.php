@@ -20,6 +20,7 @@
 namespace App\Http\Controllers\Admin\Security;
 
 use App\Core\License\LicenseGateway;
+use App\Exceptions\AccountLinkRequiredException;
 use App\Exceptions\LicenseInvalidException;
 use App\Extensions\UpdaterManager;
 use App\Models\Admin\Permission;
@@ -71,7 +72,7 @@ class UpdateController
             try {
                 app('license')->restartNPM();
             } catch (LicenseInvalidException $e) {
-                \Session::flash('error', 'Error in restart NPM : '.$e->getMessage());
+                \Session::flash('error', report_failure($e) ?? __('global.unexpected_error'));
             }
 
             if ($request->expectsJson()) {
@@ -80,11 +81,13 @@ class UpdateController
 
             return back()->with('success', __('admin.update.updated_success'));
         } catch (\Exception $e) {
+            // Linking an account is something the staff member can do: this reason stays readable.
+            $message = $e instanceof AccountLinkRequiredException ? $e->getMessage() : (report_failure($e) ?? __('global.unexpected_error'));
             if ($request->expectsJson()) {
-                return response()->json(['message' => $e->getMessage()], 500);
+                return response()->json(['message' => $message], 500);
             }
 
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', $message);
         }
     }
 
@@ -104,11 +107,12 @@ class UpdateController
 
             return back()->with('success', __('admin.update.translations_downloaded'));
         } catch (\Exception $e) {
+            $message = report_failure($e) ?? __('global.unexpected_error');
             if ($request->expectsJson()) {
-                return response()->json(['message' => $e->getMessage()], 422);
+                return response()->json(['message' => $message], 422);
             }
 
-            return back()->with('error', $e->getMessage());
+            return back()->with('error', $message);
         }
     }
 }

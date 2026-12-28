@@ -159,6 +159,7 @@ class SubdomainHostController extends AbstractApiController
      * @OA\Put(
      *     path="/application/subdomains/{subdomain}",
      *     summary="Update an existing subdomain host",
+     *     description="POST is accepted too.",
      *     tags={"Subdomain Hosts"},
      *
      *     @OA\RequestBody(

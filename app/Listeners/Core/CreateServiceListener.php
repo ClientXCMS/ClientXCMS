@@ -45,7 +45,7 @@ class CreateServiceListener
                 continue;
             }
             if ($item->type == 'service') {
-                InvoiceService::createServicesFromInvoiceItem($invoice, $item);
+                $item->whileReservedForDelivery(fn () => InvoiceService::createServicesFromInvoiceItem($invoice, $item));
             }
         }
     }

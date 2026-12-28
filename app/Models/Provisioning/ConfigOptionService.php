@@ -21,8 +21,11 @@ namespace App\Models\Provisioning;
 
 use App\DTO\Store\ConfigOptionDTO;
 use App\Models\Billing\ConfigOption;
-use App\Models\Billing\Traits\PricingInteractTrait;
+use App\Models\Billing\Traits\OptionPricingTrait;
+use App\Services\Store\PricingService;
+use App\Services\Store\ServiceNature;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -52,7 +55,7 @@ use Carbon\Carbon;
  */
 class ConfigOptionService extends \Illuminate\Database\Eloquent\Model
 {
-    use PricingInteractTrait;
+    use OptionPricingTrait;
 
     protected string $pricing_key = 'config_options_service';
 
@@ -84,6 +87,23 @@ class ConfigOptionService extends \Illuminate\Database\Eloquent\Model
     public function service()
     {
         return $this->belongsTo(Service::class)->withTrashed();
+    }
+
+    /** Copies the price of the chosen value, so that the option renews at it whatever the catalogue becomes. */
+    public function keepPriceOf(ConfigOption $option, string $currency): void
+    {
+        $priced = $option->pricedBy($this->value);
+        $pricing = $priced->pricing()->where('currency', $currency)->first() ?? $priced->getPricing();
+        $pricing->replicate()->fill([
+            'related_id' => $this->id,
+            'related_type' => $this->pricing_key,
+        ])->save();
+        DB::afterCommit(fn () => PricingService::forgot());
+    }
+
+    public function serviceNature(): ServiceNature
+    {
+        return $this->service?->serviceNature() ?? ServiceNature::Online;
     }
 
     public function renew(?string $expires_at = null)

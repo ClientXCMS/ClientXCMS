@@ -55,6 +55,8 @@ class ThemeManager
 
     private const CACHE_KEY_PREFIX = 'theme_configuration';
 
+    private const SECTIONS_CACHE_KEY = 'themes_sections';
+
     public function __construct()
     {
         $this->themesPath = resource_path('themes/');
@@ -115,6 +117,7 @@ class ThemeManager
             Cache::forget(self::CACHE_KEY_PREFIX.'_'.$locale);
         }
         Cache::forget(self::CACHE_KEY_PREFIX);
+        Cache::forget(self::SECTIONS_CACHE_KEY);
     }
 
     private static function getEnabledLocales(): array
@@ -426,7 +429,7 @@ class ThemeManager
 
     public function getThemeSections(): array
     {
-        return (array) Cache::remember('themes_sections', 60 * 60 * 24 * 7, function () {
+        return (array) Cache::remember(self::SECTIONS_CACHE_KEY, 60 * 60 * 24 * 7, function () {
             return $this->fetchThemeSection($this->getTheme());
         });
     }
@@ -436,10 +439,13 @@ class ThemeManager
         $sections = $dto->getSections();
         $extensions = app('extension')->getAllExtensions();
         foreach ($extensions as $extension) {
-            $sections = array_merge($sections, $extension->getSections());
+            // Only the views of the current theme and of its parent can be shown.
+            if ($extension->type() !== 'themes' || in_array($extension->uuid, [$dto->uuid, $dto->getParentTheme()], true)) {
+                $sections = array_merge($sections, $extension->getSections());
+            }
         }
 
-        return $sections;
+        return collect($sections)->unique('uuid')->values()->all();
     }
 
     protected function createAssetsLink(string $theme): void

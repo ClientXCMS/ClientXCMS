@@ -44,6 +44,11 @@ class ThemeController extends Controller
                 'dark' => __('personalization.theme.fields.theme_switch_mode.dark'),
                 'both' => __('personalization.theme.fields.theme_switch_mode.both'),
             ],
+            'defaultModes' => [
+                'light' => __('personalization.theme.fields.theme_switch_mode.light'),
+                'dark' => __('personalization.theme.fields.theme_switch_mode.dark'),
+            ],
+            'defaultMode' => theme_default_mode(),
         ];
 
         return view('admin.personalization.settings.theme', $context);
@@ -58,8 +63,10 @@ class ThemeController extends Controller
             'theme_home_subtitle' => 'required|string',
             'theme_home_image' => 'nullable|image|mimes:jpeg,png,jpg|max:2048',
             'theme_switch_mode' => 'required|in:light,dark,both',
+            'theme_default_mode' => 'nullable|in:light,dark',
             'theme_header_logo' => 'in:true,false',
         ]);
+        $data['theme_header_logo'] = $data['theme_header_logo'] ?? 'false';
         if ($request->hasFile('theme_home_image')) {
             $currentFile = \setting('theme_home_image');
             $this->deleteSettingUpload($currentFile);

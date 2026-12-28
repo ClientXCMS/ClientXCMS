@@ -215,7 +215,7 @@
                                 </div>
                                 <div class="mt-1 flex items-center gap-x-2">
                                     <h3 class="text-xl font-medium text-gray-800 dark:text-gray-200">
-                                        {{ formatted_price($service->getBillingPrice()->displayPrice(), $service->currency) }}
+                                        {{ $service->displayedPriceLabel() }}
                                         <span class="text-gray-500 text-sm">/{{ $service->recurring()['unit'] }}</span>
                                     </h3>
                                 </div>

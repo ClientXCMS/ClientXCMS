@@ -17,30 +17,26 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__key = form_field_key($name);
+    // A password is never written back in the page.
+    $__value = ($type ?? 'text') === 'password' ? ($value ?? '') : form_field_value($name, $value ?? '');
+@endphp
 @if(isset($label))
-<label for="{{ $id ?? $name . $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}@if(isset($optional)) ({{ __('global.optional') }}) @endif
-    @if (isset($help))
-
-    <div class="hs-tooltip inline-block">
-        <button type="button" class="hs-tooltip-toggle">
-            <i class="bi bi-info-circle-fill text-gray-500 dark:text-gray-400"></i>
-            <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity inline-block absolute invisible z-10 py-1 px-2 bg-gray-900 text-white" role="tooltip">
-                {{ $help }}
-            </span>
-        </button>
-    </div>
-    @endif
-</label>
+<div class="flex items-center gap-1 mt-2">
+    <label for="{{ $id ?? $name . $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400">{{ $label }}@if(isset($optional)) ({{ __('global.optional') }}) @endif</label>
+    @includeWhen(isset($help), 'admin/shared/help')
+</div>
 @endif
 <div class="mt-2{{ isset($translatable) && $translatable ? ' flex' : '' }}">
-    <input type="{{ $type ?? 'text' }}" @if (isset($readonly)) readonly="" @endif @if (isset($disabled)) disabled="" @endif value="{{ old($name, $value ?? '') }}" name="{{ $name }}" id="{{ $id ?? $name . $rand }}" @if(isset($step)) step="{{ $step }}" @endif @if(isset($min)) min="{{ $min }}" @endif class="input-text @error($name) border-red-500 @enderror" @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach>
+    <input type="{{ $type ?? 'text' }}" @if (isset($readonly)) readonly="" @endif @if (isset($disabled)) disabled="" @endif value="{{ $__value }}" name="{{ $name }}" id="{{ $id ?? $name . $rand }}" @if(isset($step)) step="{{ $step }}" @endif @if(isset($min)) min="{{ $min }}" @endif class="input-text @error($__key) border-red-500 @enderror" @foreach ($attributes ?? [] as $key=> $value){{$key}}="{{$value}}" @endforeach>
     @if (isset($translatable) && $translatable)
     <button type="button" class="btn-addon" data-hs-overlay="#translations-overlay-{{ $translatableName ?? $name }}">
         <i class="bi bi-translate"></i>
     </button>
     @endif
-    @error($name)
+    @error($__key)
     <span class="mt-2 text-sm text-red-500">
         {{ $message }}
     </span>

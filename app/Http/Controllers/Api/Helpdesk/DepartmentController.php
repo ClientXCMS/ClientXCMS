@@ -176,6 +176,7 @@ class DepartmentController extends AbstractApiController
      * @OA\Put(
      *     path="/application/departments/{department}",
      *     summary="Update an existing support department",
+     *     description="POST is accepted too.",
      *     tags={"Departments"},
      *
      *     @OA\RequestBody(

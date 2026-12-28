@@ -17,4 +17,4 @@
  */
 ?>
 
-@include('shared/textarea', ['name' => 'options[' . $option->id . ']', 'value' => $value, 'label' => $option->name])
+@include('shared/textarea', ['name' => 'options[' . $option->key . ']', 'value' => $value, 'label' => $option->name])

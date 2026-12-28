@@ -34,8 +34,12 @@
 </head>
 
 @php($useVerticalLayout = auth('admin')->user()?->usesVerticalLayout() ?? false)
+@php($showLayoutPrompt = session('show_admin_layout_prompt') && auth('admin')->user()?->admin_layout_prompted_at === null)
 <body class="bg-gray-50 dark:bg-slate-900 min-h-screen">
-<header class="flex flex-wrap sm:justify-start sm:flex-nowrap z-50 w-full bg-white border-b text-sm py-2.5 sm:py-4 dark:bg-slate-900 dark:border-gray-700">
+@unless ($showLayoutPrompt)
+    <a href="#admin-content" class="a11y-skip-link">{{ __('a11y.skip_to_content') }}</a>
+@endunless
+<header @if ($showLayoutPrompt) inert @endif class="flex flex-wrap sm:justify-start sm:flex-nowrap z-50 w-full bg-white border-b text-sm py-2.5 sm:py-4 dark:bg-slate-900 dark:border-gray-700">
     <nav class="{{ $useVerticalLayout ? '' : 'max-w-7xl' }} flex basis-full items-center w-full mx-auto px-4 sm:px-6 lg:px-8" aria-label="Global">
 
   <a
@@ -44,7 +48,7 @@
     class="flex-none text-base font-semibold sm:text-xl dark:text-white dark:focus:outline-none dark:focus:ring-1 dark:focus:ring-gray-600"
   >
     CLIENTXCMS
-    <span class="bg-gray-100 text-xs text-gray-500 font-semibold rounded-full py-1 px-2 dark:bg-gray-700 dark:text-gray-300 hs-tooltip-toggle hs-tooltip hidden sm:inline-block relative">
+    <span class="bg-gray-100 text-xs text-gray-600 font-semibold rounded-full py-1 px-2 dark:bg-gray-700 dark:text-gray-300 hs-tooltip-toggle hs-tooltip hidden sm:inline-block relative">
       v{{ ctx_version() }}
         @if ($appIsGit)
     <span
@@ -63,7 +67,7 @@
         <div class="flex min-w-0 flex-1 items-center justify-end gap-x-2 ms-auto sm:justify-between sm:gap-x-3 sm:order-3">
             <div class="flex min-w-0 flex-1 items-center justify-end gap-x-2 ms-auto sm:justify-between sm:gap-x-3 sm:order-3">
                 <div class="sm:hidden">
-                    <button id="mobileSearchButton" type="button" class="w-[2.375rem] h-[2.375rem] inline-flex justify-center items-center gap-x-2 text-sm font-semibold rounded-full border border-transparent text-gray-500 hover:bg-gray-50 focus:outline-none focus:ring-1 focus:ring-gray-600 dark:text-gray-400 dark:hover:bg-gray-700 dark:focus:outline-none dark:focus:ring-1 dark:focus:ring-gray-600">
+                    <button id="mobileSearchButton" type="button" aria-label="{{ __('global.search') }}" class="w-[2.375rem] h-[2.375rem] inline-flex justify-center items-center gap-x-2 text-sm font-semibold rounded-full border border-transparent text-gray-500 hover:bg-gray-50 focus:outline-none focus:ring-1 focus:ring-gray-600 dark:text-gray-400 dark:hover:bg-gray-700 dark:focus:outline-none dark:focus:ring-1 dark:focus:ring-gray-600">
                         <svg class="flex-shrink-0 w-4 h-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <circle cx="11" cy="11" r="8"/>
                             <path d="m21 21-4.3-4.3"/>
@@ -90,7 +94,7 @@
                 </div>
                 <div class="hidden mx-auto sm:block">
                     <form method="GET" action="{{ route('admin.customers.index') }}" autocomplete="off">
-                        <label for="searchBar" class="sr-only">{{ __('global.search') }}</label>
+                        <label for="searchBarDesktop" class="sr-only">{{ __('global.search') }}</label>
                         <div class="relative">
                             <div class="absolute inset-y-0 start-0 flex items-center pointer-events-none z-20 ps-4">
                                 <svg class="flex-shrink-0 h-4 w-4 text-gray-500" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -119,7 +123,7 @@
                     </button>
                 </form>
 
-                <button id="dark-mode-btn"  data-url="{{ route('admin.darkmode.switch') }}" class="hs-dropdown-toggle w-[2.375rem] h-[2.375rem] inline-flex justify-center items-center gap-x-2 text-sm font-semibold rounded-full border border-transparent text-gray-500 hover:bg-gray-50 disabled:opacity-50 disabled:pointer-events-none dark:text-gray-400 dark:hover:bg-gray-700 dark:focus:outline-none dark:focus:ring-1 dark:focus:ring-gray-600">
+                <button id="dark-mode-btn"  data-url="{{ route('admin.darkmode.switch') }}" aria-label="{{ __('global.darkmode') }}" class="hs-dropdown-toggle w-[2.375rem] h-[2.375rem] inline-flex justify-center items-center gap-x-2 text-sm font-semibold rounded-full border border-transparent text-gray-500 hover:bg-gray-50 disabled:opacity-50 disabled:pointer-events-none dark:text-gray-400 dark:hover:bg-gray-700 dark:focus:outline-none dark:focus:ring-1 dark:focus:ring-gray-600">
                     <svg class="@if (!is_darkmode(true)) hidden @endif flex-shrink-0 w-4 h-4" id="dark-mode-sun" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"/></svg>
                     <svg class="@if (is_darkmode(true)) hidden @endif flex-shrink-0 w-4 h-4" id="dark-mode-moon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
                 </button>
@@ -183,7 +187,7 @@
 <!-- ========== END HEADER ========== -->
 
 <!-- ========== MAIN CONTENT ========== -->
-<main id="content" role="main" class="min-h-screen">
+<main id="content" role="main" class="min-h-screen" @if ($showLayoutPrompt) inert @endif>
     @if (!$useVerticalLayout)
     <nav class="-top-px bg-white text-sm font-medium text-black ring-1 ring-gray-900 ring-opacity-5 border-t shadow-sm shadow-gray-100 pt-6 md:pb-6 -mt-px dark:bg-slate-900 dark:border-gray-800 dark:shadow-slate-700/[.7]" aria-label="Jump links">
         <div class="max-w-7xl snap-x w-full flex items-center overflow-x-auto px-4 sm:px-6 lg:px-8 pb-4 md:pb-0 mx-auto [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-track]:bg-gray-100 [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-track]:bg-slate-700 dark:[&::-webkit-scrollbar-thumb]:bg-slate-500 dark:bg-slate-900">
@@ -197,7 +201,7 @@
     </nav>
 
     <div class="w-full pt-10 dark:bg-gray-900 dark:border-gray-700 dark:shadow-slate-700/[.7]">
-        <div class="max-w-[85rem] px-4 sm:px-6 lg:px-8 mx-auto">
+        <div id="admin-content" class="max-w-[85rem] px-4 sm:px-6 lg:px-8 mx-auto">
             @yield('content')
         </div>
     </div>
@@ -244,14 +248,12 @@
                         <span>{{ __('admin.navigation.menu') }}</span>
                     </button>
                 </div>
-                <div class="w-full px-4 pb-10 pt-8 sm:px-6 lg:px-8 [&_.container]:max-w-none">
+                <div id="admin-content" class="w-full px-4 pb-10 pt-8 sm:px-6 lg:px-8 [&_.container]:max-w-none">
                     @yield('content')
                 </div>
             </div>
         </div>
     @endif
-
-@include('admin.layouts.layout-prompt')
 
 <form method="POST" action="{{ route('admin.logout') }}" id="logout-form">
     @csrf
@@ -267,5 +269,6 @@
     </script>
 <script src="{{ Vite::asset('resources/themes/default/js/admin.js') }}" type="module"></script>
 </main>
+@include('admin.layouts.layout-prompt')
 </body>
 </html>

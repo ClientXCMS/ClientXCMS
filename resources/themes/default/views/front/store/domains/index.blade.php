@@ -37,8 +37,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const output = document.getElementById('domain-search-results');
     const loading = document.getElementById('domain-search-loading');
     const cachePrefix = 'domain-search:v1:';
-    const cacheScope = @json(hash('sha256', session()->getId()));
-    const cacheContext = @json([currency(), app()->getLocale()]);
+    const cacheScope = @js(hash('sha256', session()->getId()));
+    const cacheContext = @js([currency(), app()->getLocale()]);
     const cacheLifetime = 5 * 60 * 1000;
     const cacheKey = (data) => cachePrefix + JSON.stringify([
         cacheScope, cacheContext, String(data.get('operation') || 'register'),

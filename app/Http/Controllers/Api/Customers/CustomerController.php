@@ -26,6 +26,7 @@ use App\Http\Resources\CustomerCollection;
 use App\Models\Account\Customer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Validator;
 
 class CustomerController extends AbstractApiController
 {
@@ -201,15 +202,15 @@ class CustomerController extends AbstractApiController
      *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
      *
      *     @OA\Response(response=200, description="Link sent"),
-     *     @OA\Response(response=400, description="Already verified")
+     *     @OA\Response(response=429, description="A link was sent too recently, or too many emails sent with this key")
      * )
      */
     public function sendForgotPassword(Customer $customer)
     {
-        if ($customer->hasVerifiedEmail()) {
-            return response()->json(['message' => 'Email already verified'], 400);
+        $status = Password::broker('users')->sendResetLink(['email' => $customer->email]);
+        if ($status !== Password::RESET_LINK_SENT) {
+            return response()->json(['message' => __($status)], 429);
         }
-        Password::broker('users')->sendResetLink(['email' => $customer->email]);
 
         return response()->json(['message' => 'Reset link sent'], 200);
     }
@@ -224,7 +225,8 @@ class CustomerController extends AbstractApiController
      *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
      *
      *     @OA\Response(response=200, description="Verification link sent"),
-     *     @OA\Response(response=400, description="Already verified")
+     *     @OA\Response(response=400, description="Already verified"),
+     *     @OA\Response(response=429, description="Too many emails sent with this key, see Retry-After")
      * )
      */
     public function resendConfirmation(Customer $customer)
@@ -257,27 +259,28 @@ class CustomerController extends AbstractApiController
      *         )
      *     ),
      *
-     *     @OA\Response(response=200, description="Action performed")
+     *     @OA\Response(response=200, description="Action performed"),
+     *     @OA\Response(response=422, description="Unknown action or invalid value")
      * )
      */
     public function action(Request $request, Customer $customer, string $action)
     {
-        switch ($action) {
-            case 'suspend':
-                $customer->suspend($request->reason ?? 'No reason provided', $request->force ?? false, $request->notify ?? false);
-                break;
-            case 'reactivate':
-                $customer->reactivate($request->notify ?? false);
-                break;
-            case 'ban':
-                $customer->ban($request->reason ?? 'No reason provided', $request->force ?? false, $request->notify ?? false);
-                break;
-            case 'disable2FA':
-                $customer->twoFactorDisable();
-                break;
-            default:
-                break;
-        }
+        $data = Validator::make(['action' => $action] + $request->only(['reason', 'force', 'notify']), [
+            'action' => 'in:suspend,reactivate,ban,disable2FA',
+            'reason' => 'nullable|string',
+            'force' => 'nullable|boolean',
+            'notify' => 'nullable|boolean',
+        ])->validate();
+        $reason = $data['reason'] ?? '';
+        $force = (bool) ($data['force'] ?? false);
+        $notify = (bool) ($data['notify'] ?? false);
+
+        match ($action) {
+            'suspend' => $customer->suspend($reason, $force, $notify),
+            'reactivate' => $customer->reactivate($notify),
+            'ban' => $customer->ban($reason, $force, $notify),
+            'disable2FA' => $customer->twoFactorDisable(),
+        };
 
         return response()->json($customer, 200);
     }

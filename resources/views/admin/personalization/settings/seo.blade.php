@@ -38,18 +38,25 @@
                     @include('admin/shared/input', ['label' => __('personalization.seo.fields.keywords'), 'name' => 'seo_keywords', 'value' => setting('seo_keywords')])
                 </div>
             @method('PUT')
+                @if (auth('admin')->user()->role->is_admin)
                 <div>
                     @include('admin/shared/textarea', ['label' => __('personalization.seo.fields.headscripts'), 'name' => 'seo_headscripts', 'value' => setting('seo_headscripts'), 'rows' => 10])
                 </div>
                 <div>
                     @include('admin/shared/textarea', ['label' => __('personalization.seo.fields.footscripts'), 'name' => 'seo_footscripts', 'value' => setting('seo_footscripts'), 'rows' => 10])
                 </div>
+                @else
+                <p class="sm:col-span-2 text-sm text-gray-600 dark:text-gray-400">{{ __('personalization.seo.scripts_reserved') }}</p>
+                @if ($errors->hasAny(['seo_headscripts', 'seo_footscripts']))
+                <p class="sm:col-span-2 text-sm font-semibold text-red-700 dark:text-red-400" role="alert">{{ __('personalization.seo.scripts_refused') }}</p>
+                @endif
+                @endif
 
                 <div>
                     @include('admin/shared/input', ['name' => 'seo_site_title', 'label' => __('personalization.seo.fields.site_title'), 'value' => setting('seo_site_title'), 'help' => __('personalization.seo.fields.site_title_help'), 'translatable' => setting_is_saved('seo_site_title')])
                 </div>
                 <div>
-                    @include('admin/shared/input', ['label' => __('personalization.seo.fields.themecolor'), 'type' => 'color', 'name' => 'seo_themecolor', 'value' => setting('seo_themecolor')])
+                    @include('admin/shared/color', ['label' => __('personalization.seo.fields.themecolor'), 'name' => 'seo_themecolor', 'value' => setting('seo_themecolor', '')])
                 </div>
                 <div>
                     @include('admin/shared/checkbox', ['label' => __('personalization.seo.fields.disablereferencement'), 'name' => 'seo_disablereferencement', 'value' => setting('seo_disablereferencement', 'false')])
@@ -76,6 +83,6 @@
 
             <button type="submit" class="btn btn-primary mt-3 ">{{ __('global.save') }}</button>
         </form>
-    @include('admin/translations/settings-overlay', ['keys' => ['site_title' => 'text'], 'class' => \App\Models\Admin\Setting::class, 'id' => 0])
+    @include('admin/translations/settings-overlay', ['keys' => ['seo_site_title' => 'text'], 'class' => \App\Models\Admin\Setting::class, 'id' => 0])
 
 @endsection

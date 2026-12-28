@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class FilePermissionsTest extends TestCase
@@ -14,9 +15,7 @@ class FilePermissionsTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider targetFiles
-     */
+    #[DataProvider('targetFiles')]
     public function test_no_world_writable_mkdir_in_source(string $relative): void
     {
         $src = file_get_contents(base_path($relative));

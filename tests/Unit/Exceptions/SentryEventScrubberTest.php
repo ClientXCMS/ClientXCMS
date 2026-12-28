@@ -51,6 +51,40 @@ class SentryEventScrubberTest extends TestCase
         $this->assertSame('page=2&sort=price', $request['query_string']);
     }
 
+    public function test_a_credential_typed_in_a_form_is_filtered_at_any_depth(): void
+    {
+        $event = Event::createEvent()->setRequest(['url' => 'https://shop.test/basket/config', 'method' => 'POST', 'data' => [
+            'domain' => 'example.com', 'auth_code' => 'EPP-CODE-7f3c', 'password' => ['typed-password'],
+            'items' => [['operation' => 'transfer', 'auth_code' => 'EPP-CODE-7f3c']],
+        ]]);
+
+        $this->assertSame([
+            'domain' => 'example.com', 'auth_code' => '[Filtered]', 'password' => '[Filtered]',
+            'items' => [['operation' => 'transfer', 'auth_code' => '[Filtered]']],
+        ], SentryEventScrubber::handle($event)->getRequest()['data']);
+    }
+
+    public function test_the_answers_that_prove_an_identity_are_filtered(): void
+    {
+        $event = Event::createEvent()->setRequest(['url' => 'https://shop.test/client/profile', 'method' => 'POST', 'data' => [
+            'security_question_id' => '3', 'security_answer' => 'typed-answer', 'currentpassword_sq' => 'typed-password', '2fa' => '123456',
+        ]]);
+
+        $this->assertSame([
+            'security_question_id' => '3', 'security_answer' => '[Filtered]', 'currentpassword_sq' => '[Filtered]', '2fa' => '[Filtered]',
+        ], SentryEventScrubber::handle($event)->getRequest()['data']);
+    }
+
+    public function test_a_body_sent_as_text_is_filtered_like_a_form(): void
+    {
+        $json = SentryEventScrubber::scrub(['data' => '{"name":"vps","server":{"password":"typed-password"}}']);
+        $this->assertSame(['name' => 'vps', 'server' => ['password' => '[Filtered]']], $json['data']);
+
+        foreach (['password=typed-password&name=vps', '{"password":"typed-pass', '"typed-password"'] as $body) {
+            $this->assertSame('[Filtered]', SentryEventScrubber::scrub(['data' => $body])['data']);
+        }
+    }
+
     public function test_an_event_without_a_request_is_left_alone(): void
     {
         $event = Event::createEvent();

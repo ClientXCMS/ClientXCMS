@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Admin\Store;
 
+use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Billing\Gateway;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -10,6 +11,12 @@ use Tests\TestCase;
 class GatewayControllerRbacTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
+    }
 
     private function bankGateway(): Gateway
     {

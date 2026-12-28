@@ -12,6 +12,14 @@ return [
     ],
 
     /*
+     * Authenticator app and recovery codes at sign-in, counted per account.
+     */
+    'device' => [
+        'max_attempts' => 5,          // wrong codes before the account is locked
+        'lock_minutes' => 5,          // lock length, counted from the first wrong code
+    ],
+
+    /*
      * One-time SMS codes (channel = 'sms').
      */
     'sms' => [

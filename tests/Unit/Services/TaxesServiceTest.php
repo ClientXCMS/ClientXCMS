@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Services;
 
+use App\Core\Environment\RuntimeEnvironment;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Services\SettingsService;
@@ -163,24 +164,12 @@ class TaxesServiceTest extends TestCase
         $settings->set('store_vat_rate', $mode);
         $settings->save();
         // phpunit.xml sets STORE_FIXED_VAT_RATE=20, which overrides every country rule: clear it for these cases.
-        $this->setFixedVatRate('');
+        RuntimeEnvironment::put(['STORE_FIXED_VAT_RATE' => null]);
 
         return Customer::factory()->make([
             'country' => 'FR',
             'customer_type' => Customer::TYPE_BUSINESS,
             'company_country' => 'DE',
         ]);
-    }
-
-    protected function tearDown(): void
-    {
-        $this->setFixedVatRate('20');
-        parent::tearDown();
-    }
-
-    private function setFixedVatRate(string $value): void
-    {
-        putenv("STORE_FIXED_VAT_RATE={$value}");
-        $_ENV['STORE_FIXED_VAT_RATE'] = $_SERVER['STORE_FIXED_VAT_RATE'] = $value;
     }
 }

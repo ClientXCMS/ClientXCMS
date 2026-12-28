@@ -8,7 +8,7 @@
             @foreach ($services as $service)
                 <label class="flex items-center gap-2 text-sm text-gray-600 dark:text-gray-400">
                     <input type="checkbox" name="services[]" value="{{ $service->id }}" class="rounded border-gray-300 text-blue-600" @checked($model->services->contains('id', $service->id))>
-                    {{ $service->excerptName() }} - {{ $service->expires_at?->format('d/m/Y') ?? __('global.onetime') }} -                                             <x-service-days-remaining expires_at="{{ $service->expires_at }}" state="{{ $service->status }}"></x-service-days-remaining>
+                    {{ $service->excerptName() }} - {{ $service->expires_at?->format('d/m/Y') ?? __('recurring.onetime') }} -                                             <x-service-days-remaining expires_at="{{ $service->expires_at }}" state="{{ $service->status }}"></x-service-days-remaining>
                 </label>
             @endforeach
         </div>

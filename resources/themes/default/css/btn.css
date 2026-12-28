@@ -122,8 +122,8 @@
     .dark .btn-icon2:focus {
         @apply outline-none ring-1 ring-gray-600
     }
-    .dark .btn-primary:focus {
-        @apply outline-none ring-1 ring-gray-600
+    .dark .btn-primary:focus-visible {
+        @apply outline-white
     }
     .dark .btn-icon {
         @apply border-gray-700 text-gray-400

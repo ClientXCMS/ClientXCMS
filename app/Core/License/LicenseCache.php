@@ -74,8 +74,8 @@ class LicenseCache
     public function getLicense(): ?License
     {
         if ($this->license === null) {
-            $this->ensureFileExist();
-            $content = require app('license')->getLicenseFile();
+            $path = app('license')->getLicenseFile();
+            $content = $this->file->exists($path) ? $this->file->getRequire($path) : null;
 
             if (is_array($content)) {
                 $license = new License(
@@ -96,18 +96,6 @@ class LicenseCache
         }
 
         return $this->license;
-    }
-
-    private function ensureFileExist()
-    {
-        try {
-
-            if ($this->file->exists(app('license')->getLicenseFile()) === false) {
-                $this->file->put(app('license')->getLicenseFile(), '');
-            }
-        } catch (\Exception $e) {
-            exit($e);
-        }
     }
 
     public function persist(License $license)

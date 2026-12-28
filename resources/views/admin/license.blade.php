@@ -22,6 +22,9 @@
 @section('content')
     <div class="container mx-auto">
     @include('admin/shared/alerts')
+        @if (! $license)
+            @include('admin.license-unlinked')
+        @else
         <div class="flex flex-col">
             <div class="-m-1.5 overflow-x-auto">
                 <div class="p-1.5 min-w-full inline-block align-middle">
@@ -35,11 +38,12 @@
                                     {{ __('admin.license.subheading2') }}
                                 </p>
                             </div>
-                            <div>
+                            <div class="flex gap-2">
                                 <a href="{{ $oauth }}"
                                    class="btn btn-primary">
                                     {{ __('admin.license.force') }}
                                 </a>
+                                @include('admin.license._unlink-form')
                             </div>
                         </div>
                         <div class="">
@@ -123,5 +127,6 @@
                 </div>
             </div>
         </div>
+        @endif
     </div>
 @endsection

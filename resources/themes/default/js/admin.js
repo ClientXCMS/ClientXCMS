@@ -57,11 +57,11 @@ document.querySelectorAll("#searchBar, #searchBarDesktop").forEach((searchBar) =
                             "dark:focus:bg-slate-400"
                         );
 
-                        itemEl.innerHTML = `
-                          <a href="${item.link}" class="text-primary">
-                            ${item.title}
-                          </a>
-                        `;
+                        const linkEl = document.createElement("a");
+                        linkEl.setAttribute("href", String(item.link));
+                        linkEl.className = "text-primary";
+                        linkEl.textContent = String(item.title);
+                        itemEl.appendChild(linkEl);
 
                         dropdownItems.appendChild(itemEl);
                     });

@@ -281,14 +281,14 @@
                                 <div class="col-span-3">
                                     <h2 class="text-lg font-semibold mb-4 mt-2 dark:text-white">{{ __('store.checkout.choose_payment') }}</h2>
                                 </div>
-                                        @if (auth('web')->user()->paymentMethods()->isNotEmpty())
+                                        @if (auth('web')->user()->getPaymentMethodsArray(currency: $basket->currency())->isNotEmpty())
                                             <div class="mb-3">
                                             <h3 class="font-semibold mt-2 dark:text-white">{{ __('store.checkout.choose_payment_method') }}</h3>
                                                 <p class="text-gray-500 dark:text-gray-400 mb-2">{{ __('store.checkout.choose_payment_method_description') }}</p>
 
                                                 @include('shared/select', [
                                                             'name' => 'paymentmethod',
-                                                            'options' => auth('web')->user()->getPaymentMethodsArray()->merge(['none' => __('store.checkout.not_use_payment_method')]),
+                                                            'options' => auth('web')->user()->getPaymentMethodsArray(currency: $basket->currency())->merge(['none' => __('store.checkout.not_use_payment_method')]),
                                                             'value' => 'none'
                                                         ])
                                             </div>

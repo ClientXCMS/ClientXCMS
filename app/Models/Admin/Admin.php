@@ -20,17 +20,22 @@
 namespace App\Models\Admin;
 
 use App\Contracts\Notifications\NotifiablePlaceholderInterface;
+use App\Mail\Account\EmailAddressNotifiable;
 use App\Mail\Auth\ResetPasswordEmail;
+use App\Mail\Auth\StaffEmailChangedEmail;
 use App\Mail\MailTested;
 use App\Models\Account\Customer;
 use App\Models\Traits\CanUse2FA;
+use App\Models\Traits\ChangesPassword;
 use App\Models\Traits\HasMetadata;
+use App\Models\Traits\HasSecurityQuestion;
 use App\Models\Traits\Loggable;
 use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -122,12 +127,19 @@ class Admin extends Authenticatable implements NotifiablePlaceholderInterface
 
     public const LAYOUT_VERTICAL = 'vertical';
 
-    use CanUse2FA, HasApiTokens, HasFactory, HasMetadata, Loggable, Notifiable, softDeletes;
+    use CanUse2FA, ChangesPassword, HasApiTokens, HasFactory, HasMetadata, HasSecurityQuestion, Loggable, Notifiable, softDeletes;
 
     protected static function booted(): void
     {
         static::deleting(function (self $admin) {
             $admin->tokens()->delete();
+        });
+        static::updated(function (self $admin) {
+            $former = (string) $admin->getOriginal('email');
+            if ($admin->wasChanged('email') && $former !== '' && strcasecmp($former, (string) $admin->email) !== 0) {
+                $recipient = new EmailAddressNotifiable($former, $admin->firstname, $admin->lastname, $admin->locale);
+                rescue(fn () => Notification::route('mail', $former)->notify(new StaffEmailChangedEmail($recipient)));
+            }
         });
         static::forceDeleted(fn (self $admin) => app(\App\Services\Account\AvatarService::class)->purge($admin));
     }
@@ -168,6 +180,7 @@ class Admin extends Authenticatable implements NotifiablePlaceholderInterface
 
     protected $casts = [
         'email_verified_at' => 'datetime',
+        'password' => 'hashed',
         'expires_at' => 'datetime',
         'created_at' => 'datetime',
         'last_login' => 'datetime',
@@ -249,55 +262,5 @@ class Admin extends Authenticatable implements NotifiablePlaceholderInterface
     public function getLocale(): string
     {
         return $this->locale;
-    }
-
-    /**
-     * Get the security question associated with the admin.
-     */
-    public function securityQuestion()
-    {
-        return $this->belongsTo(SecurityQuestion::class, 'security_question_id');
-    }
-
-    /**
-     * Check if the admin has a security question set.
-     */
-    public function hasSecurityQuestion(): bool
-    {
-        return $this->security_question_id !== null && $this->security_answer !== null;
-    }
-
-    /**
-     * Verify the security answer (case insensitive).
-     */
-    public function verifySecurityAnswer(string $answer): bool
-    {
-        if (! $this->hasSecurityQuestion()) {
-            return true;
-        }
-
-        return strtolower(trim($answer)) === strtolower(trim($this->security_answer));
-    }
-
-    /**
-     * Set the security question and answer.
-     */
-    public function setSecurityQuestion(int $questionId, string $answer): void
-    {
-        $this->update([
-            'security_question_id' => $questionId,
-            'security_answer' => strtolower(trim($answer)),
-        ]);
-    }
-
-    /**
-     * Reset the security question.
-     */
-    public function resetSecurityQuestion(): void
-    {
-        $this->update([
-            'security_question_id' => null,
-            'security_answer' => null,
-        ]);
     }
 }

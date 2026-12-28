@@ -47,7 +47,7 @@ $showSetup = $pricing->hasSetup() && (isset($showSetup) ? $showSetup : true);
     @endif
     @includeWhen(app('extension')->extensionIsEnabled('customers_reviews'), 'customers_reviews::partials.product_widgets', ['product' => $product])
     <ul class="mt-7 space-y-2.5 text-sm">
-        {!!  $product->trans('description') !!}
+        {{ rich_text($product->trans('description')) }}
     </ul>
 
 

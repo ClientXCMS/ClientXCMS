@@ -49,9 +49,13 @@
 
                     <div class="grow">
                         <div class="flex items-center gap-x-2">
-                            <p class="text-xs uppercase tracking-wide text-gray-500">
-                                {{ __($widget->title) }}
-                            </p>
+                            @if ($widget->url)
+                                <a href="{{ $widget->url }}" class="text-xs uppercase tracking-wide text-gray-600 underline hover:text-gray-900 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 dark:text-gray-300 dark:hover:text-white dark:focus-visible:outline-blue-400">{{ __($widget->title) }}</a>
+                            @else
+                                <p class="text-xs uppercase tracking-wide text-gray-500">
+                                    {{ __($widget->title) }}
+                                </p>
+                            @endif
                         </div>
                     </div>
                     <div class="mt-1 flex items-center gap-x-2">

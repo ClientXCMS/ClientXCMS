@@ -21,7 +21,6 @@ namespace App\Mail\Helpdesk;
 
 use App\Models\Admin\EmailTemplate;
 use App\Models\Helpdesk\SupportTicket;
-use App\Services\Helpdesk\InboundReplyService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -49,12 +48,10 @@ class NotifyCustomerEmail extends Notification implements ShouldQueue
     public function toMail($notifiable)
     {
         $ticketUrl = route('front.support.show', $this->ticket->id);
-        $replyAddress = InboundReplyService::replyAddress($this->ticket);
 
-        $mail = EmailTemplate::getMailMessage('support_customer_ticket_reply', $ticketUrl, [
+        return EmailTemplate::getMailMessage('support_customer_ticket_reply', $ticketUrl, [
             'ticket' => $this->ticket,
             'message' => (string) $this->message,
-            'reply_address' => $replyAddress,
-        ], $notifiable)->replyTo($replyAddress);
+        ], $notifiable);
     }
 }

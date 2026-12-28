@@ -1,4 +1,7 @@
 {
+    "rules": {
+        "fully_qualified_strict_types": false
+    },
     "exclude": [
         "lang",
         "public/adminer"

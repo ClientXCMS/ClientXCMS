@@ -19,7 +19,7 @@
 
 namespace App\Console\Commands\Migrate;
 
-use App\Helpers\EnvEditor;
+use App\Core\Environment\RuntimeEnvironment;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -33,6 +33,7 @@ use App\Modules\Pterodactyl\Models\PterodactylConfig;
 use App\Modules\Wisp\Models\WispConfig;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class WhmcsMigrate extends Command
@@ -195,7 +196,7 @@ class WhmcsMigrate extends Command
         }
         $clients = DB::connection('migrate')->table('tblclients')->get();
         $users = DB::connection('migrate')->table('tblusers')->get();
-        EnvEditor::updateEnv([
+        RuntimeEnvironment::put([
             'HASH_DRIVER' => 'bcrypt',
         ]);
         $this->info('Hash driver set to bcrypt');
@@ -656,7 +657,7 @@ class WhmcsMigrate extends Command
                     'currency' => $currency->code,
                     'total' => $result->total,
                     'subtotal' => $result->subtotal,
-                    'tax' => $result->tax,
+                    'tax' => $result->tax + ($result->tax2 ?? 0),
                     'setupfees' => 0,
                     'external_id' => $transid,
                     'fees' => $fees,
@@ -672,7 +673,10 @@ class WhmcsMigrate extends Command
                 $invoice->created_at = $result->date;
                 $invoice->save();
                 $items = DB::connection('migrate')->table('tblinvoiceitems')->where('invoiceid', $result->id)->get();
+                [$rate, $included] = $this->invoiceTax($result, $items);
                 foreach ($items as $item) {
+                    $itemRate = ($item->taxed ?? 0) ? $rate : 0;
+                    $factor = 1 + $itemRate / 100;
                     $_item = InvoiceItem::create([
                         'invoice_id' => $result->id,
                         'description' => $item->description,
@@ -681,10 +685,11 @@ class WhmcsMigrate extends Command
                         'related_id' => $item->relid,
                         'data' => json_encode([]),
                         'quantity' => 1,
-                        'unit_price_ht' => $item->amount,
-                        'unit_price_ttc' => $item->amount,
-                        'unit_setup_ht' => $item->taxed,
-                        'unit_setup_ttc' => $item->taxed,
+                        'unit_price_ht' => $included ? round($item->amount / $factor, 2) : $item->amount,
+                        'unit_price_ttc' => $included ? $item->amount : round($item->amount * $factor, 2),
+                        'unit_setup_ht' => 0,
+                        'unit_setup_ttc' => 0,
+                        'vat_rate' => $itemRate,
                         'delivered_at' => $result->datepaid != '0000-00-00 00:00:00' ? $result->datepaid : null,
                         'cancelled_at' => $result->date_cancelled != '0000-00-00 00:00:00' ? $result->date_cancelled : null,
                         'refunded_at' => $result->date_refunded != '0000-00-00 00:00:00' ? $result->date_refunded : null,
@@ -700,6 +705,28 @@ class WhmcsMigrate extends Command
                 $this->error(sprintf('[%d] %s', $result->id, $e->getMessage()));
             }
         }
+    }
+
+    /**
+     * WHMCS stores one amount per line, with or without tax depending on a setting that may have changed since: the totals of the invoice tell which.
+     *
+     * @return array{0: float, 1: bool} the rate of the taxed lines, and whether their amounts include it
+     */
+    private function invoiceTax(object $invoice, Collection $items): array
+    {
+        $tax = $invoice->tax + ($invoice->tax2 ?? 0);
+        $taxed = $items->filter(fn ($item) => $item->taxed ?? 0);
+        $sum = $items->sum('amount');
+        $included = abs($sum - $invoice->subtotal - $tax) < abs($sum - $invoice->subtotal);
+        $base = $taxed->sum('amount') - ($included ? $tax : 0);
+        if ($tax <= 0 || $base <= 0) {
+            return [0, false];
+        }
+        $rate = ($invoice->taxrate ?? 0) + ($invoice->taxrate2 ?? 0);
+        // WHMCS can round the tax of each line; a rate further than that is not the one the invoice was made with.
+        $isRecorded = abs($base * $rate / 100 - $tax) <= 0.01 * $taxed->count();
+
+        return [$isRecorded ? $rate : round($tax / $base * 100, 4), $included];
     }
 
     private function formatInvoiceStatus($status)

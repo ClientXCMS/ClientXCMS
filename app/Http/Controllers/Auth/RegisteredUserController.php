@@ -21,20 +21,19 @@ namespace App\Http\Controllers\Auth;
 
 use App\Events\Core\Customer\CustomerRegistering;
 use App\Http\Controllers\Controller;
-use App\Models\Account\Customer;
-use App\Models\ActionLog;
 use App\Services\Account\AccountEditService;
+use App\Services\Account\RegistrationConfirmation;
+use App\Services\Account\RegistrationService;
 use App\Services\Core\LocaleService;
-use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use libphonenumber\PhoneNumberFormat as libPhoneNumberFormat;
 use Propaganistas\LaravelPhone\Exceptions\NumberParseException;
 use Propaganistas\LaravelPhone\PhoneNumber;
 
 class RegisteredUserController extends Controller
 {
+    public function __construct(private readonly RegistrationService $registrations) {}
+
     /**
      * Handle an incoming registration request.
      *
@@ -42,6 +41,9 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request)
     {
+        if (setting('allow_registration', true) === false) {
+            return back()->with('error', __('auth.register.error_registration_disabled'));
+        }
         $rules = AccountEditService::rules($request->country ?? '', true, true);
         if (setting('register_toslink')) {
             $rules['accept_tos'] = ['accepted'];
@@ -57,22 +59,16 @@ class RegisteredUserController extends Controller
                 $data['origin_other'] = $request->origin_other;
             }
         }
-        $validator = \Validator::make($data, $rules);
+        $validator = AccountEditService::registrationValidator($data, $rules);
         if ($validator->fails()) {
             if ($request->has('redirect') && $request->get('redirect') != null) {
-                return secure_redirect($request->get('redirect'))->withErrors($validator)->withInput();
+                return secure_redirect($request->get('redirect'))->withErrors($validator)->withInput($request->except(['password', 'password_confirmation']));
             }
 
-            return back()->withErrors($validator)->withInput();
+            return back()->withErrors($validator)->withInput($request->except(['password', 'password_confirmation']));
         }
 
-        if (setting('allow_registration', true) === false) {
-            return back()->with('error', __('auth.register.error_registration_disabled'));
-        }
-        $bannedEmails = collect(explode(',', setting('banned_emails', '')))->map(function ($email) {
-            return trim($email);
-        });
-        if ($bannedEmails->contains($request->email) || $bannedEmails->contains(explode('@', $request->email)[1] ?? '')) {
+        if (AccountEditService::isBannedEmail($request->email)) {
             return back()->with('error', __('auth.register.error_banned_email'));
         }
         // Extensions (e.g. IP / country bans) can refuse the registration before the account exists.
@@ -81,8 +77,46 @@ class RegisteredUserController extends Controller
         if ($registering->isDenied()) {
             return back()->withInput($request->except(['password', 'password_confirmation']))->with('error', $registering->message());
         }
-        $user = Customer::create([
-            'email' => strtolower($request->email),
+
+        $this->registrations->request($this->pendingData($request, $data));
+
+        if ($request->wantsJson()) {
+            return response()->noContent();
+        }
+
+        return redirect()->route('login')->with('success', __('auth.register.success_check_email'));
+    }
+
+    // Opening the link changes nothing: mail scanners follow links, only the button of this page creates the account.
+    public function showConfirm(string $token)
+    {
+        return view('front.auth.confirm-registration', ['token' => $token]);
+    }
+
+    public function confirm(Request $request, string $token)
+    {
+        $confirmation = $this->registrations->confirm($token, $request->ip());
+        $login = redirect()->route('login', array_filter(['redirect' => $confirmation->redirect]));
+
+        return match ($confirmation->status) {
+            RegistrationConfirmation::CREATED => $login->with('success', __('auth.register.confirm_done')),
+            RegistrationConfirmation::ALREADY_CONFIRMED => $login->with('success', __('auth.register.confirm_already')),
+            RegistrationConfirmation::EMAIL_TAKEN => $login->with('error', __('auth.register.confirm_email_taken')),
+            default => redirect()->route('register')->with('error', __('auth.register.confirm_invalid')),
+        };
+    }
+
+    private function pendingData(Request $request, array $data): array
+    {
+        $origin = $request->filled('origin_source') ? $request->origin_source : null;
+        if ($origin !== null && app('extension')->extensionIsEnabled('how-did-you-find-us')
+            && (new \App\Addons\HowDidYouFindUs\Models\OriginSource(['name' => $origin]))->isOther()) {
+            $origin = $request->origin_other;
+        }
+        $redirect = $request->get('redirect');
+
+        return [
+            'email' => $data['email'],
             'firstname' => $request->firstname,
             'lastname' => $request->lastname,
             'address' => $request->address,
@@ -92,56 +126,17 @@ class RegisteredUserController extends Controller
             'region' => $request->region,
             'phone' => $data['phone'],
             'country' => $request->country,
-            'password' => Hash::make($request->password),
+            'password' => (string) $request->password,
             'locale' => LocaleService::fetchCurrentLocale(),
             'dark_mode' => is_darkmode(),
             'gdpr_compliment' => is_gdpr_compliment(),
-        ]);
-
-        if ($request->filled('security_question_id') && $request->filled('security_answer')) {
-            $user->setSecurityQuestion(
-                (int) $request->security_question_id,
-                $request->security_answer
-            );
-        }
-
-        if (setting('auto_confirm_registration', false) === true) {
-            $user->markEmailAsVerified();
-        }
-        event(new Registered($user));
-        ActionLog::log(ActionLog::NEW_REGISTERED, get_class($user), $user->id, null, $user->id, ['ip' => request()->ip()]);
-
-        if ($request->wantsJson()) {
-            return response()->noContent();
-        }
-        if ($request->has('redirect') && $request->get('redirect') != null) {
-            $user->attachMetadata('origin_url', str_replace(url('/'), '', $request->get('redirect')));
-        }
-
-        if ($request->filled('origin_source')) {
-            $originValue = $request->origin_source;
-            if (app('extension')->extensionIsEnabled('how-did-you-find-us')) {
-                if ((new \App\Addons\HowDidYouFindUs\Models\OriginSource(['name' => $originValue]))->isOther()) {
-                    $originValue = $request->origin_other;
-                }
-            }
-            $user->attachMetadata('origin', $originValue);
-        }
-
-        Auth::login($user);
-
-        if ($request->filled('redirect')) {
-            $target = (string) $request->get('redirect');
-            $sameDomain = parse_url($target, PHP_URL_HOST) === parse_url(url('/'), PHP_URL_HOST);
-            if ($sameDomain) {
-                return redirect($target);
-            }
-        }
-        if (setting('auto_confirm_registration', false) === true) {
-            return redirect()->route('front.client.index')->with('success', __('auth.register.success'));
-        } else {
-            return redirect()->route('front.client.onboarding');
-        }
+            'terms_accepted_link' => setting('register_toslink'),
+            'security_question_id' => $request->filled('security_answer') ? $request->security_question_id : null,
+            'security_answer' => $request->filled('security_question_id') ? $request->security_answer : null,
+            'origin' => $origin,
+            'origin_url' => $redirect ? str_replace(url('/'), '', $redirect) : null,
+            'redirect' => is_local_url($redirect) ? $redirect : null,
+        ];
     }
 
     private function formatPhone(?string $phone, string $country): ?string

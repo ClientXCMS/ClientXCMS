@@ -85,14 +85,14 @@
 
                                                     <div class="flex items-center">
                                                         <input type="checkbox" value="{{ $value ?? 'true' }}"
-                                                               class="shrink-0 mt-1 border-gray-200 rounded text-blue-600 focus:ring-blue-500 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-gray-700 dark:checked:bg-blue-500 dark:checked:border-blue-500 dark:focus:ring-offset-gray-800"
+                                                               class="shrink-0 mt-1 border-gray-500 rounded text-blue-600 focus:ring-blue-500 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-gray-400 dark:checked:bg-blue-500 dark:checked:border-blue-500 dark:focus:ring-offset-gray-800"
                                                                id="selectAll_{{ $label }}">
                                                             <label for="selectAll_{{ $label }}" class="font-semibold text-gray-800 dark:text-gray-200 ms-3 mt-1">{{ __($label) }}</label>
                                                     </div>
                                                     </h3>
                                                     @foreach($row as $permission)
                                                         <div class="mb-1">
-                                                            @include('admin/shared/checkbox', ['name' => 'permissions[]', 'label' => $permission->translate(), 'value' => $permission->id, 'checked' => in_array($permission->id, $item->permissions->pluck('id')->toArray())])
+                                                            @include('admin/shared/checkbox', ['name' => 'permissions[]', 'label' => $permission->translate(), 'technicalKey' => $permission->name, 'value' => $permission->id, 'checked' => in_array($permission->id, $item->permissions->pluck('id')->toArray())])
                                                         </div>
                                                     @endforeach
                                             </div>

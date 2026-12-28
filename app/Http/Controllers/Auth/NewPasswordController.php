@@ -26,9 +26,7 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rules;
 
 class NewPasswordController extends Controller
@@ -68,13 +66,7 @@ class NewPasswordController extends Controller
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function ($user) use ($request) {
-                $user->forceFill([
-                    'password' => Hash::make($request->password),
-                    'remember_token' => Str::random(60),
-                ])->save();
-                // F3.1: a password reset is the action a compromised user takes;
-                // any device on the trusted-IP list could be the attacker's.
-                $user->revokeAllTwoFactorTrust();
+                $user->changePassword($request->password);
                 ActionLog::log(ActionLog::PASSWORD_RESET, Customer::class, $user->id, null, $user->id);
                 event(new PasswordReset($user));
             }
@@ -86,6 +78,6 @@ class NewPasswordController extends Controller
         return $status == Password::PASSWORD_RESET
             ? redirect()->route('login')->with('status', __('auth.reset.success'))
             : back()->withInput($request->only('email'))
-                ->withErrors(['email' => __($status)]);
+                ->withErrors(['email' => __('passwords.token')]);
     }
 }

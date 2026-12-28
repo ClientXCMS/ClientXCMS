@@ -6,6 +6,8 @@ use App\Http\Middleware\RequireAdminPassword;
 use App\Jobs\QueueWorkerHeartbeatJob;
 use App\Models\ActionLog;
 use App\Models\Admin\Admin;
+use App\Models\Admin\Permission;
+use App\Models\Admin\Role;
 use App\Models\Admin\Setting;
 use App\Models\FailedQueueJob;
 use App\Models\QueueJob;
@@ -14,7 +16,9 @@ use App\Services\Core\QueueHealthService;
 use App\Services\Core\ScheduledTasksHealthService;
 use Carbon\Carbon;
 use Database\Seeders\AdminSeeder;
+use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
@@ -138,7 +142,7 @@ class QueueMonitorTest extends TestCase
         $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
         $this->performAdminAction('POST', route('admin.queues.action'), [
             'action' => 'make_available', 'ids' => [(string) $delayed],
-        ], ['admin.show_logs'])->assertRedirect();
+        ], ['admin.show_logs', 'admin.manage_queues'])->assertRedirect();
         $this->assertSame(now()->timestamp, QueueJob::findOrFail($delayed)->available_at);
 
         session()->put(RequireAdminPassword::SESSION_KEY, time());
@@ -159,7 +163,7 @@ class QueueMonitorTest extends TestCase
 
         $this->performAdminAction('POST', route('admin.queues.action'), [
             'action' => 'retry_failed', 'ids' => [$retry],
-        ], ['admin.show_logs'])->assertRedirect();
+        ], ['admin.show_logs', 'admin.manage_queues'])->assertRedirect();
         $this->assertDatabaseMissing('failed_jobs', ['uuid' => $retry]);
         $this->assertDatabaseCount('jobs', 1);
 
@@ -175,9 +179,58 @@ class QueueMonitorTest extends TestCase
 
         $this->performAdminAction('POST', route('admin.queues.action'), [
             'action' => 'make_available', 'ids' => [(string) $reserved],
-        ], ['admin.show_logs'])->assertSessionHas('success');
+        ], ['admin.show_logs', 'admin.manage_queues'])->assertSessionHas('success');
 
         $this->assertNotNull(QueueJob::findOrFail($reserved)->reserved_at);
+    }
+
+    public function test_queue_actions_require_the_queue_permission(): void
+    {
+        $failed = $this->createFailedJob('Kept Job');
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
+
+        $this->performAdminAction('POST', route('admin.queues.action'), [
+            'action' => 'delete_failed', 'ids' => [$failed],
+        ], ['admin.show_logs'])->assertForbidden();
+        $this->assertDatabaseHas('failed_jobs', ['uuid' => $failed]);
+    }
+
+    public function test_page_offers_job_actions_only_with_the_queue_permission(): void
+    {
+        $this->createFailedJob('Listed Job');
+        $url = route('admin.queues.index', ['status' => 'failed']);
+
+        $this->performAdminAction('GET', $url, [], ['admin.show_logs'])
+            ->assertOk()->assertSee('Listed Job')
+            ->assertDontSee('value="retry_failed"', false)->assertDontSee('name="ids[]"', false);
+        $this->performAdminAction('GET', $url, [], ['admin.show_logs', 'admin.manage_queues'])
+            ->assertOk()->assertSee('value="retry_failed"', false)->assertSee('name="ids[]"', false);
+    }
+
+    public function test_upgrade_grants_the_queue_permission_to_roles_that_view_logs(): void
+    {
+        $migration = database_path('migrations/2026_12_10_000002_grant_queue_permission_to_log_viewers.php');
+        $this->assertFileExists($migration);
+        $this->seed(PermissionSeeder::class);
+        Permission::where('name', 'admin.manage_queues')->delete();
+        $viewer = Role::create(['name' => 'log-viewers', 'level' => 1, 'is_admin' => false, 'is_default' => false]);
+        $viewer->permissions()->attach(Permission::where('name', 'admin.show_logs')->value('id'));
+        $other = Role::create(['name' => 'settings-team', 'level' => 1, 'is_admin' => false, 'is_default' => false]);
+        $other->permissions()->attach(Permission::where('name', 'admin.manage_settings')->value('id'));
+
+        $upgrade = require $migration;
+        $upgrade->up();
+        $upgrade->up();
+
+        $this->assertSame(1, Permission::where('name', 'admin.manage_queues')->count());
+        $this->assertTrue($viewer->fresh()->hasPermission('admin.manage_queues'));
+        $this->assertFalse($other->fresh()->hasPermission('admin.manage_queues'));
+        $this->assertSame(1, DB::table('permission_role')->where('role_id', $viewer->id)
+            ->where('permission_id', Permission::where('name', 'admin.manage_queues')->value('id'))->count());
+
+        $upgrade->down();
+        $this->assertSame(0, Permission::where('name', 'admin.manage_queues')->count());
+        $this->assertTrue($viewer->fresh()->hasPermission('admin.show_logs'));
     }
 
     public function test_dashboard_queue_details_require_logs_permission(): void

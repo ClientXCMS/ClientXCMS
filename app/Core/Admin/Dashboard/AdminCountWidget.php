@@ -33,7 +33,9 @@ class AdminCountWidget
 
     public bool $small;
 
-    public function __construct(string $uuid, string $icon, string $title, $value, string $permission, bool $small = false)
+    public ?string $url;
+
+    public function __construct(string $uuid, string $icon, string $title, $value, string $permission, bool $small = false, ?string $url = null)
     {
         $this->uuid = $uuid;
         $this->title = $title;
@@ -41,6 +43,7 @@ class AdminCountWidget
         $this->icon = $icon;
         $this->permission = $permission;
         $this->small = $small;
+        $this->url = $url;
     }
 
     public function value()

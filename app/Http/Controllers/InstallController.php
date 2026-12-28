@@ -19,19 +19,24 @@
 
 namespace App\Http\Controllers;
 
+use App\Core\Environment\RuntimeEnvironment;
 use App\Exceptions\LicenseInvalidException;
-use App\Helpers\EnvEditor;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Role;
 use App\Models\Admin\Setting;
 use App\Services\Core\LocaleService;
 use App\Services\TelemetryService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class InstallController extends Controller
 {
     public function showSettings()
     {
+        if (! app('installer')->isSetupUnlocked(request()->session())) {
+            return view('install.settings', ['step' => 1, 'setupLocked' => true]);
+        }
         $isMigrated = app('installer')->isMigrated();
         if (! $isMigrated) {
             \Session::flash('error', __('install.settings.migrationwarning'));
@@ -41,30 +46,46 @@ class InstallController extends Controller
             return [$key => $item['name']];
         })->toArray();
 
-        return view('install.settings', ['step' => 1, 'isMigrated' => $isMigrated, 'locales' => $locales]);
+        return view('install.settings', ['step' => 1, 'isMigrated' => $isMigrated, 'locales' => $locales, 'setupLocked' => false]);
     }
 
     public function storeSettings(Request $request)
     {
+        if (! app('installer')->isSetupUnlocked($request->session())) {
+            return $this->unlockSetup($request);
+        }
         $this->validate($request, [
             'app_name' => 'required|string|max:255',
-            'client_id' => 'required|integer',
-            'client_secret' => 'required|string',
+            'client_id' => 'nullable|integer|required_with:client_secret',
+            'client_secret' => 'nullable|string|required_with:client_id',
             'locales' => 'required|array',
             'locales.*' => 'string|size:5',
         ]);
-        app('installer')->updateEnv([
-            'APP_NAME' => $request->input('app_name'),
-            'OAUTH_CLIENT_ID' => $request->input('client_id'),
-            'OAUTH_CLIENT_SECRET' => $request->input('client_secret'),
-        ]);
+        // Linking a CLIENTXCMS account is optional: without credentials the install continues standalone.
+        $linkAccount = $request->filled('client_id');
+        app('installer')->updateEnv(['APP_NAME' => $request->input('app_name')]);
+        if ($linkAccount) {
+            RuntimeEnvironment::put(['OAUTH_CLIENT_ID' => $request->input('client_id'), 'OAUTH_CLIENT_SECRET' => $request->input('client_secret')]);
+        }
 
         foreach ($request->input('locales') as $locale) {
             LocaleService::downloadFiles($locale);
         }
-        Setting::updateSettings(['app_default_locale' => $request->input('locales')[0] ?? 'en_GB']);
+        Setting::updateSettings(['app_default_locale' => $request->input('locales')[0] ?? 'en_GB', 'app_install_settings_done' => 'true']);
 
-        return redirect()->to(app('license')->getAuthorizationUrl());
+        return $linkAccount ? redirect()->to(app('license')->getAuthorizationUrl()) : redirect()->route('install.register');
+    }
+
+    // A locked session sends the code and nothing else; once unlocked it goes back to its current step.
+    private function unlockSetup(Request $request): RedirectResponse
+    {
+        $installer = app('installer');
+        $data = $this->validate($request, ['setup_secret' => 'required|string'], [], ['setup_secret' => __('install.setup_secret.label')]);
+        if (! $installer->unlockSetup($request->session(), $data['setup_secret'])) {
+            throw ValidationException::withMessages(['setup_secret' => __($installer->setupSecret() === '' ? 'install.setup_secret.unreadable' : 'install.setup_secret.invalid')]);
+        }
+
+        return redirect()->route('install.settings');
     }
 
     public function showRegister()
@@ -86,31 +107,33 @@ class InstallController extends Controller
             'password' => ['required', 'string', \Illuminate\Validation\Rules\Password::defaults()],
             'send_telemetry' => 'nullable',
         ]);
-        $data['password'] = \Hash::make($data['password']);
         $data['username'] = $data['firstname'].' '.$data['lastname'];
         $data['role_id'] = Role::first()->id;
         $data['email'] = strtolower($data['email']);
         if (Admin::first()) {
             return redirect()->to(route('install.summary'));
         }
-        Admin::insert(collect($data)->only(['email', 'firstname', 'lastname', 'password', 'role_id', 'username'])->toArray());
+        Admin::create(collect($data)->only(['email', 'firstname', 'lastname', 'password', 'role_id', 'username'])->toArray());
         $data['send_telemetry'] = array_key_exists('send_telemetry', $data) ? true : false;
         if ($data['send_telemetry']) {
             app(TelemetryService::class)->sendTelemetry();
         }
-        EnvEditor::updateEnv(['TELEMETRY_ENABLED' => $data['send_telemetry'] ? 'true' : 'false']);
+        RuntimeEnvironment::put(['TELEMETRY_ENABLED' => $data['send_telemetry'] ? 'true' : 'false']);
 
         return redirect()->to(route('install.summary'));
     }
 
     public function showSummary()
     {
-        try {
-            $modules = app('license')->getLicense()->getFormattedExtensions();
-            $theme = app('theme')->getTheme()->name;
-        } catch (LicenseInvalidException $e) {
-            return redirect()->to(app('license')->getAuthorizationUrl());
+        $modules = '';
+        if (app('license')->isLinked()) {
+            try {
+                $modules = app('license')->getLicense()->getFormattedExtensions();
+            } catch (LicenseInvalidException) {
+                // The summary must not block a standalone-capable install on a license hiccup.
+            }
         }
+        $theme = app('theme')->getTheme()->name;
 
         return view('install.summary', ['step' => 4, 'theme' => $theme, 'email' => Admin::first()->email, 'modules' => $modules]);
     }

@@ -183,8 +183,8 @@ class ApiController extends Controller
             ))->setSharedMaxAge(31536000)
                 ->setMaxAge(31536000)
                 ->setExpires(new \DateTime('+1 year'));
-        } catch (L5SwaggerException $exception) {
-            return abort(404, $exception->getMessage());
+        } catch (L5SwaggerException) {
+            return abort(404);
         }
     }
 }

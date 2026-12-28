@@ -137,6 +137,8 @@ class Permission extends Model
 
     const SHOW_LOGS = 'admin.show_logs';
 
+    const MANAGE_QUEUES = 'admin.manage_queues';
+
     const MANAGE_SERVERS = 'admin.manage_servers';
 
     const MANAGE_PERSONALIZATION = 'admin.manage_personalization';

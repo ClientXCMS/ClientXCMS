@@ -20,13 +20,19 @@
 namespace App\Http\Controllers\Admin\Settings;
 
 use App\DTO\Core\Extensions\ExtensionDTO;
+use App\Exceptions\AccountLinkRequiredException;
+use App\Exceptions\Handler;
+use App\Extensions\ExtensionDatabaseUpdater;
 use App\Extensions\ExtensionType;
 use App\Models\ActionLog;
 use App\Models\Admin\Permission;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Validation\Rule;
 
 class SettingsExtensionController
 {
+    public function __construct(private readonly ExtensionDatabaseUpdater $database = new ExtensionDatabaseUpdater) {}
+
     public function showExtensions()
     {
         staff_aborts_permission(Permission::MANAGE_EXTENSIONS);
@@ -40,7 +46,11 @@ class SettingsExtensionController
         \View::share('current_card', $card);
         \View::share('current_item', $item);
 
-        return view('admin.settings.extensions.index', ['groups' => $groups, 'tags' => app('extension')->fetch()['tags'] ?? []]);
+        return view('admin.settings.extensions.index', [
+            'groups' => $groups,
+            'tags' => app('extension')->fetch()['tags'] ?? [],
+            'catalogAvailable' => app('extension')->isCatalogAvailable(),
+        ]);
     }
 
     private function validateExtensionIdentifier(string $type, string $extension): void
@@ -65,7 +75,7 @@ class SettingsExtensionController
             $extensiondto = app('extension')->getExtension($type, $extension);
             $prerequisites = app('extension')->checkPrerequisitesForEnable($type, $extension);
         } catch (\Exception $e) {
-            return $this->respondWithError($e->getMessage());
+            return $this->respondWithFailure($e, __('extensions.flash.cannot_enable'));
         }
         if (! empty($prerequisites)) {
             return $this->respondWithError(implode(', ', $prerequisites));
@@ -77,18 +87,21 @@ class SettingsExtensionController
             }
             app('extension')->enable($type, $extension);
         } catch (\Exception $e) {
-            return $this->respondWithError($e->getMessage());
+            return $this->respondWithFailure($e, __('extensions.flash.cannot_enable'));
         }
-        \Artisan::call('cache:clear');
-        \Artisan::call('view:clear');
-        \Artisan::call('config:clear');
-        \Artisan::call('db:seed', ['--force' => true]);
+        $seederFailure = $this->database->trySeeder();
+        $failure = $this->database->tryMigrations($type, $extension) ?? $seederFailure;
         if ($type == 'themes') {
             \App\Theme\ThemeManager::clearCache();
             ActionLog::log(ActionLog::THEME_CHANGED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
         } else {
-            \Artisan::call('migrate', ['--force' => true, '--path' => $type.'/'.$extension.'/database/migrations']);
             ActionLog::log(ActionLog::EXTENSION_ENABLED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
+        }
+
+        if ($failure !== null) {
+            $payload = $this->databaseFailurePayload($failure, 'enabled_database_failed', 'error');
+
+            return $this->respondWithError($payload['error'], $payload['debug_details'] ?? null);
         }
 
         return $this->respondWithSuccess(__('extensions.flash.enabled'));
@@ -118,10 +131,18 @@ class SettingsExtensionController
         $this->validateExtensionIdentifier($type, $extension);
         try {
             app('extension')->update($type, $extension);
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 400);
+        } catch (\Throwable $e) {
+            return $this->extensionUpdateErrorResponse($e);
         }
         ActionLog::log(ActionLog::EXTENSION_UPDATED, ExtensionDTO::class, $extension, auth('admin')->id(), null, ['type' => $type]);
+        if ($this->database->isNeededAfterUpdate($type, $extension)) {
+            $migrationFailure = $this->database->tryMigrations($type, $extension);
+            $seederFailure = $this->database->trySeeder();
+            $failure = $migrationFailure ?? $seederFailure;
+            if ($failure !== null) {
+                return response()->json(['success' => false] + $this->databaseFailurePayload($failure, 'updated_database_failed', 'error'), 400);
+            }
+        }
 
         return response()->json(['success' => __('extensions.flash.updated')]);
     }
@@ -137,7 +158,7 @@ class SettingsExtensionController
         try {
             app('extension')->uninstall($type, $extension);
         } catch (\Exception $e) {
-            \Log::error('Extension uninstall failed', ['extension' => $extension, 'type' => $type, 'error' => $e->getMessage()]);
+            \Log::error('Extension uninstall failed', ['extension' => $extension, 'type' => $type, 'error' => Handler::withoutQueryValues($e)->getMessage()]);
 
             return $this->respondWithError(__('extensions.flash.uninstall_failed'));
         }
@@ -164,6 +185,7 @@ class SettingsExtensionController
             'success' => [],
             'errors' => [],
         ];
+        $migrationsFailed = false;
 
         foreach ($validated['extensions'] as $ext) {
             $type = $ext['type'];
@@ -185,10 +207,14 @@ class SettingsExtensionController
                             continue 2;
                         }
                         app('extension')->enable($type, $uuid);
-                        if ($type != 'themes') {
-                            \Artisan::call('migrate', ['--force' => true, '--path' => $type.'/'.$uuid.'/database/migrations']);
-                        }
                         ActionLog::log(ActionLog::EXTENSION_ENABLED, ExtensionDTO::class, $uuid, auth('admin')->id(), null, ['type' => $type]);
+                        $failure = $this->database->tryMigrations($type, $uuid);
+                        if ($failure !== null) {
+                            $migrationsFailed = true;
+                            $results['errors'][] = ['uuid' => $uuid] + $this->databaseFailurePayload($failure, 'enabled_database_failed', 'message');
+
+                            continue 2;
+                        }
                         $results['success'][] = ['uuid' => $uuid, 'action' => 'enabled'];
                         break;
 
@@ -202,19 +228,34 @@ class SettingsExtensionController
                     case 'update':
                         app('extension')->update($type, $uuid);
                         ActionLog::log(ActionLog::EXTENSION_UPDATED, ExtensionDTO::class, $uuid, auth('admin')->id(), null, ['type' => $type]);
+                        $failure = $this->database->isNeededAfterUpdate($type, $uuid) ? $this->database->tryMigrations($type, $uuid) : null;
+                        if ($failure !== null) {
+                            $migrationsFailed = true;
+                            $results['errors'][] = ['uuid' => $uuid] + $this->databaseFailurePayload($failure, 'updated_database_failed', 'message');
+
+                            continue 2;
+                        }
                         $results['success'][] = ['uuid' => $uuid, 'action' => $action === 'install' ? 'installed' : 'updated'];
                         break;
                 }
-            } catch (\Exception $e) {
-                $results['errors'][] = ['uuid' => $uuid, 'message' => $e->getMessage()];
+            } catch (\Throwable $e) {
+                $results['errors'][] = ['uuid' => $uuid] + $this->failurePayload($e, match ($action) {
+                    'enable' => __('extensions.flash.cannot_enable'),
+                    'disable' => __('extensions.settings.processing_error'),
+                    default => __('extensions.flash.update_failed'),
+                }, 'message');
             }
         }
 
-        // Clear caches after bulk operations
-        \Artisan::call('cache:clear');
-        \Artisan::call('view:clear');
-        \Artisan::call('config:clear');
-        \Artisan::call('db:seed', ['--force' => true]);
+        try {
+            $this->database->clearCachesAndSeed();
+        } catch (\Throwable $e) {
+            // The seeder of an extension whose migrations failed may expect the missing schema.
+            if (! $migrationsFailed) {
+                throw $e;
+            }
+            report($e);
+        }
 
         $successCount = count($results['success']);
         $errorCount = count($results['errors']);
@@ -243,10 +284,39 @@ class SettingsExtensionController
         return redirect()->back()->with('success', $message);
     }
 
-    private function respondWithError(string $message)
+    private function extensionUpdateErrorResponse(\Throwable $exception): JsonResponse
+    {
+        return response()->json($this->failurePayload($exception, __('extensions.flash.update_failed'), 'error'), 400);
+    }
+
+    private function failurePayload(\Throwable $exception, string $message, string $key): array
+    {
+        // A missing account link is actionable by the admin, unlike an internal failure.
+        $payload = [$key => $exception instanceof AccountLinkRequiredException ? $exception->getMessage() : $message];
+        $details = report_failure($exception);
+        if ($details !== null) {
+            $payload['debug_details'] = $details;
+        }
+
+        return $payload;
+    }
+
+    private function databaseFailurePayload(\Throwable $failure, string $message, string $key): array
+    {
+        return [$key => __('extensions.flash.'.$message)] + (config('app.debug') ? ['debug_details' => $failure->getMessage()] : []);
+    }
+
+    private function respondWithFailure(\Throwable $exception, string $message)
+    {
+        $payload = $this->failurePayload($exception, $message, 'error');
+
+        return $this->respondWithError($payload['error'], $payload['debug_details'] ?? null);
+    }
+
+    private function respondWithError(string $message, ?string $details = null)
     {
         if (request()->ajax() || request()->wantsJson()) {
-            return response()->json(['success' => false, 'error' => $message], 400);
+            return response()->json(['success' => false, 'error' => $message] + ($details !== null ? ['debug_details' => $details] : []), 400);
         }
 
         return redirect()->back()->with('error', $message);

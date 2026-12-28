@@ -20,8 +20,10 @@
 namespace App\Http\Requests\Store;
 
 use App\Models\Store\Pricing;
+use App\Rules\MaxBytes;
 use App\Services\Content\SafeHtml;
 use App\Services\Store\PricingService;
+use App\Services\Store\ServiceNature;
 use App\Traits\PricingRequestTrait;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -40,6 +42,7 @@ use Illuminate\Validation\Rule;
  *     @OA\Property(property="stock", type="integer", example=20),
  *     @OA\Property(property="type", type="string", example="vps"),
  *     @OA\Property(property="pinned", type="boolean", example=true),
+ *     @OA\Property(property="service_nature", type="string", enum={"online", "human"}, default="online", description="Service provided online, or by a person: it decides the VAT of an individual"),
  *     @OA\Property(
  *         property="pricing",
  *         type="array",
@@ -91,12 +94,13 @@ class UpdateProductRequest extends FormRequest
 
         return array_merge([
             'name' => 'string|max:255',
-            'description' => ['string'],
+            'description' => ['string', new MaxBytes],
             'status' => 'string|in:active,hidden,unreferenced',
             'group_id' => 'integer|exists:groups,id',
             'stock' => 'integer',
             'type' => ['string', Rule::in($types)],
             'pinned' => 'nullable|boolean',
+            ServiceNature::KEY => ServiceNature::rules(),
             'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048',
             'remove_image' => 'nullable|string|in:true,false',
             'product_descriptions' => 'nullable|array|max:100',
@@ -134,6 +138,9 @@ class UpdateProductRequest extends FormRequest
         $requestData = $this->validated();
         $validated = $this->only(['name', 'description', 'status', 'group_id', 'stock', 'type', 'pinned']);
         $product->update($validated);
+        if (($nature = ServiceNature::chosen($requestData)) !== null) {
+            $product->setServiceNature($nature);
+        }
         $pricing = Pricing::where('related_id', $product->id)->where('related_type', 'product')->first();
         if ($pricing == null) {
             $pricing = new Pricing;

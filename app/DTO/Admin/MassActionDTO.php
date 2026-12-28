@@ -19,6 +19,9 @@
 
 namespace App\DTO\Admin;
 
+use App\DTO\Provisioning\ServiceStateChangeDTO;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+
 class MassActionDTO
 {
     public string $action;
@@ -46,19 +49,32 @@ class MassActionDTO
         $success = [];
         $errors = [];
         foreach ($this->ids as $id) {
-            $model = $model::find($id);
-            if ($model == null) {
+            $item = $model::find($id);
+            if ($item == null) {
                 continue;
             }
             try {
-                call_user_func_array($this->callback, [$model, $this->response]);
-                $success[$model->id] = 'Success';
-            } catch (\Exception $e) {
-                $errors[$model->Id] = $e->getMessage();
+                $result = call_user_func_array($this->callback, [$item, $this->response]);
+                if ($result instanceof ServiceStateChangeDTO && ! $result->success) {
+                    $errors[$item->id] = $this->reason($result->message);
+                } elseif ($result === false) {
+                    $errors[$item->id] = $this->reason(null);
+                } else {
+                    $success[$item->id] = 'Success';
+                }
+            } catch (HttpExceptionInterface $e) {
+                $errors[$item->id] = $this->reason($e->getMessage());
+            } catch (\Throwable $e) {
+                $errors[$item->id] = report_failure($e) ?? __('global.unexpected_error');
             }
         }
 
         return [$success, $errors];
+    }
+
+    private function reason(?string $message): string
+    {
+        return filled($message) ? $message : __('admin.flash.mass_action_unknown_reason');
     }
 
     public function setResponse(array $ids, ?string $response = null): void

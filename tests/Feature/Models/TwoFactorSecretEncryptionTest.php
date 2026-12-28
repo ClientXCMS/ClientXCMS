@@ -47,10 +47,12 @@ class TwoFactorSecretEncryptionTest extends TestCase
     {
         $customer = Customer::factory()->create();
         $customer->twoFactorEnable(self::SECRET);
+        $other = Customer::factory()->create();
+        $other->twoFactorEnable(self::SECRET);
         $code = (new Google2FA)->getCurrentOtp(self::SECRET);
 
         $this->assertTrue($customer->fresh()->isValidate2FA($code));
-        $this->assertTrue($customer->fresh()->verifyDeviceFactor($code));
+        $this->assertTrue($other->fresh()->verifyDeviceFactor($code));
         $this->assertTrue($customer->fresh()->twoFactorEnabled());
     }
 

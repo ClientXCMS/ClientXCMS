@@ -31,33 +31,34 @@ Route::prefix('/client')->name('front.')->group(function () {
 
     Route::prefix('/profile/subusers')->name('subusers.')->middleware(['auth'])->group(function () {
         Route::get('/', [SubUserController::class, 'index'])->name('index');
-        Route::post('/', [SubUserController::class, 'store'])->middleware('throttle:10,1')->name('store');
+        Route::post('/', [SubUserController::class, 'store'])->middleware('throttle:subuser-invitation')->name('store');
         Route::get('/invitations/{token}', [SubUserController::class, 'showAccept'])->name('accept')->withoutMiddleware('auth');
         Route::post('/invitations/{token}', [SubUserController::class, 'accept'])->middleware('throttle:6,1')->name('accept.confirm')->withoutMiddleware('auth');
         Route::put('/accesses/{access}', [SubUserController::class, 'update'])->name('accesses.update');
         Route::delete('/accesses/{access}', [SubUserController::class, 'destroy'])->name('accesses.destroy');
-        Route::post('/invitations/{invitation}/resend', [SubUserController::class, 'resend'])->middleware('throttle:5,1')->name('invitations.resend');
+        Route::post('/invitations/{invitation}/resend', [SubUserController::class, 'resend'])->middleware(['throttle:subuser-invitation', 'throttle:5,1'])->name('invitations.resend');
         Route::delete('/invitations/{invitation}', [SubUserController::class, 'revoke'])->name('invitations.revoke');
     });
 
     Route::prefix('/profile')->name('profile')->middleware(['auth'])->group(function () {
         Route::get('/', [\App\Http\Controllers\Front\ProfileController::class, 'show'])->name('.index');
         Route::post('/', [\App\Http\Controllers\Front\ProfileController::class, 'update'])->name('.update');
-        Route::post('/password', [\App\Http\Controllers\Front\ProfileController::class, 'password'])->name('.password');
+        Route::post('/password', [\App\Http\Controllers\Front\ProfileController::class, 'password'])->middleware('throttle:profile-secret')->name('.password');
         Route::post('/export', [\App\Http\Controllers\Front\ProfileController::class, 'export'])
-            ->middleware('throttle:3,1440')
+            ->middleware('throttle:gdpr-export')
             ->name('.export');
         Route::get('/export/download/{path}', [\App\Http\Controllers\Front\ProfileController::class, 'downloadExport'])
             ->where('path', '.*')
             ->name('.export.download')
             ->middleware('signed');
-        Route::post('/2fa', [\App\Http\Controllers\Front\ProfileController::class, 'save2fa'])->name('.2fa');
-        Route::post('/2fa/options', [\App\Http\Controllers\Front\ProfileController::class, 'save2faOptions'])->name('.2fa_options');
+        Route::post('/2fa', [\App\Http\Controllers\Front\ProfileController::class, 'save2fa'])->middleware('throttle:profile-secret')->name('.2fa');
+        Route::post('/2fa/options', [\App\Http\Controllers\Front\ProfileController::class, 'save2faOptions'])->name('.2fa_options')->middleware('password.confirm');
         Route::post('/2fa/trusted/revoke', [\App\Http\Controllers\Front\ProfileController::class, 'revokeTrustedDevice'])->name('.2fa_trusted_revoke');
         Route::post('/2fa/trusted/revoke-all', [\App\Http\Controllers\Front\ProfileController::class, 'revokeAllTrustedDevices'])->name('.2fa_trusted_revoke_all');
-        Route::get('/download_codes', [\App\Http\Controllers\Front\ProfileController::class, 'downloadCodes'])->name('.2fa_codes');
-        Route::delete('/delete', [\App\Http\Controllers\Front\ProfileController::class, 'deleteAccount'])->name('.delete.confirm');
-        Route::post('/security-question', [\App\Http\Controllers\Front\ProfileController::class, 'saveSecurityQuestion'])->name('.security_question');
+        Route::get('/download_codes', [\App\Http\Controllers\Front\ProfileController::class, 'downloadCodes'])->name('.2fa_codes')->middleware('password.confirm');
+        Route::delete('/api-accesses/{access}', [\App\Http\Controllers\Front\ProfileController::class, 'revokeApiAccess'])->whereNumber('access')->name('.api_accesses.destroy');
+        Route::delete('/delete', [\App\Http\Controllers\Front\ProfileController::class, 'deleteAccount'])->middleware('throttle:profile-secret')->name('.delete.confirm');
+        Route::post('/security-question', [\App\Http\Controllers\Front\ProfileController::class, 'saveSecurityQuestion'])->middleware('throttle:profile-secret')->name('.security_question');
         Route::post('/avatar', [\App\Http\Controllers\Front\ProfileController::class, 'uploadAvatar'])->name('.avatar.upload');
         Route::delete('/avatar', [\App\Http\Controllers\Front\ProfileController::class, 'deleteAvatar'])->name('.avatar.delete');
         Route::middleware([EnsurePasskeysEnabled::class, 'password.confirm', 'throttle:passkey-management'])->group(function () {
@@ -75,7 +76,7 @@ Route::prefix('/client')->name('front.')->group(function () {
         Route::get('/{email}', [EmailController::class, 'show'])->middleware(['auth', 'verified', 'untrusted.html'])->name('show');
     });
     Route::prefix('/payment-methods')->name('payment-methods.')->group(function () {
-        Route::post('/{gateway}/add', [PaymentMethodController::class, 'add'])->middleware(['auth'])->name('add');
+        Route::post('/{gateway}/add', [PaymentMethodController::class, 'add'])->middleware(['auth', 'throttle:payment-method-add'])->name('add');
         Route::get('/', [PaymentMethodController::class, 'index'])->middleware(['auth'])->name('index');
         Route::post('/default/{paymentMethod}', [PaymentMethodController::class, 'default'])->name('default');
         Route::delete('/{paymentMethod}', [PaymentMethodController::class, 'delete'])->middleware(['auth'])->name('delete');

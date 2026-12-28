@@ -247,6 +247,19 @@ class SupportControllerTest extends TestCase
         $this->assertDatabaseHas('support_messages', ['id' => $messageInB->id, 'message' => 'Original B']);
     }
 
+    public function test_a_customer_changes_only_the_messages_they_wrote(): void
+    {
+        $user = $this->createCustomerModel();
+        $ticket = $this->createTicketModel($user->id);
+        $ticket->addMessage('Written by the team', null, $this->createAdminModel()->id);
+        $message = $ticket->messages()->sole();
+
+        $this->actingAs($user)->post(route('front.support.messages.update', [$ticket, $message]), ['content' => 'Another text'])->assertNotFound();
+        $this->actingAs($user)->delete(route('front.support.messages.destroy', [$ticket, $message]))->assertNotFound();
+
+        $this->assertDatabaseHas('support_messages', ['id' => $message->id, 'message' => 'Written by the team', 'deleted_at' => null]);
+    }
+
     private function createTicketModel(?int $customer = null)
     {
         $this->seed(SupportDepartmentSeeder::class);

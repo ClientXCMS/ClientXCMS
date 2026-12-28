@@ -26,10 +26,11 @@ use App\Models\ActionLog;
 use App\Rules\Valid2FACodeRule;
 use App\Services\Account\AccountDeletionException;
 use App\Services\Account\AccountDeletionService;
+use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use PragmaRX\Google2FAQRCode\Google2FA;
 
 /**
@@ -141,7 +142,7 @@ class ProfileController extends Controller
      *             @OA\Property(property="city", type="string"),
      *             @OA\Property(property="zipcode", type="string"),
      *             @OA\Property(property="region", type="string"),
-     *             @OA\Property(property="country", type="string"),
+     *             @OA\Property(property="country", type="string", example="FR", description="Code of an enabled country, in capital letters"),
      *             @OA\Property(property="phone", type="string")
      *         )
      *     ),
@@ -163,18 +164,18 @@ class ProfileController extends Controller
         $customer = $request->user();
 
         $validated = $request->validate([
-            'firstname' => ['sometimes', 'required', 'string', 'max:100'],
-            'lastname' => ['sometimes', 'required', 'string', 'max:100'],
-            'address' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'address2' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'city' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'firstname' => ['sometimes', 'required', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'lastname' => ['sometimes', 'required', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'address' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'address2' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'city' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
             'zipcode' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'region' => ['sometimes', 'nullable', 'string', 'max:100'],
-            'country' => ['sometimes', 'nullable', 'string', 'size:2'],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:20'],
-            'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
-            'company_name' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
-            'billing_details' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[^<>]*$/'],
+            'region' => ['sometimes', 'nullable', 'string', 'max:100', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'country' => ['sometimes', 'required', 'string', Rule::in(array_keys(Countries::names()))],
+            'phone' => ['sometimes', 'string', ...AccountEditService::phoneRules()],
+            'legal_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'company_name' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
+            'billing_details' => ['sometimes', 'nullable', 'string', 'max:255', AccountEditService::NO_ANGLE_BRACKETS_RULE],
         ]);
 
         if (array_key_exists('legal_name', $validated)) {
@@ -203,6 +204,54 @@ class ProfileController extends Controller
         ]);
     }
 
+    /**
+     * @OA\Put(
+     *     path="/client/profile/fiscal",
+     *     summary="Update the fiscal profile",
+     *     description="A field left out keeps its value.",
+     *     tags={"Customer Profile"},
+     *     security={{"bearerAuth": {}}},
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(
+     *
+     *             @OA\Property(property="customer_type", type="string", enum={"individual", "business", "association"}),
+     *             @OA\Property(property="tax_subject_status", type="string", enum={"unknown", "non_taxable", "taxable_not_vat_liable", "vat_liable"}),
+     *             @OA\Property(property="legal_name", type="string", nullable=true),
+     *             @OA\Property(property="siren", type="string", nullable=true, example="123456789"),
+     *             @OA\Property(property="siret", type="string", nullable=true, example="12345678900012"),
+     *             @OA\Property(property="vat_number", type="string", nullable=true),
+     *             @OA\Property(property="tax_registration_number", type="string", nullable=true),
+     *             @OA\Property(property="rna_number", type="string", nullable=true, example="W123456789"),
+     *             @OA\Property(property="is_public_entity", type="boolean", nullable=true),
+     *             @OA\Property(property="chorus_service_code", type="string", nullable=true),
+     *             @OA\Property(property="chorus_commitment_number", type="string", nullable=true),
+     *             @OA\Property(property="address", type="string"),
+     *             @OA\Property(property="address2", type="string", nullable=true),
+     *             @OA\Property(property="zipcode", type="string"),
+     *             @OA\Property(property="city", type="string"),
+     *             @OA\Property(property="region", type="string"),
+     *             @OA\Property(property="country", type="string", example="FR"),
+     *             @OA\Property(property="billing_details", type="string", nullable=true)
+     *         )
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Fiscal profile updated",
+     *
+     *         @OA\JsonContent(
+     *
+     *             @OA\Property(property="message", type="string"),
+     *             @OA\Property(property="data", type="object")
+     *         )
+     *     ),
+     *
+     *     @OA\Response(response=422, description="Invalid value")
+     * )
+     */
     public function updateFiscal(Request $request, FiscalProfileService $service): JsonResponse
     {
         /** @var Customer $customer */
@@ -251,11 +300,8 @@ class ProfileController extends Controller
             'password' => ['required', 'confirmed', \Illuminate\Validation\Rules\Password::defaults()],
         ]);
 
-        $currentTokenId = $request->user()->currentAccessToken()?->id;
-        $request->user()->update(['password' => Hash::make($request->password)]);
-        $request->user()->tokens()
-            ->when($currentTokenId, fn ($q) => $q->where('id', '!=', $currentTokenId))
-            ->delete();
+        $request->user()->changePassword($request->password, $request->user()->currentAccessToken()?->id);
+        ActionLog::log(ActionLog::PASSWORD_CHANGED, Customer::class, $request->user()->id, null, $request->user()->id);
 
         return response()->json([
             'message' => __('client.profile.changepassword'),
@@ -300,7 +346,7 @@ class ProfileController extends Controller
         if ($customer->twoFactorEnabled()) {
             // Disable 2FA
             $request->validate([
-                'code' => ['required', 'string', 'size:6', new Valid2FACodeRule($customer->two_factor_secret)],
+                'code' => ['required', 'string', 'size:6', Valid2FACodeRule::forAccount($customer)],
             ]);
 
             ActionLog::log(ActionLog::TWO_FACTOR_DISABLED, Customer::class, $customer->id, null, $customer->id);
@@ -378,11 +424,21 @@ class ProfileController extends Controller
     }
 
     /**
-     * @OA\Get(
+     * @OA\Post(
      *     path="/client/profile/2fa/recovery-codes",
      *     summary="Get 2FA recovery codes",
      *     tags={"Customer Profile"},
      *     security={{"bearerAuth": {}}},
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(
+     *             required={"code"},
+     *
+     *             @OA\Property(property="code", type="string", description="Current 2FA code", example="123456")
+     *         )
+     *     ),
      *
      *     @OA\Response(
      *         response=200,
@@ -404,6 +460,11 @@ class ProfileController extends Controller
                 'error' => __('client.profile.2fa.not_enabled'),
             ], 400);
         }
+
+        // Recovery codes stand in for the second factor, so reading them takes a current code, not the token alone.
+        $request->validate([
+            'code' => ['required', 'string', 'size:6', Valid2FACodeRule::forAccount($customer)],
+        ]);
 
         ActionLog::log(ActionLog::TWO_FACTOR_RECOVERY_CODES_GENERATED, Customer::class, $customer->id, null, $customer->id);
 
@@ -449,6 +510,7 @@ class ProfileController extends Controller
             (int) $request->security_question_id,
             $request->security_answer
         );
+        ActionLog::log(ActionLog::SECURITY_QUESTION_UPDATED, Customer::class, $request->user()->id, null, $request->user()->id);
 
         return response()->json([
             'message' => __('client.profile.security_question_saved'),
@@ -468,13 +530,18 @@ class ProfileController extends Controller
      *         @OA\JsonContent(
      *             required={"password"},
      *
-     *             @OA\Property(property="password", type="string")
+     *             @OA\Property(property="password", type="string"),
+     *             @OA\Property(property="code", type="string", description="Current 2FA code, required when two-factor authentication is enabled", example="123456")
      *         )
      *     ),
      *
      *     @OA\Response(
      *         response=200,
      *         description="Account deleted"
+     *     ),
+     *     @OA\Response(
+     *         response=422,
+     *         description="Wrong password, or missing or wrong 2FA code"
      *     ),
      *     @OA\Response(
      *         response=400,
@@ -484,9 +551,12 @@ class ProfileController extends Controller
      */
     public function deleteAccount(Request $request): JsonResponse
     {
-        $request->validate([
-            'password' => ['required', 'current_password'],
-        ]);
+        $customer = $request->user();
+        $rules = ['password' => ['required', 'current_password']];
+        if ($customer->twoFactorEnabled()) {
+            $rules['code'] = ['required', 'string', 'size:6', Valid2FACodeRule::forAccount($customer)];
+        }
+        $request->validate($rules);
 
         try {
             app(AccountDeletionService::class)->delete($request->user());

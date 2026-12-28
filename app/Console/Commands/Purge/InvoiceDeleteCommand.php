@@ -55,6 +55,11 @@ class InvoiceDeleteCommand extends Command
         }
         $invoices = Invoice::whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED])->where('created_at', '<', now()->subDays($days))->get();
         foreach ($invoices as $invoice) {
+            if ($invoice->isUnpaid() && $invoice->hasPaymentInProgress()) {
+                $this->info('Invoice #'.$invoice->id.' kept: its payment is in progress.');
+
+                continue;
+            }
             try {
                 if ($active === 'delete') {
                     if ($invoice->isElectronicallyLocked()) {

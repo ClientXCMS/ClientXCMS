@@ -17,37 +17,33 @@
  */
 ?>
 
-@php $rand = rand(1, 999); @endphp
+@php
+    $rand = rand(1, 999);
+    $__key = form_field_key($name);
+@endphp
 @if(isset($label))
-<label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}
-    @if (isset($help))
-        <div class="hs-tooltip inline-block">
-            <button type="button" class="hs-tooltip-toggle">
-                <i class="bi bi-info-circle-fill text-gray-500 dark:text-gray-400"></i>
-                <span class="hs-tooltip-content hs-tooltip-shown:opacity-100 hs-tooltip-shown:visible opacity-0 transition-opacity inline-block absolute invisible z-10 py-1 px-2 bg-gray-900 text-white" role="tooltip">
-                    {{ $help }}
-                </span>
-            </button>
-        </div>
-    @endif
-</label>
+<div class="flex items-center gap-1 mt-2">
+    <label for="{{ $name }}{{ $rand }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400">{{ $label }}</label>
+    @includeWhen(isset($help), 'admin/shared/help')
+</div>
 @endif
-@php $__color = old($name, $value ?? '#3b82f6'); @endphp
+@php $__color = form_field_value($name, $value ?? '#3b82f6'); @endphp
 <div class="mt-2 flex items-center gap-2">
     <input type="color"
            id="{{ $name }}_picker{{ $rand }}"
+           @isset($label) aria-label="{{ $label }}" @endisset
            value="{{ $__color }}"
-           class="w-12 h-10 rounded border border-gray-200 dark:border-gray-700 cursor-pointer p-1"
+           class="w-12 h-10 rounded border border-gray-500 dark:border-gray-400 cursor-pointer p-1"
            oninput="document.getElementById('{{ $name }}{{ $rand }}').value = this.value">
     <input type="text"
            name="{{ $name }}"
            id="{{ $name }}{{ $rand }}"
            value="{{ $__color }}"
            placeholder="#3b82f6"
-           class="input-text flex-1 @error($name) border-red-500 @enderror"
+           class="input-text flex-1 @error($__key) border-red-500 @enderror"
            oninput="document.getElementById('{{ $name }}_picker{{ $rand }}').value = this.value"
            @foreach ($attributes ?? [] as $key => $attrValue){{ $key }}="{{ $attrValue }}" @endforeach>
 </div>
-@error($name)
+@error($__key)
 <span class="mt-2 text-sm text-red-500">{{ $message }}</span>
 @enderror

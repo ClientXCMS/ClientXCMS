@@ -18,7 +18,7 @@ class FiscalProfileController extends Controller
 
     private function safeReturnTo(?string $url): string
     {
-        if ($url && parse_url($url, PHP_URL_HOST) === parse_url(url('/'), PHP_URL_HOST)) {
+        if (is_local_url($url)) {
             return $url;
         }
 

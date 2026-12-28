@@ -21,6 +21,7 @@ namespace App\Listeners;
 
 use App\Models\Account\Customer;
 use App\Models\Account\EmailMessage;
+use App\Models\Admin\EmailTemplate;
 use Carbon\Carbon;
 use Illuminate\Mail\Events\MessageSending;
 
@@ -42,15 +43,17 @@ class LogSentMessage
         if ($event->message->getHeaders()->has('x-metadata-disable_save')) {
             return;
         }
+        // Copy with the credentials masked, when the mail carries some (see EmailTemplate::getMailMessage).
+        $archivedCopy = $event->data[EmailTemplate::ARCHIVED_COPY] ?? null;
         $params = [
             'recipient' => $event->message->getTo()[0]->getAddress(),
-            'subject' => $event->message->getSubject(),
-            'content' => $event->message->getHtmlBody(),
+            'subject' => $archivedCopy?->subject ?? $event->message->getSubject(),
             'recipient_id' => Customer::whereEmail($event->message->getTo()[0]->getAddress())->first()->id ?? null,
             'template' => $event->data['template'] ?? null,
             'created_at' => Carbon::now(),
         ];
         try {
+            $params['content'] = $archivedCopy !== null ? (string) $archivedCopy->render() : $event->message->getHtmlBody();
             EmailMessage::insert($params);
         } catch (\Throwable $e) {
             // This event fires before the message goes out: a failed archive must not cancel the send.

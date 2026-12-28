@@ -80,6 +80,8 @@ interface ServerTypeInterface
 
     /**
      * Trigger on service is renew
+     * A failure (or an exception) after a paid renewal is shown to the staff, who can call this method again for the
+     * same renewal: return a success when the server has nothing to renew.
      */
     public function onRenew(Service $service): ServiceStateChangeDTO;
 

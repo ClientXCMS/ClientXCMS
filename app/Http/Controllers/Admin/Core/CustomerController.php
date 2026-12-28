@@ -36,7 +36,7 @@ use App\Services\Billing\InvoiceFilterService;
 use App\Services\InvoiceExporterService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 use Spatie\QueryBuilder\QueryBuilder;
@@ -139,7 +139,7 @@ class CustomerController extends AbstractCrudController
         $params['accountAccesses'] = $customer->ownedAccountAccesses()->with(['subCustomer', 'services'])->orderBy('created_at', 'desc')->get();
         $params['accountInvitations'] = $customer->pendingAccountInvitations()->with('services')->orderBy('created_at', 'desc')->get();
         $params['accountAccessPermissions'] = [
-            'services' => CustomerAccountAccess::SERVICE_PERMISSIONS,
+            'services' => $customer->shareableServicePermissions(),
             'invoices' => CustomerAccountAccess::INVOICE_PERMISSIONS,
         ];
 
@@ -221,13 +221,10 @@ class CustomerController extends AbstractCrudController
     public function update(UpdateCustomerRequest $request, Customer $customer)
     {
         $this->checkPermission('update', $customer);
-        $data = $request->validated();
-        if ($request->has('password') && $request->password != '') {
-            $data['password'] = Hash::make($request->password);
-        } else {
-            unset($data['password']);
+        $customer->update(Arr::except($request->validated(), 'password'));
+        if ($request->filled('password')) {
+            $customer->changePassword($request->password);
         }
-        $customer->update($data);
 
         return $this->updateRedirect($customer);
     }
@@ -252,9 +249,10 @@ class CustomerController extends AbstractCrudController
         $this->checkPermission('admin.autologin_customer', $customer);
         \Session::put('autologin', true);
         \Session::put('autologin_customer', $customer->id);
+        \Session::put('autologin_staff', auth('admin')->id());
         auth('web')->loginUsingId($customer->id);
         \Session::regenerate();
-        \Session::forget(['2fa_verified', '2fa_secret']);
+        \Session::forget(['2fa_verified', Customer::twoFactorSessionKeyFor('web'), Customer::twoFactorSessionKeyFor('web', 'totp_verified'), '2fa_secret']);
         \Session::flash('success', __('admin.customers.autologin.success', ['name' => e($customer->fullName)]));
 
         return redirect()->to(RouteServiceProvider::HOME);
@@ -267,8 +265,12 @@ class CustomerController extends AbstractCrudController
         $customer = Customer::find(\Session::get('autologin_customer'));
         \Session::remove('autologin');
         \Session::remove('autologin_customer');
+        \Session::remove('autologin_staff');
         \Session::regenerate();
-        \Session::forget(['2fa_verified', '2fa_secret']);
+        \Session::forget(['2fa_verified', Customer::twoFactorSessionKeyFor('web'), Customer::twoFactorSessionKeyFor('web', 'totp_verified'), '2fa_secret']);
+        if (! $customer) {
+            return redirect()->route('admin.customers.index');
+        }
         \Session::flash('success', __('admin.customers.autologin.logoutsuccess', ['name' => e($customer->fullName)]));
 
         return redirect()->route('admin.customers.show', $customer);
@@ -377,13 +379,13 @@ class CustomerController extends AbstractCrudController
         $this->checkPermission('update', $customer);
         switch ($action) {
             case 'suspend':
-                $customer->suspend($request->reason ?? 'No reason provided', $request->force ?? false, $request->notify ?? false);
+                $customer->suspend($request->string('reason')->toString(), $request->force ?? false, $request->notify ?? false);
                 break;
             case 'reactivate':
                 $customer->reactivate($request->notify ?? false);
                 break;
             case 'ban':
-                $customer->ban($request->reason ?? 'No reason provided', $request->force ?? false, $request->notify ?? false);
+                $customer->ban($request->string('reason')->toString(), $request->force ?? false, $request->notify ?? false);
                 break;
             case 'disable2FA':
                 $customer->twoFactorDisable();

@@ -61,7 +61,7 @@
                 @foreach ($subuserServices as $service)
                     <label class="flex items-start gap-2 rounded-lg border border-gray-200 p-3 text-sm text-gray-600 dark:border-gray-700 dark:text-gray-400">
                         <input type="checkbox" name="services[]" value="{{ $service->id }}" class="mt-0.5 rounded border-gray-300 text-primary">
-                        <span>{{ $service->excerptName() }}<span class="block text-xs text-gray-500">{{ $service->expires_at?->format('d/m/Y') ?? __('global.onetime') }}</span></span>
+                        <span>{{ $service->excerptName() }}<span class="block text-xs text-gray-500">{{ $service->expires_at?->format('d/m/Y') ?? __('recurring.onetime') }}</span></span>
                     </label>
                 @endforeach
             </div>

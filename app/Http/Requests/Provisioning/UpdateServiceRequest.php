@@ -41,10 +41,10 @@ class UpdateServiceRequest extends FormRequest
         $billing = app(RecurringService::class)->getRecurringTypes();
 
         return array_merge([
-            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')],
+            'customer_id' => ['required', 'integer', Rule::exists('customers', 'id'), Rule::in([$this->route('service')->customer_id])],
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', 'string', 'max:255', Rule::in($types)],
-            'status' => ['required', 'string', 'max:255', Rule::in($states)],
+            'status' => ['required', 'string', 'max:255', Rule::in($states), $this->activationRule()],
             'billing' => ['required', 'string', 'max:255', Rule::in($billing)],
             'server_id' => ['nullable', 'integer', Rule::exists('servers', 'id')],
             'expires_at' => ['nullable', 'date'],
@@ -58,12 +58,30 @@ class UpdateServiceRequest extends FormRequest
             'renewals' => ['nullable', 'integer'],
             'currency' => ['nullable', 'string', Rule::in(array_keys(currencies()->toArray()))],
             'trial_ends_at' => ['nullable', 'date'],
-            'max_renewals' => ['nullable', 'integer'],
+            'max_renewals' => ['nullable', 'integer', 'min:1'],
             'data' => ['nullable', 'array'],
             'description' => ['nullable', 'string', 'max:1000'],
             'resync' => ['nullable'],
         ], $this->pricingRules(! $this->has('resync')));
 
+    }
+
+    // The account on the server belongs to the customer: another one needs its own action, through changeCustomer().
+    public function messages(): array
+    {
+        return ['customer_id.in' => __('provisioning.admin.services.show.customer_locked')];
+    }
+
+    // Activating a service without delivering it is a delivery decision, like the delivery route.
+    private function activationRule(): \Closure
+    {
+        $current = $this->route('service')->status;
+
+        return function (string $attribute, mixed $value, \Closure $fail) use ($current) {
+            if ($value === Service::STATUS_ACTIVE && $current !== Service::STATUS_ACTIVE && ! staff_has_permission('admin.deliver_services')) {
+                $fail(__('provisioning.admin.services.show.activate_requires_delivery'));
+            }
+        };
     }
 
     protected function prepareForValidation()
@@ -76,6 +94,9 @@ class UpdateServiceRequest extends FormRequest
             'server_id' => $this->server_id == 'none' ? null : (int) $this->server_id,
             'pricing' => $convertedPricing,
         ]);
+        if (is_numeric($this->input('max_renewals')) && (float) $this->input('max_renewals') === 0.0) {
+            $this->merge(['max_renewals' => null]);
+        }
         if ($billing === 'onetime') {
             $this->merge([
                 'expires_at' => null,

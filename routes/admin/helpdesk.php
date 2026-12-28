@@ -38,5 +38,5 @@ Route::name('helpdesk.')->prefix('/helpdesk')->group(function () {
 
 Route::name('settings.')->prefix('settings')->middleware('admin')->group(function () {
     Route::get('/helpdesk/settings', [HelpdeskSettingsController::class, 'showSettings'])->name('helpdesk');
-    Route::put('/helpdesk/settings', [HelpdeskSettingsController::class, 'storeSettings']);
+    Route::put('/helpdesk/settings', [HelpdeskSettingsController::class, 'storeSettings'])->middleware('password.confirm.admin');
 });

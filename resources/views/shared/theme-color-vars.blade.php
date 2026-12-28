@@ -19,7 +19,7 @@
 $primaryColors = \App\Theme\ThemeManager::getColorsArray();
 ?>
 <style>
-:root {
+{{ $colorSelector ?? ':root' }} {
 @foreach ($primaryColors as $stop => $hex)
     --color-primary-{{ $stop }}: {{ implode(' ', sscanf($hex, '#%02x%02x%02x')) }};
 @endforeach

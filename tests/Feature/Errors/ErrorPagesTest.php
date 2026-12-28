@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Errors;
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
 
 class ErrorPagesTest extends TestCase
 {
+    use RefreshDatabase;
+
     public function test_unhandled_exception_uses_the_branded_500_page_when_debug_is_disabled(): void
     {
         config()->set('app.debug', false);

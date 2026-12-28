@@ -44,11 +44,4 @@ class PasswordResetTest extends TestCase
             return true;
         });
     }
-
-    public function beforeRefreshingDatabase(): void
-    {
-        $this->seed(\Database\Seeders\AdminSeeder::class);
-        $this->seed(\Database\Seeders\ServerSeeder::class);
-        $this->seed(\Database\Seeders\EmailTemplateSeeder::class);
-    }
 }

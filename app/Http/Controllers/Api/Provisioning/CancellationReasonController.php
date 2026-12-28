@@ -35,7 +35,7 @@ class CancellationReasonController extends AbstractApiController
 
     /**
      * @OA\Get(
-     *     path="/api/cancellation_reasons",
+     *     path="/application/cancellation_reasons",
      *     summary="List all cancellation reasons",
      *     tags={"Cancellation Reasons"},
      *
@@ -51,11 +51,23 @@ class CancellationReasonController extends AbstractApiController
 
     /**
      * @OA\Post(
-     *     path="/api/cancellation_reasons",
+     *     path="/application/cancellation_reasons",
      *     summary="Create a new cancellation reason",
      *     tags={"Cancellation Reasons"},
      *
-     *     @OA\Response(response=201, description="Created")
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(
+     *             required={"reason", "status"},
+     *
+     *             @OA\Property(property="reason", type="string", maxLength=255),
+     *             @OA\Property(property="status", type="string", enum={"active", "hidden", "unreferenced"})
+     *         )
+     *     ),
+     *
+     *     @OA\Response(response=201, description="Created"),
+     *     @OA\Response(response=422, description="Invalid value")
      * )
      */
     public function store(Request $request): JsonResponse
@@ -72,9 +84,11 @@ class CancellationReasonController extends AbstractApiController
 
     /**
      * @OA\Get(
-     *     path="/api/cancellation_reasons/{id}",
+     *     path="/application/cancellation_reasons/{id}",
      *     summary="Get a specific cancellation reason",
      *     tags={"Cancellation Reasons"},
+     *
+     *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
      *
      *     @OA\Response(response=200, description="Success")
      * )
@@ -86,11 +100,24 @@ class CancellationReasonController extends AbstractApiController
 
     /**
      * @OA\Post(
-     *     path="/api/cancellation_reasons/{id}",
+     *     path="/application/cancellation_reasons/{id}",
      *     summary="Update a cancellation reason",
      *     tags={"Cancellation Reasons"},
      *
-     *     @OA\Response(response=200, description="Success")
+     *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(
+     *
+     *             @OA\Property(property="reason", type="string", maxLength=255),
+     *             @OA\Property(property="status", type="string", enum={"active", "hidden", "unreferenced"})
+     *         )
+     *     ),
+     *
+     *     @OA\Response(response=200, description="Success"),
+     *     @OA\Response(response=422, description="Invalid value")
      * )
      */
     public function update(Request $request, CancellationReason $cancellationReason): JsonResponse
@@ -107,9 +134,11 @@ class CancellationReasonController extends AbstractApiController
 
     /**
      * @OA\Delete(
-     *     path="/api/cancellation_reasons/{id}",
+     *     path="/application/cancellation_reasons/{id}",
      *     summary="Delete a cancellation reason",
      *     tags={"Cancellation Reasons"},
+     *
+     *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
      *
      *     @OA\Response(response=200, description="Success")
      * )
@@ -123,17 +152,25 @@ class CancellationReasonController extends AbstractApiController
 
     /**
      * @OA\Get(
-     *     path="/api/cancellation_reasons_analytics",
+     *     path="/application/cancellation_reasons_analytics",
      *     summary="Get cancellation analytics data",
      *     tags={"Cancellation Reasons"},
      *
-     *     @OA\Response(response=200, description="Success")
+     *     @OA\Parameter(name="start_date", in="query", description="YYYY-MM-DD, six months ago by default", @OA\Schema(type="string", format="date")),
+     *     @OA\Parameter(name="end_date", in="query", description="YYYY-MM-DD, today by default, not before start_date", @OA\Schema(type="string", format="date")),
+     *
+     *     @OA\Response(response=200, description="Success"),
+     *     @OA\Response(response=422, description="Invalid date")
      * )
      */
     public function analytics(Request $request): JsonResponse
     {
-        $startDate = $request->get('start_date', now()->subMonths(6)->format('Y-m-d'));
-        $endDate = $request->get('end_date', now()->format('Y-m-d'));
+        $dates = $request->validate([
+            'start_date' => 'nullable|date_format:Y-m-d',
+            'end_date' => 'nullable|date_format:Y-m-d|after_or_equal:start_date',
+        ]);
+        $startDate = $dates['start_date'] ?? now()->subMonths(6)->format('Y-m-d');
+        $endDate = $dates['end_date'] ?? now()->format('Y-m-d');
 
         // Get cancellation statistics
         $stats = Service::selectRaw('cancelled_reason, COUNT(*) as count')

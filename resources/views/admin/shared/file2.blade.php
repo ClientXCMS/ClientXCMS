@@ -16,7 +16,10 @@
  * Year: 2025
  */
 ?>
-@php($id = ($name ?? 'file').rand(100,999))
+@php
+    $id = ($name ?? 'file').rand(100,999);
+    $__key = form_field_key($name);
+@endphp
 @if(isset($label))
     <label for="{{ $id }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ $label }}</label>
 @endif
@@ -29,11 +32,11 @@
     <input id="{{ $id }}" type="file" class="hidden" name="{{ $name }}[]" @if(!isset($multiple) || $multiple) multiple @endif />
 </label>
 <ul id="{{ $id }}-list" class="mt-2 text-xs text-gray-600 dark:text-gray-300 space-y-1"></ul>
-@error($name)
+@error($__key)
 <span class="mt-2 text-sm text-red-500">{{ $message }}</span>
 @enderror
 @for ($i = 0; $i < 6; $i++)
-    @error("attachments.$i")
+    @error("$__key.$i")
         <div class="text-red-500 text-sm mt-2">{{ $message }}</div>
     @enderror
 @endfor

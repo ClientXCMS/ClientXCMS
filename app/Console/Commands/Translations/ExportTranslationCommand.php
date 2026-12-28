@@ -31,7 +31,7 @@ class ExportTranslationCommand extends Command
     public function handle(): void
     {
         $locale = $this->option('locale');
-        $langDirectory = base_path("lang/{$locale}");
+        $langDirectory = lang_path($locale);
 
         if (! File::exists($langDirectory)) {
             $this->error("No {$locale} translations found.");

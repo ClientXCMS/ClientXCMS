@@ -116,7 +116,7 @@ class GroupController extends AbstractCrudController
             }
             $newGroup->save();
         } catch (\Exception $e) {
-            return redirect()->back()->with('error', $e->getMessage());
+            return redirect()->back()->with('error', report_failure($e) ?? __('global.unexpected_error'));
         }
         $group->groups->map(function ($group) use ($newGroup) {
             $group->update(['parent_id' => $newGroup->id]);

@@ -57,7 +57,7 @@ trait BasketRowCouponTrait
             $recurringPayment = $this->getUnitPrice($billing)->recurringPayment() * $this->quantity;
         }
 
-        return $this->applyCoupon($recurringPayment, self::PRICE) + $this->applyCoupon($this->optionRecurringPayment(), self::OPTION);
+        return $this->applyCoupon($recurringPayment, self::PRICE) + $this->applyCoupon($this->optionRecurringPayment($withQuantity), self::OPTION);
     }
 
     public function onetimePaymentWithoutCoupon(bool $withQuantity = true, ?string $billing = null)
@@ -73,7 +73,7 @@ trait BasketRowCouponTrait
             $onetimePayment = $this->getUnitPrice($billing)->onetimePayment() * $this->quantity;
         }
 
-        return $this->applyCoupon($onetimePayment, self::PRICE) + $this->applyCoupon($this->optionOnetimePayment(), self::OPTION);
+        return $this->applyCoupon($onetimePayment, self::PRICE) + $this->applyCoupon($this->optionOnetimePayment($withQuantity), self::OPTION);
     }
 
     public function setupWithoutCoupon(bool $withQuantity = true, ?string $billing = null)
@@ -85,7 +85,7 @@ trait BasketRowCouponTrait
             $setup = $this->getUnitPrice($billing)->setup * $this->quantity;
         }
 
-        return $this->applyCoupon($setup, self::SETUP_FEES) + $this->applyCoupon($this->optionSetup(), self::OPTION);
+        return $this->applyCoupon($setup, self::SETUP_FEES) + $this->applyCoupon($this->optionSetup($withQuantity), self::OPTION);
     }
 
     public function totalWithoutCoupon()

@@ -29,10 +29,11 @@ class ResourceListener
         $eventName = $event->event;
         $model = $event->model;
         $action = 'resource_'.$eventName;
-        if (empty($model->getChanges())) {
+        // Only an update can be empty: an insert or a soft delete never fills getChanges().
+        if ($eventName === 'updated' && empty($model->getChanges())) {
             return;
         }
-        $staffId = auth('admin')->id();
+        $staffId = current_staff()?->id;
         $customerId = auth('web')->id();
         if (! method_exists($model, 'getLogData')) {
             return;

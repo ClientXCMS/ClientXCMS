@@ -289,6 +289,7 @@
                     </tr>
                 </thead>
                 <tbody>
+                    @php($rates = $invoice->taxesByRate())
                     @foreach ($invoice->items as $item)
                         <tr>
                             <td class="item-name">
@@ -298,6 +299,9 @@
                                 @endif
                                 @if ($item->getDiscount(false))
                                     <br /><small style="color: #c00;">{{ $item->getDiscountLabel() }}</small>
+                                @endif
+                                @if ($rates !== [])
+                                    <br /><small>{{ __('store.vat') }} {{ $item->appliedVatRate() }} %</small>
                                 @endif
                             </td>
                             <td class="text-right">{{ $item->quantity }}</td>
@@ -345,14 +349,27 @@
                             <td class="text-right">{{ formatted_price($invoice->balance, $invoice->currency) }}</td>
                         </tr>
                     @endif
-                    <tr>
-                        <td colspan="4" class="label">{{ __('store.vat') }}</td>
-                        <td class="text-right">{{ formatted_price($invoice->tax, $invoice->currency) }}</td>
-                    </tr>
+                    @forelse ($rates as $rate => $amounts)
+                        <tr>
+                            <td colspan="4" class="label">{{ __('store.vat') }} {{ $rate }} % ({{ formatted_price($amounts['base'], $invoice->currency) }})</td>
+                            <td class="text-right">{{ formatted_price($amounts['tax'], $invoice->currency) }}</td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="4" class="label">{{ __('store.vat') }}</td>
+                            <td class="text-right">{{ formatted_price($invoice->tax, $invoice->currency) }}</td>
+                        </tr>
+                    @endforelse
                     <tr class="grand-total">
                         <td colspan="4" class="label">{{ __('store.total') }}</td>
                         <td class="text-right">{{ formatted_price($invoice->total, $invoice->currency) }}</td>
                     </tr>
+                    @if ($invoice->canPay() && $invoice->amountDue() < $invoice->total)
+                        <tr>
+                            <td colspan="4" class="label">{{ __('client.invoices.amount_due') }}</td>
+                            <td class="text-right">{{ formatted_price($invoice->amountDue(), $invoice->currency) }}</td>
+                        </tr>
+                    @endif
                 </tfoot>
             </table>
         </section>

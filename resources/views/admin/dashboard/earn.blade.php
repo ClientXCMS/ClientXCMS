@@ -168,8 +168,8 @@
                 <div class="justify-between flex">
                 <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mb-2 mt-2">{{ __('admin.dashboard.earn.services.title') }}</h3>
                 <form class="flex mb-2">
-                    <label for="{{ $name }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 my-auto mr-3">{{ __('admin.dashboard.earn.limit') }}</label>
-                    @include('admin/shared/select', ['name' => 'limit', 'options' => $limits, 'value' => $limit])
+                    <label for="services-limit" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 my-auto mr-3">{{ __('admin.dashboard.earn.limit') }}</label>
+                    @include('admin/shared/select', ['name' => 'limit', 'id' => 'services-limit', 'options' => $limits, 'value' => $limit])
                 </form>
             </div>
                 <div class="border rounded-lg overflow-x-auto dark:border-gray-700" tabindex="0">
@@ -469,7 +469,7 @@
             <div class="flex justify-between">
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mb-2">{{ __('admin.dashboard.earn.graph_month') }}</h3>
             <form class="flex mb-2">
-                <label for="{{ $name }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 my-auto mr-3">{{ __('admin.dashboard.earn.compare_year') }}</label>
+                <label for="year" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 my-auto mr-3">{{ __('admin.dashboard.earn.compare_year') }}</label>
                 @include('admin/shared/select', ['name' => 'year', 'options' => $years, 'value' => $year])
             </form>
             </div>
@@ -565,8 +565,8 @@
 
             <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400 mb-2">{{ __('admin.dashboard.earn.best_customers') }}</h3>
             <form class="flex mb-2">
-                <label for="{{ $name }}" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 my-auto mr-3">{{ __('admin.dashboard.earn.limit') }}</label>
-                @include('admin/shared/select', ['name' => 'limit', 'options' => $limits, 'value' => $limit])
+                <label for="customers-limit" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 my-auto mr-3">{{ __('admin.dashboard.earn.limit') }}</label>
+                @include('admin/shared/select', ['name' => 'limit', 'id' => 'customers-limit', 'options' => $limits, 'value' => $limit])
             </form>
             </div>
             <div class="border rounded-lg overflow-x-auto dark:border-gray-700" tabindex="0">

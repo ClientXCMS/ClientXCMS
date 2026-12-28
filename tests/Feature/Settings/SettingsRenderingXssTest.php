@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Settings;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class SettingsRenderingXssTest extends TestCase
@@ -15,9 +16,7 @@ class SettingsRenderingXssTest extends TestCase
         ];
     }
 
-    /**
-     * @dataProvider viewProvider
-     */
+    #[DataProvider('viewProvider')]
     public function test_nl2br_setting_is_escaped(string $relativePath): void
     {
         $src = file_get_contents(base_path($relativePath));

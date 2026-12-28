@@ -2,19 +2,30 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Core\Auth\PasswordPolicy;
 use App\Http\Middleware\RequireAdminPassword;
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
+use App\Services\Core\LocaleService;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class PasswordConfirmationGuardScopeTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        Http::fake([LocaleService::DOWNLOAD_HOST.'*' => Http::response('', 404)]);
+    }
 
     private function staffMember(): Admin
     {
@@ -79,5 +90,76 @@ class PasswordConfirmationGuardScopeTest extends TestCase
             ->withSession([RequireAdminPassword::SESSION_KEY => time() - 61])
             ->get(route('admin.api-keys.index'))
             ->assertRedirect(route('admin.password.confirm'));
+    }
+
+    public function test_security_settings_ask_for_the_password_again(): void
+    {
+        $admin = $this->staffMember();
+
+        $this->actingAs($admin, 'admin')
+            ->put(route('admin.settings.security.security'), $this->securityPayload(3600))
+            ->assertRedirect(route('admin.password.confirm'));
+
+        $this->assertNull($this->storedTimeout());
+    }
+
+    public function test_a_confirmed_administrator_saves_the_confirmation_window(): void
+    {
+        $admin = $this->staffMember();
+
+        $this->actingAs($admin, 'admin')
+            ->withSession([RequireAdminPassword::SESSION_KEY => time()])
+            ->put(route('admin.settings.security.security'), $this->securityPayload(3600))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('3600', $this->storedTimeout());
+    }
+
+    public function test_the_confirmation_window_cannot_be_set_beyond_a_day(): void
+    {
+        $admin = $this->staffMember();
+
+        $this->actingAs($admin, 'admin')
+            ->withSession([RequireAdminPassword::SESSION_KEY => time()])
+            ->put(route('admin.settings.security.security'), $this->securityPayload(2000000000))
+            ->assertSessionHasErrors('password_timeout');
+
+        $this->assertNull($this->storedTimeout());
+    }
+
+    public function test_a_stored_confirmation_window_beyond_a_day_still_expires_after_a_day(): void
+    {
+        config(['auth.password_timeout' => 2000000000]);
+        $admin = $this->staffMember();
+
+        $this->actingAs($admin, 'admin')
+            ->withSession([RequireAdminPassword::SESSION_KEY => time() - 2 * 86400])
+            ->get(route('admin.api-keys.index'))
+            ->assertRedirect(route('admin.password.confirm'));
+    }
+
+    private function securityPayload(int $passwordTimeout): array
+    {
+        // Same ADMIN_PREFIX as env() reads, so saving never rewrites the environment file.
+        $prefix = (string) env('ADMIN_PREFIX', '');
+        if ($prefix === '') {
+            $prefix = 'admin';
+            $this->setEnvValue('ADMIN_PREFIX', $prefix);
+        }
+
+        return [
+            'hash_driver' => config('hashing.driver'),
+            PasswordPolicy::SETTING => PasswordPolicy::STANDARD,
+            'captcha_driver' => 'none',
+            'admin_prefix' => $prefix,
+            'mfa_sms_driver' => 'log',
+            'force_2fa_admin' => 'false',
+            'password_timeout' => $passwordTimeout,
+        ];
+    }
+
+    private function storedTimeout(): ?string
+    {
+        return DB::table('settings')->where('name', 'password_timeout')->value('value');
     }
 }

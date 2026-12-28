@@ -19,7 +19,7 @@
 
 namespace App\Models\Billing;
 
-use App\Models\Billing\Traits\PricingInteractTrait;
+use App\Models\Billing\Traits\OptionPricingTrait;
 use App\Models\Store\Pricing;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -57,7 +57,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  */
 class ConfigOptionsOption extends \Illuminate\Database\Eloquent\Model
 {
-    use PricingInteractTrait;
+    use OptionPricingTrait;
     use softDeletes;
 
     protected string $pricing_key = 'config_options_option';

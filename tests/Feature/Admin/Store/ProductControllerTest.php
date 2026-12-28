@@ -3,10 +3,10 @@
 namespace Tests\Feature\Admin\Store;
 
 use App\Models\Provisioning\Server;
-use App\Models\Store\Group;
+use App\Models\Store\Product;
 use App\Modules\Pterodactyl\Models\PterodactylConfig;
+use App\Services\Store\ServiceNature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ProductControllerTest extends TestCase
@@ -319,12 +319,27 @@ class ProductControllerTest extends TestCase
         ]);
     }
 
-    public function beforeRefreshingDatabase()
+    /** The choice of the form decides the VAT of the next orders: a clone or a partial save that loses it changes the price paid. */
+    public function test_the_nature_of_a_product_is_saved_shown_and_cloned(): void
     {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        Group::truncate();
-        \App\Models\Store\Product::truncate();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+        $fields = ['name' => 'Repair', 'description' => 'One hour', 'status' => 'active', 'type' => 'none', 'stock' => 10, 'group_id' => $this->createGroupModel()->id, 'pricing' => ['onetime' => ['price' => 60, 'setupfee' => 0]]];
+        $this->performAdminAction('POST', self::ROUTE_PREFIX, $fields + ['service_nature' => 'human'])->assertSessionHas('success');
+        $product = Product::sole();
+        $this->assertSame(ServiceNature::Human, $product->serviceNature());
 
+        $this->performAdminAction('GET', self::ROUTE_PREFIX.'/'.$product->id)->assertOk()
+            ->assertSee('aria-label="'.e(__('billing.service_nature.help')).'"', false)->assertSee('<option value="human" selected', false);
+        $this->performAdminAction('GET', self::ROUTE_PREFIX.'/create')->assertOk()->assertSee('<option value="online" selected', false);
+
+        $this->performAdminAction('PUT', self::ROUTE_PREFIX.'/'.$product->id, ['name' => 'Renamed'] + $fields)->assertSessionHas('success');
+        $this->performAdminAction('PUT', self::ROUTE_PREFIX.'/'.$product->id.'/clone')->assertSessionHas('success');
+        $this->assertSame([ServiceNature::Human, ServiceNature::Human], Product::all()->map->serviceNature()->all());
+
+        $this->performAdminAction('PUT', self::ROUTE_PREFIX.'/'.$product->id, ['service_nature' => 'online'] + $fields)->assertSessionHas('success');
+        $this->assertSame(ServiceNature::Online, $product->fresh()->serviceNature());
+
+        $this->performAdminAction('PUT', self::ROUTE_PREFIX.'/'.$product->id, ['service_nature' => 'goods'] + $fields)->assertJsonValidationErrors('service_nature');
+        $this->performAdminAction('PUT', self::ROUTE_PREFIX.'/'.$product->id, ['service_nature' => 'human'] + $fields, ['admin.manage_groups'])->assertForbidden();
+        $this->assertSame(ServiceNature::Online, $product->fresh()->serviceNature());
     }
 }

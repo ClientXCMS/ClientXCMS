@@ -114,7 +114,7 @@
                                 </td>
                                 <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->start_date->format('d/m/y') }} - {{ $renewal->end_date ? $renewal->end_date->format('d/m/y') : 'Undefined' }}</span>
+                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $renewal->periodText() }}</span>
                     </span>
                                 </td>
                                 <td class="h-px w-px whitespace-nowrap">
@@ -145,10 +145,10 @@
                     @endif
                     <form method="POST" action="{{ route('front.services.subscription', ['service' => $service]) }}">
                         @csrf
-                        @if ($customer->getPaymentMethodsArray()->isNotEmpty())
+                        @if ($customer->getPaymentMethodsArray(currency: $service->currency)->isNotEmpty())
                             <div class="grid grid-cols-2 gap-2">
                                 <div>
-                                    @include('admin/shared/select', ['name' => 'paymentmethod', 'options' => $customer->getPaymentMethodsArray(), 'label' => __('client.payment-methods.paymentmethod'), 'value' => $service->getSubscription()->paymentmethod_id])
+                                    @include('admin/shared/select', ['name' => 'paymentmethod', 'options' => $customer->getPaymentMethodsArray(currency: $service->currency), 'label' => __('client.payment-methods.paymentmethod'), 'value' => $service->getSubscription()->paymentmethod_id])
                                 </div>
                                 <div>
                                     @include('admin/shared/input', [ 'type' => 'number', 'name' => 'billing_day','label' => __('client.services.subscription.billing_day'), 'help' => __('client.services.subscription.billing_day_help'), 'attributes' => ['min' => 1, 'max' => 28], 'value' => $service->getSubscription()->billing_day ?? 5])
@@ -169,7 +169,7 @@
                 </div>
                 @endif
 
-                @if (collect($service->pricingAvailable($service->currency))->count() > 1)
+                @if (collect($service->billingCyclesAvailable())->count() > 1)
                 <form method="POST" action="{{ route('front.services.billing', ['service' => $service]) }}">
                     @csrf
 
@@ -177,7 +177,7 @@
                         {{ __('client.services.managerenew') }}
                     </h2>
                         <ul class="{{ $service->type === 'domain' ? 'grid grid-cols-1 sm:grid-cols-3 gap-3 w-full' : 'flex flex-col sm:flex-row w-full' }}">
-                            @foreach(collect($service->pricingAvailable($service->currency)) as $pricing)
+                            @foreach(collect($service->billingCyclesAvailable()) as $pricing)
                                 <li class="inline-flex items-center gap-x-2.5 py-3 px-4 text-sm font-medium bg-white border text-gray-800 -mt-px first:rounded-t-lg first:mt-0 last:rounded-b-lg sm:-ms-px sm:mt-0 sm:first:rounded-se-none sm:first:rounded-es-lg sm:last:rounded-es-none sm:last:rounded-se-lg dark:bg-gray-800 dark:border-gray-700 dark:text-white">
                                     <div class="relative flex items-start w-full">
                                         <div class="flex items-center h-5">
@@ -326,7 +326,7 @@
                             </div>
                             <div class="mt-1 flex items-center gap-x-2">
                                 <h3 class="text-xl font-medium text-gray-800 dark:text-gray-200">
-                                    {{ formatted_price($service->getBillingPrice()->displayPrice(), $service->currency) }}
+                                    {{ $service->displayedPriceLabel() }}
                                     <span class="text-gray-500 text-sm">/{{ $service->recurring()['unit'] }}</span>
                                 </h3>
                             </div>

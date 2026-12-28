@@ -7,13 +7,18 @@ use App\Models\Admin\Setting;
 use App\Services\SettingsService;
 use Database\Seeders\EmailTemplateSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\RefreshExtensionDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class RegistrationTest extends TestCase
 {
     use RefreshDatabase;
-    use RefreshExtensionDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Notification::fake();
+    }
 
     public function test_new_users_can_register(): void
     {
@@ -32,13 +37,13 @@ class RegistrationTest extends TestCase
             'password_confirmation' => 'ValidPassword123',
         ]);
 
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client/onboarding');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
     }
 
     public function test_show_register_form(): void
     {
-        // $this->migrateExtension('socialauth');
         $response = $this->get('/register');
         $response->assertOk();
     }
@@ -81,7 +86,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
     }
 
     public function test_new_users_cannot_register_because_tos_not_accepted(): void
@@ -132,7 +139,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('admin@admin.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'admin@admin.com')->first()->hasVerifiedEmail());
     }
 
     public function test_register_with_banned_email()
@@ -174,10 +183,8 @@ class RegistrationTest extends TestCase
         $response->assertSessionHas('error');
     }
 
-    public function test_register_with_auto_confirmation()
+    public function test_register_confirms_the_email_through_the_link()
     {
-        Setting::updateSettings(['auto_confirm_registration' => 'true']);
-
         $response = $this->post('/register', [
             'firstname' => 'Test User',
             'lastname' => 'Test User',
@@ -191,8 +198,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
     }
 
     public function test_register_with_plus_in_email()
@@ -231,8 +239,9 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client/onboarding');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test+1@clientxcms.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test+1@clientxcms.com')->first()->hasVerifiedEmail());
     }
 
     public function test_register_with_xss_in_name()
@@ -288,11 +297,59 @@ class RegistrationTest extends TestCase
             'password' => 'ValidPassword123',
             'password_confirmation' => 'ValidPassword123',
         ]);
-        $this->assertAuthenticated();
-        $response->assertRedirect('/client/onboarding');
+        $response->assertRedirect(route('login'));
+        $this->confirmRegistration('test@example.com')->assertSessionHas('success', __('auth.register.confirm_done'));
+        $this->assertTrue(Customer::where('email', 'test@example.com')->first()->hasVerifiedEmail());
         $this->assertDatabaseHas('metadata', [
             'key' => 'origin_url',
             'value' => 'https://example.com',
         ]);
+    }
+
+    private function registrationPayload(string $email): array
+    {
+        return [
+            'firstname' => 'Test User', 'lastname' => 'Test User', 'zipcode' => '59100', 'region' => 'Test User', 'country' => 'FR',
+            'email' => $email, 'address' => 'test', 'city' => 'test', 'phone' => '0176010380',
+            'password' => 'ValidPassword123', 'password_confirmation' => 'ValidPassword123',
+        ];
+    }
+
+    public function test_register_refuses_a_banned_domain_behind_a_quoted_local_part(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        $this->post('/register', $this->registrationPayload('"a@b"@banned.example'))->assertSessionHas('error');
+
+        $this->assertFalse(Customer::where('email', '"a@b"@banned.example')->exists());
+    }
+
+    public function test_register_accepts_a_quoted_local_part_on_an_allowed_domain(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        $this->post('/register', $this->registrationPayload('"a@b"@allowed.example'))->assertSessionMissing('error');
+
+        $this->confirmRegistration('"a@b"@allowed.example');
+        $this->assertTrue(Customer::where('email', '"a@b"@allowed.example')->exists());
+    }
+
+    public function test_register_rejects_an_email_domain_that_is_not_a_host_name(): void
+    {
+        Setting::updateSettings(['banned_emails' => 'banned.example']);
+
+        foreach (['a@(x)banned.example', 'a@[banned.example]'] as $email) {
+            $this->post('/register', $this->registrationPayload($email))->assertSessionHasErrors('email');
+
+            $this->assertFalse(Customer::where('email', $email)->exists());
+        }
+    }
+
+    public function test_register_accepts_an_address_literal_domain(): void
+    {
+        $this->post('/register', $this->registrationPayload('a@[192.0.2.1]'))->assertSessionHasNoErrors();
+
+        $this->confirmRegistration('a@[192.0.2.1]');
+        $this->assertTrue(Customer::where('email', 'a@[192.0.2.1]')->exists());
     }
 }

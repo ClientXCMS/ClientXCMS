@@ -169,7 +169,7 @@
                                         </td>
                                         <td class="h-px w-px whitespace-nowrap">
                     <span class="block px-6 py-2">
-                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ formatted_price($item->getBillingPrice()->displayPrice(), $item->currency) }}</span>
+                        <span class="text-sm text-gray-600 dark:text-gray-400">{{ $item->displayedPriceLabel() }}</span>
                     </span>
                                         </td>
 

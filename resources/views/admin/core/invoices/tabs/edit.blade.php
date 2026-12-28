@@ -2,6 +2,16 @@
     @method('PUT')
     @csrf
 
+    @php([$creditTaken, $creditSpent] = $invoice->creditToTakeBack())
+    @if ($creditTaken + $creditSpent > 0)
+    <div id="credit-taken-back" class="alert text-yellow-800 bg-yellow-100 mt-2" role="note">
+        <p>{{ __($translatePrefix .'.credit_taken_back', ['amount' => formatted_price($creditTaken, $invoice->currency)]) }}</p>
+        @if ($creditSpent > 0)
+        <p>{{ __($translatePrefix .'.credit_already_spent', ['amount' => formatted_price($creditSpent, $invoice->currency)]) }}</p>
+        @endif
+    </div>
+    @endif
+
     <div class="grid sm:grid-cols-3 gap-2">
         @php($paymentDetailsUrl = $invoice->gateway ? $invoice->gateway->paymentType()->getPaymentDetailsUrl($invoice) : null)
         @if ($paymentDetailsUrl)

@@ -22,7 +22,7 @@
 @section('script')
 <script>
     const toggleVatField = function(value) {
-        const fixedRateField = document.querySelector("select[name='vat_default_country']");
+        const fixedRateField = document.querySelector("input[name='store_fixed_vat_rate']");
         if (value === 'vat_rate_fixed') {
             fixedRateField.closest('.parent').classList.remove('hidden');
         } else {
@@ -52,12 +52,17 @@
         @method('PUT')
         <div class="grid gap-6 mt-4 md:grid-cols-3">
             <div>
-                @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.toslink'), 'name' => 'checkout_toslink', 'value' => setting('checkout_toslink'), 'translatable' => setting_is_saved('checkout_toslink')])
+                @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.toslink'), 'name' => 'checkout_toslink', 'value' => setting('checkout_toslink'), 'translatable' => setting_is_saved('checkout_toslink'), 'attributes' => ['aria-describedby' => 'checkout_toslink_other']])
+                <p id="checkout_toslink_other" class="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                    {{ __('admin.settings.page_link_help') }}
+                    {{ __('billing.admin.settings.fields.toslink_other') }}
+                    <a class="underline" href="{{ route('admin.settings.show', ['card' => 'security', 'uuid' => 'security']) }}">{{ __('admin.settings.core.security.title') }}</a>
+                </p>
             </div>
             <div>
                 @include('admin/shared/select', ['label' => __('global.currency'), 'name' => 'store_currency', 'options' => $currencies, 'value' => setting('store_currency', 'EUR')])
             </div>
-            <div class="col-span-2">
+            <div class="md:col-span-2">
                 @include('admin/shared/textarea', ['name'=> 'app_address', 'label' => __('admin.settings.core.app.fields.app_address'), 'value' => setting('app_address'), 'translatable' => setting_is_saved('app_address')])
             </div>
             <div>
@@ -95,7 +100,7 @@
                     {{ __('billing.admin.settings.fields.remove_pending_invoice_help') }}
                 </p>
             </div>
-            <div class="col-span-3">
+            <div class="md:col-span-3">
                 <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('einvoicing.settings.legal_entity') }}</h3>
             </div>
             <div>@include('admin/shared/input', ['name' => 'billing_legal_name', 'label' => __('einvoicing.profile.legal_name'), 'value' => setting('billing_legal_name')])</div>
@@ -109,7 +114,7 @@
             <div>@include('admin/shared/input', ['name' => 'billing_zipcode', 'label' => __('einvoicing.settings.seller_zipcode'), 'value' => setting('billing_zipcode')])</div>
             <div>@include('admin/shared/input', ['name' => 'billing_city', 'label' => __('einvoicing.settings.seller_city'), 'value' => setting('billing_city')])</div>
             <div>@include('admin/shared/select', ['name' => 'billing_country', 'label' => __('einvoicing.settings.seller_country'), 'help' => __('einvoicing.settings.seller_country_help'), 'options' => $billingCountries, 'value' => setting('billing_country', 'FR')])</div>
-            <div class="col-span-3"><h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('einvoicing.settings.electronic_section') }}</h3></div>
+            <div class="md:col-span-3"><h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('einvoicing.settings.electronic_section') }}</h3></div>
             <div>@include('admin/shared/checkbox', ['name' => 'einvoicing_enabled', 'label' => __('einvoicing.settings.enabled'), 'value' => setting('einvoicing_enabled', false)])</div>
             <div>@include('admin/shared/select', ['name' => 'einvoicing_provider', 'label' => __('einvoicing.settings.provider'), 'options' => collect(app(\App\Services\Billing\ElectronicProviderRegistry::class)->all())->filter(fn ($provider) => in_array('b2b', $provider->capabilities(), true))->mapWithKeys(fn ($provider, $key) => [$key => strtoupper($key)])->all(), 'value' => setting('einvoicing_provider', 'local')])</div>
             <div>@include('admin/shared/select', ['name' => 'einvoicing_b2g_provider', 'label' => __('einvoicing.settings.b2g_provider'), 'options' => collect(app(\App\Services\Billing\ElectronicProviderRegistry::class)->all())->filter(fn ($provider) => in_array('b2g', $provider->capabilities(), true))->mapWithKeys(fn ($provider, $key) => [$key => strtoupper($key)])->all(), 'value' => setting('einvoicing_b2g_provider', app(\App\Services\Billing\ElectronicProviderRegistry::class)->has('chorus-pro') ? 'chorus-pro' : 'local')])</div>
@@ -117,10 +122,10 @@
             <div>@include('admin/shared/input', ['name' => 'einvoicing_timezone', 'label' => __('einvoicing.settings.timezone'), 'value' => setting('einvoicing_timezone', 'Europe/Paris')])</div>
             <div>@include('admin/shared/input', ['name' => 'einvoicing_activation_date', 'label' => __('einvoicing.settings.activation_date'), 'help' => __('einvoicing.settings.activation_date_help'), 'type' => 'date', 'value' => setting('einvoicing_activation_date'), 'optional' => true])</div>
             
-            <div class="col-span-3">
+            <div class="md:col-span-3">
                 <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('billing.admin.settings.tax') }}</h3>
             </div>
-            <div class="col-span-3">
+            <div class="md:col-span-3">
                 @include('admin/shared/checkbox', ['label' => __('billing.admin.settings.fields.store_vat_enabled'), 'name' => 'store_vat_enabled', 'value' => setting('store_vat_enabled')])
                 @include('admin/shared/checkbox', ['label' => __('einvoicing.settings.vies_check'), 'name' => 'billing_vies_check', 'value' => setting('billing_vies_check', true)])
                 <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('einvoicing.settings.vies_check_help') }}</p>
@@ -128,17 +133,21 @@
 
             <div>
                 @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.display_product_price.title'), 'name' => 'display_product_price', 'options' => $options, 'value' => setting('display_product_price')])
-                @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.store_mode_tax.title'), 'name' => 'store_mode_tax', 'options' => $options, 'value' => setting('store_mode_tax')])
+                @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.store_mode_tax.title'), 'name' => 'store_mode_tax', 'options' => $taxModes, 'value' => setting('store_mode_tax')])
             </div>
             <div>
-                @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.rates.title'), 'name' => 'store_vat_rate', 'value' => setting('store_vat_rate'), 'options' => $rates])
+                @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.rates.title'), 'name' => 'store_vat_rate', 'value' => setting('store_vat_rate'), 'options' => $rates, 'attributes' => ['aria-describedby' => 'store_vat_rate_help']])
+                <p id="store_vat_rate_help" class="text-sm text-gray-500 dark:text-gray-400 mt-1">{{ __('billing.admin.settings.fields.rates.help') }}</p>
             </div>
             <div>
                 <div class="parent">
-                    @include('admin/shared/select', ['label' => __('billing.admin.settings.fields.vat_default_country'), 'name' => 'vat_default_country', 'value' => env('STORE_VAT_COUNTRY') ?: setting('vat_default_country', 'FR'), 'options' => $countries])
+                    @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.store_fixed_vat_rate'), 'name' => 'store_fixed_vat_rate', 'type' => 'number', 'step' => '0.01', 'min' => '0.01', 'value' => runtime_env('STORE_FIXED_VAT_RATE') ?: ''])
                 </div>
             </div>
-            <div class="col-span-2">
+            <div class="md:col-span-3 min-w-0">
+                @include('admin/settings/billing/vat_rates')
+            </div>
+            <div class="md:col-span-2">
                 <div class="flex justify-between">
 
                     <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('billing.admin.settings.webhookoncheckout') }}</h3>
@@ -162,15 +171,15 @@
                         </div>
                     </div>
                 </div>
-                @include('admin/shared/password', ['label' => __('webhook.url'), 'name' => 'store_checkout_webhook_url', 'value' => setting('store_checkout_webhook_url')])
+                @include('admin/shared/password', ['label' => __('webhook.url'), 'name' => 'store_checkout_webhook_url', 'savedSecret' => filled(setting('store_checkout_webhook_url'))])
             </div>
-            <div class="col-span-2">
+            <div class="md:col-span-2">
                 <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('billing.admin.upgrades.title') }}</h3>
                 @include('admin/shared/checkbox', ['label' => __('billing.admin.settings.fields.add_setupfee_on_upgrade'), 'name' => 'add_setupfee_on_upgrade', 'value' => setting('add_setupfee_on_upgrade', 'true')])
                 @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.minimum_days_to_force_renewal_with_upgrade'), 'name' => 'minimum_days_to_force_renewal_with_upgrade', 'value' => setting('minimum_days_to_force_renewal_with_upgrade', 3), 'type' => 'number', 'min' => 0, 'max' => 365, 'step' => 1])
             </div>
 
-            <div class="col-span-2">
+            <div class="md:col-span-2">
                 <h3 class="font-semibold uppercase text-gray-600 dark:text-gray-400">{{ __('store.title') }}</h3>
                 @include('admin/shared/checkbox', ['label' => __('billing.admin.settings.fields.store_enabled'), 'name' => 'store_enabled', 'value' => setting('store_enabled', 'true')])
                 @include('admin/shared/input', ['label' => __('billing.admin.settings.fields.store_redirect_url'), 'name' => 'store_redirect_url', 'value' => setting('store_redirect_url')])

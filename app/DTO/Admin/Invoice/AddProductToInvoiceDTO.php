@@ -21,6 +21,7 @@ namespace App\DTO\Admin\Invoice;
 
 use App\Models\Billing\Invoice;
 use App\Models\Store\Product;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use DragonCode\Contracts\Support\Arrayable;
 
@@ -46,14 +47,17 @@ class AddProductToInvoiceDTO implements Arrayable
 
     public float $unit_setup_ttc;
 
+    private ServiceNature $nature;
+
     public function __construct(Invoice $invoice, Product $product, array $validatedData, array $itemData = [])
     {
         $this->invoice = $invoice;
         $this->product = $product;
+        $this->nature = ServiceNature::chosen($itemData) ?? $product->serviceNature();
         $this->unit_price_ttc = $validatedData['unit_price_ttc'];
-        $this->unit_price_ht = TaxesService::getPriceWithoutVat($this->unit_price_ttc, null, $invoice->customer);
+        $this->unit_price_ht = TaxesService::getPriceWithoutVat($this->unit_price_ttc, null, $invoice->customer, $this->nature);
         $this->unit_setup_ttc = $validatedData['unit_setup_ttc'];
-        $this->unit_setup_ht = TaxesService::getPriceWithoutVat($this->unit_setup_ttc, null, $invoice->customer);
+        $this->unit_setup_ht = TaxesService::getPriceWithoutVat($this->unit_setup_ttc, null, $invoice->customer, $this->nature);
         $this->quantity = $validatedData['quantity'];
         $this->name = $validatedData['name'];
         $this->description = $validatedData['description'] ?? '';
@@ -96,15 +100,15 @@ class AddProductToInvoiceDTO implements Arrayable
     public function setup(bool $withQuantity = true)
     {
         if (! $withQuantity) {
-            return $this->unit_price_ht;
+            return $this->unit_setup_ht;
         }
 
-        return $this->unit_price_ht * $this->quantity;
+        return $this->unit_setup_ht * $this->quantity;
     }
 
     public function tax()
     {
-        return TaxesService::getTaxAmount($this->subtotal(), TaxesService::getVatPercent(null, $this->invoice->customer));
+        return TaxesService::getTaxAmount($this->subtotal(), TaxesService::getVatPercent(null, $this->invoice->customer, $this->nature));
     }
 
     public function subtotal()

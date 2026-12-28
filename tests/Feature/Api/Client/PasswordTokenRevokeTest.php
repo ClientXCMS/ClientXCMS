@@ -2,38 +2,56 @@
 
 namespace Tests\Feature\Api\Client;
 
+use App\Models\Account\Customer;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 use Tests\TestCase;
 
 class PasswordTokenRevokeTest extends TestCase
 {
-    public function test_password_change_method_revokes_other_tokens(): void
-    {
-        $reflection = new \ReflectionMethod(\App\Http\Controllers\Api\Client\ProfileController::class, 'password');
-        $file = file($reflection->getFileName());
-        $body = implode('', array_slice($file, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1));
+    use RefreshDatabase;
 
-        $this->assertStringContainsString(
-            '->tokens()',
-            $body,
-            'profile password change must touch ->tokens() to revoke stale sessions'
-        );
-        $this->assertStringContainsString(
-            '->delete()',
-            $body,
-            'profile password change must call ->delete() on the tokens query'
-        );
+    private const NEW_PASSWORD = 'Changed-Passw0rd-2026!';
+
+    private function customer(): Customer
+    {
+        $customer = Customer::factory()->create(['remember_token' => 'old-remember-token']);
+        $customer->createToken('other-device', ['client-api']);
+        $customer->trustTwoFactorIp('192.0.2.10');
+
+        return $customer;
     }
 
-    public function test_password_reset_callback_revokes_all_tokens(): void
+    public function test_password_change_keeps_the_current_token_and_revokes_other_access(): void
     {
-        $reflection = new \ReflectionMethod(\App\Http\Controllers\Api\Client\AuthController::class, 'resetPassword');
-        $file = file($reflection->getFileName());
-        $body = implode('', array_slice($file, $reflection->getStartLine() - 1, $reflection->getEndLine() - $reflection->getStartLine() + 1));
+        $customer = $this->customer();
+        $current = $customer->createToken('client-api', ['client-api']);
 
-        $this->assertStringContainsString(
-            '$user->tokens()->delete()',
-            $body,
-            'password reset must drop every existing token so a previously-leaked one cannot be replayed against the new password'
-        );
+        $this->withToken($current->plainTextToken)->putJson('/api/client/profile/password', [
+            'current_password' => 'password', 'password' => self::NEW_PASSWORD, 'password_confirmation' => self::NEW_PASSWORD,
+        ])->assertOk();
+
+        $fresh = $customer->fresh();
+        $this->assertTrue(Hash::check(self::NEW_PASSWORD, $fresh->password));
+        $this->assertSame([$current->accessToken->id], $fresh->tokens()->pluck('id')->all());
+        $this->assertSame([], $fresh->twoFactorTrustedIps());
+        $this->assertNotSame('old-remember-token', $fresh->remember_token);
+    }
+
+    public function test_password_reset_revokes_every_token_and_trusted_device(): void
+    {
+        $customer = $this->customer();
+        $resetToken = Password::broker()->createToken($customer);
+
+        $this->postJson('/api/client/auth/reset-password', [
+            'token' => $resetToken, 'email' => $customer->email, 'password' => self::NEW_PASSWORD, 'password_confirmation' => self::NEW_PASSWORD,
+        ])->assertOk();
+
+        $fresh = $customer->fresh();
+        $this->assertTrue(Hash::check(self::NEW_PASSWORD, $fresh->password));
+        $this->assertSame(0, $fresh->tokens()->count());
+        $this->assertSame([], $fresh->twoFactorTrustedIps());
+        $this->assertNotSame('old-remember-token', $fresh->remember_token);
     }
 }

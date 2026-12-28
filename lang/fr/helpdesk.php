@@ -18,7 +18,9 @@ return [
     'ticket_closed_by' => 'Fermé par :name',
     'ticket_auto_close' => 'Le ticket a été fermé automatiquement après :days jours',
     'ticket_closed' => 'Le ticket a été fermé',
+    'ticket_already_closed' => 'Ce ticket est déjà fermé.',
     'ticket_reopened' => 'Le ticket a été rouvert',
+    'ticket_not_closed' => 'Ce ticket est déjà ouvert : il n\'y a rien à rouvrir.',
     'ticket_replied' => 'Votre réponse a été envoyée',
     'message_updated' => 'Le message a été mis à jour',
     'ticket_message_deleted' => 'Le message vient d\\être supprimé',
@@ -68,6 +70,7 @@ return [
     'staff' => 'Personnel',
     'ticket_closed_reply' => 'Impossible de répondre à un ticket fermé.',
     'ticket_created' => 'Votre ticket a été créé.',
+    'ticket_reply_too_soon' => 'Vous venez d\'envoyer un message. Patientez quelques secondes avant d\'en envoyer un autre.',
     'ticket_message_cannot_edit' => 'Ce message ne peut pas être modifié.',
   ],
   'admin' => [

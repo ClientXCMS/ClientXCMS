@@ -23,6 +23,7 @@ use App\Events\Resources\ResourceCreatedEvent;
 use App\Events\Resources\ResourceUpdatedEvent;
 use App\Models\Admin\Permission;
 use App\Models\Personalization\SocialNetwork;
+use App\Rules\SafeUrl;
 use App\Theme\ThemeManager;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
@@ -62,7 +63,7 @@ class SocialCrudController extends \App\Http\Controllers\Admin\AbstractCrudContr
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'icon' => 'required|string|max:255',
-            'url' => 'required|string|max:255',
+            'url' => ['required', 'string', 'max:255', new SafeUrl],
         ]);
         $data['position'] = SocialNetwork::max('position') + 1;
         $model = $this->model::create($data);
@@ -103,7 +104,7 @@ class SocialCrudController extends \App\Http\Controllers\Admin\AbstractCrudContr
         $data = $request->validate([
             'name' => 'required|string|max:255',
             'icon' => 'required|string|max:255',
-            'url' => 'required|string|max:255',
+            'url' => ['required', 'string', 'max:255', new SafeUrl],
         ]);
         $social->update($data);
         ThemeManager::clearCache();

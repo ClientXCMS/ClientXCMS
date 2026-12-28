@@ -19,6 +19,8 @@
 
 namespace App\Console\Commands\Services;
 
+use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Exceptions\Handler;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
 
@@ -43,44 +45,44 @@ class ExpireServicesCommand extends Command
      */
     public function handle(): int
     {
-        $successful = true;
         $this->info('Running services:expire at '.now()->format('Y-m-d H:i:s'));
 
-        $services = Service::getShouldExpire();
-        foreach ($services as $service) {
-            $result = $service->expire();
-            if ($result->success) {
-                $this->info($service->id.' : '.$result->message);
-            } else {
-                // $successful = false;
-                $this->error($service->id.' : '.$result->message);
-            }
-        }
-        $services = Service::getShouldSuspend();
-        foreach ($services as $service) {
-            $result = $service->suspend(__('client.alerts.suspended_reason_expired'));
-            if ($result->success) {
-                $this->info($service->id.' : '.$result->message);
-            } else {
-                // $successful = false;
-                $this->error($service->id.' : '.$result->message);
-            }
-        }
-        $services = Service::getShouldCancel();
-        /** @var Service $service */
-        foreach ($services as $service) {
+        $successful = $this->eachOf(Service::getShouldExpire(), fn (Service $service) => $this->tell($service, $service->expire()));
+        $successful = $this->eachOf(Service::getShouldSuspend(), fn (Service $service) => $this->tell($service, $service->suspendForExpiry())) && $successful;
+        $successful = $this->eachOf(Service::getShouldCancel(), function (Service $service) {
             $service->markAsCancelled();
             $this->info('Service '.$service->id.' has been marked as cancelled.');
-        }
-        $services = Service::getShouldHidden();
-        foreach ($services as $service) {
-            $service->update([
-                'status' => Service::STATUS_HIDDEN,
-            ]);
+        }) && $successful;
+        $successful = $this->eachOf(Service::getShouldHidden(), function (Service $service) {
+            $service->update(['status' => Service::STATUS_HIDDEN]);
             $this->info('Service '.$service->id.' has been marked as hidden.');
-        }
+        }) && $successful;
         $this->info('Finished running services:expire at '.now()->format('Y-m-d H:i:s'));
 
         return $successful ? self::SUCCESS : self::FAILURE;
+    }
+
+    // An error on a service is reported, and never keeps the next ones from being processed.
+    private function eachOf(iterable $services, \Closure $process): bool
+    {
+        $successful = true;
+        foreach ($services as $service) {
+            try {
+                $process($service);
+            } catch (\Throwable $e) {
+                $successful = false;
+                report($e);
+                $this->error($service->id.' : '.Handler::withoutQueryValues($e)->getMessage());
+            }
+        }
+
+        return $successful;
+    }
+
+    // A refusal of the server is told without making the task fail.
+    private function tell(Service $service, ServiceStateChangeDTO $result): void
+    {
+        $line = $service->id.' : '.$result->message;
+        $result->success ? $this->info($line) : $this->error($line);
     }
 }

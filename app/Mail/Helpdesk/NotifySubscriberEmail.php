@@ -58,7 +58,7 @@ class NotifySubscriberEmail extends Notification implements ShouldQueue
 
     public function firstMessageMail($notifiable): MailMessage
     {
-        $ticketUrl = route('admin.support.tickets.show', $this->ticket->id);
+        $ticketUrl = route('admin.helpdesk.tickets.show', $this->ticket);
 
         return EmailTemplate::getMailMessage('support_admin_ticket_created', $ticketUrl, [
             'ticket' => $this->ticket,
@@ -69,7 +69,7 @@ class NotifySubscriberEmail extends Notification implements ShouldQueue
 
     public function replyMessageMail($notifiable): MailMessage
     {
-        $ticketUrl = route('admin.support.tickets.show', $this->ticket->id);
+        $ticketUrl = route('admin.helpdesk.tickets.show', $this->ticket);
 
         return EmailTemplate::getMailMessage('support_admin_ticket_reply', $ticketUrl, [
             'ticket' => $this->ticket,

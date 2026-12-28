@@ -31,6 +31,7 @@ return [
     'quantity_changed' => 'La quantité a été modifiée',
     'already_ordered' => 'Vous avez déjà commandé un service :product',
     'validation_failed' => 'La validation du panier a échoué.',
+    'options_single_unit' => 'Un produit avec une option payante se commande à l\'unité. Ramenez la quantité à 1 pour ajouter l\'option.',
   ],
   'checkout' => [
     'title' => 'Commande',
@@ -43,6 +44,7 @@ return [
     'gateway_not_found' => 'Moyen de paiement non trouvé',
     'email_must_be_verified' => 'Vous devez confirmer votre compte pour passer commande',
     'wrong_payment' => 'Quelque chose s\'est mal passé avec votre paiement',
+    'total_changed' => 'Le montant de la facture a changé depuis l\'ouverture du paiement : rien n\'a été prélevé. Relancez le paiement pour régler le nouveau montant.',
     'success' => 'Votre commande a été passée avec succès',
     'choose_payment_method' => 'Moyens de paiement enregistrés',
     'payment_method_not_found' => 'Moyen de paiement non trouvé',
@@ -70,6 +72,7 @@ return [
     'billing' => 'Facturation',
     'recurring_payment' => 'Paiement récurrent',
     'onetime_payment' => 'Paiement unique',
+    'password_kept' => 'Un mot de passe est déjà enregistré. Laissez le champ vide pour le garder.',
   ],
   'mustpopular' => 'Les plus populaires',
   'qty' => 'Quantité',

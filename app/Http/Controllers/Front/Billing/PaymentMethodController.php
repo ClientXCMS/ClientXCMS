@@ -20,6 +20,7 @@
 namespace App\Http\Controllers\Front\Billing;
 
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Services\Store\GatewayService;
@@ -67,26 +68,29 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
             return back()->with('success', __('client.payment-methods.success'));
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
         }
+    }
+
+    // The signed-in customer, or the one named by a staff member who may both see the methods and edit the account.
+    private function ownerOfTheMethod(Request $request): Customer
+    {
+        if ($request->has('customer_id')) {
+            abort_unless(staff_has_permission(Permission::SHOW_PAYMENT_METHODS) && staff_has_permission(Permission::MANAGE_CUSTOMERS), 404);
+            $customer = Customer::find($request->integer('customer_id'));
+        } else {
+            $customer = auth('web')->user();
+        }
+        abort_if($customer === null, 404);
+
+        return $customer;
     }
 
     public function default(Request $request, string $source)
     {
-        if ($request->has('customer_id')) {
-            if (staff_has_permission('admin.show_payment_methods')) {
-                /** @var Customer $customer */
-                $customer = Customer::find($request->get('customer_id'));
-            } else {
-                abort(404);
-            }
-        } else {
-            /** @var Customer $customer */
-            $customer = auth()->user();
-            if ($customer == null) {
-                abort(404);
-            }
-        }
+        $customer = $this->ownerOfTheMethod($request);
         $gateways = GatewayService::getAvailable();
         $gateway = collect($gateways)->first(function ($gateway) use ($source, $customer) {
             return $gateway->paymentType()->getSource($customer, $source);
@@ -101,17 +105,7 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
     public function delete(Request $request, string $source)
     {
-        if ($request->has('customer_id')) {
-            if (staff_has_permission('admin.show_payment_methods')) {
-                /** @var Customer $customer */
-                $customer = Customer::find($request->get('customer_id'));
-            } else {
-                abort(404);
-            }
-        } else {
-            /** @var Customer $customer */
-            $customer = auth()->user();
-        }
+        $customer = $this->ownerOfTheMethod($request);
         $source = $customer->paymentMethods()->where('id', $source)->first();
         if (! $source) {
             return back()->with('error', __('client.payment-methods.errors.not_found'));
@@ -120,7 +114,13 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
         if (! $gateway) {
             return back()->with('error', __('client.payment-methods.errors.not_found'));
         }
-        $gateway->paymentType()->removeSource($source);
+        try {
+            $gateway->paymentType()->removeSource($source);
+        } catch (\Exception $e) {
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
+        }
         try {
             Cache::delete('payment_methods_'.$customer->id);
         } catch (InvalidArgumentException $e) {
@@ -131,21 +131,27 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
     public function pay(Request $request, Invoice $invoice)
     {
-        abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
+        $this->authorize('access', [$invoice, 'invoice.pay']);
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            return back()->with('error', $refusal);
+        }
 
         $source = $request->get('paymentmethod', '');
         try {
-            $source = $invoice->customer->getSourceById($source);
-            $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
+            // Resolved on the signed-in customer, as at checkout: a sub-user never spends the owner's saved means.
+            $source = auth('web')->user()->getSourceById($source);
+            $result = auth('web')->user()->payInvoiceWithPaymentMethod($invoice, $source);
             if ($result->success) {
                 $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
 
-                return back()->with('success', __('admin.invoices.paidsuccess'));
+                return back()->with('success', __($result->pending ? 'client.invoices.payment_pending' : 'admin.invoices.paidsuccess'));
             } else {
-                return back()->with('error', $result->message);
+                return back()->with('error', __('client.alerts.invoice_payment_failed'));
             }
         } catch (\Exception $e) {
-            return back()->with('error', $e->getMessage());
+            report_failure($e);
+
+            return back()->with('error', __('client.payment-methods.errors.generic'));
         }
     }
 }

@@ -2,6 +2,7 @@
 
 return [
   'not_found' => 'Coupon introuvable',
+  'invalid_or_not_applicable' => 'Ce code de réduction est invalide ou ne s\'applique pas à votre panier. Vérifiez le code et ses conditions d\'utilisation.',
   'coupon_not_started' => 'Le coupon n\'a pas encore commencé',
   'coupon_expired' => 'Le coupon a expiré',
   'coupon_not_applicable' => 'Ce coupon n\'est pas applicable à votre panier',

@@ -2,12 +2,19 @@
 
 namespace Tests\Feature\Admin\Helpdesk;
 
+use App\Http\Middleware\RequireAdminPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class HelpdeskSettingsControllerRbacTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
+    }
 
     public function test_store_settings_blocks_admin_without_permission(): void
     {

@@ -21,6 +21,8 @@ namespace App\Models\Store;
 
 use App\Contracts\Store\ProductTypeInterface;
 use App\Core\NoneProductType;
+use App\DTO\Store\ProductPriceDTO;
+use App\Models\Admin\Permission;
 use App\Models\Billing\ConfigOption;
 use App\Models\Billing\ConfigOptionsProduct;
 use App\Models\Billing\InvoiceItem;
@@ -30,10 +32,13 @@ use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Models\Traits\ModelStatutTrait;
 use App\Models\Traits\Translatable;
+use App\Rules\SafeUrl;
 use App\Services\Domain\DomainPricingService;
+use App\Services\Store\ServiceNature;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 /**
@@ -92,6 +97,8 @@ use Illuminate\Support\Str;
 class Product extends Model
 {
     protected string $pricing_key = 'product';
+
+    private ?ProductPriceDTO $shownPrice = null;
 
     use HasFactory;
     use HasMetadata;
@@ -200,6 +207,11 @@ class Product extends Model
 
     protected $with = ['metadata'];
 
+    public static function translationPermission(): string
+    {
+        return Permission::MANAGE_PRODUCTS;
+    }
+
     public static function boot()
     {
         parent::boot();
@@ -213,6 +225,27 @@ class Product extends Model
                 ->whereNull('delivered_at')
                 ->update(['cancelled_at' => now()]);
         });
+        // The services sold are still renewed at the rate of their product, whose metadata went with it.
+        static::deleted(function (Product $product) {
+            if (! $product->isForceDeleting() && $product->serviceNature() === ServiceNature::Human) {
+                $product->setServiceNature(ServiceNature::Human);
+            }
+        });
+    }
+
+    public function serviceNature(): ServiceNature
+    {
+        return $this->type === ProductTypeInterface::DOMAIN ? ServiceNature::Online : ServiceNature::of($this->getCachedMetadata());
+    }
+
+    public function setServiceNature(ServiceNature $nature): void
+    {
+        if ($nature === ServiceNature::Online) {
+            $this->detachMetadata(ServiceNature::KEY);
+        } else {
+            $this->attachMetadata(ServiceNature::KEY, $nature->value);
+        }
+        $this->unsetRelation('metadata');
     }
 
     public static function getAllProducts(bool $inAdmin = false)
@@ -222,23 +255,14 @@ class Product extends Model
         });
     }
 
+    /** @return bool whether a unit was added: only offers with automatic stock, never an unlimited one */
     public static function addStock(?int $id = null)
     {
-        if ($id == null) {
-            return;
-        }
-        $product = self::find($id);
-        if ($product == null) {
-            return;
+        if ($id == null || self::find($id)?->getMetadata('auto_stock') == null) {
+            return false;
         }
 
-        if ($product->getMetadata('auto_stock') != null) {
-            $product->stock += 1;
-            $product->save();
-        }
-        if ($product->stock == self::UNLIMITED_STOCK) {
-            return;
-        }
+        return self::whereKey($id)->where('stock', '>=', 0)->increment('stock') === 1;
     }
 
     public function isOutOfStock(): bool
@@ -250,19 +274,14 @@ class Product extends Model
         return $this->stock == 0;
     }
 
+    /** @return bool whether a unit was taken: zero stays zero, one less would mean unlimited */
     public static function removeStock(?int $id = null)
     {
         if ($id == null) {
-            return;
+            return false;
         }
-        $product = self::find($id);
-        if ($product == null) {
-            return;
-        }
-        if ($product->getMetadata('auto_stock') != null || $product->stock > 0) {
-            $product->stock -= 1;
-            $product->save();
-        }
+
+        return self::whereKey($id)->where('stock', '>', 0)->decrement('stock') === 1;
     }
 
     public function group()
@@ -282,6 +301,11 @@ class Product extends Model
         )->where('hidden', false)->orderBy('sort_order');
     }
 
+    public function optionsSoldIn(string $currency): Collection
+    {
+        return $this->configoptions()->get()->map(fn (ConfigOption $option) => $option->soldIn($currency))->filter()->values();
+    }
+
     public function pricing()
     {
         return $this->hasMany(Pricing::class, 'related_id')->where('related_type', 'product');
@@ -289,11 +313,11 @@ class Product extends Model
 
     public function basket_url()
     {
-        if ($this->hasMetadata('basket_url')) {
+        if ($this->hasMetadata('basket_url') && SafeUrl::isSafe($this->getMetadata('basket_url'))) {
             return $this->getMetadata('basket_url');
         }
         if ($this->hasMetadata('is_personalized_product')) {
-            if ($this->hasMetadata('personalized_product_url')) {
+            if ($this->hasMetadata('personalized_product_url') && SafeUrl::isSafe($this->getMetadata('personalized_product_url'))) {
                 return $this->getMetadata('personalized_product_url');
             }
 
@@ -367,8 +391,27 @@ class Product extends Model
         return $this->traitHasPricesForCurrency($currency);
     }
 
-    public function getPriceByCurrency(string $currency, ?string $recurring = null): \App\DTO\Store\ProductPriceDTO
+    /** Makes the product cards of every theme show this price, whatever currency and cycle they ask for. */
+    public function showPrice(ProductPriceDTO $price): void
     {
+        $this->shownPrice = $price;
+    }
+
+    /** Price of the store, even when showPrice() makes the cards show another one. */
+    public function storePrice(string $currency, ?string $recurring = null): ProductPriceDTO
+    {
+        // The search for a price calls getPriceByCurrency() again on its fallbacks: a copy without the shown price answers them all.
+        $product = clone $this;
+        $product->shownPrice = null;
+
+        return $product->getPriceByCurrency($currency, $recurring);
+    }
+
+    public function getPriceByCurrency(string $currency, ?string $recurring = null): ProductPriceDTO
+    {
+        if ($this->shownPrice !== null) {
+            return $this->shownPrice;
+        }
         if ($this->type === ProductTypeInterface::DOMAIN) {
             $tld = request('tld');
             if ($tld !== null && ! is_string($tld)) {
@@ -386,7 +429,8 @@ class Product extends Model
         return $this->traitGetPriceByCurrency($currency, $recurring);
     }
 
-    public function canAddToBasket(): bool
+    /** @param  int  $quantity  units wanted in all, the ones already in the basket included */
+    public function canAddToBasket(int $quantity = 1): bool
     {
         $option = $this->getMetadata('allow_only_as_much_services');
         if ($option != null) {
@@ -396,13 +440,13 @@ class Product extends Model
             [$type, $number] = explode(':', $option);
             if ($type == 'active') {
                 $service = Service::where('product_id', $this->id)->where('customer_id', auth('web')->id())->where('status', Service::STATUS_ACTIVE)->count();
-                if ($service >= $number) {
+                if ($service + $quantity > (int) $number) {
                     return false;
                 }
             }
             if ($type == 'all') {
                 $service = Service::where('product_id', $this->id)->where('customer_id', auth('web')->id())->count();
-                if ($service >= $number) {
+                if ($service + $quantity > (int) $number) {
                     return false;
                 }
             }

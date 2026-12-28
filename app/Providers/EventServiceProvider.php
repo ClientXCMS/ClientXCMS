@@ -39,6 +39,7 @@ use App\Listeners\Core\RecordScheduledTaskFinished;
 use App\Listeners\Core\RenewServiceListerner;
 use App\Listeners\Core\SendInvoiceNotification;
 use App\Listeners\Core\WebhookNotification;
+use App\Listeners\ForgetFailedSignInsOnPasswordReset;
 use App\Listeners\LogSentMessage;
 use App\Listeners\NewLoginAccount;
 use App\Listeners\Resources\ResourceListener;
@@ -46,6 +47,7 @@ use App\Listeners\Store\Basket\BasketMerge;
 use App\Listeners\Store\Basket\CouponUsageListener;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
+use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Auth\Listeners\SendEmailVerificationNotification;
 use Illuminate\Console\Events\ScheduledTaskFailed;
@@ -70,6 +72,9 @@ class EventServiceProvider extends ServiceProvider
         ],
         Failed::class => [
             NewLoginAccount::class,
+        ],
+        PasswordReset::class => [
+            ForgetFailedSignInsOnPasswordReset::class,
         ],
         MessageSending::class => [
             LogSentMessage::class,

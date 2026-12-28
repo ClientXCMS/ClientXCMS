@@ -25,6 +25,7 @@ use App\Http\Requests\Store\UpdateProductRequest;
 use App\Http\Resources\Store\ProductCollection;
 use App\Models\Store\Pricing;
 use App\Models\Store\Product;
+use App\Services\Store\ServiceNature;
 use Illuminate\Http\Request;
 
 class ProductController extends AbstractApiController
@@ -208,6 +209,7 @@ class ProductController extends AbstractApiController
     {
         $params = $request->validated();
         $item = Product::create($params);
+        $item->setServiceNature(ServiceNature::of($params));
 
         return response()->json($item, 201);
     }

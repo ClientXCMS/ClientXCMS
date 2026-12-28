@@ -10,6 +10,7 @@ return [
   'locale' => 'Langue',
   'group' => 'Groupe',
   'username' => 'Nom d\'utilisateur',
+  'unexpected_error' => 'Une erreur inattendue est survenue. Le détail a été enregistré dans le journal de l\'application.',
   'create' => 'Créer',
   'password_confirmation' => 'Confirmation du mot de passe',
   'address' => 'Adresse',

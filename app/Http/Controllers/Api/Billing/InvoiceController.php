@@ -28,16 +28,20 @@ use App\Http\Resources\Billing\InvoiceCollection;
 use App\Models\Billing\Invoice;
 use App\Services\Billing\InvoiceService;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class InvoiceController extends AbstractApiController
 {
+    /** RFC 9745: the date since which the reminder is asked with POST. */
+    private const DEPRECATED_SINCE_2_18 = '@1798070400';
+
     protected string $model = Invoice::class;
 
     protected array $sorts = [
         'id',
         'customer_id',
         'status',
-        'amount',
+        'total',
         'created_at',
         'updated_at',
     ];
@@ -51,10 +55,11 @@ class InvoiceController extends AbstractApiController
         'id',
         'customer_id',
         'status',
-        'amount',
         'created_at',
         'updated_at',
     ];
+
+    protected array $amountFilters = ['total'];
 
     /**
      * @OA\Get(
@@ -145,7 +150,7 @@ class InvoiceController extends AbstractApiController
     public function store(StoreInvoiceRequest $request)
     {
         $validatedData = $request->validated();
-        $invoice = InvoiceService::createFreshInvoice($validatedData['customer_id'], $validatedData['currency'], 'Created manually by '.(auth('admin')->user()->username ?? 'API'));
+        $invoice = InvoiceService::createFreshInvoice($validatedData['customer_id'], $validatedData['currency'], 'Created manually by '.(current_staff()?->username ?? 'API'));
 
         return response()->json($invoice, 201);
     }
@@ -182,6 +187,7 @@ class InvoiceController extends AbstractApiController
      * @OA\Put(
      *     path="/application/invoices/{invoice}",
      *     summary="Update an existing invoice",
+     *     description="POST is accepted too.",
      *     tags={"Invoices"},
      *
      *     @OA\RequestBody(
@@ -195,7 +201,9 @@ class InvoiceController extends AbstractApiController
      *         description="Invoice updated successfully",
      *
      *         @OA\JsonContent(ref="#/components/schemas/Invoice")
-     *     )
+     *     ),
+     *
+     *     @OA\Response(response=422, description="Invalid value, or field that the issue of the invoice has fixed")
      * )
      */
     public function update(UpdateInvoiceRequest $request, Invoice $invoice)
@@ -272,20 +280,50 @@ class InvoiceController extends AbstractApiController
     /**
      * @OA\Post(
      *     path="/application/invoices/export",
-     *     summary="Get the Excel of a single invoice",
+     *     summary="Export the invoices that match the filters of the body",
      *     tags={"Invoices"},
      *
-     *     @OA\Response(
-     *         response=200,
-     *         description="Excel of the invoice",
+     *     @OA\RequestBody(
+     *         required=true,
      *
-     *         @OA\JsonContent(ref="#/components/schemas/Invoice")
+     *         @OA\JsonContent(ref="#/components/schemas/ExportInvoiceRequest")
      *     ),
+     *
+     *     @OA\Response(response=200, description="File in the requested format"),
+     *     @OA\Response(response=404, description="No invoice matches the filters"),
+     *     @OA\Response(response=422, description="Invalid value, or more invoices than one export accepts"),
+     *     @OA\Response(response=429, description="Too many exports with this key, see Retry-After")
+     * )
+     */
+    public function export(ExportInvoiceRequest $request)
+    {
+        $export = $request->export();
+
+        return $export instanceof BinaryFileResponse ? $export : response()->json(['message' => __('global.no_results')], 404);
+    }
+
+    /**
+     * @OA\Post(
+     *     path="/application/invoices/{invoice}/export",
+     *     summary="Export the invoices that match the filters of the body, use POST /application/invoices/export instead",
+     *     tags={"Invoices"},
+     *     deprecated=true,
+     *
+     *     @OA\RequestBody(
+     *         required=true,
+     *
+     *         @OA\JsonContent(ref="#/components/schemas/ExportInvoiceRequest")
+     *     ),
+     *
+     *     @OA\Response(response=200, description="File in the requested format"),
+     *     @OA\Response(response=404, description="No invoice matches the filters"),
+     *     @OA\Response(response=422, description="Invalid value, or more invoices than one export accepts"),
+     *     @OA\Response(response=429, description="Too many exports with this key, see Retry-After"),
      *
      *     @OA\Parameter(
      *         name="invoice",
      *         in="path",
-     *         description="ID or UUID of the invoice",
+     *         description="ID of any existing invoice, the filters alone choose what is exported",
      *         required=true,
      *
      *         @OA\Schema(type="string")
@@ -294,7 +332,10 @@ class InvoiceController extends AbstractApiController
      */
     public function excel(ExportInvoiceRequest $request, Invoice $invoice)
     {
-        return $request->export();
+        $response = $this->export($request);
+        $response->headers->set('Deprecation', self::DEPRECATED_SINCE_2_18);
+
+        return $response;
     }
 
     /**
@@ -392,7 +433,7 @@ class InvoiceController extends AbstractApiController
     }
 
     /**
-     * @OA\Get(
+     * @OA\Post(
      *     path="/application/invoices/{invoice}/notify",
      *     summary="Notify about an invoice",
      *     tags={"Invoices"},
@@ -406,8 +447,38 @@ class InvoiceController extends AbstractApiController
      *
      *     @OA\Response(
      *         response=400,
-     *         description="Validation errors",
+     *         description="The invoice is not pending",
      *     ),
+     *     @OA\Response(response=429, description="Too many emails sent with this key, see Retry-After"),
+     *
+     *     @OA\Parameter(
+     *         name="invoice",
+     *         in="path",
+     *         description="ID or UUID of the invoice",
+     *         required=true,
+     *
+     *         @OA\Schema(type="string")
+     *     )
+     * )
+     *
+     * @OA\Get(
+     *     path="/application/invoices/{invoice}/notify",
+     *     summary="Notify about an invoice, use POST instead",
+     *     deprecated=true,
+     *     tags={"Invoices"},
+     *
+     *     @OA\Response(
+     *         response=200,
+     *         description="Notification sent successfully",
+     *
+     *         @OA\JsonContent(ref="#/components/schemas/Invoice")
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=400,
+     *         description="The invoice is not pending",
+     *     ),
+     *     @OA\Response(response=429, description="Too many emails sent with this key, see Retry-After"),
      *
      *     @OA\Parameter(
      *         name="invoice",
@@ -431,7 +502,7 @@ class InvoiceController extends AbstractApiController
         return response()->json([
             'message' => __('admin.invoices.notify_sent'),
             'invoice' => $invoice,
-        ], 200);
+        ], 200, request()->isMethod('POST') ? [] : ['Deprecation' => self::DEPRECATED_SINCE_2_18]);
     }
 
     /**

@@ -19,6 +19,8 @@
 
 namespace App\Rules;
 
+use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
 use Illuminate\Contracts\Validation\Rule;
 
 class CustomerIsRelatedWith implements Rule
@@ -27,10 +29,13 @@ class CustomerIsRelatedWith implements Rule
 
     protected ?string $relatedId = null;
 
-    public function __construct(?string $relatedType = null, ?string $relatedId = null)
+    protected ?Customer $customer = null;
+
+    public function __construct(?string $relatedType = null, ?string $relatedId = null, ?Customer $customer = null)
     {
         $this->relatedType = $relatedType;
         $this->relatedId = $relatedId;
+        $this->customer = $customer;
     }
 
     public function passes($attribute, $value)
@@ -41,22 +46,17 @@ class CustomerIsRelatedWith implements Rule
         if ($this->relatedType === null || $this->relatedId === null) {
             return true;
         }
-        if ($this->relatedType === 'service') {
-            if (auth('web')->user()->services()->where('id', $this->relatedId)->where('customer_id', auth('web')->id())->exists()) {
-                return true;
-            }
-        }
-        if ($this->relatedType === 'invoice') {
-            if (auth('web')->user()->invoices()->where('id', $this->relatedId)->where('customer_id', auth('web')->id())->exists()) {
-                return true;
-            }
-        }
+        $customer = $this->customer ?? auth('web')->user();
 
-        return false;
+        return match ($this->relatedType) {
+            'service' => (bool) $customer?->services()->whereKey($this->relatedId)->exists(),
+            'invoice' => (bool) $customer?->invoices()->where('status', '!=', Invoice::STATUS_DRAFT)->whereKey($this->relatedId)->exists(),
+            default => false,
+        };
     }
 
     public function message(): string
     {
-        return 'The selected :attribute is invalid.';
+        return __('validation.exists');
     }
 }

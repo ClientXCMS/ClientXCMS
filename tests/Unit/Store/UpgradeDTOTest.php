@@ -174,7 +174,7 @@ class UpgradeDTOTest extends TestCase
         $newProduct = $this->createProductModel('active', 1, $newPrices); // Ex : 20 $ / mois
 
         // Crée le service existant rattaché à l’ancien produit
-        $service = $this->createServiceModel($customer->id);
+        $service = $this->createServiceModel($customer->id, 'active', [$billing => 10]);
         $service->product_id = $oldProduct->id;
         $service->billing = $billing;         // weekly, monthly, onetime…
         $service->currency = 'USD';
@@ -217,8 +217,8 @@ class UpgradeDTOTest extends TestCase
         $daysInMonth = (int) $now->format('t');
         $priceDiff = 20 - 10;
         $prorata = round($diffInDays / $daysInMonth * $priceDiff, 2);
-        $expectedFirst = $prorata + 20;  // Ajout du mois complet
-        $this->assertEquals($expectedFirst, $dto->firstPaymentHT(), 0.01);
+        // The next month is charged by the renewal line of the upgrade invoice, not here.
+        $this->assertEquals($prorata, $dto->firstPaymentHT(), 0.01);
     }
 
     public function test_generate_price_includes_setup_fee_when_enabled()

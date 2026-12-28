@@ -4,7 +4,6 @@ namespace Tests\Feature\Admin\Store;
 
 use App\Models\Store\Group;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class GroupControllerTest extends TestCase
@@ -197,12 +196,5 @@ class GroupControllerTest extends TestCase
         $this->assertEquals(2, $product1->sort_order);
         $this->assertEquals(1, $product2->sort_order);
         $this->assertEquals(0, $product3->sort_order);
-    }
-
-    public function beforeRefreshingDatabase()
-    {
-        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
-        Group::truncate();
-        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
     }
 }

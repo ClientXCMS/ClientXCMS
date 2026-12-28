@@ -19,15 +19,26 @@
 
 namespace App\Observers;
 
+use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use App\Services\Provisioning\ServiceService;
 
 class ServiceObserver
 {
     public function updating(Service $model)
     {
+        if ($model->isDirty('product_id')) {
+            $model->moveStockUnitToNewOffer();
+        }
         if ($model->isDirty('billing')) {
             event(new \App\Events\Core\Service\ServiceChangeBillingEvent($model, $model->billing));
+        }
+        // Kept until delivery on every write path, so lifting a suspension or a cancellation never activates an undelivered service.
+        if ($model->isDirty('status') && $model->status === Service::STATUS_ACTIVE) {
+            $model->detachMetadata('awaiting_delivery');
+        } elseif ($model->isDirty('status') && $model->getOriginal('status') === Service::STATUS_PENDING && $model->status !== Service::STATUS_PENDING) {
+            $model->attachMetadata('awaiting_delivery', '1');
         }
     }
 
@@ -49,25 +60,26 @@ class ServiceObserver
 
     public function updated(Service $model)
     {
+        if ($model->wasChanged(['status', 'is_cancelled'])) {
+            $model->syncStockUnit();
+        }
         if ($model->wasChanged('expires_at') && $model->expires_at != null) {
             $model->last_expires_at = $model->getOriginal('expires_at');
-            $server = $model->productType()->server();
-            try {
-                if ($server != null) {
-                    $server->onRenew($model);
-                }
-            } catch (\Exception $e) {
+            // During Service::renew() the server type is notified once, by renew() itself.
+            if ($model->renewingBilling === null) {
+                $model->sendEndDateToServer();
             }
             /** @var \App\Models\Provisioning\ConfigOptionService $options */
             $options = $model->configoptions;
             foreach ($options as $option) {
-                if ($option->expires_at != null && $option->expires_at->format('Y-m-d') == $model->getOriginal('expires_at')->format('Y-m-d')) {
+                if ($option->expires_at != null && $option->expires_at->format('Y-m-d') == $model->getOriginal('expires_at')?->format('Y-m-d')) {
                     $option->renew($model->expires_at->format('d/m/y H:i:s'));
                 }
             }
         }
         if ($model->wasChanged('status') && $model->status == 'active') {
-            if ($model->cancelled_at != null) {
+            // Opening a suspended service again does not undo an end asked for a later date.
+            if ($model->cancelled_at != null && ! ($model->getOriginal('status') === Service::STATUS_SUSPENDED && $model->cancelled_at->isFuture())) {
                 $model->cancelled_at = null;
                 $model->cancelled_reason = null;
                 $model->save();
@@ -93,9 +105,10 @@ class ServiceObserver
         if ($model->status == 'cancelled' && $model->isDirty('status') && $model->cancelled_at == null) {
             $model->cancelled_at = now();
             $model->save();
-            if (Subscription::where('service_id', $model->id)->whereNull('cancelled_at')->exists()) {
-                Subscription::where('service_id', $model->id)->cancel();
-            }
+            $this->cancelSubscriptions($model);
+        }
+        if ($model->wasChanged('cancelled_at') && $model->cancelled_at !== null) {
+            $this->cancelUnpaidRenewals($model);
         }
         if ($model->wasChanged('billing') && $model->billing == 'onetime' && $model->expires_at != null) {
             $model->expires_at = null;
@@ -105,20 +118,36 @@ class ServiceObserver
 
     public function deleting(Service $model)
     {
+        $model->releaseStockUnit();
         $invoice = $model->invoice;
-        if ($invoice != null) {
-            $active = setting('remove_pending_invoice_type', 'cancel');
-            if ($active === 'delete') {
+        if ($invoice?->isDisposable() && setting('remove_pending_invoice_type', 'cancel') === 'delete') {
+            if (! $invoice->withdrawLinesOf($model)) {
                 $invoice->items()->delete();
                 $invoice->delete();
-            } else {
-                $invoice->cancel();
             }
+        } else {
+            $invoice?->withdrawService($model);
         }
         $model->configoptions()->delete();
         $model->serviceRenewals()->delete();
-        if (Subscription::where('service_id', $model->id)->whereNull('cancelled_at')->exists()) {
-            Subscription::where('service_id', $model->id)->cancel();
-        }
+        $this->cancelSubscriptions($model);
+    }
+
+    public function deleted(Service $model)
+    {
+        ServiceService::closeInvoicesOfEndedService($model);
+    }
+
+    private function cancelUnpaidRenewals(Service $service): void
+    {
+        Invoice::where('customer_id', $service->customer_id)
+            ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
+            ->whereHas('items', fn ($items) => $items->where('type', 'renewal')->where('related_id', $service->id))
+            ->get()->each->withdrawService($service);
+    }
+
+    private function cancelSubscriptions(Service $service): void
+    {
+        Subscription::where('service_id', $service->id)->whereNull('cancelled_at')->get()->each->cancel();
     }
 }

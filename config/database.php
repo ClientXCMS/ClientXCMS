@@ -60,6 +60,9 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
+                // MariaDB 10.5 defaults explicit_defaults_for_timestamp to OFF, so a second
+                // NOT NULL timestamp column gets an invalid zero default (2.17 e-invoicing migrations fail).
+                PDO::MYSQL_ATTR_INIT_COMMAND => 'SET SESSION explicit_defaults_for_timestamp = 1',
             ]) : [],
         ],
         'migrate' => [
@@ -79,6 +82,9 @@ return [
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
+                // MariaDB 10.5 defaults explicit_defaults_for_timestamp to OFF, so a second
+                // NOT NULL timestamp column gets an invalid zero default (2.17 e-invoicing migrations fail).
+                PDO::MYSQL_ATTR_INIT_COMMAND => 'SET SESSION explicit_defaults_for_timestamp = 1',
             ]) : [],
         ],
 

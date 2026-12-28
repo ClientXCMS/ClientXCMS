@@ -39,7 +39,8 @@ class InstallationMiddleware
             if ($isEnvFileIsValid->getStatusCode() != 200) {
                 return $isEnvFileIsValid;
             }
-            if ($request->is('licensing/return')) {
+            // The settings page stays reachable so a new session can send the setup code; RequireSetupSecret brings an unlocked one back to its step.
+            if ($request->is('licensing/return', 'install/settings')) {
                 return $next($request);
             }
             $step = $this->step();
@@ -57,7 +58,8 @@ class InstallationMiddleware
     public function step(): string
     {
         $step = 'install/settings';
-        if (app('installer')->hasOauthLicence() && app('installer')->isMigrated()) {
+        $settingsDone = app('installer')->hasOauthLicence() || setting('app_install_settings_done');
+        if ($settingsDone && app('installer')->isMigrated()) {
             $step = 'install/register';
         }
 

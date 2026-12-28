@@ -24,7 +24,7 @@ use App\Http\Controllers\Admin\Auth\TwoFactorAuthenticationController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/forgot-password', [PasswordResetLinkController::class, 'showForm'])->name('password.request')->withoutMiddleware('admin');
-Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])->name('password.email')->withoutMiddleware('admin');
+Route::post('/forgot-password', [PasswordResetLinkController::class, 'store'])->name('password.email')->middleware('throttle:admin-password-email')->withoutMiddleware('admin');
 Route::get('/reset-password/{token}', [NewPasswordController::class, 'showForm'])->name('password.reset')->withoutMiddleware('admin');
 Route::get('/autologin/{id}/{token}', [AuthenticatedSessionController::class, 'autologin'])->whereNumber('id')->name('autologin')->middleware('throttle:6,1')->withoutMiddleware('admin');
 Route::get('/2fa', [TwoFactorAuthenticationController::class, 'show'])
@@ -39,11 +39,11 @@ Route::post('/2fa/reset', [TwoFactorAuthenticationController::class, 'reset'])
     ->withoutMiddleware('auth')
     ->name('auth.2fa.reset');
 Route::post('/2fa', [TwoFactorAuthenticationController::class, 'verify'])
-    ->middleware('throttle:6,1')
+    ->middleware('throttle:admin-profile-secret')
     ->withoutMiddleware('auth');
-Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store')->withoutMiddleware('admin');
+Route::post('/reset-password', [NewPasswordController::class, 'store'])->name('password.store')->middleware('throttle:admin-password-store')->withoutMiddleware('admin');
 Route::get('/confirm-password', [AuthenticatedSessionController::class, 'confirmPassword'])->name('password.confirm')->middleware('admin');
-Route::post('/confirm-password', [AuthenticatedSessionController::class, 'confirm'])->middleware('admin');
+Route::post('/confirm-password', [AuthenticatedSessionController::class, 'confirm'])->middleware(['admin', 'throttle:admin-profile-secret']);
 Route::get('/login', [LoginController::class, 'showForm'])->name('login')->withoutMiddleware('admin');
 Route::post('/login', [AuthenticatedSessionController::class, 'store'])->withoutMiddleware('admin');
 Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])->name('logout')->withoutMiddleware('admin');

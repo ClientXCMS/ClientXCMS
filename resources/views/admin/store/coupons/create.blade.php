@@ -105,59 +105,7 @@
 
                         <div class="card mt-2">
                             <div class="card-body">
-                                <div class="flex flex-col">
-                                    <div class="-m-1.5 overflow-x-auto">
-                                        <div class="p-1.5 min-w-full inline-block align-middle">
-                                            <button type="button" class="text-primary" id="showmorepricingbtn" aria-expanded="false" aria-controls="pricingtable">{{ __('admin.products.showmorepricing') }}</button>
-                                            <div class="overflow-hidden">
-                                                <table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700" id="pricingtable">
-                                                    <thead>
-                                                    <tr>
-                                                        <th scope="col" class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase">
-                                                            <button class="btn btn-primary btn-sm" type="button" data-hs-overlay="#calculator"><i class="bi bi-calculator"></i></button>
-                                                            {{ __('admin.products.tariff') }}
-                                                        </th>
-                                                        @foreach ($recurrings as $recurring)
-                                                            <th scope="col" class="px-6 py-3 text-start text-xs font-medium text-gray-500 uppercase {{ $recurring['additional'] ?? false ? 'hidden' : '' }}">
-                                                                {{ $recurring['translate'] }}
-                                                            </th>
-                                                        @endforeach
-                                                    </tr>
-                                                    </thead>
-                                                    <tbody class="divide-y divide-gray-200 dark:divide-gray-700">
-                                                    <tr>
-                                                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-800 dark:text-gray-200">
-                                                            {{ __($translatePrefix . '.pricelabel') }}
-                                                        </td>
-                                                        @foreach ($recurrings as $k => $recurring)
-
-                                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-800 dark:text-gray-200 {{ $recurring['additional'] ?? false ? 'hidden' : '' }}">
-                                                                @include('admin/shared/input', ['name' => 'pricing['. $k .'][price]','type' => 'number', 'step' => '0.01', 'min' => 0, 'value' => old('recurrings_' . $k . '_price', $pricing->{$k}), 'attributes' => ['data-months' => $recurring['months']]])
-                                                            </td>
-                                                        @endforeach
-                                                    </tr>
-                                                    <tr>
-                                                        <td class="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-800 dark:text-gray-200">
-                                                            {{ __('store.fees') }}
-                                                        </td>
-                                                        @foreach ($recurrings as $k => $recurring)
-
-                                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-800 dark:text-gray-200 {{ $recurring['additional'] ?? false ? 'hidden' : '' }}">
-                                                                @include('admin/shared/input', ['name' => 'pricing['. $k .'][setup]', 'type' => 'number','step' => '0.01', 'min' => 0, 'value' => old('recurrings_' . $k . '_setup', $pricing->{'setup_'.$k}), 'attributes' => ['data-months' => $recurring['months']]])
-                                                            </td>
-                                                        @endforeach
-                                                    </tr>
-                                                    </tbody>
-                                                </table>
-                                            </div>
-                                            @if ($errors->has('pricing'))
-                                                <p class="text-red-500 text-xs italic mt-2">
-                                                    {{ $errors->first('pricing') }}
-                                                </p>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </div>
+                                @include('admin/shared/pricing/table', ['price_label' => __($translatePrefix . '.pricelabel')])
                             </div>
                         </div>
                     </div>

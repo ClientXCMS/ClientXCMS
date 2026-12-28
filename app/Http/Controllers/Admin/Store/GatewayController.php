@@ -24,7 +24,10 @@ use App\Http\Controllers\Controller;
 use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Services\Store\GatewayService;
+use App\Support\SecretInput;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class GatewayController extends Controller
 {
@@ -49,16 +52,18 @@ class GatewayController extends Controller
     {
         staff_aborts_permission(Permission::MANAGE_GATEWAYS);
         $paymentType = $gateway->paymentType();
-        $this->validate($request, ['status' => 'required', 'name' => 'required|max:255', 'minimal_amount' => 'nullable|numeric|min:0']);
-        $gateway->update($request->only(['status', 'name', 'minimal_amount']));
+        $this->validate($request, ['status' => ['required', Rule::in(['hidden', 'active', 'unreferenced'])], 'name' => 'required|max:255', 'minimal_amount' => 'nullable|numeric|min:0']);
         if ($request->status !== 'hidden') {
-            $validated = $this->validate($request, $paymentType->validate());
+            // A gateway that implements the contract without the base class may not declare its secrets.
+            $secrets = method_exists($paymentType, 'savedSecrets') ? $paymentType->savedSecrets() : [];
+            $validated = Validator::make(SecretInput::fill($request, $secrets), $paymentType->validate())->validate();
             try {
                 $paymentType->saveConfig($validated);
             } catch (PaymentConfigException $e) {
-                return redirect()->back()->with('error', $e->getMessage());
+                return redirect()->back()->withInput($request->except(['_token', '_method', SecretInput::CLEAR, ...array_keys($secrets)]))->with('error', $e->getMessage());
             }
         }
+        $gateway->update($request->only(['status', 'name', 'minimal_amount']));
         GatewayService::forgotAvailable();
 
         return redirect()->back()->with('success', __('admin.settings.store.gateways.success'));

@@ -52,15 +52,7 @@
                 @csrf
                 @method('PATCH')
                 @if ($related instanceof \App\Models\Store\Product)
-                    @php($pricings = $related->pricingAvailable())
-                    <div class="grid sm:grid-cols-2 gap-2 basket-billing-section">
-                        @foreach ($pricings as $pricing)
-                            <label for="billing-{{ $pricing->recurring }}-{{ $pricing->currency }}" class="col-span-3 md:col-span-1 p-3 block w-full bg-white border border-gray-200 rounded-lg text-sm focus:border-indigo-500 focus:ring-indigo-500 dark:bg-slate-900 dark:border-gray-700 dark:text-gray-400">
-                                <span class="dark:text-gray-400 font-semibold">@if ($pricing->isFree()){{ __('global.free') }} @else {{ formatted_price((float) $pricing->getPriceByDisplayMode(), $pricing->currency ?? currency()) }} @endif {{ $pricing->recurring()['translate'] }}<p class="text-gray-500">{{ $pricing->pricingMessage() }}</p></span>
-                                <input type="radio" name="billing" value="{{ $pricing->recurring }}" {{ ($item->billing() == $pricing->recurring) || $loop->first ? 'checked' : '' }} data-pricing="{{ $pricing->toJson()  }}" class="shrink-0 ms-auto mt-0.5 border-gray-200 rounded-full text-indigo-600 focus:ring-indigo-500 disabled:opacity-50 disabled:pointer-events-none dark:bg-gray-800 dark:border-gray-700 dark:checked:bg-indigo-600 dark:checked:border-indigo-600 dark:focus:ring-offset-gray-800" id="billing-{{ $pricing->recurring }}-{{ $pricing->currency }}">
-                            </label>
-                        @endforeach
-                    </div>
+                    @include('admin/core/invoices/billings', ['product' => $related, 'currency' => $invoice->currency, 'billing' => $item->billing(), 'customer' => $invoice->customer])
                 @endif
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div class="flex flex-col col-span-2">
@@ -82,6 +74,11 @@
                     <div>
                         @include('admin/shared/input', ['name' => 'unit_setup_ht', 'label' => __($translatePrefix . '.draft.unitsetupfees') . ' (HT)', 'value' => $item->unit_setup_ht ?? 0, 'min' => 0, 'step' => 0.01])
                     </div>
+                    @if ($item->parent_id === null)
+                    <div class="md:col-span-3">
+                        @include('admin/shared/service-nature', ['nature' => $item->serviceNature(), 'line' => $item])
+                    </div>
+                    @endif
                     <div class="col-span-3">
                         @include('shared/textarea', ['name' => 'description', 'label' => __($translatePrefix . '.draft.description'), 'value' => $item->description ?? '', 'rows' => 3])
                     </div>
@@ -89,7 +86,10 @@
                     <div>
                         @include('admin/shared/select', ['name' => 'coupon_id', 'label' => __('coupon.coupons'), 'options' => $coupons, 'value' => $item->couponId() ?? 'none'])
                     </div>
+            {{-- The product fields are filled with the order data, passwords included: only for staff who may edit them. --}}
+            @if (staff_has_permission('admin.manage_invoices'))
             {!! $item->renderHTML(true) !!}
+            @endif
 
                 <button class="btn btn-primary mt-4">
                     {{ __('admin.invoices.draft.edit') }}

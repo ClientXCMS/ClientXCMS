@@ -135,7 +135,7 @@
                                                         <form method="POST"
                                                             action="{{ route('admin.helpdesk.tickets.messages.update', ['ticket' => $ticket, 'message' => $message]) }}">
                                                             @csrf
-                                                            <textarea class="editor" name="content">{{ $message->message }}</textarea>
+                                                            <textarea class="editor" name="content" aria-label="{{ __('helpdesk.message') }}">{{ $message->message }}</textarea>
                                                             <button
                                                                 class="btn btn-primary mt-2">{{ __('global.save') }}</button>
                                                         </form>
@@ -162,7 +162,7 @@
                                         enctype="multipart/form-data">
                                         @csrf
 
-                                        <textarea class="editor" name="content">{{ old('content', auth('admin')->user()->getTicketSignature($ticket->customer)) }}</textarea>
+                                        <textarea class="editor" name="content" aria-label="{{ __('helpdesk.support.show.replyinticket') }}">{{ old('content', auth('admin')->user()->getTicketSignature($ticket->customer)) }}</textarea>
 
                                         @if ($errors->has('content'))
                                             @foreach ($errors->get('content') as $error)
@@ -589,7 +589,7 @@
                     action="{{ route('admin.helpdesk.tickets.messages.update', ['ticket' => $ticket, 'message' => $message]) }}">
                     @csrf
                     <div>
-                        <textarea class="editor" name="content">{{ $message->message }}</textarea>
+                        <textarea class="editor" name="content" aria-label="{{ __('helpdesk.message') }}">{{ $message->message }}</textarea>
                     </div>
                     <button class="btn btn-primary mt-2">{{ __('global.save') }}</button>
                 </form>

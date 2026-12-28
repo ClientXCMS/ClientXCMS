@@ -68,6 +68,14 @@ class DomainProductData extends AbstractProductData
         ];
     }
 
+    public function clientFields(): array
+    {
+        return [
+            'domain', 'tld', 'operation', 'auth_code', 'nameserver_mode', 'nameservers', 'dns_management', 'dns_records', 'dns_initialization',
+            'whois_privacy', 'registrar_status', 'transfer_submitted', 'transfer_error', 'created_at', 'expires_at',
+        ];
+    }
+
     public function render(ProductDataDTO $productDataDTO)
     {
         return view('front.store.basket.domain', [

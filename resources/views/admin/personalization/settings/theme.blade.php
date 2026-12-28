@@ -72,6 +72,7 @@
                 </div>
                 <div>
                     @include('admin/shared/select', ['name' => 'theme_switch_mode', 'label' => __('personalization.theme.fields.theme_switch_mode.title'), 'value' => setting('theme_switch_mode'), 'options' => $modes])
+                    @include('admin/shared/select', ['name' => 'theme_default_mode', 'label' => __('personalization.theme.fields.theme_default_mode'), 'value' => $defaultMode, 'options' => $defaultModes])
                     @include('admin/shared/checkbox', ['name' => 'theme_header_logo', 'label' => __('personalization.theme.fields.theme_header_logo'), 'checked' => setting('theme_header_logo')])
                 </div>
             </div>

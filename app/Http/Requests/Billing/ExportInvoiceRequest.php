@@ -21,6 +21,7 @@ namespace App\Http\Requests\Billing;
 
 use App\Services\InvoiceExporterService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\ValidationException;
 
 /**
  * @OA\Schema(
@@ -94,7 +95,15 @@ class ExportInvoiceRequest extends FormRequest
             ->when($validatedData['customer_id'] ?? null, function ($query) use ($validatedData) {
                 return $query->where('customer_id', $validatedData['customer_id']);
             });
-        $invoices = app(\App\Services\Billing\InvoiceFilterService::class)->apply($query, $validatedData)->get();
+        $query = app(\App\Services\Billing\InvoiceFilterService::class)->apply($query, $validatedData);
+        $max = InvoiceExporterService::MAX_INVOICES[$validatedData['format']];
+        if ((clone $query)->offset($max)->limit(1)->exists()) {
+            $message = __('admin.invoices.export.too_many', ['max' => $max]);
+            throw_if($this->expectsJson(), ValidationException::withMessages(['date_from' => $message]));
+
+            return back()->withInput()->with('error', $message);
+        }
+        $invoices = $query->get();
         if ($invoices->isEmpty()) {
             return back()->with('error', __('global.no_results'));
         }

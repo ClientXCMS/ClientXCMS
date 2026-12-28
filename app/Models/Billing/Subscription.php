@@ -21,11 +21,13 @@ namespace App\Models\Billing;
 
 use App\Abstracts\PaymentMethodSourceDTO;
 use App\Contracts\Store\GatewayTypeInterface;
+use App\Exceptions\PaymentRefusedException;
 use App\Mail\Invoice\SubscriptionFailedEmail;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
-use App\Services\Billing\InvoiceService;
 use App\Services\Core\PaymentTypeService;
+use App\Services\Provisioning\ServiceService;
+use App\Services\Store\GatewayService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -112,7 +114,7 @@ class Subscription extends Model
 
     public function logs()
     {
-        return $this->hasMany(SubscriptionLog::class)->withTrashed();
+        return $this->hasMany(SubscriptionLog::class);
     }
 
     public function isActive()
@@ -128,6 +130,8 @@ class Subscription extends Model
             if ($service->subscription) {
                 $service->subscription->payment_method_id = $paymentMethodId;
                 $service->subscription->state = 'active';
+                $service->subscription->cancelled_at = null;
+                $service->subscription->deleted_at = null;
                 $service->subscription->save();
 
                 return $service->subscription;
@@ -165,9 +169,13 @@ class Subscription extends Model
         }
 
         $invoice = $service->invoice;
-        if (! $invoice || $invoice->status !== 'pending') {
-            $invoice = InvoiceService::createInvoiceFromService($service);
-            $service->update(['invoice_id' => $invoice->id]);
+        // Never an upgrade: it is paid only by a customer who chose to. Earlier versions could link its invoice to the service.
+        if (! $invoice || $invoice->status !== 'pending' || ! $invoice->canPay() || $invoice->items->contains('type', 'upgrade')) {
+            $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+            $service->setRelation('invoice', $invoice);
+        }
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            throw new PaymentRefusedException($refusal);
         }
 
         $source = $invoice->customer->getSourceById($this->payment_method_id);
@@ -179,6 +187,11 @@ class Subscription extends Model
         $gateway = app(PaymentTypeService::class)->get($source->gateway_uuid);
         if (! $gateway) {
             throw new \Exception('No gateway found for service '.$service->id);
+        }
+
+        if (! GatewayService::accepts($gateway, $invoice->currency)) {
+            $this->notifyUser($source);
+            throw new \Exception('Payment method '.$source->gateway_uuid.' does not accept the currency of invoice '.$invoice->id);
         }
 
         $result = $gateway->payInvoice($invoice, $source);

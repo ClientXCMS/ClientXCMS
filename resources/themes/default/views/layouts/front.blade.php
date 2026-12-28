@@ -112,7 +112,7 @@
     @csrf
 </form>
 
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+@include('shared.sweetalert')
 <script>
 
     document.querySelectorAll('.confirmation-popup').forEach(

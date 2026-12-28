@@ -67,10 +67,7 @@
     }' class="hidden" name="department_id">
                                                 <option value="">Choose</option>
                                                 @foreach($departments as $department)
-                                                    <option value="{{ $department->id }}" {{ old('department_id', $currentdepartment) == $department->id ? 'selected' : '' }} data-hs-select-option='{
-        "description": "{{ $department->trans('description') }}",
-        "icon": "<i class=\"{{$department->icon}}\"></i>"
-        }'>{{ $department->trans('name') }}</option>
+                                                    <option value="{{ $department->id }}" {{ old('department_id', $currentdepartment) == $department->id ? 'selected' : '' }} data-hs-select-option="{{ json_encode(['description' => $department->trans('description'), 'icon' => '<i class="'.e($department->icon).'"></i>']) }}">{{ $department->trans('name') }}</option>
                                                 @endforeach
                                             </select>
 
@@ -82,7 +79,7 @@
 
                                     <div class="col-span-2">
                                         <label for="editor" class="block text-sm font-medium leading-6 text-gray-900 dark:text-gray-400 mt-2">{{ __('global.content') }}</label>
-                                        <textarea class="editor" data-autofocus="true" name="content">{{ old('content', $content) }}</textarea>
+                                        <textarea id="editor" class="editor" data-autofocus="true" name="content">{{ old('content', $content) }}</textarea>
 
                                     @if ($errors->has('content'))
                                             @foreach ($errors->get('content') as $error)
@@ -96,7 +93,9 @@
                                     <div class="col-span-2">
                                         @include('shared/file2', ['name' => 'attachments','multiple' => true, 'label' => __('helpdesk.attachments'), 'help' => __('helpdesk.support.attachments_help', ['size' => setting('helpdesk_attachments_max_size'), 'types' => formatted_extension_list(setting('helpdesk_attachments_allowed_types'))])])
                                     </div>
-                                        @endif
+                                    @else
+                                        @error('attachments')<div class="col-span-2 text-red-500 text-sm" role="alert">{{ $message }}</div>@enderror
+                                    @endif
                                 </div>
                                 <button type="submit" class="btn btn-primary mt-2">{{ __('helpdesk.support.create.send') }}</button>
                             </form>

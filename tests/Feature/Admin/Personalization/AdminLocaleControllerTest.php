@@ -4,13 +4,18 @@ namespace Tests\Feature\Admin\Personalization;
 
 use App\Helpers\Countries;
 use App\Models\Admin\Setting;
+use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 
 class AdminLocaleControllerTest extends \Tests\TestCase
 {
     use RefreshDatabase;
+
+    private string $directory;
 
     public function test_admin_locale_index(): void
     {
@@ -40,8 +45,15 @@ class AdminLocaleControllerTest extends \Tests\TestCase
     {
         $this->seed(\Database\Seeders\AdminSeeder::class);
         $admin = \App\Models\Admin\Admin::first();
+        File::ensureDirectoryExists($this->directory.'/lang/es');
+        File::put($this->directory.'/lang/es/removed_module.php', '<?php return [];');
         $response = $this->actingAs($admin, 'admin')->post(route('admin.locales.download', ['locale' => 'es_ES']));
-        $response->assertStatus(302);
+        $response->assertRedirect()->assertSessionHas('success', __('admin.locales.download_success'));
+        $this->assertSame(['greeting' => 'Hola'], require $this->directory.'/lang/es/global.php');
+        $this->assertFileDoesNotExist($this->directory.'/lang/es/removed_module.php');
+        $locales = LocaleService::getLocales(false);
+        $this->assertTrue($locales['es_ES']['is_downloaded']);
+        $this->assertFalse($locales['en_GB']['is_downloaded']);
     }
 
     public function test_admin_locale_update_not_existing(): void
@@ -119,7 +131,24 @@ class AdminLocaleControllerTest extends \Tests\TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // A download rewrites lang/, whose files are partly tracked: it works in a folder of this test, without the network.
+        $this->directory = sys_get_temp_dir().'/locales-'.bin2hex(random_bytes(6));
+        File::makeDirectory($this->directory.'/lang/fr', recursive: true);
+        File::put($this->directory.'/lang/fr/global.php', '<?php return [];');
+        $this->app->useLangPath($this->directory.'/lang');
+        Http::preventStrayRequests();
+        Http::fake([
+            '*/locales.json' => Http::response(File::get(resource_path('locales.json'))),
+            '*/translations/es/global.json' => Http::response(['greeting' => 'Hola']),
+        ]);
+        Cache::forget('ctx_translations_branch');
         Setting::where('name', 'default_enabled_locales')->delete();
         Cache::forget('locales');
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory($this->directory);
+        parent::tearDown();
     }
 }

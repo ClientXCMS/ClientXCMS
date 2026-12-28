@@ -22,7 +22,7 @@ namespace App\Http\Requests\Customer;
 use App\Services\Account\AccountEditService;
 use App\Services\Core\LocaleService;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules;
 
@@ -92,10 +92,9 @@ class UpdateCustomerRequest extends FormRequest
     {
         $this->validated();
         $customer = $this->route('customer');
-        $customer->update($this->validated());
+        $customer->update(Arr::except($this->validated(), 'password'));
         if ($this->filled('password')) {
-            $customer->password = Hash::make($this->input('password'));
-            $customer->save();
+            $customer->changePassword($this->input('password'));
         }
 
         return $customer;

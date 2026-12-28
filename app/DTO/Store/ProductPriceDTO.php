@@ -19,8 +19,11 @@
 
 namespace App\DTO\Store;
 
+use App\Models\Account\Customer;
 use App\Services\Store\RecurringService;
+use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
+use App\Services\Store\TaxRateResolver;
 use DragonCode\Contracts\Support\Jsonable;
 
 class ProductPriceDTO implements Jsonable
@@ -49,6 +52,16 @@ class ProductPriceDTO implements Jsonable
 
     public float $setup;
 
+    private array $entered;
+
+    private bool $amountsAreHt;
+
+    private ?Customer $customer = null;
+
+    private bool $named = false;
+
+    private ServiceNature $nature = ServiceNature::Online;
+
     public function __construct(
         float $recurringprice,
         ?float $setup,
@@ -59,6 +72,42 @@ class ProductPriceDTO implements Jsonable
         bool $amountsAreHt = false,
     ) {
         $this->mode = $mode ?? setting('store_mode_tax', TaxesService::MODE_TAX_EXCLUDED);
+        $this->currency = $currency;
+        $this->recurring = $recurring;
+        $this->entered = [$recurringprice, $setup, $firstpayment];
+        $this->amountsAreHt = $amountsAreHt;
+        $this->resolveAmounts();
+    }
+
+    // Anything written on an invoice is priced for its customer (none: a visitor), whoever is logged in.
+    public function forCustomer(?Customer $customer): static
+    {
+        $price = clone $this;
+        $price->customer = $customer;
+        $price->named = true;
+        $price->resolveAmounts();
+
+        return $price;
+    }
+
+    public function forNature(ServiceNature $nature): static
+    {
+        $price = clone $this;
+        $price->nature = $nature;
+        $price->resolveAmounts();
+
+        return $price;
+    }
+
+    public function nature(): ServiceNature
+    {
+        return $this->nature;
+    }
+
+    private function resolveAmounts(): void
+    {
+        [$recurringprice, $setup, $firstpayment] = $this->entered;
+        $amountsAreHt = $this->amountsAreHt;
 
         $this->base_price = $this->resolveBaseAmount($recurringprice, $amountsAreHt);
         $this->base_setup = $this->resolveBaseAmount($setup ?? 0.0, $amountsAreHt);
@@ -68,12 +117,9 @@ class ProductPriceDTO implements Jsonable
         $this->setup_ht = $setup !== null ? ($amountsAreHt ? store_round($setup, 2) : $this->normalizeToHt($setup)) : 0.0;
         $this->firstpayment_ht = $firstpayment !== null ? ($amountsAreHt ? store_round($firstpayment, 2) : $this->normalizeToHt($firstpayment)) : null;
 
-        $this->currency = $currency;
-        $this->recurring = $recurring;
         $this->free = $this->price_ht == 0.0;
         $this->price = $this->price_ht;
         $this->setup = $this->setup_ht;
-
     }
 
     public function isModeTTC(): bool
@@ -98,13 +144,18 @@ class ProductPriceDTO implements Jsonable
 
     private function vatRate(): float
     {
-        return tax_percent();
+        return $this->named ? (float) app(TaxRateResolver::class)->percentFor($this->customer, null, $this->nature) : tax_percent(null, null, $this->nature);
+    }
+
+    private function withVat(float $ht): float
+    {
+        return $ht + $ht * ($this->vatRate() / 100);
     }
 
     private function resolveBaseAmount(float $amount, bool $amountIsHt): float
     {
         if ($amountIsHt && $this->isModeTTC()) {
-            return TaxesService::getPriceWithVat($amount);
+            return $this->withVat($amount);
         }
 
         return $amount;
@@ -151,14 +202,14 @@ class ProductPriceDTO implements Jsonable
     public function priceTTC(): float
     {
         return $this->isModeHT()
-            ? TaxesService::getPriceWithVat($this->price_ht)
+            ? $this->withVat($this->price_ht)
             : $this->base_price;
     }
 
     public function setupTTC(): float
     {
         return $this->isModeHT()
-            ? TaxesService::getPriceWithVat($this->setup_ht)
+            ? $this->withVat($this->setup_ht)
             : $this->base_setup;
     }
 
@@ -166,7 +217,7 @@ class ProductPriceDTO implements Jsonable
     {
         if ($this->firstpayment_ht !== null) {
             return $this->isModeHT()
-                ? TaxesService::getPriceWithVat($this->firstpayment_ht)
+                ? $this->withVat($this->firstpayment_ht)
                 : $this->base_firstpayment;
         }
 
@@ -188,7 +239,7 @@ class ProductPriceDTO implements Jsonable
         }
 
         $price = $displayTtc
-            ? TaxesService::getPriceWithVat($baseHT)
+            ? $this->withVat($baseHT)
             : $baseHT;
 
         return $this->format($price);
@@ -219,14 +270,13 @@ class ProductPriceDTO implements Jsonable
     public function billableAmount(): float
     {
         $htTotal = $this->firstPayment();
-        $ttcTotal = TaxesService::getPriceWithVat($htTotal);
 
-        return $this->isModeHT() ? $htTotal : TaxesService::getPriceWithoutVat($ttcTotal);
+        return $this->isModeHT() ? $htTotal : $this->withVat($htTotal) / (1 + $this->vatRate() / 100);
     }
 
     public function taxAmount(): float
     {
-        return TaxesService::getVatPrice($this->firstPayment());
+        return $this->firstPayment() * ($this->vatRate() / 100);
     }
 
     public function tax(): float

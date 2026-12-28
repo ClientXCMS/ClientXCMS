@@ -52,6 +52,17 @@ class TicketControllerTest extends TestCase
         return $ticket;
     }
 
+    public function test_tickets_created_at_the_same_moment_are_listed_newest_first(): void
+    {
+        [$customer, $token] = $this->authenticatedCustomer();
+        $department = $this->createDepartment();
+        $ids = collect(range(1, 3))->map(fn () => $this->createTicket($customer, $department)->id);
+        SupportTicket::query()->toBase()->update(['created_at' => '2026-01-01 00:00:00']);
+
+        $this->withHeaders($this->authHeaders($token))->getJson('/api/client/tickets')
+            ->assertOk()->assertJsonPath('data.*.id', $ids->reverse()->values()->all());
+    }
+
     public function test_customer_can_list_tickets(): void
     {
         [$customer, $token] = $this->authenticatedCustomer();

@@ -2,12 +2,19 @@
 
 namespace Tests\Feature\Admin\Settings;
 
+use App\Http\Middleware\RequireAdminPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SettingsBillingControllerRbacTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->withSession([RequireAdminPassword::SESSION_KEY => time()]);
+    }
 
     public function test_save_billing_blocks_admin_without_permission(): void
     {
