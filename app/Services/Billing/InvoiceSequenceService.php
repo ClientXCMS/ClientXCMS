@@ -40,13 +40,16 @@ class InvoiceSequenceService
 
         $yearMonth = $date ?? now()->format('Y-m');
 
-        DB::table('invoice_sequences')->insertOrIgnore([
-            'prefix' => $prefix,
-            'year_month' => $yearMonth,
-            'last_number' => self::bootstrapCounter($prefix, $yearMonth),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        // Inserting over a counter that exists shares its lock: two payments that hold it would then wait for each other.
+        if (DB::table('invoice_sequences')->where('prefix', $prefix)->where('year_month', $yearMonth)->doesntExist()) {
+            DB::table('invoice_sequences')->insertOrIgnore([
+                'prefix' => $prefix,
+                'year_month' => $yearMonth,
+                'last_number' => self::bootstrapCounter($prefix, $yearMonth),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
 
         return DB::transaction(function () use ($prefix, $yearMonth) {
             $row = DB::table('invoice_sequences')

@@ -176,6 +176,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     // Written in the history of the customer, read again to give the balance back.
     const INSTALMENT_REASON = 'Invoice payment for ';
 
+    /** Payments written at the same time can wait for each other: the database then gives up one of them, to be written again. */
+    const SETTLEMENT_ATTEMPTS = 10;
+
     const FILTERS = [
         'all' => 'all',
         self::STATUS_PENDING => 'pending',

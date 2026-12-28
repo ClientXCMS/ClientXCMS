@@ -260,7 +260,7 @@ trait InvoiceStateTrait
             $stored->storePayment($payment, $allowClosed ? [] : ['gateway' => $declared['paymethod'], 'external_id' => $declared['external_id']]);
 
             return true;
-        });
+        }, self::SETTLEMENT_ATTEMPTS);
     }
 
     /** Only for an invoice that the caller locked and found payable. */
@@ -315,7 +315,7 @@ trait InvoiceStateTrait
             }
 
             return true;
-        });
+        }, self::SETTLEMENT_ATTEMPTS);
         if ($paid && $settled) {
             $this->afterSettlement();
         } elseif ($paid) {
