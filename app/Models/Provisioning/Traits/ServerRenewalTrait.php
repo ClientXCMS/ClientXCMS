@@ -220,7 +220,7 @@ trait ServerRenewalTrait
         if ($end < $paidUntil || ($due !== null && $elapsed > 10)) {
             $years = 1;
             // Some registries end a domain a few weeks early, which is not worth another year.
-            while ($years < 3 && $end->copy()->addYears($years)->addMonth() < $paidUntil) {
+            while ($years < 3 && $end->copy()->addYears($years)->addMonth() < $paidUntil->copy()->startOfDay()) {
                 $years++;
             }
         }
@@ -255,7 +255,7 @@ trait ServerRenewalTrait
         // A date that has moved is not a copy of ours, and the few weeks of dueUntil() are accepted.
         $renewed = $before === null
             ? $end->toDateString() > max($paidUntil->toDateString(), $this->expires_at?->toDateString())
-            : $end->toDateString() > $before && $end->copy()->addMonth() >= $paidUntil;
+            : $end->toDateString() > $before && $end->copy()->addMonth() >= $paidUntil->copy()->startOfDay();
         if ($renewed) {
             $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, max(0, $this->monthsOfPack($end->copy()->subYear(), $paidUntil)));
         }
