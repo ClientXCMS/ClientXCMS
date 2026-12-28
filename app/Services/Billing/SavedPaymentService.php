@@ -5,12 +5,42 @@ namespace App\Services\Billing;
 use App\Abstracts\PaymentMethodSourceDTO;
 use App\Contracts\Store\GatewayTypeInterface;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 
 class SavedPaymentService
 {
-    /** Charges a saved payment method. The invoice names it before the charge, so that it is stored together with the payment. */
+    // Longer than the calls of a gateway can last.
+    private const LOCK_SECONDS = 300;
+
+    private const WAIT_SECONDS = 20;
+
+    // Mollie forgets an idempotency key after one hour, Stripe after a day.
+    private const ATTEMPT_MINUTES = 55;
+
+    private const ATTEMPT = 'saved_payment_attempt_';
+
+    /** Charges a saved payment method, one request at a time for an invoice: the next one finds the invoice as the first one left it. */
     public static function charge(Invoice $invoice, GatewayTypeInterface $gateway, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
+    {
+        try {
+            return Cache::lock('saved-payment:'.$invoice->id, self::LOCK_SECONDS)->block(self::WAIT_SECONDS, function () use ($invoice, $gateway, $source) {
+                if (! $invoice->refresh()->canPay()) {
+                    throw new WrongPaymentException($invoice->notPayableMessage());
+                }
+
+                return self::pay($invoice, $gateway, $source);
+            });
+        } catch (LockTimeoutException) {
+            return self::inProgress($invoice, $source);
+        }
+    }
+
+    /** The invoice names the saved method before the charge, so that it is stored together with the payment. */
+    private static function pay(Invoice $invoice, GatewayTypeInterface $gateway, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
     {
         $previous = $invoice->only('paymethod', 'payment_method_id');
         $invoice->fill(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
@@ -27,5 +57,50 @@ class SavedPaymentService
                 $invoice->fill($previous)->save();
             }
         }
+    }
+
+    /** What the gateway answers for a payment that it took and did not confirm yet. */
+    public static function inProgress(Invoice $invoice, PaymentMethodSourceDTO $source, ?string $payment = null): GatewayPayInvoiceResultDTO
+    {
+        if ($payment !== null && $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->doesntExist()) {
+            InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $source->gateway_uuid, 'external_id' => $payment]);
+        }
+
+        return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_in_progress'), $invoice, $source, pending: true);
+    }
+
+    /** The last payment that the gateway had yet to confirm, unless staff dealt with it. */
+    public static function paymentToFollow(Invoice $invoice, string $gateway): ?string
+    {
+        $payment = $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->gateway', $gateway)->latest('id')->first()?->context['external_id'] ?? null;
+        if (blank($payment)) {
+            return null;
+        }
+        $checked = $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->where('context->external_id', $payment)->whereNotNull('context->checked_at')->exists();
+
+        return $checked ? null : $payment;
+    }
+
+    /** The charge that a gateway did not answer, as the time it was asked at in milliseconds. */
+    public static function unansweredAttempt(Invoice $invoice, string $gateway): ?string
+    {
+        return $invoice->metadata()->where('key', self::ATTEMPT.$gateway)->value('value');
+    }
+
+    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. */
+    public static function attempt(Invoice $invoice, string $gateway): string
+    {
+        $attempt = self::unansweredAttempt($invoice, $gateway);
+        if ($attempt === null || (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
+            $attempt = (string) now()->getTimestampMs();
+            $invoice->attachMetadata(self::ATTEMPT.$gateway, $attempt);
+        }
+
+        return $attempt;
+    }
+
+    public static function answered(Invoice $invoice, string $gateway): void
+    {
+        $invoice->detachMetadata(self::ATTEMPT.$gateway);
     }
 }

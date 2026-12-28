@@ -1,0 +1,323 @@
+<?php
+
+namespace Tests\Feature\Core\Gateway;
+
+use App\Abstracts\PaymentMethodSourceDTO;
+use App\Contracts\Store\GatewayTypeInterface;
+use App\Core\Gateway\MollieType;
+use App\Core\Gateway\StripeType;
+use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
+use App\Exceptions\WrongPaymentException;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
+use App\Services\Billing\SavedPaymentService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Sleep;
+use Mollie\Api\MollieApiClient;
+use PHPUnit\Framework\Attributes\TestWith;
+use Stripe\ApiRequestor;
+use Tests\Fixtures\Gateway\GatewayTestHelpers;
+use Tests\Fixtures\Gateway\MollieAccountStub;
+use Tests\Fixtures\Gateway\ScriptedGatewayType;
+use Tests\Fixtures\Gateway\StripeAccountStub;
+use Tests\TestCase;
+
+/** Asked twice, a payment by a saved method is taken once. */
+class SavedCardChargedOnceTest extends TestCase
+{
+    use GatewayTestHelpers;
+    use RefreshDatabase;
+
+    private StripeAccountStub $stripe;
+
+    private MollieAccountStub $mollie;
+
+    private Invoice $invoice;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        [ScriptedGatewayType::$charges, ScriptedGatewayType::$answer, ScriptedGatewayType::$onCharge] = [[], 'paid', null];
+        foreach (['STRIPE_PRIVATE_KEY' => 'sk_test_proof', 'STRIPE_PUBLIC_KEY' => 'pk_test_proof', 'MOLLIE_KEY' => 'test_dHar4XY7LxsDOtmnkVtjNVWXLSlXsM'] as $key => $value) {
+            $this->setEnvValue($key, $value);
+        }
+        ApiRequestor::setHttpClient($this->stripe = new StripeAccountStub);
+        $client = new MollieApiClient($this->mollie = new MollieAccountStub);
+        $client->setApiKey('test_dHar4XY7LxsDOtmnkVtjNVWXLSlXsM');
+        $this->app->instance(MollieApiClient::class, $client);
+        $this->invoice = $this->createInvoice(['paymethod' => 'balance']);
+        $this->invoice->customer->attachMetadata('mollie_customer_id', 'cst_1');
+    }
+
+    private function charge(GatewayTypeInterface $gateway, string $card = 'card_1'): GatewayPayInvoiceResultDTO
+    {
+        return SavedPaymentService::charge(Invoice::find($this->invoice->id), $gateway, new PaymentMethodSourceDTO($card, 'visa', '4242', '12', '30', $this->invoice->customer_id, $gateway->uuid()));
+    }
+
+    private function assertPaidWith(string $payment): void
+    {
+        $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($this->invoice->fresh()->only('status', 'external_id')));
+        $this->assertSame([$payment], $this->logged(InvoiceLog::PAID_INVOICE));
+        $this->assertSame([], $this->logged(...InvoiceLog::PAYMENTS_TO_CHECK));
+    }
+
+    private function logged(string ...$status): array
+    {
+        return $this->invoice->logs()->whereIn('status', $status)->get()->map(fn (InvoiceLog $log) => $log->context['external_id'])->all();
+    }
+
+    public function test_a_second_request_during_the_charge_takes_nothing(): void
+    {
+        Sleep::fake(syncWithCarbon: true);
+        $second = null;
+        ScriptedGatewayType::$onCharge = function () use (&$second) {
+            ScriptedGatewayType::$onCharge = null;
+            $second = $this->charge(new ScriptedGatewayType);
+        };
+
+        $first = $this->charge(new ScriptedGatewayType);
+
+        $this->assertTrue($first->success);
+        $this->assertSame(['warning', __('store.checkout.payment_in_progress')], $second->notice());
+        $this->assertCount(1, ScriptedGatewayType::$charges);
+        $this->assertSame(Invoice::STATUS_PAID, $this->invoice->fresh()->status);
+    }
+
+    public function test_a_request_that_waited_for_the_first_payment_takes_nothing(): void
+    {
+        $waiting = Invoice::find($this->invoice->id);
+        $this->charge(new ScriptedGatewayType);
+
+        try {
+            SavedPaymentService::charge($waiting, new ScriptedGatewayType, new PaymentMethodSourceDTO('card_1', 'visa', '4242', '12', '30', $waiting->customer_id, ScriptedGatewayType::UUID));
+            $this->fail('A paid invoice was charged.');
+        } catch (WrongPaymentException $e) {
+            $this->assertSame(__('client.invoices.invoice_not_payable'), $e->getMessage());
+        }
+
+        $this->assertCount(1, ScriptedGatewayType::$charges);
+    }
+
+    public function test_a_failed_charge_lets_the_next_one_start(): void
+    {
+        ScriptedGatewayType::$answer = new \RuntimeException('unreachable');
+        rescue(fn () => $this->charge(new ScriptedGatewayType), report: false);
+        ScriptedGatewayType::$answer = 'paid';
+
+        $this->assertTrue($this->charge(new ScriptedGatewayType)->success);
+        $this->assertCount(2, ScriptedGatewayType::$charges);
+    }
+
+    #[TestWith(['card_1', 0])]
+    #[TestWith(['card_2', 0])]
+    #[TestWith(['card_1', 48])]
+    public function test_a_stripe_payment_whose_answer_was_lost_settles_the_invoice_at_the_next_request(string $card, int $hours): void
+    {
+        $this->stripe->answers = false;
+        $this->assertFalse($this->charge(new StripeType)->success);
+        $this->assertSame(Invoice::STATUS_PENDING, $this->invoice->fresh()->status);
+        $this->stripe->answers = true;
+        $this->travel($hours)->hours();
+
+        $this->assertTrue($this->charge(new StripeType, $card)->success);
+
+        $this->assertCount(1, $this->stripe->charges);
+        $this->assertPaidWith('pi_1');
+    }
+
+    public function test_a_stripe_payment_already_taken_for_another_total_is_told_to_staff(): void
+    {
+        $this->stripe->answers = false;
+        $this->charge(new StripeType);
+        $this->stripe->answers = true;
+        Invoice::whereKey($this->invoice->id)->update(['total' => 80]);
+
+        $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new StripeType)->notice());
+
+        $this->assertCount(1, $this->stripe->charges);
+        $this->assertSame([Invoice::STATUS_PENDING, ['pi_1']], [$this->invoice->fresh()->status, $this->logged(InvoiceLog::PAYMENT_MISMATCH)]);
+    }
+
+    /** Stripe may still be working on the first request: the same key cannot charge twice. */
+    #[TestWith([1, 1])]
+    #[TestWith([120, 2])]
+    public function test_a_stripe_request_that_was_not_answered_is_sent_again_with_its_key(int $minutes, int $keys): void
+    {
+        $this->stripe->reachable = false;
+        $this->charge(new StripeType);
+        $this->stripe->reachable = true;
+        $this->travel($minutes)->minutes();
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertCount($keys, array_unique($this->stripe->charges));
+        $this->assertStringContainsString($this->invoice->uuid, $this->stripe->charges[0]);
+        $this->assertPaidWith('pi_1');
+    }
+
+    #[TestWith(['invoice_uuid', 'another-invoice'])]
+    #[TestWith(['attempt', '1'])]
+    public function test_the_payment_of_another_request_does_not_settle_the_invoice(string $key, string $value): void
+    {
+        $this->stripe->reachable = false;
+        $this->charge(new StripeType);
+        $this->stripe->reachable = true;
+        $metadata = ['invoice_uuid' => $this->invoice->uuid, 'attempt' => SavedPaymentService::unansweredAttempt($this->invoice, 'stripe')];
+        $this->stripe->intents['other'] = ['id' => 'pi_1', 'object' => 'payment_intent', 'amount' => 10000, 'currency' => 'eur', 'status' => 'succeeded', 'metadata' => [$key => $value] + $metadata];
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertPaidWith('pi_2');
+    }
+
+    public function test_a_declined_card_can_be_charged_again(): void
+    {
+        $this->stripe->status = 'declined';
+        $this->assertSame(['error', 'Your card was declined.'], $this->charge(new StripeType)->notice());
+        $this->travel(1)->seconds();
+        $this->stripe->status = 'succeeded';
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertCount(2, array_unique($this->stripe->charges));
+        $this->assertPaidWith('pi_1');
+    }
+
+    public function test_a_stripe_payment_in_progress_is_followed_until_it_settles_the_invoice(): void
+    {
+        $this->stripe->setStatus('processing');
+        foreach (range(1, 2) as $ignored) {
+            $this->assertSame(['warning', __('store.checkout.payment_in_progress')], $this->charge(new StripeType)->notice());
+        }
+        $this->assertSame(['pi_1'], $this->logged(InvoiceLog::PENDING_INVOICE));
+        $this->assertSame([Invoice::STATUS_PENDING, 'stripe', 'card_1'], array_values($this->invoice->fresh()->only('status', 'paymethod', 'payment_method_id')));
+        $this->stripe->setStatus('succeeded');
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertCount(1, $this->stripe->charges);
+        $this->assertPaidWith('pi_1');
+    }
+
+    public function test_a_card_is_charged_again_once_stripe_gave_up_the_first_payment(): void
+    {
+        $this->stripe->setStatus('processing');
+        $this->charge(new StripeType);
+        $this->stripe->setStatus('canceled');
+        $this->stripe->status = 'succeeded';
+        $this->travel(1)->seconds();
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertCount(2, $this->stripe->charges);
+        $this->assertPaidWith('pi_2');
+    }
+
+    #[TestWith([StripeType::class, 'pi_2'])]
+    #[TestWith([MollieType::class, 'tr_2'])]
+    public function test_a_card_is_charged_again_for_an_invoice_reopened_after_its_payment(string $gateway, string $payment): void
+    {
+        $this->mollie->status = 'paid';
+        $this->charge(new $gateway);
+        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->travel(1)->seconds();
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($this->invoice->fresh()->only('status', 'external_id')));
+    }
+
+    public function test_a_mollie_debit_in_progress_is_followed_until_it_settles_the_invoice(): void
+    {
+        foreach (range(1, 2) as $ignored) {
+            $this->assertSame(['warning', __('store.checkout.payment_in_progress')], $this->charge(new MollieType)->notice());
+        }
+        $this->assertSame(['tr_1'], $this->logged(InvoiceLog::PENDING_INVOICE));
+        $this->mollie->setStatus('paid');
+
+        $this->assertTrue($this->charge(new MollieType)->success);
+
+        $this->assertCount(1, $this->mollie->payments);
+        $this->assertPaidWith('tr_1');
+    }
+
+    #[TestWith(['failed'])]
+    #[TestWith(['canceled'])]
+    #[TestWith(['expired'])]
+    public function test_a_mandate_is_debited_again_once_mollie_gave_up_the_first_debit(string $status): void
+    {
+        $this->charge(new MollieType);
+        $this->mollie->setStatus($status);
+        $this->mollie->status = 'paid';
+        $this->travel(1)->seconds();
+
+        $this->assertTrue($this->charge(new MollieType)->success);
+
+        $this->assertCount(2, $this->mollie->payments);
+        $this->assertPaidWith('tr_2');
+    }
+
+    public function test_a_debit_that_mollie_refuses_at_once_is_not_announced_as_received(): void
+    {
+        $this->mollie->status = 'failed';
+
+        $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new MollieType)->notice());
+
+        $this->assertSame([], $this->logged(InvoiceLog::PENDING_INVOICE));
+    }
+
+    public function test_a_mollie_debit_whose_answer_was_lost_is_asked_once(): void
+    {
+        $this->mollie->status = 'paid';
+        $this->mollie->answers = false;
+        $this->assertFalse($this->charge(new MollieType)->success);
+        $this->mollie->answers = true;
+
+        $this->assertTrue($this->charge(new MollieType)->success);
+
+        $this->assertCount(1, $this->mollie->payments);
+        $this->assertPaidWith('tr_1');
+    }
+
+    #[TestWith([StripeType::class])]
+    #[TestWith([MollieType::class])]
+    public function test_a_payment_of_the_previous_account_of_the_shop_does_not_hold_back_a_charge(string $gateway): void
+    {
+        InvoiceLog::log($this->invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => (new $gateway)->uuid(), 'external_id' => 'tr_unknown']);
+        $this->mollie->status = 'paid';
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame(Invoice::STATUS_PAID, $this->invoice->fresh()->status);
+    }
+
+    public function test_a_card_is_charged_again_once_staff_dealt_with_the_first_payment(): void
+    {
+        $this->stripe->setStatus('processing');
+        $this->charge(new StripeType);
+        Invoice::whereKey($this->invoice->id)->update(['total' => 80]);
+        $this->stripe->setStatus('succeeded');
+        foreach (range(1, 2) as $ignored) {
+            $this->assertFalse($this->charge(new StripeType)->success);
+        }
+        $this->assertCount(1, $this->stripe->charges);
+        $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->markAsChecked($this->createAdminModel());
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertCount(2, $this->stripe->charges);
+    }
+
+    /** A debit started before its history named it is known by the reference of the invoice only. */
+    #[TestWith(['recurring', 1])]
+    #[TestWith(['oneoff', 2])]
+    public function test_a_page_left_open_does_not_hold_back_a_debit(string $sequence, int $payments): void
+    {
+        $this->mollie->payments['past'] = ['resource' => 'payment', 'id' => 'tr_1', 'status' => 'open', 'sequenceType' => $sequence];
+        $this->invoice->update(['external_id' => 'tr_1', 'paymethod' => 'mollie']);
+
+        $this->assertSame('warning', $this->charge(new MollieType)->notice()[0]);
+
+        $this->assertCount($payments, $this->mollie->payments);
+    }
+}

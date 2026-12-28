@@ -28,8 +28,12 @@ use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Services\Billing\SavedPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Mollie\Api\Exceptions\ApiException;
+use Mollie\Api\Resources\Payment;
+use Mollie\Api\Types\SequenceType;
 use Mollie\Laravel\Facades\Mollie;
 
 class MollieType extends AbstractGatewayType
@@ -114,15 +118,9 @@ class MollieType extends AbstractGatewayType
         }
 
         if ($payment->isPaid()) {
-            $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
-            if ($amountMinor === null || ! $invoice->matchesPayment($amountMinor, (string) ($payment->amount->currency ?? ''))) {
-                $invoice->recordMismatchedPayment($payment->id, $payment->amount->value ?? null, $payment->amount->currency ?? null, self::UUID);
-
-                return response()->json(['success' => false, 'message' => 'Invoice left pending']);
-            }
-            $invoice->fill(['paymethod' => self::UUID, 'external_id' => $payment->id])->complete();
-
-            return response()->json(['success' => true, 'message' => 'Payment completed']);
+            return $this->settle($invoice, $payment)
+                ? response()->json(['success' => true, 'message' => 'Payment completed'])
+                : response()->json(['success' => false, 'message' => 'Invoice left pending']);
         }
 
         if ($payment->isFailed() || $payment->isExpired() || $payment->isCanceled()) {
@@ -295,13 +293,13 @@ class MollieType extends AbstractGatewayType
         }
 
         try {
-            $payment = Mollie::api()->payments->create([
+            $payment = $this->debitToFollow($invoice) ?? $this->debit($invoice, [
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
                     'value' => number_format($invoice->total, 2, '.', ''),
                 ],
                 'customerId' => $mollieCustomerId,
-                'sequenceType' => 'recurring',
+                'sequenceType' => SequenceType::SEQUENCETYPE_RECURRING,
                 'mandateId' => $sourceDTO->id,
                 'description' => __('global.invoice').' #'.$invoice->id,
                 'webhookUrl' => route('gateways.notification', ['gateway' => self::UUID]),
@@ -315,17 +313,61 @@ class MollieType extends AbstractGatewayType
             $invoice->update(['external_id' => $payment->id]);
             $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
 
-            if ($payment->isPaid()) {
-                $invoice->fill(['paymethod' => self::UUID])->complete();
-
-                return new GatewayPayInvoiceResultDTO(true, 'Payment completed', $invoice, $sourceDTO);
+            if ($payment->isPaid() && $this->settle($invoice, $payment)) {
+                $result = new GatewayPayInvoiceResultDTO(true, 'Payment completed', $invoice, $sourceDTO);
+            } elseif ($payment->isOpen() || $payment->isPending()) {
+                $result = SavedPaymentService::inProgress($invoice, $sourceDTO, $payment->id);
+            } else {
+                $result = new GatewayPayInvoiceResultDTO(false, __('store.checkout.wrong_payment'), $invoice, $sourceDTO);
             }
+            SavedPaymentService::answered($invoice, self::UUID);
 
-            return new GatewayPayInvoiceResultDTO(true, 'Payment pending: '.$payment->status, $invoice, $sourceDTO);
+            return $result;
         } catch (\Exception $e) {
             logger()->error('Mollie payInvoice error: '.$e->getMessage());
 
             return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+        }
+    }
+
+    /** Settles the invoice with a payment of its exact amount, and tells staff of another one. */
+    private function settle(Invoice $invoice, Payment $payment): bool
+    {
+        $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
+        if ($amountMinor === null || ! $invoice->matchesPayment($amountMinor, (string) ($payment->amount->currency ?? ''))) {
+            $invoice->recordMismatchedPayment($payment->id, $payment->amount->value ?? null, $payment->amount->currency ?? null, self::UUID);
+
+            return false;
+        }
+        $invoice->fill(['paymethod' => self::UUID, 'external_id' => $payment->id])->complete();
+
+        return true;
+    }
+
+    /** A direct debit stays in progress for days. Before its history named it, the invoice only kept its reference. */
+    private function debitToFollow(Invoice $invoice): ?Payment
+    {
+        $id = SavedPaymentService::paymentToFollow($invoice, self::UUID) ?? $invoice->external_id;
+        if (! str_starts_with((string) $id, 'tr_') || $invoice->wasSettledBy(self::UUID, $id)) {
+            return null;
+        }
+        // Unknown to this Mollie account, after a change of key for instance.
+        $payment = rescue(fn () => Mollie::api()->payments->get($id), fn ($e) => $e->getCode() === 404 ? null : throw $e, false);
+
+        return $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING && ($payment->isOpen() || $payment->isPending() || $payment->isPaid()) ? $payment : null;
+    }
+
+    private function debit(Invoice $invoice, array $parameters): Payment
+    {
+        $attempt = SavedPaymentService::attempt($invoice, self::UUID);
+        try {
+            return Mollie::api()->setIdempotencyKey('invoice-'.$invoice->uuid.'-'.$attempt)->payments->create($parameters);
+        } catch (ApiException $e) {
+            // Without an answer, or with one that speaks of the first request, the debit may exist.
+            if (in_array($e->getCode(), [401, 403, 404, 422], true)) {
+                SavedPaymentService::answered($invoice, self::UUID);
+            }
+            throw $e;
         }
     }
 

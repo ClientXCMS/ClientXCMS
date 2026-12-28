@@ -29,12 +29,15 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\CardException;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\Exception\SignatureVerificationException;
+use Stripe\PaymentIntent;
 use Stripe\Stripe;
 use Stripe\StripeClient;
 
@@ -387,11 +390,48 @@ class StripeType extends AbstractGatewayType
         try {
             $this->initStripe();
             $customerId = $this->getCustomerStripe($invoice->customer)->id;
-        } catch (WrongPaymentException $e) {
+            $intent = $this->intentToFollow($invoice, $customerId) ?? $this->charge($invoice, $customerId, $sourceDTO);
+        } catch (\Exception $e) {
             return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
         }
+        if ($intent->status === 'processing') {
+            $result = SavedPaymentService::inProgress($invoice, $sourceDTO, $intent->id);
+        } elseif ($intent->status === 'succeeded' && ! $invoice->matchesPayment((int) $intent->amount, (string) $intent->currency)) {
+            $invoice->recordMismatchedPayment($intent->id, $intent->amount / 100, $intent->currency, self::UUID);
+            $result = new GatewayPayInvoiceResultDTO(false, __('store.checkout.wrong_payment'), $invoice, $sourceDTO);
+        } else {
+            if ($intent->status === 'succeeded') {
+                $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
+                $invoice->fill(['paymethod' => self::UUID, 'external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
+            }
+            $result = new GatewayPayInvoiceResultDTO($intent->status === 'succeeded', $intent->status, $invoice, $sourceDTO);
+        }
+        SavedPaymentService::answered($invoice, self::UUID);
+
+        return $result;
+    }
+
+    /** What Stripe took for this invoice without settling it: a payment in progress, or one whose answer was lost. */
+    private function intentToFollow(Invoice $invoice, string $customerId): ?PaymentIntent
+    {
+        $intent = null;
+        if ($payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
+            // Unknown to this Stripe account, after a change of key for instance.
+            $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
+        } elseif ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
+            $since = intdiv((int) $attempt, 1000) - 60;
+            $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100])->data)
+                ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
+        }
+
+        return $intent && in_array($intent->status, ['processing', 'succeeded'], true) && ! $invoice->wasSettledBy(self::UUID, $intent->id) ? $intent : null;
+    }
+
+    private function charge(Invoice $invoice, string $customerId, PaymentMethodSourceDTO $sourceDTO): PaymentIntent
+    {
+        $attempt = SavedPaymentService::attempt($invoice, self::UUID);
         try {
-            $intent = $this->stripe->paymentIntents->create([
+            return $this->stripe->paymentIntents->create([
                 'amount' => $invoice->amountInMinorUnits(),
                 'currency' => $invoice->currency,
                 'customer' => $customerId,
@@ -401,18 +441,15 @@ class StripeType extends AbstractGatewayType
                 'confirm' => true,
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
                     'user_id' => $invoice->customer->id,
+                    'attempt' => $attempt,
                 ],
-            ]);
-        } catch (\Exception $e) {
-            return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+            ], ['idempotency_key' => 'invoice-'.$invoice->uuid.'-'.$attempt]);
+        } catch (CardException|InvalidRequestException $e) {
+            SavedPaymentService::answered($invoice, self::UUID);
+            throw $e;
         }
-        if ($intent->status == 'succeeded') {
-            $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-            $invoice->fill(['paymethod' => self::UUID, 'external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
-        }
-
-        return new GatewayPayInvoiceResultDTO($intent->status == 'succeeded', $intent->status, $invoice, $sourceDTO);
     }
 
     public function getPaymentDetailsUrl(Invoice $invoice): ?string

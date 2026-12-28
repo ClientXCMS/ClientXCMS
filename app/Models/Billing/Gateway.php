@@ -24,6 +24,7 @@ use App\Contracts\Store\GatewayTypeInterface;
 use App\Core\Gateway\PaymentTypeNotFoundType;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Models\Traits\ModelStatutTrait;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Core\PaymentTypeService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -121,7 +122,7 @@ class Gateway extends Model
 
     public function payInvoice(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO)
     {
-        return $this->paymentType()->payInvoice($invoice, $sourceDTO);
+        return SavedPaymentService::charge($invoice, $this->paymentType(), $sourceDTO);
     }
 
     public function getAttribute($key)
