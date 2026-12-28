@@ -30,7 +30,10 @@
                 <div class="mt-2 text-{{ $type }}-500 dark:text-{{ $type }}-500" role="alert" tabindex="-1">
                 @foreach($messages as $message)
                     <div>
-                        <span>{{ $message }}</span>
+                        <span>{{ $message['text'] ?? $message }}</span>
+                        @if (isset($message['url']))
+                            <a class="underline" href="{{ $message['url'] }}">{{ $message['link'] }}</a>
+                        @endif
                     </div>
                 @endforeach
                 </div>

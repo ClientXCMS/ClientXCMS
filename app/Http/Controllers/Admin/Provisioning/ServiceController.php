@@ -48,6 +48,7 @@ use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Spatie\QueryBuilder\AllowedFilter;
 use Spatie\QueryBuilder\QueryBuilder;
 
 class ServiceController extends AbstractCrudController
@@ -86,7 +87,7 @@ class ServiceController extends AbstractCrudController
     {
         return collect(Service::FILTERS)->mapWithKeys(function ($k, $v) {
             return [$k => __('global.states.'.$v)];
-        })->toArray();
+        })->put('refused', [__('provisioning.admin.services.renewals.refused.filter'), 'renewal_refused'])->toArray();
     }
 
     protected function getMassActions()
@@ -645,7 +646,7 @@ class ServiceController extends AbstractCrudController
     protected function queryIndex(): LengthAwarePaginator
     {
         return QueryBuilder::for($this->model)
-            ->allowedFilters(array_merge(array_keys($this->getSearchFields()), [$this->filterField, 'status']))
+            ->allowedFilters(array_merge(array_keys($this->getSearchFields()), [$this->filterField, 'status', AllowedFilter::callback('renewal_refused', fn ($query) => $query->withRefusedServerRenewal())]))
             ->allowedSorts($this->sorts)
             ->with($this->relations)
             ->when(! request()->has('filter.status'), function ($query) {

@@ -425,6 +425,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'fromexistinginvoice' => 'Ajouter sur une facture existante en attente',
         'refused' => [
           'title' => 'Renouvellement refusé par le serveur',
+          'filter' => 'Renouvellement refusé',
           'help' => 'Le client a payé et la date d\'expiration a avancé ici, mais le serveur n\'a pas appliqué le renouvellement. Relancer appelle de nouveau le serveur, sans nouvelle facture et sans modifier la date d\'expiration.',
           'reason' => 'Dernière réponse le :date, renouvellements en attente : :count. Motif : :error',
           'retry' => 'Relancer le renouvellement',

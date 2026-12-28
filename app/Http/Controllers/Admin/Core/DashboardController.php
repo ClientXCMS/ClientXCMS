@@ -28,6 +28,7 @@ use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Helpdesk\SupportTicket;
+use App\Models\Provisioning\Service;
 use App\Services\Core\QueueHealthService;
 use App\Services\Core\ScheduledTasksHealthService;
 use Carbon\Carbon;
@@ -146,6 +147,13 @@ class DashboardController
         }
         if ($tickets_assigned) {
             $heathcheck['blue'][] = __('admin.dashboard.assigned_tickets', ['tickets' => $tickets_assigned]);
+        }
+        if (staff_has_permission(Permission::SHOW_SERVICES) && ($refusedRenewals = Service::countRefusedServerRenewals()) > 0) {
+            $heathcheck['red'][] = [
+                'text' => __('admin.dashboard.renewals_refused', ['count' => $refusedRenewals]),
+                'link' => __('admin.dashboard.renewals_refused_link'),
+                'url' => route('admin.services.index').'?filter[renewal_refused]=refused',
+            ];
         }
         if (staff_has_permission(Permission::SHOW_LOGS)) {
             $scheduledTasksHealth = app(ScheduledTasksHealthService::class);

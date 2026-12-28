@@ -24,6 +24,7 @@ use App\Models\ActionLog;
 use App\Services\Domain\DomainRegistrarManager;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -34,6 +35,8 @@ use Illuminate\Support\Str;
 trait ServerRenewalTrait
 {
     public const REFUSED_RENEWAL_KEY = 'server_renewal_refused';
+
+    private const REFUSED_RENEWALS_CACHE = 'services_refused_renewals';
 
     /** On the domain of a pack: months of the pack paid since the last year ordered from the registrar, absent when unknown. */
     public const REGISTRAR_MONTHS_KEY = 'registrar_paid_months';
@@ -60,6 +63,20 @@ trait ServerRenewalTrait
     public function canRetryServerRenewal(): bool
     {
         return in_array($this->status, [self::STATUS_ACTIVE, self::STATUS_SUSPENDED], true) && $this->refusedServerRenewal() !== null;
+    }
+
+    public function scopeWithRefusedServerRenewal(Builder $query): void
+    {
+        // Counted: MariaDB turns an "exists" into a read of the whole metadata table, which has no index on its key.
+        $query->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_SUSPENDED])->where(
+            fn ($metadata) => $metadata->selectRaw('count(*)')->from('metadata')->whereColumn('metadata.model_id', 'services.id')
+                ->where('metadata.model_type', self::class)->where('metadata.key', self::REFUSED_RENEWAL_KEY),
+            '>=', 1);
+    }
+
+    public static function countRefusedServerRenewals(): int
+    {
+        return (int) Cache::remember(self::REFUSED_RENEWALS_CACHE, 300, fn () => static::withRefusedServerRenewal()->count());
     }
 
     /**
@@ -313,6 +330,7 @@ trait ServerRenewalTrait
         } else {
             $this->attachMetadata(self::REFUSED_RENEWAL_KEY, json_encode(['billings' => $billings, 'message' => $message, 'failed_at' => $failedAt], JSON_INVALID_UTF8_SUBSTITUTE));
         }
+        Cache::forget(self::REFUSED_RENEWALS_CACHE);
         $this->delivery_errors = $billings === [] ? null : mb_scrub($message);
         $this->saveQuietly();
     }
