@@ -400,11 +400,13 @@ class StripeType extends AbstractGatewayType
             $invoice->recordMismatchedPayment($intent->id, $intent->amount / 100, $intent->currency, self::UUID);
             $result = new GatewayPayInvoiceResultDTO(false, __('store.checkout.wrong_payment'), $invoice, $sourceDTO);
         } else {
+            [$paid, $message] = [false, $intent->status];
             if ($intent->status === 'succeeded') {
                 $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-                $invoice->fill(['paymethod' => self::UUID, 'external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
+                $paid = $invoice->fill(['paymethod' => self::UUID, 'external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
+                $message = $paid ? $message : __('store.checkout.wrong_payment');
             }
-            $result = new GatewayPayInvoiceResultDTO($intent->status === 'succeeded', $intent->status, $invoice, $sourceDTO);
+            $result = new GatewayPayInvoiceResultDTO($paid, $message, $invoice, $sourceDTO);
         }
         SavedPaymentService::answered($invoice, self::UUID);
 

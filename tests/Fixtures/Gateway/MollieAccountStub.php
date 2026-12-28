@@ -20,6 +20,8 @@ class MollieAccountStub implements MollieHttpAdapterInterface
 
     public bool $readable = true;
 
+    public ?\Closure $onCharge = null;
+
     public bool $answers = true;
 
     public function send($httpMethod, $url, $headers, $httpBody)
@@ -35,6 +37,7 @@ class MollieAccountStub implements MollieHttpAdapterInterface
             return $this->object(collect($this->payments)->firstWhere('id', $id) ?? throw new ApiException('No payment exists', 404));
         }
         $this->requests[] = $headers['Idempotency-Key'];
+        $this->onCharge && ($this->onCharge)();
         $this->reachable || throw new ApiException('Mollie is unreachable');
         $this->payments[$headers['Idempotency-Key']] ??= [
             'resource' => 'payment',

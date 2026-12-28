@@ -60,6 +60,16 @@ class InvoiceCompleteRaceTest extends TestCase
         Event::assertDispatchedTimes(InvoiceCompleted::class, 1, 'second complete() on the same model instance must short-circuit before re-firing the event');
     }
 
+    public function test_a_payment_tells_whether_the_invoice_is_paid(): void
+    {
+        $invoice = $this->pendingInvoice();
+        $this->assertSame([true, true], [$invoice->complete(), $invoice->complete()]);
+
+        $closed = $this->pendingInvoice();
+        $closed->cancel();
+        $this->assertFalse($closed->complete());
+    }
+
     public function test_two_payments_at_once_take_one_invoice_number(): void
     {
         Setting::updateSettings(['billing_mode' => InvoiceService::PRO_FORMA]);

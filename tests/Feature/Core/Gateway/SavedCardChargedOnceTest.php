@@ -14,6 +14,7 @@ use App\Services\Billing\SavedPaymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Sleep;
 use Mollie\Api\MollieApiClient;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Stripe\ApiRequestor;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
@@ -234,6 +235,29 @@ class SavedCardChargedOnceTest extends TestCase
 
         $this->assertCount(2, $this->stripe->charges);
         $this->assertSame([Invoice::STATUS_PAID, 'pi_2'], array_values($this->invoice->fresh()->only('status', 'external_id')));
+    }
+
+    /** @return array<string, array> */
+    public static function closings(): array
+    {
+        $cases = [];
+        foreach (['pi_1' => StripeType::class, 'tr_1' => MollieType::class] as $payment => $gateway) {
+            $cases[$gateway.', cancelled'] = [$gateway, $payment, fn (Invoice $invoice) => $invoice->cancel(), Invoice::STATUS_CANCELLED, 'error'];
+            $cases[$gateway.', paid another way'] = [$gateway, $payment, fn (Invoice $invoice) => $invoice->fill(['paymethod' => 'paypal_method', 'external_id' => 'other_1'])->complete(), Invoice::STATUS_PAID, 'success'];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('closings')]
+    public function test_the_customer_is_told_what_became_of_an_invoice_closed_during_the_charge(string $gateway, string $payment, \Closure $close, string $status, string $notice): void
+    {
+        $this->mollie->status = 'paid';
+        $this->stripe->onCharge = $this->mollie->onCharge = fn () => $close($this->invoice->fresh());
+
+        $this->assertSame($notice === 'error' ? ['error', __('store.checkout.wrong_payment')] : ['success', __('admin.invoices.paidsuccess')], $this->charge(new $gateway)->notice());
+
+        $this->assertSame([$status, [$payment]], [$this->invoice->fresh()->status, $this->logged(InvoiceLog::PAYMENT_NOT_APPLIED)]);
     }
 
     #[TestWith([StripeType::class, 'pi_2'])]

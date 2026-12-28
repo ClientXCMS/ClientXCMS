@@ -197,7 +197,7 @@ namespace Tests\Feature\Security {
             $invoice->update(['status' => $status]);
             $this->fakePayment('square', 10000, 'EUR');
 
-            $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice));
+            $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing('success');
             $this->assertSame($status, $invoice->fresh()->status);
 
             Http::fake([
@@ -229,7 +229,7 @@ namespace Tests\Feature\Security {
             $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
 
             foreach (range(1, 2) as $ignored) {
-                $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice));
+                $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing('success');
             }
 
             $this->assertSame([Invoice::STATUS_PENDING, $payment], array_values($invoice->fresh()->only('status', 'external_id')));

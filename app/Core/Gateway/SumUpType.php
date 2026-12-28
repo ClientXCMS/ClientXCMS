@@ -97,9 +97,9 @@ class SumUpType extends AbstractGatewayType
                         if ($transactionId) {
                             $invoice->fill(['external_id' => $transactionId]);
                         }
-                        $invoice->complete();
+                        $response = redirect()->route('front.invoices.show', $invoice);
 
-                        return redirect()->route('front.invoices.show', $invoice)->with('success', __('store.checkout.success'));
+                        return $invoice->complete() ? $response->with('success', __('store.checkout.success')) : $response->with('error', __('store.checkout.wrong_payment'));
                     }
                 }
             } catch (\Exception $e) {

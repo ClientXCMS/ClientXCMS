@@ -330,7 +330,7 @@ class MollieType extends AbstractGatewayType
         }
     }
 
-    /** Settles the invoice with a payment of its exact amount, and tells staff of another one. */
+    /** Settles the invoice with a payment of its exact amount, and tells staff of another one. True once the invoice is paid. */
     private function settle(Invoice $invoice, Payment $payment): bool
     {
         $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
@@ -339,9 +339,8 @@ class MollieType extends AbstractGatewayType
 
             return false;
         }
-        $invoice->fill(['paymethod' => self::UUID, 'external_id' => $payment->id])->complete();
 
-        return true;
+        return $invoice->fill(['paymethod' => self::UUID, 'external_id' => $payment->id])->complete();
     }
 
     /** A direct debit stays in progress for days. Before its history named it, the invoice only kept its reference. */

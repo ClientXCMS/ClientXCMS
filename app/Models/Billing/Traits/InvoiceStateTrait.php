@@ -223,22 +223,25 @@ trait InvoiceStateTrait
             || (filled($this->invoice_number) && ! InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
-    /** A gateway fills paymethod, payment_method_id, external_id and fees before the call: they are stored only when its payment settles the invoice. */
-    public function complete(bool $clearBasket = true, bool $allowClosed = false)
+    /** A gateway fills paymethod, payment_method_id, external_id and fees before the call: they are stored only when its payment settles the invoice. Tells whether the stored invoice is paid. */
+    public function complete(bool $clearBasket = true, bool $allowClosed = false): bool
     {
         $payment = Arr::only($this->getDirty(), ['paymethod', 'payment_method_id', 'external_id', 'fees']);
         if ($this->status === self::STATUS_PAID || (! $allowClosed && ! $this->canPay())) {
             $this->leavePayment($this->status, $payment, $allowClosed);
 
-            return;
+            return $this->status === self::STATUS_PAID;
         }
 
         if (! $this->settle($payment, $allowClosed)) {
-            $this->leavePayment(static::whereKey($this->id)->value('status'), $payment, $allowClosed);
+            $status = static::whereKey($this->id)->value('status');
+            $this->leavePayment($status, $payment, $allowClosed);
 
-            return;
+            return $status === self::STATUS_PAID;
         }
         $this->afterSettlement($clearBasket);
+
+        return true;
     }
 
     /** Marks the stored invoice as paid, for one caller only: a payment never reopens a closed invoice. */
