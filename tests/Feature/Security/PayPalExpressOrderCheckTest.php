@@ -48,6 +48,7 @@ namespace Tests\Feature\Security {
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Models\Billing\InvoiceItem;
     use App\Models\Billing\InvoiceLog;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Log;
@@ -232,6 +233,80 @@ namespace Tests\Feature\Security {
             $unit = PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0];
             $this->assertEquals($eur('1500.60') + ['breakdown' => ['item_total' => $eur('1250.50'), 'tax_total' => $eur('250.10')]], $unit['amount']);
             $this->assertEquals($eur('1250.50'), $unit['items'][0]['unit_amount']);
+        }
+
+        public function test_an_order_for_the_rest_of_an_invoice_adds_up_and_settles_it(): void
+        {
+            [$customer, $invoice] = $this->invoiceWithTax();
+            $this->assertTrue($invoice->addBalance(10));
+            $this->assertNull($invoice->fresh()->issued_at);
+
+            $this->assertSame($this->eur('26.00') + ['breakdown' => [
+                'item_total' => $this->eur('30.00'),
+                'tax_total' => $this->eur('6.00'),
+                'discount' => $this->eur('10.00'),
+            ]], $this->amountSentToPayPal($customer, $invoice));
+
+            $this->stubOrder($invoice, '26.00');
+            $this->stubCapture('26.00');
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
+
+            $fresh = $invoice->fresh();
+            $this->assertSame(Invoice::STATUS_PAID, $fresh->status);
+            $this->assertSame('CAPTURE-1', $fresh->external_id);
+            $this->assertEqualsWithDelta(40, (float) $customer->fresh()->balance, 0.001);
+        }
+
+        public function test_an_order_for_the_rest_of_an_invoice_adds_up_to_the_cent(): void
+        {
+            [$customer, $invoice] = $this->invoiceWithTax(10.07);
+            $this->assertTrue($invoice->addBalance(3.33));
+            $this->assertTrue($invoice->fresh()->addBalance(0.01));
+
+            $amount = $this->amountSentToPayPal($customer, $invoice);
+
+            $this->assertSame($this->eur('3.34'), $amount['breakdown']['discount']);
+            $cents = fn (array $money) => (int) round((float) $money['value'] * 100);
+            $this->assertSame($cents($amount), $cents($amount['breakdown']['item_total']) + $cents($amount['breakdown']['tax_total']) - $cents($amount['breakdown']['discount']));
+        }
+
+        public function test_an_order_for_a_whole_invoice_has_no_discount(): void
+        {
+            [$customer, $invoice] = $this->invoiceWithTax();
+            $whole = ['breakdown' => ['item_total' => $this->eur('30.00'), 'tax_total' => $this->eur('6.00')]];
+
+            $this->assertSame($this->eur('36.00') + $whole, $this->amountSentToPayPal($customer, $invoice));
+
+            $invoice->fresh()->forceFill(['total' => 35])->saveQuietly();
+            $this->assertSame($this->eur('35.00') + $whole, $this->amountSentToPayPal($customer, $invoice));
+
+            $invoice->fresh()->forceFill(['total' => 36, 'balance' => 5])->saveQuietly();
+            $this->assertSame($this->eur('36.00') + $whole, $this->amountSentToPayPal($customer, $invoice));
+        }
+
+        private function eur(string $value): array
+        {
+            return ['currency_code' => 'EUR', 'value' => $value];
+        }
+
+        private function invoiceWithTax(float $price = 30): array
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $customer->forceFill(['balance' => 50])->saveQuietly();
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'quantity' => 1, 'unit_price_ht' => $price, 'unit_price_ttc' => round($price * 1.2, 2), 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'vat_rate' => 20]);
+            $invoice = Invoice::find($invoice->id);
+            $invoice->recalculate();
+
+            return [$customer, $invoice];
+        }
+
+        private function amountSentToPayPal($customer, Invoice $invoice): array
+        {
+            PayPalApiStub::$routes['POST /v2/checkout/orders'] = [201, ['id' => self::ORDER, 'links' => [['rel' => 'approve', 'href' => 'https://example.com/approve']]]];
+            $this->actingAs($customer)->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => PayPalExpressCheckoutType::UUID]))
+                ->assertRedirect('https://example.com/approve');
+
+            return PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['amount'];
         }
 
         private function pendingInvoice(): array

@@ -55,6 +55,8 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     {
         $order = new OrdersCreateRequest;
         $order->prefer('return=representation');
+        // The part paid from the balance is already out of the total, not out of the subtotal and the tax.
+        $credit = (float) $invoice->balance > 0 ? round(round($invoice->subtotal, 2) + round($invoice->tax, 2) - round($invoice->total, 2), 2) : 0;
         $order->body = [
             'intent' => 'CAPTURE',
             'application_context' => [
@@ -82,7 +84,10 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
                                 'currency_code' => $invoice->currency,
                                 'value' => number_format($invoice->tax, 2, '.', ''),
                             ],
-                        ],
+                        ] + ($credit > 0 ? ['discount' => [
+                            'currency_code' => $invoice->currency,
+                            'value' => number_format($credit, 2, '.', ''),
+                        ]] : []),
                     ],
                     'items' => [[
                         'name' => __('global.invoice').' #'.$invoice->id,
