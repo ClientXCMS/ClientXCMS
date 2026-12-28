@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Events\Core\Invoice\InvoiceCreated;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\CustomItem;
@@ -19,6 +20,8 @@ use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
 use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -261,6 +264,58 @@ class GroupedInvoiceTest extends TestCase
         while (ob_get_level() > 1) {
             ob_end_clean();
         }
+    }
+
+    /** An issued invoice takes no line any more: the renewal asked for is not recorded, and the first invoice stays due. */
+    public function test_a_change_that_is_not_recorded_announces_no_invoice(): void
+    {
+        $grouped = $this->grouped('invoice');
+        $issued = $this->issuedInvoice();
+        $announced = $this->announced();
+
+        try {
+            ServiceService::createRenewalInvoice($this->moved->fresh(), 'quarterly', InvoiceService::APPEND_SERVICE, $issued->id);
+            $this->fail('The renewal was added to an issued invoice.');
+        } catch (\LogicException) {
+        }
+
+        $this->assertSame([], (array) $announced);
+        $this->assertSame([$grouped->id, $issued->id], $this->payable());
+    }
+
+    /** Two services taken off the invoice at once: only what is still due in the end is announced. */
+    #[TestWith(['proforma'])]
+    #[TestWith(['invoice'])]
+    public function test_the_rest_of_the_invoice_is_announced_once(string $billingMode): void
+    {
+        $third = $this->serviceOf($this->small);
+        $grouped = $this->grouped($billingMode, fn (Invoice $draft) => $draft->addService($third->fresh()));
+        $announced = $this->announced();
+
+        $upgrades = DB::transaction(fn () => array_map($this->upgrade(...), [$this->moved, $third]));
+
+        $rest = $this->restOf($grouped, ...$upgrades);
+        $this->assertSame([$this->kept->id], $rest->items->where('type', 'renewal')->pluck('related_id')->values()->all());
+        $this->assertSame([$upgrades[0]->id, $upgrades[1]->id, $rest->id], (array) $announced);
+        $this->assertSame($billingMode === 'invoice', $rest->isElectronicallyLocked());
+    }
+
+    /** @return \ArrayObject<int, int> the invoices announced from now on */
+    private function announced(): \ArrayObject
+    {
+        $announced = new \ArrayObject;
+        Event::listen(InvoiceCreated::class, fn (InvoiceCreated $event) => $announced->append($event->invoice->id));
+
+        return $announced;
+    }
+
+    private function issuedInvoice(): Invoice
+    {
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', 'staff');
+        $this->line($draft, ['type' => 'custom_item', 'related_id' => CustomItem::create(['name' => 'Agreed', 'description' => ''])->id, 'unit_price_ht' => 5]);
+        InvoiceService::validateDraft($draft->fresh());
+
+        return $draft->fresh();
     }
 
     private function serviceOf(Product $product): Service

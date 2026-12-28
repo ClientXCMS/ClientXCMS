@@ -73,7 +73,8 @@ class ServiceWithdrawal
         Service::whereKey($services)->update(['invoice_id' => $rest->id]);
         $rest->unsetRelation('items')->recalculate();
         $invoice->markReplacedBy($rest);
-        event(new InvoiceCreated($rest));
+        // Announced once everything is recorded, unless another service was taken off it meanwhile.
+        DB::afterCommit(fn () => $rest->refresh()->canPay() && event(new InvoiceCreated($rest)));
     }
 
     private function copyLines(Collection $lines, Invoice $rest): void
