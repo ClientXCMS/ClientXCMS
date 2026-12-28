@@ -7,6 +7,7 @@ use App\Models\Account\Customer;
 use App\Models\Account\CustomerAccountAccess;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Role;
+use App\Models\Helpdesk\SupportDepartment;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -58,6 +59,17 @@ class PermissionKeyDisplayTest extends TestCase
         $page = $this->actingAs($admin, 'admin')->get(route('admin.staffs.show', ['staff' => $admin]))->assertOk();
 
         $this->assertKeyFollowsLabel($page, __('permissions.show_payment_methods'), Permission::SHOW_PAYMENT_METHODS, 'span');
+    }
+
+    public function test_staff_page_names_the_department_of_a_permission_limited_to_it(): void
+    {
+        $department = SupportDepartment::factory()->create();
+        $key = 'admin.manage_tickets_department.'.$department->id;
+        $admin = $this->createAdminWithPermissions([Permission::MANAGE_STAFF, $key]);
+
+        $page = $this->actingAs($admin, 'admin')->get(route('admin.staffs.show', ['staff' => $admin]))->assertOk();
+
+        $this->assertKeyFollowsLabel($page, __('permissions.manage_tickets_department', ['name' => $department->trans('name')]), $key, 'span');
     }
 
     public function test_profile_page_shows_the_key_of_each_permission_the_member_holds(): void
