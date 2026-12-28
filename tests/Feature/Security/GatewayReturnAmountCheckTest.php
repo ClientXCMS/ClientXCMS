@@ -13,6 +13,7 @@ namespace Stancer\Http {
 
 namespace Tests\Feature\Security {
 
+    use App\Events\Core\Invoice\InvoiceCompleted;
     use App\Models\Account\Customer;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
@@ -24,9 +25,12 @@ namespace Tests\Feature\Security {
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Cache;
     use Illuminate\Support\Facades\DB;
+    use Illuminate\Support\Facades\Event;
     use Illuminate\Support\Facades\Http;
     use Illuminate\Support\Facades\Log;
+    use Illuminate\Testing\TestResponse;
     use PHPUnit\Framework\Attributes\DataProvider;
+    use PHPUnit\Framework\Attributes\TestWith;
     use Tests\Fixtures\SetsEnvironment;
     use Tests\TestCase;
 
@@ -88,6 +92,56 @@ namespace Tests\Feature\Security {
             Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => ($context['invoice_id'] ?? null) === $invoice->id
                 && filled($context['external_id'] ?? null) && strcasecmp((string) ($context['currency'] ?? ''), $currency) === 0
                 && (int) round($context['amount'] * 100) === $amountMinor)->once();
+        }
+
+        #[TestWith(['sumup'])]
+        #[TestWith(['square'])]
+        #[TestWith(['stancer'])]
+        public function test_a_payment_settles_once_an_invoice_whose_last_payment_failed(string $gateway): void
+        {
+            Event::fake([InvoiceCompleted::class]);
+            $invoice = $this->invoice($gateway, Invoice::STATUS_FAILED);
+            $this->fakePayment($gateway, 10000, 'EUR');
+
+            $this->comeBack($invoice);
+            $this->comeBack($invoice);
+
+            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+            Event::assertDispatchedTimes(InvoiceCompleted::class, 1);
+        }
+
+        #[TestWith(['sumup', Invoice::STATUS_REFUNDED])]
+        #[TestWith(['sumup', Invoice::STATUS_CANCELLED])]
+        #[TestWith(['square', Invoice::STATUS_REFUNDED])]
+        #[TestWith(['square', Invoice::STATUS_CANCELLED])]
+        #[TestWith(['stancer', Invoice::STATUS_REFUNDED])]
+        #[TestWith(['stancer', Invoice::STATUS_CANCELLED])]
+        public function test_a_closed_invoice_stays_closed_when_the_payer_returns(string $gateway, string $status): void
+        {
+            $invoice = $this->invoice($gateway, $status);
+            $this->fakePayment($gateway, 10000, 'EUR');
+
+            $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice));
+
+            $this->assertSame([$status, null], [$invoice->fresh()->status, $invoice->fresh()->paid_at]);
+        }
+
+        /** Staff can set a paid invoice back to failed or to pending. */
+        #[TestWith([Invoice::STATUS_FAILED])]
+        #[TestWith([Invoice::STATUS_PENDING])]
+        public function test_the_payment_of_an_invoice_that_staff_reopened_counts_once(string $status): void
+        {
+            $invoice = $this->invoice('square', $status);
+            $invoice->forceFill(['paid_at' => now()->subDay()])->saveQuietly();
+            $this->fakePayment('square', 10000, 'EUR');
+
+            $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice));
+            $this->assertSame($status, $invoice->fresh()->status);
+
+            Http::fake(['*/online-checkout/payment-links' => Http::response(['payment_link' => ['id' => 'pay_1', 'url' => 'https://example.com/pay']])]);
+            $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'square']))->assertRedirect('https://example.com/pay');
+            $this->comeBack($invoice);
+            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
         }
 
         public static function references(): array
@@ -175,11 +229,16 @@ namespace Tests\Feature\Security {
             Http::assertSent(fn ($request) => data_get($request->data(), 'quick_pay.price_money') === ['amount' => 1999, 'currency' => 'EUR']);
         }
 
-        private function invoice(string $gateway): Invoice
+        private function comeBack(Invoice $invoice): TestResponse
+        {
+            return $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $invoice->paymethod]));
+        }
+
+        private function invoice(string $gateway, string $status = Invoice::STATUS_PENDING): Invoice
         {
             return Invoice::factory()->create([
                 'customer_id' => Customer::factory()->create()->id,
-                'status' => Invoice::STATUS_PENDING,
+                'status' => $status,
                 'currency' => 'EUR',
                 'subtotal' => 100,
                 'tax' => 0,

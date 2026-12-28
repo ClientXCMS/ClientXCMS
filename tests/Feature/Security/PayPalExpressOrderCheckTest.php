@@ -52,6 +52,7 @@ namespace Tests\Feature\Security {
     use App\Models\Billing\InvoiceLog;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Log;
+    use PHPUnit\Framework\Attributes\TestWith;
     use Tests\Fixtures\SetsEnvironment;
     use Tests\TestCase;
 
@@ -144,6 +145,37 @@ namespace Tests\Feature\Security {
             $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
 
             $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        }
+
+        public function test_an_order_settles_once_an_invoice_whose_last_payment_failed(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $invoice->forceFill(['status' => Invoice::STATUS_FAILED])->saveQuietly();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00');
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
+            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+
+            $calls = PayPalApiStub::$calls;
+            $this->returnFromPayPal($customer, $invoice);
+            $this->assertSame($calls, PayPalApiStub::$calls);
+        }
+
+        #[TestWith([Invoice::STATUS_PAID])]
+        #[TestWith([Invoice::STATUS_CANCELLED])]
+        #[TestWith([Invoice::STATUS_REFUNDED])]
+        public function test_an_order_is_captured_for_an_invoice_to_pay_only(string $status): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $invoice->forceFill(['status' => $status])->saveQuietly();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00');
+
+            $this->returnFromPayPal($customer, $invoice)->assertRedirect(route('front.invoices.show', $invoice));
+
+            $this->assertSame([], PayPalApiStub::$calls);
+            $this->assertSame($status, $invoice->fresh()->status);
         }
 
         public function test_an_order_is_captured_for_the_amount_of_the_invoice_only(): void

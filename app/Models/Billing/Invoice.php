@@ -391,6 +391,13 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $this->status == self::STATUS_FAILED;
     }
 
+    /** True for a paid invoice that staff reopened, until the customer asks to pay again: the payment that settled it counts once. */
+    public function waitsForANewAttempt(): bool
+    {
+        return $this->paid_at !== null
+            && $this->logs()->where('status', InvoiceLog::PAY_INVOICE)->where('created_at', '>', $this->paid_at)->doesntExist();
+    }
+
     public function amountInMinorUnits(): int
     {
         return (int) round((float) $this->total * 100);

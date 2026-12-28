@@ -94,6 +94,22 @@ class PaymentPageLeftTest extends TestCase
         $this->assertSame(Invoice::STATUS_PAID, $this->invoice->fresh()->status);
     }
 
+    public function test_the_balance_pays_an_invoice_once_it_is_high_enough(): void
+    {
+        Gateway::firstOrCreate(['uuid' => 'balance'], ['name' => 'Balance', 'status' => 'active']);
+        Cache::forget('gateways');
+        $pay = fn () => $this->actingAs($this->customer->fresh())->get($this->get(route('front.invoices.pay', ['invoice' => $this->invoice, 'gateway' => 'balance']))->headers->get('Location'));
+        $this->actingAs($this->customer);
+
+        $this->customer->update(['balance' => 1]);
+        $pay();
+        $this->assertSame(Invoice::STATUS_FAILED, $this->invoice->fresh()->status);
+
+        $this->customer->fresh()->update(['balance' => 100]);
+        $pay();
+        $this->assertSame([Invoice::STATUS_PAID, 90.0], [$this->invoice->fresh()->status, (float) $this->customer->fresh()->balance]);
+    }
+
     public function test_only_who_can_pay_the_invoice_comes_back_to_it(): void
     {
         $this->actingAs(Customer::factory()->create())->get($this->cancelAddress())->assertForbidden();

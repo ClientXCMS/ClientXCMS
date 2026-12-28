@@ -57,7 +57,7 @@ class PaymentGatewayController extends Controller
     {
         try {
             abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
-            if ($invoice->status !== Invoice::STATUS_PENDING) {
+            if (! $invoice->canPay() || $invoice->waitsForANewAttempt()) {
                 return redirect()->route('front.invoices.show', $invoice);
             }
 
