@@ -10,7 +10,6 @@ use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
@@ -103,7 +102,7 @@ class CancelledServiceRenewalTest extends TestCase
     public function test_the_automatic_renewal_does_not_debit_a_period_that_is_already_being_paid(): void
     {
         $invoice = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
-        Subscription::createOrUpdateForService($this->service->fresh(), 'src_1')->update(['billing_day' => DB::selectOne('SELECT DAY(CURDATE()) AS day')->day]);
+        Subscription::createOrUpdateForService($this->service->fresh(), 'src_1')->update(['billing_day' => now()->day]);
         $this->assertSame([$this->service->id], Service::getSubscriptionCanBeRenew()->modelKeys());
 
         // The invoice of an upgrade that also bills the next period, while the renewal itself is only pending.

@@ -135,7 +135,7 @@ class QueryFailureReportTest extends TestCase
         $customer = $this->createCustomerModel();
         $service = $this->createServiceModel($customer->id);
         $service->forceFill(['billing' => 'monthly', 'expires_at' => now()->addMonth(), 'invoice_id' => $this->paidInvoice($customer->id)])->saveQuietly();
-        Subscription::create(['customer_id' => $customer->id, 'service_id' => $service->id, 'state' => 'active', 'payment_method_id' => 'card', 'billing_day' => DB::scalar('select day(curdate())')]);
+        Subscription::create(['customer_id' => $customer->id, 'service_id' => $service->id, 'state' => 'active', 'payment_method_id' => 'card', 'billing_day' => now()->day]);
         Invoice::creating(fn () => throw $this->failure());
 
         $this->assertTaskHidesTheValues('services:notify-expiration');

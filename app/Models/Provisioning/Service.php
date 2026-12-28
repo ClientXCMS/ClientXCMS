@@ -477,7 +477,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->whereNull('services.cancelled_at')
             ->whereNotNull('invoice_id')
             ->where('subscriptions.state', 'active')
-            ->whereRaw('subscriptions.billing_day = DAY(CURDATE())')
+            ->where('subscriptions.billing_day', now()->day)
             // The period is being paid already, perhaps with an upgrade: never a second debit for it.
             ->whereNotIn('services.id', self::renewalsOnTheirWay())
             ->withRenewalsLeft()

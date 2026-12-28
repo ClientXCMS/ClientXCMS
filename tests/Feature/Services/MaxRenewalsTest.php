@@ -10,7 +10,6 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -59,7 +58,7 @@ class MaxRenewalsTest extends TestCase
     public function test_a_subscription_is_collected_until_the_last_renewal(int $renewals, ?int $max, bool $collected): void
     {
         ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
-        Subscription::create(['customer_id' => $this->service->customer_id, 'service_id' => $this->service->id, 'state' => 'active', 'payment_method_id' => 'card', 'billing_day' => DB::scalar('select day(curdate())')]);
+        Subscription::create(['customer_id' => $this->service->customer_id, 'service_id' => $this->service->id, 'state' => 'active', 'payment_method_id' => 'card', 'billing_day' => now()->day]);
         $this->service->fresh()->forceFill(['renewals' => $renewals, 'max_renewals' => $max])->saveQuietly();
 
         $this->assertSame($collected ? [$this->service->id] : [], Service::getSubscriptionCanBeRenew()->pluck('id')->all());

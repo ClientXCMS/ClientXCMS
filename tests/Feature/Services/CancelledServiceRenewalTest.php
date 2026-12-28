@@ -18,7 +18,6 @@ use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -204,7 +203,7 @@ class CancelledServiceRenewalTest extends TestCase
     {
         $invoice = $this->renewalInvoice(Invoice::STATUS_PENDING, $this->service);
         $this->service->forceFill(['invoice_id' => $invoice->id])->saveQuietly();
-        Subscription::create(['customer_id' => $this->customer->id, 'service_id' => $this->service->id, 'state' => 'active', 'payment_method_id' => 'card', 'billing_day' => DB::scalar('select day(curdate())')]);
+        Subscription::create(['customer_id' => $this->customer->id, 'service_id' => $this->service->id, 'state' => 'active', 'payment_method_id' => 'card', 'billing_day' => now()->day]);
         $this->assertCount(1, Service::getSubscriptionCanBeRenew());
 
         $this->service->forceFill(['cancelled_at' => now()->addDay()])->saveQuietly();

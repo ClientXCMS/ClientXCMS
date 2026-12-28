@@ -16,7 +16,6 @@ use App\Services\Provisioning\ServiceService;
 use App\Services\Store\PricingService;
 use App\Services\Store\RecurringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -115,8 +114,7 @@ class UnpricedRenewalPeriodTest extends TestCase
         $paid->update(['status' => Invoice::STATUS_PAID]);
         $service->update(['invoice_id' => $paid->id]);
         $subscription = Subscription::createOrUpdateForService($service->fresh(), 'card');
-        // The task compares with the date of the database, which can be one day behind the one of the application.
-        $subscription->update(['billing_day' => DB::scalar('SELECT DAY(CURDATE())')]);
+        $subscription->update(['billing_day' => now()->day]);
 
         $this->artisan('services:notify-expiration')->assertSuccessful();
         $this->artisan('services:notify-expiration')->assertSuccessful();

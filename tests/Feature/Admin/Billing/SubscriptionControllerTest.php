@@ -158,7 +158,7 @@ class SubscriptionControllerTest extends TestCase
 
         $subscription = Subscription::withTrashed()->sole();
         $this->assertSame(['active', null, null], [$subscription->state, $subscription->cancelled_at, $subscription->deleted_at]);
-        Subscription::withTrashed()->update(['billing_day' => \DB::raw('DAY(CURDATE())')]);
+        Subscription::withTrashed()->update(['billing_day' => now()->day]);
         $this->assertSame([$service->id], Service::getSubscriptionCanBeRenew()->pluck('id')->all());
     }
 

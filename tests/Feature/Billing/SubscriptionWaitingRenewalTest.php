@@ -12,6 +12,7 @@ use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
@@ -65,6 +66,23 @@ class SubscriptionWaitingRenewalTest extends TestCase
 
         $this->assertSame([], ScriptedGatewayType::$charges);
         $this->assertSame(0, Invoice::count());
+    }
+
+    public function test_a_subscription_is_collected_on_its_billing_day_as_the_application_reads_it(): void
+    {
+        $this->travelTo('2027-02-02 00:30:00');
+        $due = ServiceService::createRenewalInvoice($this->subscribed('2027-02-12', 2), 'monthly');
+        ServiceService::createRenewalInvoice($this->subscribed('2027-02-12', 1), 'monthly');
+
+        try {
+            DB::statement("SET time_zone = '+00:00', timestamp = ".now()->timestamp);
+            $this->assertSame('2027-02-01', DB::scalar('SELECT CURDATE()'));
+            $this->artisan('services:notify-expiration')->assertSuccessful();
+        } finally {
+            DB::statement('SET time_zone = DEFAULT, timestamp = DEFAULT');
+        }
+
+        $this->assertSame([['2027-02-02', $due->id]], ScriptedGatewayType::$charges);
     }
 
     private function subscribed(string $end, int $day): Service
