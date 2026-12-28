@@ -96,13 +96,19 @@ class InvoiceService
         $previous = $basket->invoice();
         // A closed or paid invoice stays as it is: this is another order.
         if ($previous?->canPay()) {
-            if ($previous->isElectronicallyLocked() && $previous->isMadeFrom($basket)) {
+            $issued = $previous->isElectronicallyLocked();
+            $unchanged = $issued || ($previous->status === Invoice::STATUS_PENDING && (int) $previous->customer_id === (int) $basket->user_id);
+            if ($unchanged && $previous->isMadeFrom($basket)) {
                 $previous->update(['paymethod' => $gateway->uuid]);
+                if (! $issued) {
+                    $previous->update(['due_date' => now()->addDays(7)]);
+                    $previous->recalculate();
+                }
                 $previous->rememberBasket($basket);
 
                 return [$previous, false];
             }
-            if (! $previous->isElectronicallyLocked()) {
+            if (! $issued) {
                 if ($previous->external_id !== null) {
                     logger()->info('The rebuilt invoice no longer waits for this payment', ['invoice_id' => $previous->id, 'payment' => $previous->external_id]);
                 }

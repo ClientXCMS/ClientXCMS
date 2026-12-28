@@ -383,14 +383,25 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return;
         }
 
-        // A file made before the issue shows the draft, not the invoice.
-        Storage::disk('local')->delete($this->getPdfPath());
-        $this->forceFill([
-            'pdf_sha256' => null,
-            'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this) + ['replaces' => $this->replacementMention()],
-            'issued_at' => now(),
-        ])->saveQuietly();
-        event(new \App\Events\Core\Invoice\InvoiceIssued($this->fresh(['customer', 'items'])));
+        $issued = DB::transaction(function () {
+            // Another request can have issued it since it was read: the first one alone announces it.
+            if (static::whereKey($this->id)->lockForUpdate()->value('issued_at') !== null) {
+                $this->refresh();
+
+                return false;
+            }
+            // A file made before the issue shows the draft, not the invoice.
+            Storage::disk('local')->delete($this->getPdfPath());
+
+            return $this->forceFill([
+                'pdf_sha256' => null,
+                'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this) + ['replaces' => $this->replacementMention()],
+                'issued_at' => now(),
+            ])->saveQuietly();
+        });
+        if ($issued) {
+            event(new \App\Events\Core\Invoice\InvoiceIssued($this->fresh(['customer', 'items'])));
+        }
     }
 
     public function pay(Gateway $gateway, Request $request)

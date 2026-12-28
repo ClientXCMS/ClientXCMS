@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Events\Core\Invoice\InvoiceCreated;
+use App\Events\Core\Invoice\InvoiceIssued;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\ConfigOption;
@@ -15,8 +17,10 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
 use App\Services\Store\TaxesService;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -281,6 +285,67 @@ class ReorderedBasketTest extends TestCase
         $response->assertRedirect(route('front.invoices.show', $first));
         $this->assertSame([true, Invoice::STATUS_PAID, 'none'], [$paid, $first->fresh()->status, $first->fresh()->paymethod]);
         $this->assertFalse($first->logs()->where('status', InvoiceLog::PAY_INVOICE)->exists());
+    }
+
+    /** The button pressed twice: the second request comes once the order is recorded, before the first one announces it. */
+    #[TestWith(['proforma', false])]
+    #[TestWith(['invoice', false])]
+    #[TestWith(['invoice', true])]
+    public function test_an_order_placed_twice_at_once_is_announced_and_issued_once(string $billingMode, bool $paidAtOnce): void
+    {
+        Setting::updateSettings(['billing_mode' => $billingMode]);
+        $announced = $issued = [];
+        Event::listen(InvoiceCreated::class, function (InvoiceCreated $event) use (&$announced) {
+            $announced[] = $event->invoice->id;
+        });
+        Event::listen(InvoiceIssued::class, function (InvoiceIssued $event) use (&$issued) {
+            $issued[] = $event->invoice->id;
+        });
+        $second = null;
+        Event::listen(TransactionCommitted::class, function () use (&$second, $paidAtOnce) {
+            if ($second === null && DB::transactionLevel() === 1 && Invoice::exists()) {
+                $second = false;
+                $second = $this->order();
+                $paidAtOnce && $second->complete();
+            }
+        });
+
+        $first = $this->order();
+
+        $this->assertTrue($first->is($second));
+        $this->assertSame([1, 1], [Invoice::count(), $first->items()->count()]);
+        $this->assertSame([$first->id], $announced);
+        $this->assertSame($billingMode === 'invoice' ? [$first->id] : [], $issued);
+        $this->assertSame($paidAtOnce ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $first->status);
+    }
+
+    /** Not issued yet, the same order keeps the payment it waits for, with a week to pay it. */
+    public function test_the_same_order_not_issued_keeps_its_payment_reference(): void
+    {
+        Setting::updateSettings(['billing_mode' => 'proforma']);
+        $first = $this->order();
+        $first->update(['external_id' => 'ORDER-1']);
+        $line = $first->items()->sole()->id;
+        $this->travel(10)->days();
+
+        $again = $this->order();
+
+        $this->assertTrue($first->is($again));
+        $this->assertSame(['ORDER-1', $line], [$again->external_id, $again->items()->sole()->id]);
+        $this->assertSame(now()->addDays(7)->toDateString(), $again->due_date->toDateString());
+    }
+
+    /** Its payment was refused: the order waits for a new one. */
+    public function test_an_order_refused_and_not_issued_waits_for_a_payment_again(): void
+    {
+        Setting::updateSettings(['billing_mode' => 'proforma']);
+        $first = $this->order();
+        $first->fail(false);
+
+        $again = $this->order();
+
+        $this->assertTrue($first->is($again));
+        $this->assertSame([Invoice::STATUS_PENDING, 0], [$again->status, $again->items()->whereNotNull('cancelled_at')->count()]);
     }
 
     private function add(Product $product): void
