@@ -54,6 +54,43 @@ class PaymentUnderWayTest extends TestCase
         $this->assertNotSame('admin.invoices.show.logs.statuses.payment_left', __('admin.invoices.show.logs.statuses.payment_left'));
     }
 
+    /** Leaving the page of a gateway says nothing of the page of another one. */
+    public function test_the_page_of_each_gateway_is_waited_for_on_its_own(): void
+    {
+        $invoice = $this->onPaymentPage();
+        InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'paypal']);
+
+        InvoiceLog::log($invoice, InvoiceLog::PAYMENT_LEFT, ['gateway' => 'stripe']);
+        $this->assertTrue($invoice->isBeingPaid());
+
+        InvoiceLog::log($invoice, InvoiceLog::PAYMENT_LEFT, ['gateway' => 'paypal']);
+        $this->assertFalse($invoice->isBeingPaid());
+    }
+
+    public function test_a_debit_refused_by_a_gateway_leaves_the_page_of_another_one_under_way(): void
+    {
+        array_map($this->createGateway(...), ['stripe', 'paypal']);
+        $invoice = $this->onPaymentPage();
+        InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'paypal']);
+        $invoice->update(['paymethod' => 'paypal']);
+
+        $this->postStripeEvent(['metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]], 'checkout.session.async_payment_failed')->assertOk();
+
+        $this->assertSame([true, 'paypal'], [$invoice->fresh()->isBeingPaid(), $invoice->fresh()->paymethod]);
+        $this->assertSame('stripe', $invoice->logs()->where('status', InvoiceLog::FAILED_INVOICE)->sole()->context['gateway']);
+    }
+
+    public function test_a_page_that_expires_leaves_the_debit_accepted_by_another_gateway_under_way(): void
+    {
+        array_map($this->createGateway(...), ['stripe', 'mollie']);
+        $invoice = $this->createInvoice(['external_id' => 'tr_proof']);
+        $this->postStripeEvent(['payment_status' => 'unpaid', 'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_intent' => 'pi_test_proof', 'metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]])->assertOk();
+
+        $this->mollieTells($invoice, 'expired');
+
+        $this->assertTrue($invoice->fresh()->isBeingPaid());
+    }
+
     /** The customer goes to pay a renewal, gives up, then asks for an upgrade: one invoice to pay. */
     public function test_an_upgrade_takes_the_place_of_a_renewal_whose_payment_was_given_up(): void
     {

@@ -161,8 +161,9 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
 
                         return response()->json(['success' => false, 'message' => 'Invoice not pending']);
                     }
-                    $invoice->fail();
-                    $invoice->endPayment(InvoiceLog::FAILED_INVOICE, self::UUID, $object->payment_intent);
+                    // Its history names Stripe, even when the customer opened the page of another gateway since.
+                    $invoice->setRelation('gateway', $gateway)->fail();
+                    $invoice->endPayment(InvoiceLog::FAILED_INVOICE, self::UUID, $object->payment_intent ?? null);
 
                     return response()->json(['success' => 'Invoice failed']);
                 }

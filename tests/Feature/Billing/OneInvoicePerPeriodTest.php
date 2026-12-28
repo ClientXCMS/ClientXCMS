@@ -273,6 +273,8 @@ class OneInvoicePerPeriodTest extends TestCase
     public function test_a_renewal_whose_payment_is_over_is_replaced(string $gateway, ?string $end = null): void
     {
         $renewal = $this->renewal();
+        Gateway::updateOrCreate(['uuid' => $gateway], ['name' => $gateway, 'status' => 'active', 'minimal_amount' => 0]);
+        $renewal->update(['paymethod' => $gateway]);
         InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway]);
         match ($end) {
             'refused' => $renewal->fresh()->fail(),
@@ -381,6 +383,23 @@ class OneInvoicePerPeriodTest extends TestCase
         $this->assertNotSame($refused->id, $renewal->id);
         $this->assertSame([$renewal->id], $this->payable());
         $this->assertCustomerReads($refused, 'client.invoices.replaced');
+    }
+
+    /** Refused once, then being paid again, it stays open until the other invoice settles what it bills. */
+    #[TestWith(['renewal'])]
+    #[TestWith(['upgrade'])]
+    public function test_an_invoice_refused_once_is_no_longer_due_when_another_one_is_paid(string $bills): void
+    {
+        $refused = $bills === 'renewal' ? $this->renewal() : $this->upgrade($this->medium);
+        $refused->fresh()->fail();
+        InvoiceLog::log($refused, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+
+        $paid = $this->upgrade($this->big);
+        $this->assertSame([[$refused->id, $paid->id], Invoice::STATUS_FAILED], [$this->payable(), $refused->fresh()->status]);
+        $paid->complete();
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertSame([[], Invoice::STATUS_CANCELLED], [$this->payable(), $refused->fresh()->status]);
     }
 
     public function test_a_renewal_for_another_cycle_tells_why_the_first_is_closed(): void
