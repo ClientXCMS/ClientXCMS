@@ -21,12 +21,14 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\SetsEnvironment;
 use Tests\TestCase;
 
 /** The customer comes back to a basket already ordered: they pay what the basket shows, and get what it holds. */
 class ReorderedBasketTest extends TestCase
 {
     use RefreshDatabase;
+    use SetsEnvironment;
 
     private Customer $customer;
 
@@ -39,6 +41,7 @@ class ReorderedBasketTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->putEnvironment(['STORE_FIXED_VAT_RATE' => null, 'STORE_VAT_COUNTRY' => null]);
         Notification::fake();
         Storage::fake('local');
         $this->withoutVite();
@@ -50,7 +53,7 @@ class ReorderedBasketTest extends TestCase
         $this->product = $this->createProductModel('active', 100, ['monthly' => 10, 'quarterly' => 27]);
         $this->other = $this->createProductModel('active', 100, ['monthly' => 5]);
         PricingService::forgot();
-        $this->customer = Customer::factory()->create(['balance' => 100]);
+        $this->customer = Customer::factory()->create(['balance' => 100, 'country' => 'FR']);
         $this->customer->markEmailAsVerified();
         $this->basket = $this->createBasketForCustomer($this->customer);
         $this->add($this->product);
@@ -101,7 +104,7 @@ class ReorderedBasketTest extends TestCase
             'cycle' => $row->update(['billing' => 'quarterly']),
             'details of the order' => $row->update(['data' => ['domain' => 'example.com']]),
             'price changed since' => $this->product->pricing()->first()->update(['monthly' => 12]),
-            'taxes' => Setting::updateSettings(['store_vat_enabled' => true, 'store_vat_rate' => 20, 'store_mode_tax' => TaxesService::MODE_TAX_EXCLUDED]),
+            'taxes' => Setting::updateSettings(['store_vat_enabled' => true, 'store_vat_rate' => TaxesService::VAT_RATE_BY_COUNTRY, 'store_mode_tax' => TaxesService::MODE_TAX_EXCLUDED]),
         };
         PricingService::forgot();
         $this->assertEqualsWithDelta($total, Basket::find($this->basket->id)->total(), 0.001);

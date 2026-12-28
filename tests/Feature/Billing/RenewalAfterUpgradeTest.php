@@ -21,12 +21,14 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\SetsEnvironment;
 use Tests\TestCase;
 
 /** Once an upgrade is paid and delivered, the next period of the service is due at the price of its new product. */
 class RenewalAfterUpgradeTest extends TestCase
 {
     use RefreshDatabase;
+    use SetsEnvironment;
 
     private Customer $customer;
 
@@ -38,6 +40,7 @@ class RenewalAfterUpgradeTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        $this->putEnvironment(['STORE_FIXED_VAT_RATE' => null, 'STORE_VAT_COUNTRY' => null]);
         Notification::fake();
         Storage::fake('local');
         $this->withoutVite();
@@ -48,7 +51,7 @@ class RenewalAfterUpgradeTest extends TestCase
             $this->products[$price] = $this->createProductModel('active', 10, ['weekly' => $price, 'monthly' => $price, 'quarterly' => $price * 3, 'annually' => $price * 10]);
         }
         PricingService::forgot();
-        $this->customer = Customer::factory()->create(['balance' => 100]);
+        $this->customer = Customer::factory()->create(['balance' => 100, 'country' => 'FR']);
         $this->customer->markEmailAsVerified();
         $this->travelTo(Carbon::parse('2026-01-26 00:00:00'));
         $this->service = $this->createServiceModel($this->customer->id, prices: []);
@@ -187,7 +190,7 @@ class RenewalAfterUpgradeTest extends TestCase
     #[TestWith(['annually', '2027-01-26 00:00:00', 80, 70, 150, true])]
     public function test_a_price_agreed_for_a_service_ends_with_its_product(string $cycle, string $end, float $agreed, float $prorata, float $period, bool $taxed): void
     {
-        Setting::updateSettings(['store_vat_enabled' => $taxed, 'store_vat_rate' => 20, 'store_mode_tax' => TaxesService::MODE_TAX_EXCLUDED]);
+        Setting::updateSettings(['store_vat_enabled' => $taxed, 'store_vat_rate' => TaxesService::VAT_RATE_BY_COUNTRY, 'store_mode_tax' => TaxesService::MODE_TAX_EXCLUDED]);
         $this->service->update(['billing' => $cycle, 'expires_at' => Carbon::parse($end)]);
         $this->createPriceModel($this->service->id, 'USD', [$cycle => $agreed], 'service');
         PricingService::forgot();
