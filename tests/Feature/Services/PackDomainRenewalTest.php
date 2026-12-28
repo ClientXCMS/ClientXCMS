@@ -529,6 +529,67 @@ class PackDomainRenewalTest extends TestCase
         $this->assertNotNull($this->domain->fresh()->refusedServerRenewal());
     }
 
+    public function test_a_transferred_domain_is_renewed_until_the_end_of_its_pack_once_it_is_delivered(): void
+    {
+        $registrar = $this->transferDomain('annually');
+        $this->assertSame([], $registrar->years);
+        $this->assertSame(0, $registrar->readings, 'the transfer is not over');
+
+        $registrar->end = now()->addMonths(3);
+        $this->completeTransfer();
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame('9', $this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+        $this->assertSame([1 => 1, 2 => 1], $this->yearsByPayment('annually', 2));
+    }
+
+    /** @param array<int, int> $expected */
+    #[DataProvider('transferredDomains')]
+    public function test_a_transferred_domain_that_covers_its_pack_only_sets_the_months_counted(string $billing, ?int $months, string $counter, array $expected): void
+    {
+        $registrar = $this->transferDomain($billing);
+        $registrar->end = $months === null ? null : now()->addMonths($months);
+        $this->completeTransfer();
+
+        $this->assertSame([], $registrar->years);
+        $this->assertSame($counter, $this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+        $registrar->end = null;
+        $this->assertSame($expected, $this->yearsByPayment('monthly', 12));
+    }
+
+    public static function transferredDomains(): array
+    {
+        return [
+            'annual pack, two years left' => ['annually', 24, '0', [12 => 1]],
+            'monthly pack, five months left' => ['monthly', 5, '8', [4 => 1]],
+            'monthly pack, unknown date' => ['monthly', null, '1', [11 => 1]],
+        ];
+    }
+
+    public function test_a_year_refused_when_a_transferred_domain_is_delivered_stays_due(): void
+    {
+        $registrar = $this->transferDomain('annually');
+        $registrar->end = now()->addMonths(3);
+        $registrar->refusal = 'Insufficient funds';
+
+        $this->completeTransfer();
+        $this->assertSame(['annually'], $this->domain->fresh()->refusedServerRenewal()['billings'] ?? null);
+        $this->completeTransfer();
+        $this->assertSame([1], $registrar->years, 'delivered again, due once');
+    }
+
+    public function test_only_the_transferred_domain_of_a_pack_is_read_when_it_is_delivered(): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $this->orderPack('annually');
+        $domain = $this->service(['type' => 'domain', 'status' => Service::STATUS_PENDING, 'data' => ['domain' => 'example.org', 'tld' => '.org', 'operation' => 'transfer', 'registrar_id' => '1', 'registrar_status' => 'active']]);
+
+        $this->assertTrue($domain->deliver()->success);
+
+        $this->assertSame(0, $registrar->readings);
+        $this->assertSame([], $registrar->years);
+    }
+
     public function test_what_the_registrar_stores_on_the_service_while_it_is_read_is_kept(): void
     {
         $this->useDatedRegistrar('2027-03-20');
@@ -566,6 +627,25 @@ class PackDomainRenewalTest extends TestCase
         $registrar->refusal = null;
 
         return $registrar;
+    }
+
+    private function transferDomain(string $billing): DatedDomainRegistrar
+    {
+        $registrar = $this->useDatedRegistrar();
+        Service::whereKey($this->pack->id)->update(['expires_at' => app(RecurringService::class)->addFromNow($billing)]);
+        $this->domain->fresh()->forceFill(['status' => Service::STATUS_PENDING, 'data' => ['domain' => 'example.com', 'tld' => '.com', 'operation' => 'transfer', 'auth_code' => 'code']])->saveQuietly();
+        $this->assertTrue($this->domain->fresh()->deliver()->success);
+        $this->assertSame(Service::STATUS_PENDING, $this->domain->fresh()->status);
+
+        return $registrar;
+    }
+
+    private function completeTransfer(): void
+    {
+        $domain = $this->domain->fresh();
+        $domain->forceFill(['data' => array_merge($domain->data, ['registrar_status' => 'active'])])->saveQuietly();
+        $this->assertTrue($domain->fresh()->deliver()->success);
+        $this->assertSame(Service::STATUS_ACTIVE, $domain->fresh()->status);
     }
 
     private function payOn(string $today, string $end, string $billing, ?string $counter): void

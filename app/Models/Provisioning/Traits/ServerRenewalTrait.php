@@ -138,21 +138,35 @@ trait ServerRenewalTrait
             if ($domain->refusedServerRenewal() !== null) {
                 $domain->retryServerRenewal($this->last_expires_at ?? $this->expires_at);
             }
-            [$due, $months] = $domain->dueAtRegistrar($billing);
-            $end = $this->expires_at === null ? null : $domain->endAtRegistrar($this->expires_at);
-            if ($end !== null) {
-                [$due, $months] = $domain->dueUntil($this->expires_at, $end, $due, $months);
-            }
-            if ($due !== null) {
-                $domain->rememberRegistrarOrder($end);
-                $result = $domain->renewOnServer($due);
-                if (! $result->success) {
-                    $domain->keepRefusedRenewal($due, $result->message);
-                }
-            }
-            // Stored last: an interruption renews a year too early, never too late.
-            $domain->attachMetadata(self::REGISTRAR_MONTHS_KEY, $months);
+            $domain->orderFromRegistrar($this->expires_at, ...$domain->dueAtRegistrar($billing));
         }
+    }
+
+    /** A transferred domain keeps the end it had, often sooner than a year after its delivery. */
+    private function followTransferredDomain(): void
+    {
+        $paidUntil = $this->type === 'domain' && ($this->data['operation'] ?? null) === 'transfer' ? $this->pack?->expires_at : null;
+        if ($paidUntil !== null) {
+            $this->orderFromRegistrar($paidUntil, null, $this->registrarMonths() ?? 12);
+        }
+    }
+
+    /** Orders what is due, or what the end date given by the registrar asks for. */
+    private function orderFromRegistrar(?Carbon $paidUntil, ?string $due, int|float $months): void
+    {
+        $end = $paidUntil === null ? null : $this->endAtRegistrar($paidUntil);
+        if ($end !== null) {
+            [$due, $months] = $this->dueUntil($paidUntil, $end, $due, $months);
+        }
+        if ($due !== null) {
+            $this->rememberRegistrarOrder($end);
+            $result = $this->renewOnServer($due);
+            if (! $result->success) {
+                $this->keepRefusedRenewal($due, $result->message);
+            }
+        }
+        // Stored last: an interruption renews a year too early, never too late.
+        $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, $months);
     }
 
     /**
@@ -160,8 +174,7 @@ trait ServerRenewalTrait
      */
     private function dueAtRegistrar(string $billing): array
     {
-        $counter = $this->getMetadata(self::REGISTRAR_MONTHS_KEY);
-        $counter = is_numeric($counter) ? max(0, min(12, $counter + 0)) : null;
+        $counter = $this->registrarMonths();
         $paid = $this->monthsPaidFor($billing);
         if ($paid >= 12) {
             return [$billing, $counter ?? 12];
@@ -170,6 +183,13 @@ trait ServerRenewalTrait
         $months = $counter === null ? max(12, 11 + $paid) : $counter + $paid;
 
         return $months >= 12 ? ['annually', $months - 12] : [null, $months];
+    }
+
+    private function registrarMonths(): int|float|null
+    {
+        $counter = $this->getMetadata(self::REGISTRAR_MONTHS_KEY);
+
+        return is_numeric($counter) ? max(0, min(12, $counter + 0)) : null;
     }
 
     /**
