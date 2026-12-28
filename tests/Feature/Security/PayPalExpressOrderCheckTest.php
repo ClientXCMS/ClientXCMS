@@ -131,6 +131,21 @@ namespace Tests\Feature\Security {
             $this->assertSame('CAPTURE-1', $fresh->external_id);
         }
 
+        public function test_an_order_approved_after_the_payer_came_back_without_paying_settles_the_invoice(): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00');
+
+            $this->actingAs($customer)->get(route('gateways.cancel', ['invoice' => $invoice->uuid, 'gateway' => PayPalExpressCheckoutType::UUID, 'token' => self::ORDER]))->assertRedirect(route('front.invoices.show', $invoice));
+            $this->assertStillPending($invoice);
+            $this->assertSame([], PayPalApiStub::$calls);
+
+            $this->returnFromPayPal($customer, $invoice)->assertSessionMissing('error');
+
+            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        }
+
         public function test_an_order_is_captured_for_the_amount_of_the_invoice_only(): void
         {
             [$customer, $invoice] = $this->pendingInvoice();

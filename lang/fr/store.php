@@ -43,6 +43,7 @@ return [
     'gateway_not_found' => 'Moyen de paiement non trouvé',
     'email_must_be_verified' => 'Vous devez confirmer votre compte pour passer commande',
     'wrong_payment' => 'Quelque chose s\'est mal passé avec votre paiement',
+    'payment_not_completed' => 'Le paiement n\'a pas été finalisé. Votre facture reste à payer : vous pouvez réessayer avec le moyen de paiement de votre choix.',
     'payment_awaiting_confirmation' => 'PayPal a bien reçu votre paiement et doit encore le confirmer. Ne payez pas une seconde fois : notre équipe réglera cette facture dès la confirmation.',
     'success' => 'Votre commande a été passée avec succès',
     'choose_payment_method' => 'Moyens de paiement enregistrés',

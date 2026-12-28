@@ -96,6 +96,16 @@ class StripeNotificationTest extends TestCase
         $this->assertSame('pi_test_proof', $fresh->external_id);
     }
 
+    public function test_a_session_paid_after_the_payer_came_back_without_paying_pays_invoice(): void
+    {
+        $invoice = $this->pendingInvoice();
+
+        $this->actingAs($invoice->customer)->get(route('gateways.cancel', ['invoice' => $invoice->uuid, 'gateway' => 'stripe']))->assertRedirect(route('front.invoices.show', $invoice));
+        $this->postStripeEvent($this->checkoutSession($invoice))->assertOk();
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+    }
+
     public function test_async_payment_succeeded_pays_invoice(): void
     {
         $invoice = $this->pendingInvoice();

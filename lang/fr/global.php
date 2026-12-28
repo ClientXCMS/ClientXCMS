@@ -142,7 +142,6 @@ return [
   'expiration' => 'Expiration',
   'expires_at' => 'Expire le',
   'cancel' => 'Annuler',
-  'invoice_was_cancelled' => 'La facture vient d\'être annulée',
   'invoice_cancelled' => 'La facture a été annulée le :date',
   'invoice' => 'Facture',
   'invoices' => 'Factures',

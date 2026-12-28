@@ -46,7 +46,6 @@ class CancelledInvoiceBalanceTest extends TestCase
     #[TestWith(['application api'])]
     #[TestWith(['staff mass action'])]
     #[TestWith(['renewal removed by staff'])]
-    #[TestWith(['payment page left'])]
     #[TestWith(['billing period changed'])]
     #[TestWith(['service cancelled'])]
     #[TestWith(['service expired'])]
@@ -69,6 +68,16 @@ class CancelledInvoiceBalanceTest extends TestCase
         $this->assertCustomerHas(100);
     }
 
+    public function test_the_instalment_stays_on_the_invoice_of_a_customer_who_leaves_a_payment_page(): void
+    {
+        $before = $this->invoice->fresh()->only('status', 'balance', 'total');
+
+        $this->actingAs($this->customer->fresh(), 'web')->get(route('gateways.cancel', [$this->invoice, 'none']))->assertRedirect();
+
+        $this->assertCustomerHas(96);
+        $this->assertSame($before, $this->invoice->fresh()->only('status', 'balance', 'total'));
+    }
+
     private function close(string $path): void
     {
         $invoice = $this->invoice->fresh();
@@ -78,7 +87,6 @@ class CancelledInvoiceBalanceTest extends TestCase
             'application api' => $this->performAction('POST', '/api/application/invoices/'.$this->invoice->id, ['*'], $fields)->assertOk(),
             'staff mass action' => $this->performAdminAction('POST', route('admin.invoices.mass_action'), ['action' => 'cancel', 'ids' => (string) $this->invoice->id])->assertRedirect(),
             'renewal removed by staff' => $this->performAdminAction('POST', route('admin.services.renew', $this->service))->assertRedirect(),
-            'payment page left' => $this->actingAs($this->customer->fresh(), 'web')->get(route('gateways.cancel', [$this->invoice, 'none']))->assertRedirect(),
             'billing period changed' => ServiceService::createRenewalInvoice($this->service, 'annually'),
             'service cancelled' => $this->service->fresh()->cancel('Test', new \DateTime, true),
             'service expired' => $this->service->fresh()->expire(true),

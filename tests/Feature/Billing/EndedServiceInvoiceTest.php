@@ -13,6 +13,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\PricingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\RecordingProductType;
@@ -110,6 +111,24 @@ class EndedServiceInvoiceTest extends TestCase
 
         $this->assertSame(Service::STATUS_EXPIRED, $this->service->fresh()->status);
         $this->assertSame(1, $this->refusals($renewal));
+    }
+
+    /** The payment of the invoice can be confirmed while its service ends. */
+    public function test_an_invoice_paid_meanwhile_stays_paid_when_its_service_ends(): void
+    {
+        $readBefore = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly')->fresh();
+        $readBefore->fresh()->complete();
+        $stored = fn () => [
+            DB::table('invoices')->where('id', $readBefore->id)->first(),
+            DB::table('invoice_items')->where('invoice_id', $readBefore->id)->get()->all(),
+            DB::table('invoice_logs')->where('invoice_id', $readBefore->id)->count(),
+        ];
+        $before = $stored();
+
+        $readBefore->cancelUnlessPaid();
+
+        $this->assertEquals($before, $stored());
+        $this->assertSame(Invoice::STATUS_PAID, $readBefore->status);
     }
 
     public function test_staff_can_still_sell_a_renewal_of_an_ended_service(): void

@@ -49,9 +49,8 @@ class PaymentGatewayController extends Controller
         if (! $invoice->canPay()) {
             return redirect()->route('front.invoices.show', $invoice);
         }
-        $invoice->cancelUnlessPaid();
 
-        return redirect()->route('front.invoices.show', $invoice)->with('warning', __('global.invoice_was_cancelled'));
+        return redirect()->route('front.invoices.show', $invoice)->with('warning', __('store.checkout.payment_not_completed'));
     }
 
     public function return(Request $request, Invoice $invoice, string $gateway)

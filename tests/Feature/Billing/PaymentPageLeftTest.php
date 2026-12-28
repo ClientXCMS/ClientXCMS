@@ -4,17 +4,20 @@ namespace Tests\Feature\Billing;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
+use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
-/** A customer who leaves the page of a payment provider gives up an invoice that waits for a payment, and nothing else. */
+/** A customer who comes back from the page of a payment provider without paying finds the invoice as it was, still to pay. */
 class PaymentPageLeftTest extends TestCase
 {
     use RefreshDatabase;
@@ -30,8 +33,8 @@ class PaymentPageLeftTest extends TestCase
         parent::setUp();
         Notification::fake();
         Storage::fake('local');
-        Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD']);
-        $this->customer = $this->createCustomerModel();
+        Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD', 'billing_mode' => 'proforma']);
+        $this->customer = Customer::factory()->create(['balance' => 100]);
         $this->service = $this->createServiceModel($this->customer->id)->refresh();
         $this->invoice = ServiceService::createRenewalInvoice($this->service, 'monthly')->fresh();
     }
@@ -54,32 +57,56 @@ class PaymentPageLeftTest extends TestCase
 
     #[TestWith([Invoice::STATUS_PENDING])]
     #[TestWith([Invoice::STATUS_FAILED])]
-    public function test_an_invoice_still_to_pay_is_cancelled(string $status): void
+    public function test_an_invoice_still_to_pay_waits_for_its_payment(string $status): void
     {
+        $this->assertTrue($this->invoice->addBalance(4));
         DB::table('invoices')->where('id', $this->invoice->id)->update(['status' => $status]);
+        $before = $this->stored();
+        $this->travel(1)->minutes();
+        $this->actingAs($this->customer);
+        $writes = [];
+        DB::listen(function (QueryExecuted $query) use (&$writes) {
+            if (! str_starts_with($query->sql, 'select')) {
+                $writes[] = $query->sql;
+            }
+        });
 
-        $this->leave()->assertRedirect(route('front.invoices.show', $this->invoice))->assertSessionHas('warning', __('global.invoice_was_cancelled'));
+        $response = $this->leave();
 
-        $this->assertSame(Invoice::STATUS_CANCELLED, $this->invoice->fresh()->status);
-        $this->assertNull($this->service->fresh()->invoice_id);
+        $this->assertSame([], $writes);
+        $this->assertEquals($before, $this->stored());
+        $response->assertRedirect(route('front.invoices.show', $this->invoice))->assertSessionHas('warning', __('store.checkout.payment_not_completed'));
     }
 
-    /** The provider can confirm the payment while the customer is on the way back. */
-    public function test_a_payment_confirmed_meanwhile_is_kept(): void
+    public function test_the_customer_reads_that_the_invoice_is_still_to_pay_and_pays_it_another_way(): void
     {
-        $readBefore = $this->invoice->fresh();
-        $this->invoice->complete();
-        $before = $this->stored();
+        Gateway::firstOrCreate(['uuid' => 'balance'], ['name' => 'Balance', 'status' => 'active']);
+        Cache::forget('gateways');
+        $pay = route('front.invoices.pay', ['invoice' => $this->invoice, 'gateway' => 'balance']);
 
-        $readBefore->cancelUnlessPaid();
+        $this->followingRedirects()->actingAs($this->customer)->get($this->cancelAddress())
+            ->assertOk()->assertSee(__('store.checkout.payment_not_completed'))->assertSee($pay, false);
+        $this->followingRedirects()->get($pay)->assertOk();
+        while (ob_get_level() > 1) {
+            ob_end_clean();
+        }
 
-        $this->assertEquals($before, $this->stored());
-        $this->assertSame(Invoice::STATUS_PAID, $readBefore->status);
+        $this->assertSame(Invoice::STATUS_PAID, $this->invoice->fresh()->status);
+    }
+
+    public function test_only_who_can_pay_the_invoice_comes_back_to_it(): void
+    {
+        $this->actingAs(Customer::factory()->create())->get($this->cancelAddress())->assertForbidden();
     }
 
     private function leave(): \Illuminate\Testing\TestResponse
     {
-        return $this->actingAs($this->customer)->get(route('gateways.cancel', ['invoice' => $this->invoice->uuid, 'gateway' => 'none']));
+        return $this->actingAs($this->customer)->get($this->cancelAddress());
+    }
+
+    private function cancelAddress(): string
+    {
+        return route('gateways.cancel', ['invoice' => $this->invoice->uuid, 'gateway' => 'none']);
     }
 
     private function stored(): array
@@ -89,6 +116,7 @@ class PaymentPageLeftTest extends TestCase
             DB::table('invoice_items')->where('invoice_id', $this->invoice->id)->get()->all(),
             DB::table('services')->where('id', $this->service->id)->first(),
             DB::table('service_renewals')->where('service_id', $this->service->id)->get()->all(),
+            DB::table('customers')->where('id', $this->customer->id)->value('balance'),
             DB::table('invoice_logs')->where('invoice_id', $this->invoice->id)->count(),
         ];
     }
