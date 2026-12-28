@@ -246,6 +246,19 @@ class PackDomainRenewalTest extends TestCase
         $this->assertSame([6 => 1], $this->yearsByRenewal('monthly', 6));
     }
 
+    public function test_an_end_date_moved_without_a_payment_is_not_shown_as_refused_on_the_pack(): void
+    {
+        $end = $this->pack->expires_at->copy()->addDays(10);
+
+        $this->assertTrue($this->pack->fresh()->addDays(10)->success);
+
+        $this->assertNull($this->pack->fresh()->refusedServerRenewal());
+        $this->assertNull($this->pack->fresh()->delivery_errors);
+        $this->assertEquals($end, $this->domain->fresh()->expires_at);
+        $this->assertSame([], $this->registrar->years);
+        $this->assertNull($this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+    }
+
     public function test_a_domain_ordered_without_a_pack_has_no_counter(): void
     {
         $domain = $this->service(['type' => 'domain', 'status' => Service::STATUS_PENDING, 'data' => ['domain' => 'example.org', 'tld' => '.org']]);

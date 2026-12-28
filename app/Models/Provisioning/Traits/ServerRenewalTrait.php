@@ -154,7 +154,7 @@ trait ServerRenewalTrait
         $this->renewingBilling = $billing;
         try {
             $result = $this->productType()->server()?->onRenew($this) ?? new ServiceStateChangeDTO($this, true, 'No server to renew');
-            if ($result->success && $this->type === 'pack') {
+            if ($result->success && $billing !== null && $this->type === 'pack') {
                 $this->renewDomainsOfPack($billing);
             }
 
