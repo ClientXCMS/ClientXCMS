@@ -449,7 +449,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             })
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($suspendAfterDays))
-            ->get();
+            ->get()
+            ->reject(fn (Service $service) => $service->isIncludedInPack() && $service->pack?->getMetadata('disable_suspension') !== null);
     }
 
     public static function getShouldCancel()
@@ -481,7 +482,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
                 foreach ($days as $day) {
                     $query->orWhereDate('expires_at', now()->addDays((int) $day)->toDateString());
                 }
-            })->get();
+            })->get()->reject(fn (Service $service) => $service->isIncludedInPack());
     }
 
     public function scopeAccessibleBy($query, Customer $customer, string $permission = 'service.show')
