@@ -93,23 +93,25 @@ trait InvoiceStateTrait
     }
 
     /** Gives back, once, what the customer paid from the balance on this invoice that closes unpaid. A paid invoice is given back by a credit note. */
-    private function returnInstalments(): void
+    public function returnInstalments(): void
     {
-        $stored = static::whereKey($this->id)->lockForUpdate()->first();
-        $customer = Customer::whereKey($stored?->customer_id)->lockForUpdate()->first();
-        if ($customer === null || in_array($stored->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)) {
-            return;
-        }
-        $amount = $stored->instalmentToReturn();
-        if ($amount > 0) {
-            // The reason ends like the one of the payment, so that the history adds up to what is still on the invoice.
-            $customer->addFund($amount, __('client.invoices.balance.returned', ['number' => $stored->identifier()]).' - '.self::INSTALMENT_REASON.$this->id);
-            $stored->balance = round((float) $stored->balance - $amount, 2);
-            // The amounts of an issued invoice are final.
-            $stored->total = $stored->isElectronicallyLocked() ? $stored->total : round((float) $stored->total + $amount, 2);
-            $stored->save();
-        }
-        $this->forceFill($stored->only('balance', 'total'))->syncOriginalAttributes(['balance', 'total']);
+        DB::transaction(function () {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            $customer = Customer::whereKey($stored?->customer_id)->lockForUpdate()->first();
+            if ($customer === null || in_array($stored->status, [self::STATUS_PAID, self::STATUS_REFUNDED, self::STATUS_CANCELLED], true)) {
+                return;
+            }
+            $amount = $stored->instalmentToReturn();
+            if ($amount > 0) {
+                // The reason ends like the one of the payment, so that the history adds up to what is still on the invoice.
+                $customer->addFund($amount, __('client.invoices.balance.returned', ['number' => $stored->identifier()]).' - '.self::INSTALMENT_REASON.$this->id);
+                $stored->balance = round((float) $stored->balance - $amount, 2);
+                // The amounts of an issued invoice are final.
+                $stored->total = $stored->isElectronicallyLocked() ? $stored->total : round((float) $stored->total + $amount, 2);
+                $stored->save();
+            }
+            $this->forceFill($stored->only('balance', 'total'))->syncOriginalAttributes(['balance', 'total']);
+        });
     }
 
     /** Staff or a quote can also set the balance of an invoice: only what the customer paid is theirs. */
