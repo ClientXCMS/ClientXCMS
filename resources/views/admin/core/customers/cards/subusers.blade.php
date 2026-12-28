@@ -11,7 +11,7 @@
                 @csrf
                 @method('PUT')
                 <div class="flex items-start justify-between gap-4">
-                    <div>
+                    <div class="min-w-0 break-words">
                         <p class="font-medium text-gray-800 dark:text-gray-200">{{ $access->subCustomer->fullName }}</p>
                         <p class="text-sm text-gray-500">{{ $access->subCustomer->email }}</p>
                     </div>

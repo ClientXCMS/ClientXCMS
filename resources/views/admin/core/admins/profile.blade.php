@@ -365,7 +365,7 @@
                 @if ($item->role->permissions->count() > 0)
                     <h4 class="text-lg font-semibold text-gray-800 dark:text-gray-200 mt-2">
                         {{ __('permissions.staff_permissions') }}</h4>
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 gap-3">
                         @foreach ($item->role->permissions->chunk(3) as $row)
                             <ul class="space-y-3 text-sm">
 
