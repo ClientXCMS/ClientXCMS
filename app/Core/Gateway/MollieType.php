@@ -293,7 +293,7 @@ class MollieType extends AbstractGatewayType
         }
 
         try {
-            $payment = $this->debitToFollow($invoice) ?? $this->debit($invoice, [
+            $payment = $this->debitToFollow($invoice, $mollieCustomerId) ?? $this->debit($invoice, [
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
                     'value' => number_format($invoice->total, 2, '.', ''),
@@ -345,21 +345,32 @@ class MollieType extends AbstractGatewayType
     }
 
     /** A direct debit stays in progress for days. Before its history named it, the invoice only kept its reference. */
-    private function debitToFollow(Invoice $invoice): ?Payment
+    private function debitToFollow(Invoice $invoice, string $customerId): ?Payment
     {
-        $id = SavedPaymentService::paymentToFollow($invoice, self::UUID) ?? $invoice->external_id;
-        if (! str_starts_with((string) $id, 'tr_') || $invoice->wasSettledBy(self::UUID, $id)) {
-            return null;
+        // Asked last: the payment that its history names is an earlier one.
+        if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
+            $payment = $this->known(fn () => collect(Mollie::api()->customerPayments->listForId($customerId, null, 250))
+                ->first(fn (Payment $payment) => ($payment->metadata->invoice_uuid ?? null) === $invoice->uuid && ($payment->metadata->attempt ?? null) === $attempt));
+        } else {
+            $id = (string) (SavedPaymentService::paymentToFollow($invoice, self::UUID) ?? $invoice->external_id);
+            $payment = str_starts_with($id, 'tr_') ? $this->known(fn () => Mollie::api()->payments->get($id)) : null;
         }
-        // Unknown to this Mollie account, after a change of key for instance.
-        $payment = rescue(fn () => Mollie::api()->payments->get($id), fn ($e) => $e->getCode() === 404 ? null : throw $e, false);
 
-        return $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING && ($payment->isOpen() || $payment->isPending() || $payment->isPaid()) ? $payment : null;
+        return $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING
+            && ($payment->isOpen() || $payment->isPending() || $payment->isPaid())
+            && ! $invoice->wasSettledBy(self::UUID, $payment->id) ? $payment : null;
+    }
+
+    /** Null for what this Mollie account does not know, after a change of key for instance. */
+    private function known(\Closure $read): ?Payment
+    {
+        return rescue($read, fn ($e) => $e->getCode() === 404 ? null : throw $e, false);
     }
 
     private function debit(Invoice $invoice, array $parameters): Payment
     {
         $attempt = SavedPaymentService::attempt($invoice, self::UUID);
+        $parameters['metadata']['attempt'] = $attempt;
         try {
             return Mollie::api()->setIdempotencyKey('invoice-'.$invoice->uuid.'-'.$attempt)->payments->create($parameters);
         } catch (ApiException $e) {

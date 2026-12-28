@@ -289,17 +289,71 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([], $this->logged(InvoiceLog::PENDING_INVOICE));
     }
 
-    public function test_a_mollie_debit_whose_answer_was_lost_is_asked_once(): void
+    #[TestWith(['paid', 0, 1])]
+    #[TestWith(['paid', 48, 1])]
+    #[TestWith(['open', 48, 1])]
+    #[TestWith(['failed', 48, 2])]
+    public function test_a_mollie_debit_whose_answer_was_lost_is_followed_at_the_next_request(string $status, int $hours, int $debits): void
     {
-        $this->mollie->status = 'paid';
         $this->mollie->answers = false;
         $this->assertFalse($this->charge(new MollieType)->success);
         $this->mollie->answers = true;
+        $this->mollie->setStatus($status);
+        $this->mollie->status = 'paid';
+        $this->travel($hours)->hours();
+
+        $this->assertSame($status === 'open' ? 'warning' : 'success', $this->charge(new MollieType)->notice()[0]);
+
+        $this->assertCount($debits, $this->mollie->payments);
+        $this->assertSame($status === 'open' ? [] : ['tr_'.$debits], $this->logged(InvoiceLog::PAID_INVOICE));
+        $this->assertSame($status === 'open' ? ['tr_1'] : [], $this->logged(InvoiceLog::PENDING_INVOICE));
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_nothing_is_debited_while_mollie_does_not_tell_where_the_first_debit_stands(bool $answered): void
+    {
+        $this->mollie->answers = $answered;
+        $this->charge(new MollieType);
+        [$this->mollie->answers, $this->mollie->readable] = [true, false];
+        $this->travel(48)->hours();
+
+        $this->assertSame('error', $this->charge(new MollieType)->notice()[0]);
+
+        $this->assertCount(1, $this->mollie->payments);
+    }
+
+    /** Mollie may still be working on the first request: the same key cannot debit twice. */
+    #[TestWith([1, 1])]
+    #[TestWith([120, 2])]
+    public function test_a_mollie_request_that_was_not_answered_is_sent_again_with_its_key(int $minutes, int $keys): void
+    {
+        $this->mollie->status = 'paid';
+        $this->mollie->reachable = false;
+        $this->charge(new MollieType);
+        $this->mollie->reachable = true;
+        $this->travel($minutes)->minutes();
 
         $this->assertTrue($this->charge(new MollieType)->success);
 
-        $this->assertCount(1, $this->mollie->payments);
+        $this->assertCount($keys, array_unique($this->mollie->requests));
         $this->assertPaidWith('tr_1');
+    }
+
+    #[TestWith(['invoice_uuid', 'another-invoice'])]
+    #[TestWith(['attempt', '1'])]
+    public function test_the_mollie_debit_of_another_request_does_not_settle_the_invoice(string $key, string $value): void
+    {
+        $this->mollie->status = 'paid';
+        $this->mollie->reachable = false;
+        $this->charge(new MollieType);
+        $this->mollie->reachable = true;
+        $metadata = ['invoice_uuid' => $this->invoice->uuid, 'attempt' => SavedPaymentService::unansweredAttempt($this->invoice, 'mollie')];
+        $this->mollie->payments['other'] = ['resource' => 'payment', 'id' => 'tr_1', 'status' => 'paid', 'paidAt' => now()->toIso8601String(), 'sequenceType' => 'recurring', 'amount' => ['currency' => 'EUR', 'value' => '100.00'], 'metadata' => [$key => $value] + $metadata];
+
+        $this->assertTrue($this->charge(new MollieType)->success);
+
+        $this->assertPaidWith('tr_2');
     }
 
     #[TestWith([StripeType::class])]
