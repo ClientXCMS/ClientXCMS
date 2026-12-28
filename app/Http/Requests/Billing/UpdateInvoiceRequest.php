@@ -143,6 +143,10 @@ class UpdateInvoiceRequest extends FormRequest
                 // The balance typed in the form is read first: the cancellation gives it back.
                 $invoice->update(['balance' => Arr::pull($validatedData, 'balance') ?? $invoice->balance]);
                 $invoice->cancel();
+                if ($invoice->status !== Invoice::STATUS_CANCELLED) {
+                    // Paid or refunded meanwhile: the values of the form are out of date.
+                    return;
+                }
             }
             if ($validatedData['status'] == Invoice::STATUS_REFUNDED) {
                 $invoice->refund();

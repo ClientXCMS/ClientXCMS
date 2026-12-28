@@ -42,11 +42,23 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_CANCELLED) {
             return;
         }
-        DB::transaction(function () {
+        $cancelled = DB::transaction(function () {
+            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status');
+            // A payment confirmed or refunded since this copy was read is kept, and a closed invoice is not closed twice.
+            if ($stored !== $this->status && in_array($stored, [self::STATUS_PAID, self::STATUS_REFUNDED, self::STATUS_CANCELLED], true)) {
+                return false;
+            }
             $this->returnInstalments();
             $this->status = self::STATUS_CANCELLED;
             $this->save();
+
+            return true;
         });
+        if (! $cancelled) {
+            $this->refresh();
+
+            return;
+        }
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
