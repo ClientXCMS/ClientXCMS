@@ -4,6 +4,7 @@ namespace Tests\Feature\Billing;
 
 use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
@@ -11,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
@@ -28,7 +30,7 @@ class InvoiceCancelRaceTest extends TestCase
     private function invoice(string $status = Invoice::STATUS_PENDING): Invoice
     {
         $invoice = Invoice::factory()->create(['status' => $status, 'currency' => 'EUR', 'subtotal' => 20, 'tax' => 0, 'total' => 20, 'paid_at' => $status === Invoice::STATUS_PAID ? now() : null]);
-        InvoiceItem::factory()->create(['invoice_id' => $invoice->id]);
+        InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'quantity' => 1, 'unit_price_ht' => 20, 'unit_price_ttc' => 20, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'vat_rate' => 0]);
 
         return $invoice->fresh();
     }
@@ -102,11 +104,16 @@ class InvoiceCancelRaceTest extends TestCase
         $this->assertSame('lock', $steps[0] ?? null, 'a payment confirmed at the same time waits, or is seen');
     }
 
-    public function test_the_form_of_the_team_does_not_cancel_an_invoice_paid_since_it_was_read(): void
+    #[TestWith(['staff form'])]
+    #[TestWith(['application api'])]
+    public function test_a_form_opened_before_the_payment_changes_nothing(string $path): void
     {
+        Setting::updateSettings(['store_currency' => 'EUR']);
+        $customer = Customer::first();
+        $customer->update(['balance' => 100]);
         $invoice = $this->invoice();
-        $form = ['status' => Invoice::STATUS_CANCELLED, 'notes' => 'Note', 'paymethod' => 'none', 'fees' => 0, 'tax' => 0, 'currency' => 'EUR', 'due_date' => now()->addWeek()->toDateString(), 'paid_at' => null, 'balance' => 0];
-        $admin = $this->createAdminWithPermissions(['admin.manage_invoices', 'admin.show_invoices']);
+        $this->assertTrue($invoice->addBalance(5));
+        $before = $invoice->fresh()->only('total', 'balance', 'notes');
         $paid = false;
         Invoice::retrieved(function (Invoice $read) use ($invoice, &$paid) {
             if (! $paid && $read->is($invoice)) {
@@ -115,11 +122,47 @@ class InvoiceCancelRaceTest extends TestCase
             }
         });
 
-        $this->actingAs($admin, 'admin')->put(route('admin.invoices.update', $invoice), $form)->assertRedirect()->assertSessionHasNoErrors();
+        $response = $this->sendForm($path, $invoice, ['balance' => 2, 'notes' => 'Changed']);
 
+        $path === 'staff form'
+            ? $response->assertRedirect()->assertSessionHas('error', __('admin.invoices.changed_meanwhile'))->assertSessionMissing('success')
+            : $response->assertConflict()->assertJson(['message' => __('admin.invoices.changed_meanwhile')]);
         $this->assertTrue($paid);
         $stored = $invoice->fresh();
         $this->assertSame(Invoice::STATUS_PAID, $stored->status);
         $this->assertNotNull($stored->paid_at);
+        $this->assertSame($before, $stored->only('total', 'balance', 'notes'));
+        $this->assertSame(95.0, (float) $customer->fresh()->balance);
+    }
+
+    public function test_the_form_that_cancels_an_open_invoice_says_so(): void
+    {
+        Setting::updateSettings(['store_currency' => 'EUR']);
+        Customer::first()->update(['balance' => 100]);
+        $invoice = $this->invoice();
+        $this->assertTrue($invoice->addBalance(5));
+        $steps = [];
+        DB::listen(function ($query) use (&$steps) {
+            if (str_contains($query->sql, 'from `invoices`') && str_contains($query->sql, 'for update')) {
+                $steps[] = 'lock';
+            } elseif (str_starts_with($query->sql, 'update `invoices`')) {
+                $steps[] = 'write';
+            }
+        });
+
+        $this->sendForm('staff form', $invoice, ['notes' => 'Changed', 'balance' => 2])->assertSessionHas('success')->assertSessionMissing('error');
+
+        $this->assertSame([Invoice::STATUS_CANCELLED, 'Changed'], array_values($invoice->fresh()->only('status', 'notes')));
+        $this->assertSame('lock', $steps[0] ?? null, 'the balance is written once the state is sure');
+        $this->assertStringContainsString('Rien', trans('admin.invoices.changed_meanwhile', [], 'fr'));
+    }
+
+    private function sendForm(string $path, Invoice $invoice, array $data): TestResponse
+    {
+        $data += ['status' => Invoice::STATUS_CANCELLED, 'notes' => 'Note', 'paymethod' => 'none', 'fees' => 0, 'tax' => 0, 'currency' => 'EUR', 'due_date' => now()->addWeek()->toDateString()];
+
+        return $path === 'staff form'
+            ? $this->performAdminAction('PUT', route('admin.invoices.update', $invoice), $data)
+            : $this->performAction('POST', '/api/application/invoices/'.$invoice->id, ['*'], $data);
     }
 }

@@ -22,6 +22,7 @@ namespace App\Http\Requests\Billing;
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @OA\Schema(
@@ -132,21 +133,16 @@ class UpdateInvoiceRequest extends FormRequest
         ];
     }
 
-    public function update(Invoice $invoice)
+    /** False when nothing was written, as the state of the invoice changed since it was read. */
+    public function update(Invoice $invoice): bool
     {
         $validatedData = $this->validated();
         if ($validatedData['status'] != $invoice->status) {
             if ($validatedData['status'] == Invoice::STATUS_PAID) {
                 $invoice->complete(false, allowClosed: true);
             }
-            if ($validatedData['status'] == Invoice::STATUS_CANCELLED) {
-                // The balance typed in the form is read first: the cancellation gives it back.
-                $invoice->update(['balance' => Arr::pull($validatedData, 'balance') ?? $invoice->balance]);
-                $invoice->cancel();
-                if ($invoice->status !== Invoice::STATUS_CANCELLED) {
-                    // Paid or refunded meanwhile: the values of the form are out of date.
-                    return;
-                }
+            if ($validatedData['status'] == Invoice::STATUS_CANCELLED && ! $this->cancelInvoice($invoice, Arr::pull($validatedData, 'balance'))) {
+                return false;
             }
             if ($validatedData['status'] == Invoice::STATUS_REFUNDED) {
                 $invoice->refund();
@@ -159,5 +155,22 @@ class UpdateInvoiceRequest extends FormRequest
         if (! $invoice->isElectronicallyLocked()) {
             $invoice->recalculate();
         }
+
+        return true;
+    }
+
+    private function cancelInvoice(Invoice $invoice, mixed $balance): bool
+    {
+        return DB::transaction(function () use ($invoice, $balance) {
+            // Locked: a payment confirmed at the same time waits, so the balance is only written on an invoice that closes.
+            if (Invoice::whereKey($invoice->id)->lockForUpdate()->value('status') !== $invoice->status) {
+                return false;
+            }
+            // The balance typed in the form is read first: the cancellation gives it back.
+            $invoice->update(['balance' => $balance ?? $invoice->balance]);
+            $invoice->cancel();
+
+            return true;
+        });
     }
 }

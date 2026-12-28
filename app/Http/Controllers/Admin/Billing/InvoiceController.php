@@ -376,7 +376,9 @@ class InvoiceController extends AbstractCrudController
     public function update(UpdateInvoiceRequest $request, Invoice $invoice)
     {
         $this->checkPermission('update');
-        $request->update($invoice);
+        if (! $request->update($invoice)) {
+            return back()->with('error', __('admin.invoices.changed_meanwhile'));
+        }
 
         return $this->updateRedirect($invoice);
     }
