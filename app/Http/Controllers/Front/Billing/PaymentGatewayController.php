@@ -45,7 +45,10 @@ class PaymentGatewayController extends Controller
     {
         abort_unless(auth('web')->user()->hasInvoicePermission($invoice, 'invoice.pay'), 403);
 
-        $invoice->cancel();
+        if (! $invoice->canPay()) {
+            return redirect()->route('front.invoices.show', $invoice);
+        }
+        $invoice->cancelUnlessPaid();
 
         return redirect()->route('front.invoices.show', $invoice)->with('warning', __('global.invoice_was_cancelled'));
     }

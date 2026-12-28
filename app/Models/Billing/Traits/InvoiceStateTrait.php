@@ -32,6 +32,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceSequenceService;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Support\Facades\DB;
 
 trait InvoiceStateTrait
 {
@@ -54,12 +55,16 @@ trait InvoiceStateTrait
         event(new InvoiceCancelled($this));
     }
 
-    /** For the end of its service: closes this invoice while it waits for a payment, leaves a paid one as it is. */
+    /** Closes this invoice while it waits for a payment, leaves a paid one as it is: the stored state decides, as a payment can be confirmed meanwhile. */
     public function cancelUnlessPaid(): void
     {
-        if ($this->isDraft() || $this->canPay()) {
-            $this->cancel();
-        }
+        DB::transaction(function () {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored?->isDraft() || $stored?->canPay()) {
+                $stored->cancel();
+            }
+        });
+        $this->refresh();
     }
 
     /**
