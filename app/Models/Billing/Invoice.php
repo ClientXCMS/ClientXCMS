@@ -754,38 +754,6 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return ! $this->isElectronicallyLocked();
     }
 
-    public function addBalance(float $amount): bool
-    {
-        // invoices.balance keeps 2 decimals: the customer and the invoice move by the same whole cents.
-        $amount = round($amount, 2);
-        if ($amount < 0.01 || ! $this->canPay() || ! $this->canPayWithBalance()) {
-            return false;
-        }
-        // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
-        $remaining = round((float) $this->total, 2);
-        $amount = min($amount, $remaining);
-        if ($amount < $remaining && ! $this->acceptsInstalments()) {
-            return false;
-        }
-
-        if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, self::INSTALMENT_REASON.$this->id)) {
-            return false;
-        }
-
-        if ($amount >= $remaining) {
-            $this->update(['paymethod' => 'balance']);
-            $this->complete();
-
-            return true;
-        }
-
-        $this->balance = round((float) $this->balance + $amount, 2);
-        $this->save();
-        $this->recalculate();
-
-        return true;
-    }
-
     public function getBillingAddressAttribute(): array
     {
         $address = $this->getBillingAddressArray();

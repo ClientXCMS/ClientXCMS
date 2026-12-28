@@ -4,7 +4,9 @@ namespace Tests\Feature\Billing;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use App\Services\Billing\InvoiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
@@ -56,5 +58,18 @@ class InvoiceCompleteRaceTest extends TestCase
         $invoice->complete();
 
         Event::assertDispatchedTimes(InvoiceCompleted::class, 1, 'second complete() on the same model instance must short-circuit before re-firing the event');
+    }
+
+    public function test_two_payments_at_once_take_one_invoice_number(): void
+    {
+        Setting::updateSettings(['billing_mode' => InvoiceService::PRO_FORMA]);
+        $row = $this->pendingInvoice();
+        [$first, $second] = [Invoice::find($row->id), Invoice::find($row->id)];
+
+        $first->complete();
+        $second->complete();
+
+        $this->assertStringEndsWith('-0001', $row->fresh()->invoice_number);
+        $this->assertStringEndsWith('-0002', Invoice::generateInvoiceNumber($row->created_at->format('Y-m'), false));
     }
 }

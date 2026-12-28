@@ -625,8 +625,9 @@ class Customer extends Authenticatable implements \Illuminate\Contracts\Auth\Mus
         if ($affected === 0) {
             return false;
         }
-        $old = $this->balance;
         $this->refresh();
+        // Read back from the debit: another one can have moved the balance since this customer was loaded.
+        $old = round((float) $this->balance + $amount, 2);
         if ($reason !== null) {
             $reason = ' '.strtolower(__('global.for')).' '.$reason;
             $adminId = auth('admin')->check() ? auth('admin')->id() : null;

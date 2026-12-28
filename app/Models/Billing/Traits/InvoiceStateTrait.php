@@ -117,6 +117,18 @@ trait InvoiceStateTrait
         $this->refresh();
     }
 
+    /** Same rule for a payment that did not go through. */
+    public function failUnlessPaid(): void
+    {
+        DB::transaction(function () {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored?->canPay()) {
+                $stored->fail();
+            }
+        });
+        $this->refresh();
+    }
+
     /**
      * Closes this unpaid invoice, as the period of the service it bills was paid on another one.
      * It stays open when it bills anything else, or when a part of it was paid another way.
@@ -209,7 +221,6 @@ trait InvoiceStateTrait
     /** A gateway fills paymethod, external_id and fees before the call: they are stored only when its payment settles the invoice. */
     public function complete(bool $clearBasket = true, bool $allowClosed = false)
     {
-        $wasIssued = $this->issued_at !== null;
         $payment = Arr::only($this->getDirty(), ['paymethod', 'external_id', 'fees']);
         if ($this->status === self::STATUS_PAID || (! $allowClosed && ! $this->canPay())) {
             $this->leavePayment($this->status, $payment, $allowClosed);
@@ -217,30 +228,41 @@ trait InvoiceStateTrait
             return;
         }
 
-        // Atomic conditional UPDATE: only the caller that flips the row runs the side effects, and a payment never reopens a closed invoice.
-        $paidAt = now();
-        $newInvoiceNumber = $this->invoice_number;
-        if (InvoiceService::getBillingType() == InvoiceService::PRO_FORMA) {
-            $date = $this->created_at->format('Y-m');
-            $newInvoiceNumber = Invoice::generateInvoiceNumber($date, false);
-        }
-        $query = static::where('id', $this->id);
-        if ($allowClosed) {
-            $query->where('status', '!=', self::STATUS_PAID);
-        } else {
-            $query->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED]);
-        }
-        $affected = $query->update($payment + [
-            'status' => self::STATUS_PAID,
-            'paid_at' => $paidAt,
-            'invoice_number' => $newInvoiceNumber,
-        ]);
-        if ($affected === 0) {
+        if (! $this->settle($payment, $allowClosed)) {
             $this->leavePayment(static::whereKey($this->id)->value('status'), $payment, $allowClosed);
 
             return;
         }
+        $this->afterSettlement($clearBasket);
+    }
+
+    /** Marks the stored invoice as paid, for one caller only: a payment never reopens a closed invoice. */
+    private function settle(array $payment, bool $allowClosed = false): bool
+    {
+        return DB::transaction(function () use ($payment, $allowClosed) {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored === null || ($allowClosed ? $stored->status === self::STATUS_PAID : ! $stored->canPay())) {
+                return false;
+            }
+            $stored->storePayment($payment);
+
+            return true;
+        });
+    }
+
+    /** Only for an invoice that the caller locked and found payable. */
+    private function storePayment(array $payment): void
+    {
+        $number = InvoiceService::getBillingType() == InvoiceService::PRO_FORMA
+            ? Invoice::generateInvoiceNumber($this->created_at->format('Y-m'), false)
+            : $this->invoice_number;
+        static::whereKey($this->id)->update($payment + ['status' => self::STATUS_PAID, 'paid_at' => now(), 'invoice_number' => $number]);
+    }
+
+    private function afterSettlement(bool $clearBasket = true): void
+    {
         $this->refresh();
+        $wasIssued = $this->issued_at !== null;
         $this->items->map(function (InvoiceItem $item) {
             $item->uncancel();
         });
@@ -251,6 +273,44 @@ trait InvoiceStateTrait
             $this->generatePdf(true);
         }
         event(new InvoiceCompleted($this));
+    }
+
+    /** Takes the amount from the balance of the customer. The stored invoice decides, locked until the debit and what it pays are written together. */
+    public function addBalance(float $amount): bool
+    {
+        $settled = false;
+        $paid = DB::transaction(function () use ($amount, &$settled) {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if (! $stored?->canPay() || ! $stored->canPayWithBalance()) {
+                return false;
+            }
+            // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
+            $remaining = round((float) $stored->total, 2);
+            // invoices.balance keeps 2 decimals: the customer and the invoice move by the same whole cents.
+            $amount = min(round($amount, 2), $remaining);
+            $settled = $amount >= $remaining;
+            if (! $settled && ! $stored->acceptsInstalments()) {
+                return false;
+            }
+            if ($amount < 0.01 || ! $this->customer->tryDeductBalance($amount, self::INSTALMENT_REASON.$this->id)) {
+                return false;
+            }
+            if ($settled) {
+                $stored->storePayment(['paymethod' => 'balance']);
+            } else {
+                $stored->balance = round((float) $stored->balance + $amount, 2);
+                $stored->recalculate();
+            }
+
+            return true;
+        });
+        if ($paid && $settled) {
+            $this->afterSettlement();
+        } elseif ($paid) {
+            $this->refresh();
+        }
+
+        return $paid;
     }
 
     public function refund(bool $clearBasket = true)
