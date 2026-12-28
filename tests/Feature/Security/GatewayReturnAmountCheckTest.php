@@ -17,6 +17,7 @@ namespace Tests\Feature\Security {
     use App\Models\Account\Customer;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
+    use App\Models\Billing\InvoiceItem;
     use App\Models\Billing\InvoiceLog;
     use App\Services\Core\LocaleService;
     use Database\Seeders\EmailTemplateSeeder;
@@ -142,6 +143,33 @@ namespace Tests\Feature\Security {
             $this->get(route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'square']))->assertRedirect('https://example.com/pay');
             $this->comeBack($invoice);
             $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        }
+
+        #[TestWith([null])]
+        #[TestWith(['canceled'])]
+        #[TestWith(['expired'])]
+        public function test_an_invoice_waits_for_the_payer_who_left_stancer_without_paying(?string $status): void
+        {
+            $invoice = $this->invoice('stancer');
+            InvoiceItem::factory()->create(['invoice_id' => $invoice->id]);
+            self::$stancerPayment = array_filter(['id' => 'pay_1', 'status' => $status, 'amount' => 10000, 'currency' => 'eur']);
+
+            $this->comeBack($invoice)->assertSessionHas('warning', __('store.checkout.payment_not_completed'));
+
+            $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+            $this->assertNull($invoice->items()->sole()->cancelled_at);
+        }
+
+        #[TestWith(['refused'])]
+        #[TestWith(['failed'])]
+        public function test_a_payment_that_stancer_refused_fails_the_invoice(string $status): void
+        {
+            $invoice = $this->invoice('stancer');
+            self::$stancerPayment = ['id' => 'pay_1', 'status' => $status, 'amount' => 10000, 'currency' => 'eur'];
+
+            $this->comeBack($invoice)->assertSessionMissing('warning');
+
+            $this->assertSame(Invoice::STATUS_FAILED, $invoice->fresh()->status);
         }
 
         public static function references(): array

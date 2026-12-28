@@ -30,6 +30,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Stancer\Config;
 use Stancer\Payment;
+use Stancer\Payment\Status;
 
 class StancerType extends AbstractGatewayType
 {
@@ -117,8 +118,10 @@ class StancerType extends AbstractGatewayType
                     return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
                 }
                 $invoice->complete();
-            } else {
+            } elseif (in_array($payment->getStatus(), [Status::REFUSED, Status::FAILED], true)) {
                 $invoice->fail();
+            } else {
+                return redirect()->route('front.invoices.show', $invoice)->with('warning', __('store.checkout.payment_not_completed'));
             }
 
             return redirect()->route('front.invoices.show', $invoice);
