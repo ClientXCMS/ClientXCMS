@@ -20,6 +20,7 @@
 namespace App\Listeners\Core;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
+use App\Models\Provisioning\Service;
 use App\Services\Billing\InvoiceService;
 
 class CreateServiceListener
@@ -42,6 +43,15 @@ class CreateServiceListener
         $invoice = $event->invoice;
         foreach ($invoice->items as $item) {
             if ($item->cancelled_at !== null) {
+                continue;
+            }
+            if ($item->type == 'service' && $item->delivered_at !== null) {
+                // Paid again after its delivery: nothing is created, and the team is told when the service has ended since.
+                $ended = Service::withTrashed()->whereKey(explode(',', (string) $item->getMetadata('services')))->get()->first->isTerminated();
+                if ($ended) {
+                    $item->logRefusedDelivery($ended->id);
+                }
+
                 continue;
             }
             if ($item->type == 'service') {

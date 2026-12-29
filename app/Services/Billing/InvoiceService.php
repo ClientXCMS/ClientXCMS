@@ -186,7 +186,21 @@ class InvoiceService
         }
         $servicesIds = [];
         $services = [];
-        for ($i = 0; $i < $item->quantity; $i++) {
+        // A line paid again after its invoice was closed keeps its services: only those that have ended are replaced.
+        $known = $item->getMetadata('services');
+        $kept = $known === null ? collect() : Service::whereKey(explode(',', $known))->orderBy('id')->get()->reject->isTerminated();
+        foreach ($kept as $service) {
+            if ($service->isPending()) {
+                $service->update(['expires_at' => $expiresAt, 'trial_ends_at' => $trial_ends_at]);
+                // Closing the invoice removed the period of the first payment.
+                if ($service->serviceRenewals()->where('status', ServiceRenewals::STATUS_PENDING)->doesntExist()) {
+                    self::recordFirstPeriod($service, $invoice, $expiresAt, $next);
+                }
+            }
+            $servicesIds[] = $service->id;
+            $services[] = $service;
+        }
+        for ($i = $kept->count(); $i < $item->quantity; $i++) {
             $service = Service::create([
                 'customer_id' => $invoice->customer_id,
                 'type' => $product->productType()->uuid(),
@@ -236,22 +250,27 @@ class InvoiceService
             }
             $servicesIds[] = $service->id;
             $services[] = $service;
-            ServiceRenewals::insert([
-                'service_id' => $service->id,
-                'invoice_id' => $invoice->id,
-                'start_date' => Carbon::now(),
-                'end_date' => $expiresAt,
-                'first_period' => true,
-                'next_billing_on' => $next,
-                'created_at' => Carbon::now(),
-                'period' => 1,
-                'status' => ServiceRenewals::STATUS_PENDING,
-            ]);
+            self::recordFirstPeriod($service, $invoice, $expiresAt, $next);
         }
 
         $item->attachMetadata('services', implode(',', $servicesIds));
 
         return $services;
+    }
+
+    private static function recordFirstPeriod(Service $service, Invoice $invoice, ?\DateTimeInterface $end, ?\DateTimeInterface $next): void
+    {
+        ServiceRenewals::insert([
+            'service_id' => $service->id,
+            'invoice_id' => $invoice->id,
+            'start_date' => Carbon::now(),
+            'end_date' => $end,
+            'first_period' => true,
+            'next_billing_on' => $next,
+            'created_at' => Carbon::now(),
+            'period' => 1,
+            'status' => ServiceRenewals::STATUS_PENDING,
+        ]);
     }
 
     /**

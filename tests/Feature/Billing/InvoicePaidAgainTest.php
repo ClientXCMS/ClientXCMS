@@ -1,0 +1,167 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\Events\Core\Invoice\InvoiceCompleted;
+use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
+use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
+use App\Services\Provisioning\ServiceService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\TestCase;
+
+/** An invoice closed by mistake, opened again, then paid: its lines keep the services of the first payment. */
+class InvoicePaidAgainTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('local');
+        Notification::fake();
+        $this->freezeSecond();
+        Customer::factory()->create();
+    }
+
+    private function paidLine(int $quantity = 1): InvoiceItem
+    {
+        $invoice = Invoice::factory()->create(['status' => Invoice::STATUS_PENDING, 'currency' => 'EUR']);
+        $line = InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'quantity' => $quantity, 'data' => ['billing' => 'monthly', 'currency' => 'EUR']]);
+        $invoice->fresh()->complete();
+        $this->assertSame($quantity, Service::count());
+
+        return $line->fresh();
+    }
+
+    private function closeThenPayAgain(InvoiceItem $line, string $close = 'cancel'): void
+    {
+        $line->invoice->fresh()->$close();
+        Invoice::whereKey($line->invoice_id)->update(['status' => Invoice::STATUS_PENDING, 'paid_at' => null]);
+        $line->invoice->fresh()->complete();
+    }
+
+    private function deliver(): void
+    {
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        $this->artisan('invoices:delivery')->assertSuccessful();
+    }
+
+    #[TestWith(['cancel', 1])]
+    #[TestWith(['refund', 1])]
+    #[TestWith(['cancel', 2])]
+    public function test_the_services_waiting_for_their_delivery_are_delivered_once(string $close, int $quantity): void
+    {
+        $line = $this->paidLine($quantity);
+        $services = $line->getMetadata('services');
+        $this->travel(20)->days();
+
+        $this->closeThenPayAgain($line, $close);
+        $this->deliver();
+
+        $this->assertSame($services, $line->fresh()->getMetadata('services'));
+        $this->assertSame(array_fill(0, $quantity, Service::STATUS_ACTIVE), Service::pluck('status')->all());
+        $this->assertNotNull($line->fresh()->delivered_at);
+        foreach (Service::all() as $service) {
+            $this->assertEquals(now()->addMonth(), $service->expires_at, 'the period starts with the payment that is kept');
+            $this->assertEquals($service->expires_at, $service->serviceRenewals()->where('first_period', true)->sole()->end_date);
+        }
+    }
+
+    public function test_a_service_already_delivered_is_left_as_it_is(): void
+    {
+        $line = $this->paidLine();
+        $this->deliver();
+        $before = Service::sole()->only('id', 'status', 'expires_at');
+        $this->travel(20)->days();
+
+        $this->closeThenPayAgain($line, 'refund');
+        $this->deliver();
+
+        $this->assertEquals($before, Service::sole()->only('id', 'status', 'expires_at'));
+        $this->assertSame(0, InvoiceLog::where('status', InvoiceLog::DELIVERY_REFUSED)->count());
+    }
+
+    public function test_a_payment_announced_twice_creates_one_service_and_one_period(): void
+    {
+        $line = $this->paidLine();
+
+        event(new InvoiceCompleted($line->invoice->fresh()));
+
+        $this->assertSame(1, Service::count());
+        $this->assertSame(1, ServiceRenewals::count());
+    }
+
+    /** The team invoiced the next period while the first invoice was closed. */
+    public function test_a_period_already_waiting_for_its_payment_is_kept(): void
+    {
+        $line = $this->paidLine();
+        $line->invoice->fresh()->cancel();
+        $renewal = ServiceService::createRenewalInvoice(Service::sole(), 'monthly');
+        Invoice::whereKey($line->invoice_id)->update(['status' => Invoice::STATUS_PENDING, 'paid_at' => null]);
+
+        $line->invoice->fresh()->complete();
+        $this->deliver();
+
+        $this->assertSame(Service::STATUS_ACTIVE, Service::sole()->status);
+        $this->assertSame($renewal->id, ServiceRenewals::where('status', ServiceRenewals::STATUS_PENDING)->sole()->invoice_id);
+    }
+
+    #[TestWith(['deleted'])]
+    #[TestWith([Service::STATUS_CANCELLED])]
+    public function test_only_the_service_that_ended_before_its_delivery_is_replaced(string $end): void
+    {
+        $line = $this->paidLine(2);
+        [$ended, $kept] = Service::orderBy('id')->get()->all();
+        $end === 'deleted' ? $ended->delete() : $ended->update(['status' => $end]);
+
+        $this->closeThenPayAgain($line);
+        $this->deliver();
+
+        $ids = array_map('intval', explode(',', $line->fresh()->getMetadata('services')));
+        $this->assertCount(2, $ids);
+        $this->assertContains($kept->id, $ids);
+        $this->assertNotContains($ended->id, $ids);
+        $this->assertSame(3, Service::withTrashed()->count());
+        $this->assertSame([Service::STATUS_ACTIVE, Service::STATUS_ACTIVE], Service::whereKey($ids)->pluck('status')->all());
+    }
+
+    /** One service of the line is in use, the other is not delivered yet. */
+    public function test_a_service_in_use_keeps_its_end_date(): void
+    {
+        $line = $this->paidLine(2);
+        $inUse = Service::orderBy('id')->first();
+        $this->assertTrue($inUse->deliver()->success);
+        $end = $inUse->fresh()->expires_at;
+        $this->travel(20)->days();
+
+        $this->closeThenPayAgain($line);
+        $this->deliver();
+
+        $this->assertSame(2, Service::count());
+        $this->assertEquals($end, $inUse->fresh()->expires_at);
+        $this->assertNotNull($line->fresh()->delivered_at);
+    }
+
+    #[TestWith(['deleted'])]
+    #[TestWith([Service::STATUS_EXPIRED])]
+    public function test_the_team_is_told_when_the_service_delivered_has_ended_since(string $end): void
+    {
+        $line = $this->paidLine();
+        $this->deliver();
+        $service = Service::sole();
+        $end === 'deleted' ? $service->delete() : $service->update(['status' => $end]);
+
+        $this->closeThenPayAgain($line, 'refund');
+        $this->deliver();
+
+        $this->assertSame(1, Service::withTrashed()->count());
+        $this->assertSame($service->id, InvoiceLog::where('status', InvoiceLog::DELIVERY_REFUSED)->sole()->context['service_id']);
+    }
+}
