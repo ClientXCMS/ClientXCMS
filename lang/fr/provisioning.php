@@ -469,6 +469,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'success' => 'Le service a été suspendu avec succès',
         'notify' => 'Envoyer un mail de notification',
         'suspend_at' => 'Suspendu le',
+        'pending' => 'Le service n° :id n\'est pas encore livré, il ne peut pas être suspendu. Pour qu\'il ne soit pas livré, utilisez « Annuler la livraison du service » sur sa fiche.',
       ],
       'unsuspend' => [
         'btn' => 'Réactiver',

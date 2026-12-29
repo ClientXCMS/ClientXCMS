@@ -39,6 +39,8 @@ class ServiceService
     {
         if ($status == 'unsuspend') {
             $result = $service->unsuspend();
+        } elseif ($status == 'suspend' && $service->isPending()) {
+            $result = new ServiceStateChangeDTO($service, false, __('provisioning.admin.services.suspend.pending', ['id' => $service->id]));
         } elseif ($status == 'suspend') {
             $result = $service->suspend(! empty($request->get('reason')) ? $request->get('reason') : 'No reason provided', $request->has('notify'));
         } elseif ($status == 'expire') {

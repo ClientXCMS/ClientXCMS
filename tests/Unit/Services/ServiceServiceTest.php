@@ -43,6 +43,7 @@ class ServiceServiceTest extends TestCase
     public function test_change_service_status_with_suspend_without_reason()
     {
         $mock = $this->mock(Service::class);
+        $mock->shouldReceive('isPending')->andReturn(false);
         $mock->shouldReceive('suspend')->once()->withAnyArgs();
         $result = ServiceService::changeServiceStatus(request(), $mock, 'suspend');
         $this->assertEquals($result[1], 'suspend');
@@ -51,6 +52,7 @@ class ServiceServiceTest extends TestCase
     public function test_change_service_status_with_reason()
     {
         $mock = $this->mock(Service::class);
+        $mock->shouldReceive('isPending')->andReturn(false);
         $mock->shouldReceive('suspend')->once()->withAnyArgs();
         $request = request()->merge(['reason' => 'test']);
         $result = ServiceService::changeServiceStatus($request, $mock, 'suspend');
@@ -59,7 +61,7 @@ class ServiceServiceTest extends TestCase
 
     public function test_change_service_status_with_notify()
     {
-        $service = Service::factory()->create();
+        $service = Service::factory()->create(['status' => Service::STATUS_ACTIVE]);
         $mock = \Mockery::mock($service)->makePartial();
         $mock->shouldReceive('suspend')->once()->withAnyArgs();
         $request = request()->merge(['notify' => true]);
