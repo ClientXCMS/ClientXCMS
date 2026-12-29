@@ -209,7 +209,8 @@ class InvoiceController extends AbstractApiController
             return response()->json(['message' => __('admin.invoices.changed_meanwhile')], 409);
         }
 
-        return response()->json($invoice, 200);
+        // An invoice paid by someone else meanwhile was left as it is: the answer tells what is stored.
+        return response()->json($invoice->refresh(), 200);
     }
 
     /**

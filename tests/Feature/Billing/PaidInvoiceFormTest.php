@@ -163,6 +163,25 @@ class PaidInvoiceFormTest extends TestCase
         $this->assertSame(Invoice::STATUS_PENDING, $this->withSession(['_old_input' => $form])->openForm($invoice)['shown_status']);
     }
 
+    /** The payment is confirmed once the request has read the invoice. */
+    public function test_the_api_answers_the_state_of_an_invoice_paid_meanwhile(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $paid = false;
+        Invoice::retrieved(function (Invoice $read) use ($invoice, &$paid) {
+            if (! $paid && $read->is($invoice)) {
+                $paid = true;
+                Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PAID, 'paid_at' => '2026-12-01 10:00:00']);
+            }
+        });
+
+        $response = $this->send($invoice, Invoice::STATUS_PAID, true)->assertOk();
+
+        $this->assertTrue($paid);
+        $this->assertSame([Invoice::STATUS_PAID, $invoice->fresh()->paid_at->toJSON()], [$response->json('status'), $response->json('paid_at')]);
+        $this->assertSame('2026-12-01', $invoice->fresh()->paid_at?->toDateString(), 'the date of the payment is kept');
+    }
+
     /** An extension may close the invoice as soon as it is paid: the form does not write its own state over it. */
     public function test_the_state_left_by_the_invoice_is_kept(): void
     {
