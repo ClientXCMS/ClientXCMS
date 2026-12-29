@@ -353,12 +353,11 @@ class ServiceController extends AbstractApiController
      *      ),
      * )
      */
-    public function unsuspend(string $id)
+    public function unsuspend(Service $service)
     {
-        $item = Service::findOrFail($id);
-        $result = $item->unsuspend();
+        $result = $service->unsuspend();
 
-        return $this->stateChangeResponse($item, $result, $result);
+        return $this->stateChangeResponse($service, $result, $result);
     }
 
     private function stateChangeResponse(Service $service, ServiceStateChangeDTO $change, ServiceStateChangeDTO|array $result): JsonResponse
@@ -414,15 +413,14 @@ class ServiceController extends AbstractApiController
      *      ),
      * )
      */
-    public function destroy(string $id)
+    public function destroy(Service $service)
     {
-        $item = Service::findOrFail($id);
-        $result = ServiceService::terminateAndDelete($item);
-        $item = $item->withoutRelations();
-        if (! $item->trashed()) {
-            return response()->json(['message' => $result->message, 'data' => $item], 409);
+        $result = ServiceService::terminateAndDelete($service);
+        $service = $service->withoutRelations();
+        if (! $service->trashed()) {
+            return response()->json(['message' => $result->message, 'data' => $service], 409);
         }
 
-        return response()->json($item);
+        return response()->json($service);
     }
 }
