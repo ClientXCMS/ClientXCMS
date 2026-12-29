@@ -142,6 +142,32 @@ class PaidInvoiceStaysPaidTest extends TestCase
         $this->assertTrue($closed->fresh()->canPay());
     }
 
+    #[TestWith([Invoice::STATUS_CANCELLED])]
+    #[TestWith([Invoice::STATUS_REFUNDED])]
+    public function test_an_invoice_opened_again_then_paid_delivers_what_is_left_once(string $status): void
+    {
+        $customer = Customer::first();
+        $customer->update(['balance' => 0]);
+        $invoice = $this->invoice(Invoice::STATUS_PAID, true);
+        $left = $invoice->items()->sole();
+        $left->update(['type' => 'add_fund']);
+        $delivered = InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'type' => 'add_fund', 'unit_price_ht' => 7, 'unit_price_ttc' => 7, 'delivered_at' => now()->subHour()]);
+
+        $this->sendForm($invoice->fresh(), $status)->assertRedirect();
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        $this->assertSame(0.0, (float) $customer->fresh()->balance, 'nothing leaves while the invoice is closed');
+        $this->sendForm($invoice->fresh(), $status, ['paid_at' => ''])->assertRedirect();
+        $this->sendForm($invoice->fresh(), Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
+        $invoice->fresh()->complete();
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        $this->artisan('invoices:delivery')->assertSuccessful();
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $this->assertNotNull($left->fresh()->delivered_at, 'the line paid for is delivered');
+        $this->assertSame(20.0, (float) $customer->fresh()->balance, 'the line delivered before the invoice was closed is not delivered again');
+        $this->assertEquals($delivered->delivered_at, $delivered->fresh()->delivered_at);
+    }
+
     private function refusal(Invoice $invoice): string
     {
         app()->setLocale('fr');
