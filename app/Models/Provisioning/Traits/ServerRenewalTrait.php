@@ -174,7 +174,8 @@ trait ServerRenewalTrait
     private function orderFromRegistrar(?Carbon $paidUntil, ?string $due, int|float $months): void
     {
         $end = $paidUntil === null ? null : $this->endAtRegistrar($paidUntil);
-        if ($end !== null) {
+        // A date that has not moved since the last order does not follow the orders.
+        if ($end !== null && $end->toDateString() !== ($this->lastRegistrarOrder()['end'] ?? null)) {
             [$due, $months] = $this->dueUntil($paidUntil, $end, $due, $months);
         }
         if ($due !== null) {
@@ -241,9 +242,8 @@ trait ServerRenewalTrait
             return null;
         }
         $end = $this->readEndAtRegistrar($paidUntil);
-        $known = [$paidUntil->toDateString(), $this->expires_at?->toDateString(), $order['end'] ?? null];
 
-        return in_array($end?->toDateString(), $known, true) ? null : $end;
+        return in_array($end?->toDateString(), [$paidUntil->toDateString(), $this->expires_at?->toDateString()], true) ? null : $end;
     }
 
     /** Whether the registrar has renewed the domain since the refusal, without an order from here. */
@@ -294,7 +294,8 @@ trait ServerRenewalTrait
 
     private function rememberRegistrarOrder(?Carbon $end): void
     {
-        $end = $end?->toDateString() ?? $this->lastRegistrarOrder()['end'] ?? null;
+        // An unread date is unknown, not the one of an earlier year, unless the same renewal is still refused.
+        $end = $end?->toDateString() ?? ($this->refusedServerRenewal() === null ? null : $this->lastRegistrarOrder()['end'] ?? null);
         $this->attachMetadata(self::REGISTRAR_ORDER_KEY, json_encode(['end' => $end, 'ordered_at' => now()->toDateTimeString()]));
     }
 

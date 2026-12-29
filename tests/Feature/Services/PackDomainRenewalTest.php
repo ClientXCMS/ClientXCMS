@@ -492,6 +492,32 @@ class PackDomainRenewalTest extends TestCase
         return ['sent again by staff' => [true], 'next payment' => [false]];
     }
 
+    /** The registry ends the domain three weeks before the pack. */
+    #[DataProvider('refusedReadings')]
+    public function test_a_year_refused_is_sent_again_whether_the_end_of_the_domain_was_read_or_not(?\Throwable $failure): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-08-20');
+        $this->payOn('2027-03-08', '2027-03-10', 'semiannually', '6');
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame([], $this->yearsByPayment('semiannually', 1));
+        $registrar->refusal = 'The registrar does not answer';
+        $registrar->readingFailure = $failure;
+        $this->assertSame([1 => 1], $this->yearsByPayment('semiannually', 1));
+        $registrar->refusal = $registrar->readingFailure = null;
+        $registrar->years = [];
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame('2029-08-20', $registrar->end->toDateString());
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+    }
+
+    public static function refusedReadings(): array
+    {
+        return ['read' => [null], 'not read' => [new \RuntimeException('The registrar does not answer')]];
+    }
+
     #[DataProvider('endsOfTheDay')]
     public function test_a_year_renewed_until_a_month_before_the_end_of_the_pack_is_settled_whatever_the_hour(string $hour): void
     {
