@@ -3,8 +3,10 @@
 namespace Tests\Feature\Admin\Provisioning;
 
 use App\Models\Account\Customer;
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 class ServiceControllerRbacTest extends TestCase
@@ -58,5 +60,45 @@ class ServiceControllerRbacTest extends TestCase
         $this->performAdminAction('POST', route('admin.services.renew', $service), ['invoice_id' => 'none', 'billing' => 'monthly'], ['admin.create_invoices'])->assertRedirect();
 
         $this->assertNotNull($service->fresh()->invoice_id);
+    }
+
+    public function test_renew_adds_to_an_existing_invoice_with_the_permission_to_manage_invoices(): void
+    {
+        $service = $this->service();
+        $invoice = Invoice::factory()->create(['customer_id' => $service->customer_id, 'status' => Invoice::STATUS_PENDING]);
+
+        $this->renewOn($service, $invoice, ['admin.create_invoices'])->assertForbidden();
+        $this->assertSame(0, $invoice->items()->count());
+
+        $this->renewOn($service, $invoice, ['admin.create_invoices', 'admin.manage_invoices'])->assertRedirect()->assertSessionMissing('error');
+        $this->assertSame([$service->id], $invoice->items()->where('type', 'renewal')->pluck('related_id')->all());
+    }
+
+    public function test_renew_adds_to_an_invoice_of_the_customer_of_the_service_only(): void
+    {
+        $service = $this->service();
+        $invoice = Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'status' => Invoice::STATUS_PENDING]);
+
+        $this->renewOn($service, $invoice, ['*'])->assertSessionHas('error');
+
+        $this->assertSame(0, $invoice->items()->count());
+        $this->assertNull($service->fresh()->invoice_id);
+    }
+
+    public function test_the_existing_invoices_are_listed_with_the_permission_to_manage_invoices(): void
+    {
+        $this->withoutVite();
+        $service = $this->service();
+        $invoice = Invoice::factory()->create(['customer_id' => $service->customer_id, 'status' => Invoice::STATUS_PENDING]);
+        $option = '<option value="'.$invoice->id.'"';
+        $permissions = ['admin.show_services', 'admin.create_invoices'];
+
+        $this->performAdminAction('GET', route('admin.services.show', $service), [], $permissions)->assertOk()->assertDontSee($option, false);
+        $this->performAdminAction('GET', route('admin.services.show', $service), [], [...$permissions, 'admin.manage_invoices'])->assertOk()->assertSee($option, false);
+    }
+
+    private function renewOn(Service $service, Invoice $invoice, array $permissions): TestResponse
+    {
+        return $this->performAdminAction('POST', route('admin.services.renew', $service), ['invoice_id' => $invoice->id, 'billing' => 'monthly'], $permissions);
     }
 }
