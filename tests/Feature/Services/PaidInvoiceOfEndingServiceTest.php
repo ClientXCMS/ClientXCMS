@@ -52,6 +52,10 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
             'cancelled at the end of the period' => [fn (Service $service) => $service->cancel('Reason', $service->expires_at, false)],
             'expiration' => [fn (Service $service) => $service->expire()],
             'deletion' => [fn (Service $service) => $service->delete()],
+            'deletion, when unpaid invoices are deleted' => [function (Service $service) {
+                Setting::updateSettings(['remove_pending_invoice_type' => 'delete']);
+                $service->delete();
+            }],
             'expiration then deletion' => [fn (Service $service) => ServiceService::terminateAndDelete($service)],
             'delivery cancelled by the team' => [fn (Service $service) => ServiceService::changeServiceStatus(new Request, $service, 'cancel_delivery')],
         ];

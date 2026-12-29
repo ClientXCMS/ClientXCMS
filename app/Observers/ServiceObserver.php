@@ -23,6 +23,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Support\Facades\DB;
 
 class ServiceObserver
 {
@@ -119,14 +120,8 @@ class ServiceObserver
     public function deleting(Service $model)
     {
         $model->releaseStockUnit();
-        $invoice = $model->invoice;
-        if ($invoice?->isDisposable() && setting('remove_pending_invoice_type', 'cancel') === 'delete') {
-            if (! $invoice->withdrawLinesOf($model)) {
-                $invoice->items()->delete();
-                $invoice->delete();
-            }
-        } else {
-            $invoice?->withdrawService($model);
+        if (setting('remove_pending_invoice_type', 'cancel') !== 'delete' || ! $this->deleteInvoiceOf($model)) {
+            $model->invoice?->withdrawService($model);
         }
         $model->configoptions()->delete();
         $model->serviceRenewals()->delete();
@@ -136,6 +131,24 @@ class ServiceObserver
     public function deleted(Service $model)
     {
         ServiceService::closeInvoicesOfEndedService($model);
+    }
+
+    /** False when the invoice is kept: paid, issued, being paid or numbered for good. */
+    private function deleteInvoiceOf(Service $service): bool
+    {
+        return DB::transaction(function () use ($service) {
+            // Locked first: an invoice paid at the same moment is never deleted.
+            $invoice = Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
+            if (! $invoice?->isDisposable()) {
+                return false;
+            }
+            if (! $invoice->withdrawLinesOf($service)) {
+                $invoice->items()->delete();
+                $invoice->delete();
+            }
+
+            return true;
+        });
     }
 
     private function cancelUnpaidRenewals(Service $service): void
