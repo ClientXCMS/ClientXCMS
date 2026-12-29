@@ -470,6 +470,28 @@ class PackDomainRenewalTest extends TestCase
         ];
     }
 
+    #[DataProvider('settlements')]
+    public function test_the_year_after_one_already_renewed_at_the_registrar_is_ordered(bool $byStaff): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-13');
+        $registrar->remembersAttempts = true;
+        $registrar->refusal = 'Insufficient funds';
+        $this->payOn('2027-03-10', '2027-03-13', 'annually', '12');
+        $registrar->refusal = null;
+        $registrar->end = Carbon::parse('2028-03-13');
+        if ($byStaff) {
+            $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+        }
+
+        $this->assertSame([1 => 1, 2 => 1], $this->yearsByPayment('annually', 2));
+        $this->assertSame('2030-03-13', $registrar->end->toDateString());
+    }
+
+    public static function settlements(): array
+    {
+        return ['sent again by staff' => [true], 'next payment' => [false]];
+    }
+
     #[DataProvider('endsOfTheDay')]
     public function test_a_year_renewed_until_a_month_before_the_end_of_the_pack_is_settled_whatever_the_hour(string $hour): void
     {

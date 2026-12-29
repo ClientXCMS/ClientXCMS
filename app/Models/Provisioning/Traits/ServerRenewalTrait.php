@@ -101,6 +101,8 @@ trait ServerRenewalTrait
             $paidUntil ??= $this->type === 'domain' ? $this->pack?->expires_at : null;
             if ($paidUntil !== null) {
                 if ($this->isRenewedAtRegistrar($paidUntil)) {
+                    // The registrar was not called: it must not take the next renewal for this one.
+                    $this->renewals++;
                     $this->storeRefusedRenewals([], '', null);
                     ActionLog::log(ActionLog::OTHER, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'service:renewal-already-done']);
 

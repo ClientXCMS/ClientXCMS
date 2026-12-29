@@ -29,6 +29,12 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
 
     public int $readings = 0;
 
+    /** Recognises a renewal it has already been asked for by the counter of the service, until it has confirmed it. */
+    public bool $remembersAttempts = false;
+
+    /** @var array{renewals: int, end: ?string}|null */
+    private ?array $attempt = null;
+
     /** Answers with the end date of the service. */
     public bool $repeatsService = false;
 
@@ -37,10 +43,20 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
 
     public function renew(Service $service, int $years): ServiceStateChangeDTO
     {
+        if ($this->remembersAttempts) {
+            $attempt = ['renewals' => $service->renewals, 'end' => $this->end?->toDateString()];
+            if ($this->attempt !== null && $this->attempt['renewals'] === $attempt['renewals'] && $attempt['end'] > $this->attempt['end']) {
+                $this->attempt = null;
+
+                return new ServiceStateChangeDTO($service, true, 'Domain already renewed');
+            }
+            $this->attempt = $attempt;
+        }
         $this->years[] = $years;
         if ($this->refusal !== null) {
             return new ServiceStateChangeDTO($service, false, $this->refusal);
         }
+        $this->attempt = null;
         if (! $this->frozen) {
             $this->end = $this->end?->copy()->addYears($years);
         }
