@@ -57,6 +57,19 @@ class PackServiceInvoiceTest extends TestCase
         $this->assertSame([$this->pack->id], InvoiceItem::pluck('related_id')->all());
     }
 
+    public function test_a_service_whose_pack_is_deleted_is_billed_on_its_own_again(): void
+    {
+        $this->performAdminAction('POST', route('admin.services.mass_action'), ['action' => 'delete', 'ids' => (string) $this->pack->id]);
+        $this->assertSoftDeleted($this->pack);
+        $this->assertTrue($this->included->fresh()->canRenew());
+
+        $this->artisan('services:renewals')->assertSuccessful();
+
+        $this->assertSame([$this->included->id], InvoiceItem::where('type', 'renewal')->pluck('related_id')->all());
+        $this->assertEquals(10, Invoice::sum('subtotal'));
+        $this->assertNotNull($this->included->fresh()->invoice_id);
+    }
+
     private function service(array $prices, ?Service $pack = null, ?int $customer = null): Service
     {
         $service = $this->createServiceModel($customer ?? $pack->customer_id ?? $this->createCustomerModel()->id, prices: $prices);

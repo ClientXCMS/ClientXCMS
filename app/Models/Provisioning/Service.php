@@ -402,7 +402,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public static function getShouldCreateInvoice()
     {
-        return self::where('status', self::STATUS_ACTIVE)
+        return self::with('pack')->where('status', self::STATUS_ACTIVE)
             ->whereNull('invoice_id')
             ->whereNull('trial_ends_at')
             ->whereNull('cancelled_at')
@@ -417,7 +417,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     {
         $expireAfterDays = (int) setting('days_before_expiration', 7);
 
-        return self::where('status', self::STATUS_SUSPENDED)
+        return self::with('pack')->where('status', self::STATUS_SUSPENDED)
             ->whereDoesntHave('metadata', fn ($query) => $query->where('key', 'disable_expiration'))
             ->whereNotNull('expires_at')
             ->where('expires_at', '<=', now()->subDays($expireAfterDays))
@@ -442,7 +442,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     {
         $suspendAfterDays = (int) setting('services_suspend_after_unpaid_days', 0);
 
-        return self::whereIn('status', [self::STATUS_ACTIVE, self::STATUS_CANCELLED])
+        return self::with('pack')->whereIn('status', [self::STATUS_ACTIVE, self::STATUS_CANCELLED])
             ->whereDoesntHave('metadata', fn ($query) => $query->where('key', 'disable_suspension'))
             ->where(function ($query) {
                 $query->whereNull('cancelled_at')
@@ -475,7 +475,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public static function getShouldNotifyExpiration(array $days)
     {
-        return self::where('status', self::STATUS_ACTIVE)
+        return self::with('pack')->where('status', self::STATUS_ACTIVE)
             ->whereDoesntHave('metadata', fn ($query) => $query->whereIn('key', ['disable_expiration', 'disable_notify_expiration']))
             ->whereNull('cancelled_at')
             ->whereNotNull('expires_at')
@@ -825,16 +825,16 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
         return $reason === self::SUSPEND_REASON_EXPIRED ? __($reason, [], $locale) : $reason;
     }
 
-    /** The pack is billed and renewed for the services it includes. */
+    /** The pack is billed and renewed for the services it includes, until it is deleted. */
     public function isIncludedInPack(): bool
     {
-        return $this->pack_id !== null;
+        return $this->pack !== null;
     }
 
     /** A pack that has ended no longer keeps its services, whatever its settings. */
     private function isKeptByItsPack(string $setting): bool
     {
-        return $this->isIncludedInPack() && $this->pack?->isTerminated() === false && $this->pack->getMetadata($setting) !== null;
+        return $this->isIncludedInPack() && ! $this->pack->isTerminated() && $this->pack->getMetadata($setting) !== null;
     }
 
     public function canRenew()
