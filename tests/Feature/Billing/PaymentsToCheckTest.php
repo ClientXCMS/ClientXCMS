@@ -11,6 +11,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
@@ -79,6 +80,15 @@ class PaymentsToCheckTest extends TestCase
         $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $other))->assertSee(__('admin.dashboard.payments_to_check', ['count' => 1]));
     }
 
+    public function test_a_line_left_without_its_invoice_is_not_announced(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        Schema::withoutForeignKeyConstraints(fn () => Invoice::whereKey($invoice->id)->forceDelete());
+
+        $this->assertSame([1, 0], [InvoiceLog::where('invoice_id', $invoice->id)->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->count(), InvoiceLog::paymentsToCheck()['count']]);
+    }
+
     public function test_a_payment_that_staff_checked_is_no_longer_announced(): void
     {
         $invoice = $this->invoice();
@@ -102,6 +112,57 @@ class PaymentsToCheckTest extends TestCase
         $this->check($invoice, $log);
         $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
         $this->assertSame([$context], [$this->payment($invoice)->context]);
+    }
+
+    public function test_a_payment_that_settled_its_invoice_is_no_longer_announced(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $first = $this->payment($invoice);
+        $page = fn () => $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk();
+        $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $invoice));
+        $page()->assertSee(route('admin.invoices.check_payment', [$invoice, $first]));
+
+        $invoice->update(['status' => Invoice::STATUS_PENDING]);
+        $this->assertTrue($invoice->fresh()->fill(['external_id' => 'pay_1'])->complete());
+
+        $this->dashboard(Permission::SHOW_INVOICES)->assertDontSee(route('admin.invoices.show', $invoice));
+        $page()->assertSee('pay_1')->assertDontSee(route('admin.invoices.check_payment', [$invoice, $first]));
+
+        $invoice->fresh()->recordUnappliedPayment('pay_2', 12, 'EUR', 'stripe');
+        $second = $invoice->logs()->where('context->external_id', 'pay_2')->sole();
+        $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $invoice))->assertSee(__('admin.dashboard.payments_to_check', ['count' => 1]));
+        $page()->assertSee(route('admin.invoices.check_payment', [$invoice, $second]))->assertDontSee(route('admin.invoices.check_payment', [$invoice, $first]));
+    }
+
+    public function test_the_payment_that_an_invoice_names_without_its_history_is_not_announced(): void
+    {
+        [$settled, $other] = [$this->invoice(), $this->invoice()];
+        $settled->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $other->recordUnappliedPayment('pay_2', 12, 'EUR', 'mollie');
+        Invoice::whereKey($settled->id)->update(['status' => Invoice::STATUS_PAID, 'external_id' => 'pay_1']);
+        Invoice::whereKey($other->id)->update(['status' => Invoice::STATUS_PAID, 'external_id' => 'pay_2']);
+
+        $this->assertSame(['count' => 1, 'invoice' => $other->id], InvoiceLog::paymentsToCheck());
+    }
+
+    public function test_the_page_of_an_invoice_reads_its_history_once_whatever_the_payments_to_check(): void
+    {
+        $reads = function (int $payments): int {
+            $invoice = $this->invoice();
+            foreach (range(1, $payments) as $payment) {
+                $invoice->recordUnappliedPayment('pay_'.$payment, 12, 'EUR', 'stripe');
+            }
+            $count = 0;
+            DB::listen(function (QueryExecuted $query) use (&$count) {
+                $count += str_contains($query->sql, 'from `invoice_logs`') ? 1 : 0;
+            });
+            $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk()->assertSee('pay_'.$payments);
+
+            return $count;
+        };
+
+        $this->assertSame($reads(1), $reads(6));
     }
 
     public function test_a_payment_is_checked_by_staff_who_manage_the_invoice_it_belongs_to(): void
@@ -142,7 +203,9 @@ class PaymentsToCheckTest extends TestCase
         foreach (range(1, 4) as $ignored) {
             Invoice::insert(array_map(fn () => ['uuid' => (string) Str::uuid()] + $row, range(1, 500)));
         }
-        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        foreach ([$invoice, $this->invoice(), $this->invoice()] as $waiting) {
+            $waiting->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        }
         $queries = [];
         DB::listen(function (QueryExecuted $query) use (&$queries) {
             $queries[] = [$query->sql, $query->bindings];
@@ -153,7 +216,7 @@ class PaymentsToCheckTest extends TestCase
         InvoiceLog::paymentsToCheck();
 
         $reads = array_values(array_filter($queries, fn (array $query) => str_starts_with($query[0], 'select')));
-        $this->assertCount(3, $reads, 'the second display reads the cache');
+        $this->assertCount(4, $reads, 'the second display reads the cache');
         foreach ($reads as [$sql, $bindings]) {
             $before = $this->rowsRead();
             DB::select($sql, $bindings);

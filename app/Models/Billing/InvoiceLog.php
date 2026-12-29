@@ -24,6 +24,7 @@ use App\Models\Admin\Admin;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -130,10 +131,10 @@ class InvoiceLog extends Model
         return Cache::remember(self::PAYMENTS_TO_CHECK_CACHE, 300, function () {
             // The dates have no index: the last line older than the window, read back from the end of the primary key, bounds what is read.
             $older = (int) static::withTrashed()->where('created_at', '<', now()->subDays(self::PAYMENTS_TO_CHECK_DAYS))->latest('id')->value('id');
-            $invoices = static::where('id', '>', $older)->whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at')
-                ->orderBy('id')->pluck('invoice_id')->unique();
-            // Read apart: MariaDB turns an "exists" into a read of every invoice.
-            $invoices = $invoices->intersect(Invoice::withTrashed()->whereKey($invoices)->pluck('id'));
+            // Read apart: MariaDB turns an "exists" into a read of every invoice. A payment to check settles its invoice later than its own line.
+            $invoice = fn ($query) => $query->withTrashed()->select('id', 'status', 'paymethod', 'external_id')->with(['settlements' => fn ($query) => $query->where('id', '>', $older)]);
+            $invoices = static::where('id', '>', $older)->whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at')->with(['invoice' => $invoice])->orderBy('id')->get()
+                ->filter(fn (self $payment) => $payment->invoice !== null && $payment->isPaymentToCheck())->pluck('invoice_id')->unique();
 
             return ['count' => $invoices->count(), 'invoice' => $invoices->first()];
         });
@@ -144,9 +145,11 @@ class InvoiceLog extends Model
         Cache::forget(self::PAYMENTS_TO_CHECK_CACHE);
     }
 
+    /** Neither checked by staff, nor used by the invoice that it settled afterwards. */
     public function isPaymentToCheck(): bool
     {
-        return in_array($this->status, self::PAYMENTS_TO_CHECK, true) && ! isset($this->context['checked_at']);
+        return in_array($this->status, self::PAYMENTS_TO_CHECK, true) && ! isset($this->context['checked_at'])
+            && ! $this->invoice?->wasSettledBy($this->context['gateway'] ?? null, $this->context['external_id'] ?? null);
     }
 
     public function markAsChecked(Admin $staff): void
@@ -159,12 +162,17 @@ class InvoiceLog extends Model
 
     public static function log(Invoice $invoice, string $status, array $context = []): self
     {
-        return self::create([
+        $log = self::create([
             'invoice_id' => $invoice->id,
             'status' => $status,
             'context' => $context,
             'customer_id' => auth('web')->id(),
             'staff_id' => auth('admin')->id(),
         ]);
+        if ($status === self::PAID_INVOICE) {
+            DB::afterCommit(fn () => self::forgetPaymentsToCheck());
+        }
+
+        return $log;
     }
 }

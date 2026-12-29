@@ -43,6 +43,7 @@ use Barryvdh\DomPDF\PDF;
 use Database\Factories\Core\InvoiceFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -343,6 +344,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $this->hasMany(InvoiceLog::class);
     }
 
+    /** The lines of the history that name the payments which settled this invoice. */
+    public function settlements(): HasMany
+    {
+        return $this->logs()->where('status', InvoiceLog::PAID_INVOICE);
+    }
+
     public function electronicDocuments()
     {
         return $this->morphMany(ElectronicDocument::class, 'documentable');
@@ -427,7 +434,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if (blank($payment)) {
             return false;
         }
-        $settlements = $this->logs()->where('status', InvoiceLog::PAID_INVOICE)->get();
+        $settlements = $this->relationLoaded('settlements') ? $this->settlements : $this->settlements()->get();
         if ($settlements->isNotEmpty()) {
             return $settlements->contains(fn (InvoiceLog $log) => ($log->context['gateway'] ?? null) === $gateway && ($log->context['external_id'] ?? null) === $payment);
         }

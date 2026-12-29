@@ -324,8 +324,8 @@ class InvoiceController extends AbstractCrudController
     public function show(Invoice $invoice)
     {
         $this->checkPermission('show');
-        $invoice->load(['logs' => function ($query) {
-            $query->with(['staff', 'customer'])->latest();
+        $invoice->load(['settlements', 'logs' => function ($query) {
+            $query->with(['staff', 'customer'])->latest()->chaperone('invoice');
         }]);
         $params['item'] = $invoice;
         $params['invoice'] = $invoice;
