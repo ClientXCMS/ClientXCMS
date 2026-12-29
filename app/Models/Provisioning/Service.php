@@ -1270,7 +1270,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     public function resolveRouteBinding($value, $field = null)
     {
         $model = $this->where('uuid', $value)->first();
-        if (! $model) {
+        if (! $model && ctype_digit((string) $value)) {
             $model = $this->where('id', $value)->first();
         }
 
