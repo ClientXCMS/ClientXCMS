@@ -6,8 +6,10 @@ use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\AddsPackColumn;
 use Tests\TestCase;
 
@@ -68,6 +70,43 @@ class PackServiceInvoiceTest extends TestCase
         $this->assertSame([$this->included->id], InvoiceItem::where('type', 'renewal')->pluck('related_id')->all());
         $this->assertEquals(10, Invoice::sum('subtotal'));
         $this->assertNotNull($this->included->fresh()->invoice_id);
+    }
+
+    public function test_a_service_included_in_a_pack_is_not_added_to_a_draft(): void
+    {
+        $draft = InvoiceService::createFreshInvoice($this->pack->customer_id, 'USD', 'Draft');
+        $line = ['name' => 'Renewal', 'quantity' => 1, 'unit_price_ttc' => 10, 'unit_setup_ttc' => 0, 'related' => 'service'];
+
+        $this->performAdminAction('POST', route('admin.invoices.draft', $draft), $line + ['related_id' => $this->included->id])
+            ->assertSessionHas('error', __('provisioning.admin.services.renewals.included_in_pack'));
+
+        $this->assertSame(0, InvoiceItem::count());
+        $this->assertNull($this->included->fresh()->invoice_id);
+        $this->performAdminAction('POST', route('admin.invoices.draft', $draft), $line + ['related_id' => $this->pack->id])->assertSessionHas('success');
+        $this->assertSame([$this->pack->id], InvoiceItem::pluck('related_id')->all());
+    }
+
+    #[DataProvider('daysLeft')]
+    public function test_the_upgrade_of_a_service_included_in_a_pack_bills_the_days_left_only(int $days, float $total): void
+    {
+        $this->travelTo('2027-06-10 10:00');
+        [$small, $big] = [$this->createProductModel('active', 10, ['monthly' => 10]), $this->createProductModel('active', 10, ['monthly' => 40])];
+        foreach ([$this->pack, $this->included] as $service) {
+            $service->forceFill(['product_id' => $small->id, 'expires_at' => now()->addDays($days)])->saveQuietly();
+        }
+        $this->assertTrue($this->included->canUpgrade());
+
+        $invoice = InvoiceService::createInvoiceFromUpgrade($this->included->fresh(), $big);
+
+        $this->assertSame(['upgrade'], $invoice->items->pluck('type')->all());
+        $this->assertEquals($total, $invoice->fresh()->subtotal);
+        $this->assertSame(0, ServiceRenewals::where('service_id', $this->included->id)->count());
+        $this->assertSame($days <= 3, InvoiceService::createInvoiceFromUpgrade($this->pack->fresh(), $big)->items->contains('type', 'renewal'));
+    }
+
+    public static function daysLeft(): array
+    {
+        return ['two days' => [2, 2.0], 'fifteen days' => [15, 15.0]];
     }
 
     private function service(array $prices, ?Service $pack = null, ?int $customer = null): Service
