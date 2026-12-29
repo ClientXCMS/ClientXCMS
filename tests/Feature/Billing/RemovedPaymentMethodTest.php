@@ -103,6 +103,38 @@ class RemovedPaymentMethodTest extends TestCase
         $this->assertSame(Subscription::DEFAULT_PAYMENT_METHOD, $subscription->fresh()->payment_method_id);
     }
 
+    /** Some providers add a method on their own page, and do not choose a default one. */
+    public function test_the_method_added_once_none_was_left_takes_the_renewals_over(): void
+    {
+        SeveralCardsGatewayType::$cards = ['old'];
+        $this->customer->setDefaultPaymentMethod('old');
+        $subscription = $this->subscription('old');
+        $this->remove('old');
+        $this->assertCount(0, $this->customer->fresh()->paymentMethods(), 'a page shows that none is left');
+
+        SeveralCardsGatewayType::$cards = ['added', 'another'];
+        $this->get(route('gateways.source.return', ['gateway' => SeveralCardsGatewayType::UUID]))->assertOk();
+
+        $this->assertNull($this->customer->fresh()->getDefaultPaymentMethod());
+        $this->assertSame('added', $this->nextDebitUses($subscription));
+        $this->customer->setDefaultPaymentMethod('another');
+        $this->assertSame('another', $this->nextDebitUses($subscription), 'the choice of the customer comes first');
+    }
+
+    #[TestWith([null, []])]
+    #[TestWith(['removed long ago', ['first']])]
+    public function test_a_renewal_without_a_method_it_can_use_is_not_debited(?string $default, array $cards): void
+    {
+        SeveralCardsGatewayType::$cards = $cards;
+        if ($default !== null) {
+            $this->customer->setDefaultPaymentMethod($default);
+        }
+
+        $this->expectExceptionMessage(__('store.checkout.payment_method_not_found'));
+
+        $this->nextDebitUses($this->subscription(Subscription::DEFAULT_PAYMENT_METHOD));
+    }
+
     /** Nothing is said about renewals to a customer who has none, and their default method is not chosen for them. */
     public function test_a_method_without_an_active_renewal_is_removed_as_before(): void
     {

@@ -118,7 +118,8 @@ trait HasPaymentMethods
     public function getSourceById(string $id): PaymentMethodSourceDTO
     {
         if ($id === 'default') {
-            $id = $this->getDefaultPaymentMethod();
+            // Not every provider chooses a default method when a customer adds one.
+            $id = $this->getDefaultPaymentMethod() ?? $this->paymentMethods()->first()?->id;
         }
         $source = $this->paymentMethods()->where('id', $id)->first();
         if ($source === null) {
