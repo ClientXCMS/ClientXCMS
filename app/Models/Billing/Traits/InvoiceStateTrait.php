@@ -28,6 +28,7 @@ use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\PaymentTransaction;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
@@ -279,7 +280,17 @@ trait InvoiceStateTrait
     public function wasPaid(): bool
     {
         return $this->status === self::STATUS_PAID
-            || ($this->paid_at !== null && in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_REFUNDED], true));
+            || ($this->paid_at !== null && in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_REFUNDED], true) && $this->paymentDateIsReal());
+    }
+
+    /** The import of the v1 dates the payment of every invoice, paid or not, like its creation: then only another trace of the payment counts. */
+    private function paymentDateIsReal(): bool
+    {
+        return $this->paid_at->ne($this->created_at)
+            || PaymentTransaction::where('invoice_id', $this->id)->where('type', 'payment')->exists()
+            || $this->logs()->where('context->previous_status', self::STATUS_PAID)->exists()
+            || $this->creditNotes()->withTrashed()->exists()
+            || $this->items()->whereNotNull('delivered_at')->exists();
     }
 
     /** What the team reads when it asks for a state that a paid invoice does not take. */

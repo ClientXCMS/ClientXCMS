@@ -30,6 +30,7 @@ class InvoiceObserver
     {
         if ($invoice->isDirty('status')) {
             $status = $invoice->status;
+            $closed = $invoice->getOriginal('status') === Invoice::STATUS_PAID ? ['previous_status' => Invoice::STATUS_PAID] : [];
             if ($status == Invoice::STATUS_PAID) {
                 InvoiceLog::log($invoice, InvoiceLog::PAID_INVOICE, ['gateway' => $invoice->gateway->uuid, 'external_id' => $invoice->external_id]);
             }
@@ -40,10 +41,10 @@ class InvoiceObserver
                 InvoiceLog::log($invoice, InvoiceLog::DRAFT_INVOICE);
             }
             if ($status == Invoice::STATUS_CANCELLED) {
-                InvoiceLog::log($invoice, InvoiceLog::CANCEL_INVOICE);
+                InvoiceLog::log($invoice, InvoiceLog::CANCEL_INVOICE, $closed);
             }
             if ($status == Invoice::STATUS_REFUNDED) {
-                InvoiceLog::log($invoice, InvoiceLog::REFUND_INVOICE);
+                InvoiceLog::log($invoice, InvoiceLog::REFUND_INVOICE, $closed);
             }
             if ($status == Invoice::STATUS_PENDING) {
                 InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE);

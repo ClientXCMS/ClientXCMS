@@ -2,15 +2,19 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Contracts\Billing\PaymentLedgerRecorderInterface;
 use App\Events\Core\Invoice\InvoiceFailed;
 use App\Models\Account\Customer;
+use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
@@ -28,8 +32,17 @@ class PaidInvoiceStaysPaidTest extends TestCase
 
     private function invoice(string $status, bool $paid = false): Invoice
     {
-        $invoice = Invoice::factory()->create(['status' => $status, 'currency' => 'EUR', 'subtotal' => 20, 'tax' => 0, 'total' => 20, 'balance' => 0, 'paid_at' => $paid ? now() : null]);
+        $invoice = Invoice::factory()->create(['status' => $status, 'currency' => 'EUR', 'subtotal' => 20, 'tax' => 0, 'total' => 20, 'balance' => 0, 'created_at' => now()->subDay(), 'paid_at' => $paid ? now() : null]);
         InvoiceItem::factory()->create(['invoice_id' => $invoice->id, 'quantity' => 1, 'unit_price_ht' => 20, 'unit_price_ttc' => 20, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0, 'vat_rate' => 0]);
+
+        return $invoice->fresh();
+    }
+
+    /** The import of the v1 gives every invoice, paid or not, a date of payment equal to the one of its creation. */
+    private function imported(string $status): Invoice
+    {
+        $invoice = $this->invoice($status);
+        Invoice::whereKey($invoice->id)->update(['created_at' => '2023-01-05 10:00:00', 'paid_at' => '2023-01-05 10:00:00']);
 
         return $invoice->fresh();
     }
@@ -123,5 +136,52 @@ class PaidInvoiceStaysPaidTest extends TestCase
 
         $this->assertSame(Invoice::STATUS_FAILED, $invoice->fresh()->status);
         $this->assertNotNull($invoice->items()->sole()->cancelled_at);
+    }
+
+    #[TestWith([Invoice::STATUS_CANCELLED])]
+    #[TestWith([Invoice::STATUS_REFUNDED])]
+    public function test_an_imported_invoice_that_was_never_paid_can_be_opened_again(string $status): void
+    {
+        $closed = $this->imported($status);
+        $closedHere = $this->imported(Invoice::STATUS_PENDING);
+        $status === Invoice::STATUS_CANCELLED ? $closedHere->cancel() : $closedHere->refund();
+
+        foreach ([$closed, $closedHere] as $invoice) {
+            $this->sendForm($invoice, Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        }
+    }
+
+    #[DataProvider('proofs_of_payment')]
+    public function test_an_imported_invoice_that_was_paid_is_not_opened_again(string $imported, \Closure $proof): void
+    {
+        $invoice = $this->imported($imported);
+        $proof($invoice);
+        $closed = $invoice->fresh();
+
+        $this->sendForm($closed, Invoice::STATUS_PENDING)->assertUnprocessable()->assertJsonValidationErrors('status');
+
+        $this->assertSame($closed->status, $invoice->fresh()->status);
+    }
+
+    public static function proofs_of_payment(): array
+    {
+        return [
+            'its line was delivered' => [Invoice::STATUS_CANCELLED, fn (Invoice $invoice) => $invoice->items()->update(['delivered_at' => now()])],
+            'a payment is in the ledger' => [Invoice::STATUS_CANCELLED, fn (Invoice $invoice) => app(PaymentLedgerRecorderInterface::class)->record($invoice, 'payment', '20.00', now(), 'invoice-paid:'.$invoice->uuid)],
+            'a credit note was made for it' => [Invoice::STATUS_CANCELLED, fn (Invoice $invoice) => CreditNote::create(['credit_note_number' => 'AV-1', 'invoice_id' => $invoice->id, 'customer_id' => $invoice->customer_id, 'amount' => 20, 'tax' => 0, 'currency' => 'EUR'])->delete()],
+            'it was paid when it was cancelled' => [Invoice::STATUS_PAID, fn (Invoice $invoice) => $invoice->cancel()],
+            'it was paid when it was refunded' => [Invoice::STATUS_PAID, fn (Invoice $invoice) => $invoice->refund()],
+        ];
+    }
+
+    public function test_the_history_tells_that_an_invoice_was_paid_when_it_was_closed(): void
+    {
+        [$paid, $open] = [$this->invoice(Invoice::STATUS_PAID, true), $this->invoice(Invoice::STATUS_PENDING)];
+
+        $paid->cancel();
+        $open->cancel();
+
+        $this->assertSame([['previous_status' => Invoice::STATUS_PAID], []], InvoiceLog::where('status', InvoiceLog::CANCEL_INVOICE)->orderBy('id')->get()->pluck('context')->all());
     }
 }
