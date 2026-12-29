@@ -18,6 +18,8 @@ class ReconcileElectronicInvoicing extends Command
 
     protected $description = 'Réconcilie les statuts et relance les transmissions électroniques échouées.';
 
+    private bool $successful = true;
+
     public function handle(ElectronicProviderRegistry $registry): int
     {
         ElectronicDocument::with('documentable')->whereIn('status', [ElectronicDocument::STATUS_PENDING, ElectronicDocument::STATUS_SUBMITTED])->where('provider', '!=', 'manual')->chunkById(100, function ($documents) use ($registry) {
@@ -40,9 +42,20 @@ class ReconcileElectronicInvoicing extends Command
                 ->whereColumn('others.documentable_id', 'electronic_documents.documentable_id')
                 ->whereColumn('others.provider', 'electronic_documents.provider')
                 ->where(fn ($query) => $query->whereColumn('others.id', '>', 'electronic_documents.id')->orWhere(fn ($query) => $query->accepted())))
-            ->each(fn ($document) => SubmitElectronicInvoice::dispatch($document->documentable, $document->provider));
-        EReportingPeriod::where('status', 'failed')->where('due_at', '<=', now())->each(fn ($period) => SubmitEReportingPeriod::dispatch($period));
+            ->each(fn ($document) => $this->attempt(fn () => SubmitElectronicInvoice::dispatch($document->documentable, $document->provider)));
+        EReportingPeriod::where('status', 'failed')->where('due_at', '<=', now())->each(fn ($period) => $this->attempt(fn () => SubmitEReportingPeriod::dispatch($period)));
 
-        return self::SUCCESS;
+        return $this->successful ? self::SUCCESS : self::FAILURE;
+    }
+
+    // On the sync queue, a refusal of the provider comes back here: it is reported, and never keeps the next ones from being sent.
+    private function attempt(\Closure $dispatch): void
+    {
+        try {
+            $dispatch();
+        } catch (\Throwable $exception) {
+            $this->successful = false;
+            report($exception);
+        }
     }
 }

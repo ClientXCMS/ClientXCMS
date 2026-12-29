@@ -14,6 +14,7 @@ use App\Models\Billing\Invoice;
 use App\Services\Billing\ElectronicProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -386,5 +387,30 @@ class ElectronicInvoiceTransmissionTest extends TestCase
         $this->reconcileAnHourLater();
 
         $this->assertSame(['CTX-2026-12-0001'], array_column($this->provider->received, 'source'));
+    }
+
+    /** On the default queue the answer of the provider comes back to the task itself. */
+    public function test_the_hourly_task_tries_every_invoice_and_report_when_the_first_ones_are_refused(): void
+    {
+        config(['queue.default' => 'sync']);
+        $this->document(ElectronicDocument::STATUS_FAILED);
+        foreach ([ElectronicDocument::STATUS_FAILED, ElectronicDocument::STATUS_SUBMITTED] as $index => $status) {
+            $invoice = Invoice::factory()->create(['invoice_number' => 'CTX-2026-12-001'.$index]);
+            $this->document($status, ['documentable_id' => $invoice->id, 'submitted_at' => now()]);
+        }
+        foreach ([EReportingPeriod::TYPE_PAYMENT, EReportingPeriod::TYPE_TRANSACTION] as $type) {
+            EReportingPeriod::create(['type' => $type, 'regime' => 'real_normal_monthly', 'provider' => 'recording', 'period_start' => now()->startOfMonth(), 'period_end' => now()->endOfMonth(), 'due_at' => now(), 'status' => 'failed', 'idempotency_key' => hash('sha256', $type)]);
+        }
+        $this->provider->answers = [new \RuntimeException('Refused'), ElectronicDocument::STATUS_DELIVERED, ElectronicDocument::STATUS_DELIVERED, new \RuntimeException('Refused')];
+        Exceptions::fake();
+
+        foreach ([1, 2] as $pass) {
+            $this->travel(1)->hours();
+            $this->artisan('einvoicing:reconcile')->assertFailed();
+        }
+
+        $this->assertSame(['CTX-2026-12-0001', 'CTX-2026-12-0010', 'CTX-2026-12-0011', 'CTX-2026-12-0001'], array_column($this->provider->received, 'source'));
+        $this->assertSame(0, EReportingPeriod::whereNull('last_error')->count(), 'each report was tried');
+        Exceptions::assertReportedCount(6);
     }
 }
