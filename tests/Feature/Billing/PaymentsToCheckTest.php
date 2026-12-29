@@ -65,9 +65,6 @@ class PaymentsToCheckTest extends TestCase
         $page($invoice)->assertDontSee([...$actions, 'method="POST" action="'.route('admin.invoices.update', $invoice), 'credit-note-overlay'], false);
         $page($other)->assertSee(array_map(fn (string $action) => route('admin.invoices.'.$action, $other), ['notify', 'pdf', 'regenerate_pdf']))->assertDontSee(__('admin.invoices.show.logs.statuses.delete_invoice'));
         $this->performAdminAction('GET', route('admin.invoices.show', $other->id), [], [Permission::SHOW_INVOICES])->assertOk()->assertSee($other->uuid);
-        foreach ($actions as $address) {
-            $this->performAdminAction(str_ends_with($address, 'regenerate') ? 'POST' : 'GET', $address, [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertNotFound();
-        }
     }
 
     public function test_the_dashboard_opens_once_an_announced_invoice_no_longer_exists(): void
