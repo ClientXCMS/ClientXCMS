@@ -49,6 +49,12 @@ class ElectronicInvoicingController extends Controller
         staff_aborts_permission(Permission::MANAGE_SETTINGS);
         if ($kind === 'accounting') {
             $export = AccountingExport::findOrFail($id);
+            if ($export->isSettled()) {
+                return back()->with('info', __('einvoicing.admin.dashboard.'.($export->status === AccountingExport::STATUS_WAITING_PAYMENT ? 'retry_waiting_payment' : 'retry_held')));
+            }
+            if ($export->isBeingMade()) {
+                return back()->with('info', __('einvoicing.admin.dashboard.retry_in_progress'));
+            }
             if ($export->exportable instanceof PaymentTransaction) {
                 ExportAccountingPayment::dispatch($export->exportable, $export->provider);
             } else {

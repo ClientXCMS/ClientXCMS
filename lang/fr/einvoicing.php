@@ -76,6 +76,7 @@ return [
       'retry_planned' => 'Nouvelle tentative planifiée.',
       'retry_held' => 'Le prestataire a déjà reçu ce document : il n’est pas envoyé une seconde fois.',
       'retry_in_progress' => 'Ce document est en cours d’envoi. Sans réponse du prestataire, la tâche horaire le renverra.',
+      'retry_waiting_payment' => 'Ce document partira avec le règlement de la facture : il n’y a rien à relancer.',
       'download_pdf' => 'PDF',
       'download_xml' => 'XML',
       'download_manifest' => 'Manifeste',

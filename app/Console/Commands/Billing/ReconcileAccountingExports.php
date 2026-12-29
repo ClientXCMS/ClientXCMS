@@ -19,7 +19,7 @@ class ReconcileAccountingExports extends Command
 
     public function handle(AccountingProviderRegistry $registry): int
     {
-        $query = AccountingExport::with('exportable')->whereIn('status', [AccountingExport::STATUS_SUBMITTED, AccountingExport::STATUS_FAILED]);
+        $query = AccountingExport::with('exportable')->where(fn ($query) => $query->whereIn('status', [AccountingExport::STATUS_SUBMITTED, AccountingExport::STATUS_FAILED])->orWhere(fn ($query) => $query->interrupted()));
         if ($this->argument('provider')) {
             $query->where('provider', $this->argument('provider'));
         }
