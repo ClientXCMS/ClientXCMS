@@ -59,9 +59,16 @@ class ElectronicInvoicingController extends Controller
         } else {
             $document = ElectronicDocument::findOrFail($id);
             abort_if($document->provider === 'manual' || ! $document->documentable, 422);
-            SubmitElectronicInvoice::dispatch($document->documentable, $document->provider);
+            $sent = $document->documentable->electronicDocuments()->where('provider', $document->provider);
+            if ((clone $sent)->held()->exists()) {
+                return back()->with('info', __('einvoicing.admin.dashboard.retry_held'));
+            }
+            if ((clone $sent)->latest('id')->first()->isBeingSent()) {
+                return back()->with('info', __('einvoicing.admin.dashboard.retry_in_progress'));
+            }
+            SubmitElectronicInvoice::dispatch($document->documentable, $document->provider)->goPast($sent->accepted()->pluck('idempotency_key')->all());
         }
 
-        return back()->with('success', 'Nouvelle tentative planifiée.');
+        return back()->with('success', __('einvoicing.admin.dashboard.retry_planned'));
     }
 }

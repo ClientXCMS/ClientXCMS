@@ -19,6 +19,9 @@ class ElectronicDocument extends Model
     /** Longer than any call to a provider: past it, an attempt without an answer has stopped. */
     public const ATTEMPT_SECONDS = 600;
 
+    /** The answers that say the provider keeps the invoice: ours, then the words of the providers that are stored untranslated. */
+    private const HELD = [self::STATUS_PENDING, self::STATUS_SUBMITTED, self::STATUS_DELIVERED, 'received', 'accepted', 'approved'];
+
     protected $fillable = [
         'documentable_type', 'documentable_id', 'provider', 'provider_document_id',
         'format', 'status', 'idempotency_key', 'payload_sha256',
@@ -43,10 +46,21 @@ class ElectronicDocument extends Model
         return $this->hasMany(ElectronicDocumentEvent::class);
     }
 
-    /** The provider answered with its own reference and did not turn the document down: it is not sent again. */
+    /** The provider answered with its own reference and did not clearly turn the document down: it is not sent again without a request. */
     public function scopeAccepted($query)
     {
         return $query->whereNotNull('provider_document_id')->whereNotIn('status', [self::STATUS_FAILED, self::STATUS_REJECTED]);
+    }
+
+    /** The provider said that it keeps the document: it is not sent again, even on request. */
+    public function scopeHeld($query)
+    {
+        return $query->accepted()->whereIn('status', self::HELD);
+    }
+
+    public function isBeingSent(): bool
+    {
+        return $this->status === self::STATUS_SUBMITTED && $this->provider_document_id === null && (bool) $this->submitted_at?->gt(now()->subSeconds(self::ATTEMPT_SECONDS));
     }
 
     /** The attempt stopped before the provider answered, so nothing else will end it. */

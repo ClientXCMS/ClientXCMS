@@ -5,6 +5,7 @@ namespace Tests\Feature\Billing;
 use App\Contracts\Billing\ElectronicInvoiceRendererInterface;
 use App\Jobs\Billing\SubmitElectronicInvoice;
 use App\Models\Account\Customer;
+use App\Models\Admin\Permission;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\ElectronicDocument;
 use App\Models\Billing\ElectronicDocumentEvent;
@@ -14,6 +15,8 @@ use App\Services\Billing\ElectronicProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\ChangingInvoiceRenderer;
 use Tests\Fixtures\RecordingExchangeProvider;
 use Tests\TestCase;
@@ -221,6 +224,106 @@ class ElectronicInvoiceTransmissionTest extends TestCase
         $this->assertNotSame($rejected->idempotency_key, $this->provider->received[0]['key']);
         $document = $rejected->fresh();
         $this->assertSame([ElectronicDocument::STATUS_SUBMITTED, 'recording-1', $this->provider->received[0]['key']], [$document->status, $document->provider_document_id, $document->idempotency_key], 'a provider can keep its reference');
+    }
+
+    private function retry(ElectronicDocument $document, array $permissions = [Permission::MANAGE_SETTINGS]): TestResponse
+    {
+        return $this->performAdminAction('POST', route('admin.electronic-invoicing.retry', ['document', $document]), [], $permissions);
+    }
+
+    #[DataProvider('statuses_held_by_the_provider')]
+    public function test_an_invoice_held_by_the_provider_is_not_sent_again_on_request(string $status): void
+    {
+        $document = $this->document($status, ['provider_document_id' => 'held', 'submitted_at' => now()]);
+        $this->assertFalse($document->isBeingSent());
+
+        $this->retry($document)->assertSessionHas('info', __('einvoicing.admin.dashboard.retry_held'))->assertSessionMissing('success');
+
+        $this->assertSame([], $this->provider->received);
+        $this->assertSame('held', $document->fresh()->provider_document_id);
+    }
+
+    public static function statuses_held_by_the_provider(): array
+    {
+        return [['pending'], ['submitted'], ['delivered'], ['received'], ['accepted'], ['approved']];
+    }
+
+    #[DataProvider('statuses_to_send_again')]
+    public function test_any_other_answer_waits_for_the_team_to_send_the_invoice_again(string $status): void
+    {
+        $document = $this->document($status, ['provider_document_id' => 'turned-down', 'submitted_at' => now()]);
+        $this->reconcileAnHourLater();
+        $this->send();
+        $this->assertSame([], $this->provider->received, 'nothing leaves without a request');
+
+        $this->retry($document)->assertSessionHas('success', __('einvoicing.admin.dashboard.retry_planned'));
+
+        $this->assertCount(1, $this->provider->received);
+        $this->assertNotSame($document->idempotency_key, $this->provider->received[0]['key'], 'the provider takes it for a new request');
+    }
+
+    public static function statuses_to_send_again(): array
+    {
+        return [['refused'], ['declined'], ['not_delivered'], ['submission_failed'], ['error']];
+    }
+
+    public function test_an_invoice_requested_twice_is_sent_once(): void
+    {
+        $this->document('refused', ['provider_document_id' => 'turned-down']);
+        $document = $this->document('declined', ['provider_document_id' => 'turned-down-again']);
+        $this->provider->answers = ['processing'];
+        Queue::fake();
+        $this->retry($document);
+        $this->retry($document);
+
+        $jobs = Queue::pushed(SubmitElectronicInvoice::class);
+        $this->assertCount(2, $jobs);
+        $jobs->each(fn (SubmitElectronicInvoice $job) => $this->app->call([$job, 'handle']));
+
+        $this->assertCount(1, $this->provider->received);
+    }
+
+    public function test_an_invoice_accepted_since_the_request_is_not_sent(): void
+    {
+        $document = $this->document('refused', ['provider_document_id' => 'turned-down']);
+        Queue::fake();
+        $this->retry($document);
+        $document->update(['status' => ElectronicDocument::STATUS_DELIVERED]);
+
+        $this->app->call([Queue::pushed(SubmitElectronicInvoice::class)->sole(), 'handle']);
+
+        $this->assertSame([], $this->provider->received);
+    }
+
+    public function test_the_team_reads_that_the_invoice_is_being_sent(): void
+    {
+        $this->document(ElectronicDocument::STATUS_FAILED);
+        $document = $this->document(ElectronicDocument::STATUS_SUBMITTED, ['submitted_at' => now()->subMinutes(5)]);
+        $this->retry($document)->assertSessionHas('info', __('einvoicing.admin.dashboard.retry_in_progress'))->assertSessionMissing('success');
+        $this->assertSame([], $this->provider->received);
+
+        $this->travel(6)->minutes();
+        $this->retry($document)->assertSessionHas('success', __('einvoicing.admin.dashboard.retry_planned'));
+        $this->assertCount(1, $this->provider->received);
+    }
+
+    public function test_the_answer_is_about_the_invoice_whichever_of_its_documents_is_chosen(): void
+    {
+        $failed = $this->document(ElectronicDocument::STATUS_FAILED);
+        $this->document(ElectronicDocument::STATUS_DELIVERED, ['provider_document_id' => 'other', 'provider' => 'other']);
+        $this->retry($failed)->assertSessionHas('success');
+        $this->assertCount(1, $this->provider->received);
+
+        $failed = $this->document(ElectronicDocument::STATUS_FAILED);
+        $this->retry($failed)->assertSessionHas('info', __('einvoicing.admin.dashboard.retry_held'));
+        $this->assertCount(1, $this->provider->received);
+    }
+
+    public function test_the_permission_is_required_to_send_an_invoice_again(): void
+    {
+        $this->retry($this->document(ElectronicDocument::STATUS_FAILED), [Permission::MANAGE_INVOICES])->assertForbidden();
+
+        $this->assertSame([], $this->provider->received);
     }
 
     public function test_each_provider_receives_the_invoice(): void

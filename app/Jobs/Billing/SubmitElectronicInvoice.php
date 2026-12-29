@@ -24,9 +24,20 @@ class SubmitElectronicInvoice implements ShouldQueue
 
     public array $backoff = [300, 900, 3600];
 
+    /** @var list<string> The keys of the answers the team chose to go past. */
+    public array $pastKeys = [];
+
     public function __construct(public Invoice|CreditNote $source, public ?string $providerKey = null)
     {
         $this->afterCommit();
+    }
+
+    /** Sends the invoice again although the provider answered it, once: the key changes with the new attempt. */
+    public function goPast(array $keys): static
+    {
+        $this->pastKeys = $keys;
+
+        return $this;
     }
 
     public function handle(ElectronicInvoiceRendererInterface $renderer, ElectronicProviderRegistry $registry): void
@@ -57,17 +68,17 @@ class SubmitElectronicInvoice implements ShouldQueue
             // Locked: two jobs at once would both see that nothing was sent.
             $this->source->newQueryWithoutScopes()->whereKey($this->source->getKey())->lockForUpdate()->first();
             $documents = $this->source->electronicDocuments()->where('provider', $provider);
-            if ((clone $documents)->accepted()->exists()) {
+            if ((clone $documents)->held()->exists() || (clone $documents)->accepted()->whereNotIn('idempotency_key', $this->pastKeys)->exists()) {
                 return null;
             }
             $document = $documents->latest('id')->first() ?? $this->source->electronicDocuments()->make(['provider' => $provider, 'format' => 'factur-x-en16931']);
-            if ($document->status === ElectronicDocument::STATUS_SUBMITTED && $document->submitted_at?->gt(now()->subSeconds(ElectronicDocument::ATTEMPT_SECONDS))) {
+            if ($document->isBeingSent()) {
                 $this->release(ElectronicDocument::ATTEMPT_SECONDS);
 
                 return null;
             }
-            // The key only changes after a refusal: otherwise the provider recognizes an invoice it received without answering.
-            if (! $document->exists || $document->status === ElectronicDocument::STATUS_REJECTED) {
+            // The key only changes after an answer: otherwise the provider recognizes an invoice it received without answering.
+            if (! $document->exists || ! in_array($document->status, [ElectronicDocument::STATUS_PENDING, ElectronicDocument::STATUS_SUBMITTED, ElectronicDocument::STATUS_FAILED], true)) {
                 $document->idempotency_key = ElectronicDocument::idempotencyKey($this->source, $provider, $artifact->sha256);
             }
             $document->fill(['status' => ElectronicDocument::STATUS_SUBMITTED, 'submitted_at' => now(), 'payload_sha256' => $artifact->sha256, 'provider_document_id' => null])->save();
