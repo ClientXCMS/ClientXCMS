@@ -40,20 +40,15 @@ trait InvoiceStateTrait
 {
     public function cancel(bool $clearBasket = true)
     {
-        if ($this->status !== self::STATUS_CANCELLED && $this->closeAsCancelled()) {
-            $this->afterCancellation($clearBasket);
+        if ($this->status !== self::STATUS_CANCELLED) {
+            $this->cancelWithBalance(null, $clearBasket);
         }
     }
 
     /** For the team, who can set in the same form the balance that the cancellation gives back. False when the invoice was paid, refunded or cancelled since this copy was read: nothing is written then. */
-    public function cancelWithBalance(?float $balance): bool
+    public function cancelWithBalance(?float $balance, bool $clearBasket = true): bool
     {
-        // Read before the transaction, which must only see what is stored once it holds its locks.
-        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
-        $cancelled = DB::transaction(function () use ($services, $balance) {
-            // Same lock order as the creation of a renewal: the service, then its invoice.
-            Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');
-
+        $cancelled = $this->holdingServices(function () use ($balance) {
             if (! $this->closeAsCancelled($balance)) {
                 return false;
             }
@@ -62,43 +57,46 @@ trait InvoiceStateTrait
 
             return true;
         });
-        if ($cancelled) {
-            $this->afterCancellation();
-        }
+        $cancelled ? $this->afterCancellation($clearBasket) : $this->refresh();
 
         return $cancelled;
     }
 
-    private function closeAsCancelled(?float $balance = null): bool
+    /** Runs in a transaction that holds the services of this invoice. The creation of a renewal takes the service, then its invoice: whatever closes the invoice takes them in the same order, so that one waits for the other. */
+    public function holdingServices(\Closure $change): mixed
     {
-        $cancelled = DB::transaction(function () use ($balance) {
-            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status');
-            // A payment confirmed or refunded since this copy was read is kept, and a closed invoice is not closed twice.
-            if ($stored === self::STATUS_CANCELLED || ($stored !== $this->status && in_array($stored, [self::STATUS_PAID, self::STATUS_REFUNDED], true))) {
-                return false;
-            }
-            if ($balance !== null) {
-                $this->update(['balance' => $balance]);
-            }
-            $this->returnInstalments();
-            $this->status = self::STATUS_CANCELLED;
-            $this->save();
+        // Read before the transaction, which must only see what is stored once it holds its locks.
+        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
 
-            return true;
+        return DB::transaction(function () use ($services, $change) {
+            Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');
+
+            return $change();
         });
-        if (! $cancelled) {
-            $this->refresh();
-        }
-
-        return $cancelled;
     }
 
-    private function afterCancellation(bool $clearBasket = true): void
+    private function closeAsCancelled(?float $balance): bool
+    {
+        $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status');
+        // A payment confirmed or refunded since this copy was read is kept, and a closed invoice is not closed twice.
+        if ($stored === self::STATUS_CANCELLED || ($stored !== $this->status && in_array($stored, [self::STATUS_PAID, self::STATUS_REFUNDED], true))) {
+            return false;
+        }
+        if ($balance !== null) {
+            $this->update(['balance' => $balance]);
+        }
+        $this->returnInstalments();
+        $this->status = self::STATUS_CANCELLED;
+        $this->save();
+
+        return true;
+    }
+
+    private function afterCancellation(bool $clearBasket): void
     {
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
-        $this->clearServiceAssociation();
         $this->clearBasket($clearBasket);
         if ($this->issued_at === null) {
             $this->generatePdf(true);
@@ -109,7 +107,7 @@ trait InvoiceStateTrait
     /** Closes this invoice while it waits for a payment, leaves a paid one as it is: the stored state decides, as a payment can be confirmed meanwhile. */
     public function cancelUnlessPaid(): void
     {
-        DB::transaction(function () {
+        $this->holdingServices(function () {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
             if ($stored?->isDraft() || $stored?->canPay()) {
                 $stored->cancel();

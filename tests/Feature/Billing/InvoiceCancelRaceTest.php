@@ -8,7 +8,9 @@ use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
+use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
+use App\Models\Store\Basket\Basket;
 use App\Services\Provisioning\ServiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -176,12 +178,7 @@ class InvoiceCancelRaceTest extends TestCase
         }
         $level = DB::transactionLevel();
         $steps = [];
-        DB::listen(function ($query) use (&$steps, $level, $service) {
-            $table = preg_match('/^(?:select .* from|update) `(services|invoices)`/', $query->sql, $match) ? $match[1] : null;
-            if ($table && DB::transactionLevel() > $level && ($table === 'invoices' || in_array($service->id, $query->bindings) || str_contains($query->sql, 'in ('.$service->id.')'))) {
-                $steps[] = (str_contains($query->sql, 'for update') ? 'lock ' : (str_starts_with($query->sql, 'update') ? 'write ' : 'read ')).$table;
-            }
-        });
+        $this->follow($service, $steps);
         $eventLevels = [];
         Event::listen(InvoiceCancelled::class, function () use (&$eventLevels) {
             $eventLevels[] = DB::transactionLevel();
@@ -193,6 +190,60 @@ class InvoiceCancelRaceTest extends TestCase
         $this->assertSame($linked, in_array('write services', $steps, true), 'the service leaves the invoice before a renewal can link it to the next one');
         $this->assertSame([$level], $eventLevels, 'the extensions are told one time, after the cancellation is stored');
         $this->assertSame([Invoice::STATUS_CANCELLED, null], [$invoice->fresh()->status, $service->fresh()->invoice_id]);
+    }
+
+    #[TestWith(['cancel'])]
+    #[TestWith(['customer who leaves the payment'])]
+    #[TestWith(['cleaning that cancels'])]
+    #[TestWith(['cleaning that deletes'])]
+    #[TestWith(['staff form that fails it'])]
+    public function test_whatever_closes_a_renewal_holds_its_service_first(string $way): void
+    {
+        Setting::updateSettings(['store_currency' => 'USD', 'store_vat_enabled' => false, 'billing_mode' => 'proforma', 'remove_pending_invoice' => 30, 'remove_pending_invoice_type' => $way === 'cleaning that deletes' ? 'delete' : 'cancel']);
+        $service = $this->createServiceModel(Customer::first()->id)->refresh();
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly')->fresh();
+        Invoice::whereKey($invoice->id)->update(['created_at' => now()->subDays(60)]);
+        $steps = [];
+        $this->follow($service, $steps);
+
+        match ($way) {
+            'cancel' => $invoice->cancel(),
+            'customer who leaves the payment' => $this->actingAs(Customer::first(), 'web')->get(route('gateways.cancel', ['invoice' => $invoice, 'gateway' => 'balance']))->assertRedirect(),
+            'staff form that fails it' => $this->sendForm('staff form', $invoice, ['currency' => 'USD', 'status' => Invoice::STATUS_FAILED])->assertSessionHas('success'),
+            default => $this->artisan('clientxcms:invoice-delete')->assertSuccessful(),
+        };
+
+        $this->assertSame(['lock services', 'lock invoices'], array_slice($steps, 0, 2));
+        $this->assertSame($way === 'staff form that fails it', (bool) Invoice::find($invoice->id)?->canPay(), 'a failed invoice can still be paid');
+        $this->assertSame($way === 'staff form that fails it' ? $invoice->id : null, $service->fresh()->invoice_id);
+    }
+
+    /** An extension that replaces an invoice keeps the basket of the customer. */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_the_basket_is_only_closed_with_its_invoice_when_asked(bool $clearBasket): void
+    {
+        $customer = Customer::first();
+        $this->actingAs($customer, 'web');
+        $basket = Basket::create(['user_id' => $customer->id, 'uuid' => 'cancelled', 'ip_address' => '127.0.0.1']);
+        $invoice = $this->invoice();
+        $invoice->attachMetadata('basket', $basket->id);
+
+        $invoice->cancel($clearBasket);
+
+        $this->assertSame($clearBasket, $basket->fresh()->completed_at !== null);
+    }
+
+    /** Collects what the transactions to come do with the invoices and with this service, in order. */
+    private function follow(Service $service, array &$steps): void
+    {
+        $level = DB::transactionLevel();
+        DB::listen(function ($query) use (&$steps, $level, $service) {
+            $table = preg_match('/^(?:select .* from|update) `(services|invoices)`/', $query->sql, $match) ? $match[1] : null;
+            if ($table && DB::transactionLevel() > $level && ($table === 'invoices' || in_array($service->id, $query->bindings) || str_contains($query->sql, 'in ('.$service->id.')'))) {
+                $steps[] = (str_contains($query->sql, 'for update') ? 'lock ' : (str_starts_with($query->sql, 'update') ? 'write ' : 'read ')).$table;
+            }
+        });
     }
 
     private function sendForm(string $path, Invoice $invoice, array $data): TestResponse

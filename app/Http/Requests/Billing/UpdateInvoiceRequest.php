@@ -22,7 +22,6 @@ namespace App\Http\Requests\Billing;
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -152,7 +151,7 @@ class UpdateInvoiceRequest extends FormRequest
             return $this->write($invoice);
         }
 
-        return DB::transaction(function () use ($invoice) {
+        return $invoice->holdingServices(function () use ($invoice) {
             // Locked: a payment confirmed at the same time is either seen here or waits for the end of the change.
             $stored = Invoice::whereKey($invoice->id)->lockForUpdate()->first();
             if ($stored?->wasPaid()) {
