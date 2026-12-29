@@ -508,7 +508,7 @@ return [
     'cancelled_at' => 'Annulé le :date',
     'itemcancelled' => 'L\'article a été annulé avec succès',
     'not_in_pending' => 'Cette facture ne peut pas être modifier',
-    'changed_meanwhile' => 'L\'état de cette facture a changé entre-temps, par exemple parce qu\'elle vient d\'être payée. Rien n\'a été modifié.',
+    'changed_meanwhile' => 'Cette facture a changé entre-temps, par exemple parce qu\'elle vient d\'être payée. Rien n\'a été modifié.',
     'paid_stays_paid' => 'Cette facture est payée : elle ne peut pas repasser à l\'état « :state ». Pour rendre l\'argent au client, émettez un avoir. Rien n\'a été modifié.',
     'draft' => [
       'add' => 'Ajouter un article',

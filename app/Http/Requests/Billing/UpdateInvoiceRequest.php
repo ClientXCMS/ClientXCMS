@@ -23,6 +23,7 @@ use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -129,7 +130,8 @@ class UpdateInvoiceRequest extends FormRequest
             'currency' => 'required_if:billing_address,null|string|max:3',
             'due_date' => 'required_if:billing_address,null|date',
             'paid_at' => 'nullable|date',
-            'balance' => 'nullable|numeric|min:0|max:'.$this->invoice->total,
+            // Left as the form showed it, the amount is not a choice: the one of the invoice stays.
+            'balance' => [Rule::excludeIf($this->showedBalance($this->input('balance'))), 'nullable', 'numeric', 'min:0', 'max:'.$this->invoice->total],
             'payment_method_id' => 'nullable',
             'billing_address' => 'nullable|array',
             'external_id' => ['nullable', 'string', 'max:255', 'unique:invoices,external_id,'.$this->invoice->id],
@@ -139,8 +141,11 @@ class UpdateInvoiceRequest extends FormRequest
     /** False when nothing was written, as the state of the invoice changed since it was read. */
     public function update(Invoice $invoice): bool
     {
-        // The form tells the state it was opened with: the team chose from that one.
+        // The form tells the state and the balance it was opened with: the team chose from these.
         if (($this->input('shown_status') ?? $invoice->status) !== $invoice->status) {
+            return false;
+        }
+        if ($this->filled('shown_balance') && $this->validated('balance') !== null && ! $this->showedBalance($invoice->balance)) {
             return false;
         }
         if (! in_array($this->validated('status'), self::NOT_PAID, true)) {
@@ -155,6 +160,13 @@ class UpdateInvoiceRequest extends FormRequest
 
             return $this->write($invoice);
         });
+    }
+
+    private function showedBalance(mixed $balance): bool
+    {
+        $shown = $this->input('shown_balance');
+
+        return is_numeric($shown) && is_numeric($balance) && round((float) $shown, 2) === round((float) $balance, 2);
     }
 
     private function refuseToReopen(): never
