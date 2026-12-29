@@ -493,6 +493,110 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([Invoice::STATUS_PAID, $second], array_values($this->invoice->fresh()->only('status', 'external_id')));
     }
 
+    /** The invoice was closed during its first charge, which waits for staff. */
+    private function reopenedInvoice(string $gateway): void
+    {
+        $this->mollie->status = 'paid';
+        $this->stripe->onCharge = $this->mollie->onCharge = fn () => $this->invoice->fresh()->cancel();
+        $this->charge(new $gateway);
+        $this->stripe->onCharge = $this->mollie->onCharge = null;
+        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->travel(1)->seconds();
+    }
+
+    private function payments(): int
+    {
+        return count($this->stripe->intents) + count($this->mollie->payments);
+    }
+
+    #[TestWith([StripeType::class, 'pi_1'])]
+    #[TestWith([MollieType::class, 'tr_1'])]
+    public function test_a_payment_that_waits_for_staff_settles_the_reopened_invoice(string $gateway, string $payment): void
+    {
+        $this->reopenedInvoice($gateway);
+        $this->assertSame([$payment], $this->logged(InvoiceLog::PAYMENT_NOT_APPLIED));
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($this->invoice->fresh()->only('status', 'external_id')));
+        $this->assertSame([1, [$payment]], [$this->payments(), $this->logged(InvoiceLog::PAID_INVOICE)]);
+
+        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->assertTrue($this->charge(new $gateway)->success);
+        $this->assertSame(2, $this->payments());
+    }
+
+    #[TestWith([StripeType::class, 'pi_2'])]
+    #[TestWith([MollieType::class, 'tr_2'])]
+    public function test_nothing_is_charged_until_staff_check_a_payment_of_another_amount(string $gateway, string $second): void
+    {
+        $this->reopenedInvoice($gateway);
+        Invoice::whereKey($this->invoice->id)->update(['total' => 80]);
+
+        foreach (range(1, 2) as $ignored) {
+            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+        }
+        $this->assertSame([1, Invoice::STATUS_PENDING], [$this->payments(), $this->invoice->fresh()->status]);
+
+        $this->invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+        $this->assertTrue($this->charge(new $gateway)->success);
+        $this->assertSame([2, $second], [$this->payments(), $this->invoice->fresh()->external_id]);
+    }
+
+    /** A gateway may no longer know the payment, after a change of key for instance. */
+    #[TestWith([StripeType::class])]
+    #[TestWith([MollieType::class])]
+    public function test_nothing_is_charged_until_staff_check_a_payment_that_the_gateway_does_not_settle(string $gateway): void
+    {
+        $this->mollie->status = 'paid';
+        $this->invoice->recordMismatchedPayment('tr_unknown', 100, 'EUR', (new $gateway)->uuid());
+
+        foreach (range(1, 2) as $ignored) {
+            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+        }
+        $this->assertSame(0, $this->payments());
+
+        $this->invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+        $this->assertTrue($this->charge(new $gateway)->success);
+    }
+
+    #[TestWith([StripeType::class, 'pi_1'])]
+    #[TestWith([MollieType::class, 'tr_1'])]
+    public function test_a_payment_that_waits_for_staff_is_found_behind_a_later_one(string $gateway, string $payment): void
+    {
+        $this->reopenedInvoice($gateway);
+        $this->invoice->recordMismatchedPayment('checked_1', 12, 'EUR', (new $gateway)->uuid());
+        $this->invoice->logs()->where('context->external_id', 'checked_1')->sole()->markAsChecked($this->createAdminModel());
+        InvoiceLog::log($this->invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => (new $gateway)->uuid(), 'external_id' => 'tr_given_up']);
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame([1, $payment], [$this->payments(), $this->invoice->fresh()->external_id]);
+    }
+
+    /** The request sent before the invoice was closed never reached the gateway. */
+    #[TestWith([StripeType::class, 'pi_1'])]
+    #[TestWith([MollieType::class, 'tr_1'])]
+    public function test_a_payment_that_waits_for_staff_settles_the_invoice_after_a_request_without_an_answer(string $gateway, string $payment): void
+    {
+        $this->reopenedInvoice($gateway);
+        $this->invoice->attachMetadata('saved_payment_attempt_'.(new $gateway)->uuid(), (string) now()->getTimestampMs());
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame([1, $payment], [$this->payments(), $this->invoice->fresh()->external_id]);
+    }
+
+    public function test_a_payment_made_on_the_page_of_mollie_settles_the_reopened_invoice(): void
+    {
+        $this->mollie->payments['page'] = ['resource' => 'payment', 'id' => 'tr_1', 'status' => 'paid', 'paidAt' => now()->toIso8601String(), 'sequenceType' => 'oneoff', 'amount' => ['currency' => 'EUR', 'value' => '100.00']];
+        $this->invoice->recordUnappliedPayment('tr_1', 100, 'EUR', 'mollie');
+
+        $this->assertTrue($this->charge(new MollieType)->success);
+
+        $this->assertSame([1, 'tr_1'], [$this->payments(), $this->invoice->fresh()->external_id]);
+    }
+
     /** A debit started before its history named it is known by the reference of the invoice only. */
     #[TestWith(['recurring', 1])]
     #[TestWith(['oneoff', 2])]

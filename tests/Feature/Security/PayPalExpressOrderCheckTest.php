@@ -321,6 +321,58 @@ namespace Tests\Feature\Security {
             $this->assertSame('CAPTURE-1', $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->context['external_id']);
         }
 
+        private function reopenedInvoiceOfASavedAccount(): array
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('COMPLETED', '100.00');
+            PayPalApiStub::$effects['POST /v2/checkout/orders'] = fn () => $invoice->fresh()->cancel();
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+            PayPalApiStub::$effects = [];
+            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+            return [$customer, $invoice];
+        }
+
+        public function test_a_payment_that_waits_for_staff_settles_the_reopened_invoice(): void
+        {
+            [$customer, $invoice] = $this->reopenedInvoiceOfASavedAccount();
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 1], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+        }
+
+        public function test_the_renewal_of_a_service_is_settled_by_the_payment_that_waits_for_staff(): void
+        {
+            [$customer, $invoice] = $this->reopenedInvoiceOfASavedAccount();
+            $service = $this->createServiceModel($customer->id);
+            $service->update(['invoice_id' => $invoice->id]);
+            Notification::fake();
+
+            $this->assertTrue(Subscription::createOrUpdateForService($service, 'VAULT-1')->fresh()->tryRenew()->success);
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 1], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+            Notification::assertNotSentTo($customer, SubscriptionFailedEmail::class);
+        }
+
+        #[TestWith(['COMPLETED', '80.00'])]
+        #[TestWith(['REFUNDED', '100.00'])]
+        public function test_a_saved_account_is_not_charged_until_staff_check_the_payment_that_does_not_settle_the_invoice(string $status, string $amount): void
+        {
+            [$customer, $invoice] = $this->reopenedInvoiceOfASavedAccount();
+            $this->stubCaptureState($status, $amount);
+
+            foreach (range(1, 2) as $ignored) {
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            }
+            $this->assertSame([Invoice::STATUS_PENDING, 1], [$invoice->fresh()->status, $this->charges()]);
+
+            $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
+            $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+            $this->assertSame(['CAPTURE-2', 2], [$invoice->fresh()->external_id, $this->charges()]);
+        }
+
         public function test_a_saved_account_that_paypal_declined_leaves_the_invoice_to_pay(): void
         {
             [$customer, $invoice] = $this->invoiceOfASavedAccount();

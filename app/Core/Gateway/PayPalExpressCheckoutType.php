@@ -346,9 +346,8 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
     /** What became of the last capture that did not settle the invoice, null once PayPal gave its money back or never took it. */
     private function captureToFollow(Invoice $invoice): ?object
     {
-        $reference = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::PAYMENT_MISMATCH])
-            ->where('context->gateway', self::UUID)->latest('id')->first()?->context['external_id'] ?? null;
-        if (blank($reference) || $invoice->alreadyCounted(self::UUID, $reference)) {
+        $reference = SavedPaymentService::paymentToFollow($invoice, self::UUID);
+        if ($reference === null) {
             return null;
         }
         $capture = $this->executeClient(new CapturesGetRequest($reference))->result;

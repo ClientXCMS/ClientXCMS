@@ -346,11 +346,13 @@ class MollieType extends AbstractGatewayType
     /** A direct debit stays in progress for days. Before its history named it, the invoice only kept its reference. */
     private function debitToFollow(Invoice $invoice, string $customerId): ?Payment
     {
+        $payment = null;
         // Asked last: the payment that its history names is an earlier one.
         if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
             $payment = $this->known(fn () => collect(Mollie::api()->customerPayments->listForId($customerId, null, 250))
                 ->first(fn (Payment $payment) => ($payment->metadata->invoice_uuid ?? null) === $invoice->uuid && ($payment->metadata->attempt ?? null) === $attempt));
-        } else {
+        }
+        if ($payment === null) {
             $id = (string) (SavedPaymentService::paymentToFollow($invoice, self::UUID) ?? $invoice->external_id);
             $payment = str_starts_with($id, 'tr_') ? $this->known(fn () => Mollie::api()->payments->get($id)) : null;
         }
@@ -361,8 +363,8 @@ class MollieType extends AbstractGatewayType
             return null;
         }
 
-        return $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING
-            && ($payment->isOpen() || $payment->isPending() || $payment->isPaid()) ? $payment : null;
+        // A page left open holds back nothing, until it is paid.
+        return $payment?->isPaid() || $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING && ($payment->isOpen() || $payment->isPending()) ? $payment : null;
     }
 
     /** Null for what this Mollie account does not know, after a change of key for instance. */

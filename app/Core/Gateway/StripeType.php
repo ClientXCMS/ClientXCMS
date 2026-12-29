@@ -426,7 +426,8 @@ class StripeType extends AbstractGatewayType
             $since = intdiv((int) $attempt, 1000) - 60;
             $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100])->data)
                 ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
-        } elseif ($payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
+        }
+        if ($intent === null && $payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
             // Unknown to this Stripe account, after a change of key for instance.
             $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
         }
