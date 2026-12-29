@@ -70,12 +70,13 @@ class PaymentGatewayController extends Controller
         $type = Gateway::where('uuid', $gateway)->first();
         // The balance is debited by this page: the other gateways name a payment, which counts once.
         $debited = $gateway === BalanceType::UUID && $invoice->wasSettledBy($gateway, $invoice->external_id);
-        $payable = $invoice->canPay() && ! $debited;
+        $payable = $invoice->canPay() && ! $invoice->trashed() && ! $debited;
         abort_if($payable && ! $type, 404);
         $accepted = $payable && $invoice->paymethod === $gateway && ($type->status !== 'hidden' || $gateway === 'none');
         $belowMinimum = $accepted && $type->minimal_amount > 0 && $invoice->total < $type->minimal_amount;
         $settled = $type && in_array($gateway, self::WITHOUT_NOTIFICATION, true)
             && $this->settledByEarlierPage($invoice, $type, $request, $accepted && ! $belowMinimum ? $invoice->external_id : null);
+        abort_if($invoice->trashed(), 404);
         $page = redirect()->route('front.invoices.show', $invoice);
         if ($belowMinimum && ! $settled) {
             return $page->with('error', __('store.checkout.minimal_amount'));
@@ -101,7 +102,7 @@ class PaymentGatewayController extends Controller
     {
         foreach ($invoice->openedPayments($gateway->uuid)->reject(fn (string $reference) => $reference === $expected) as $reference) {
             // Named in memory only: the payment is stored with the invoice that it settles.
-            $earlier = Invoice::findOrFail($invoice->id)->forceFill(['paymethod' => $gateway->uuid, 'external_id' => $reference]);
+            $earlier = Invoice::withTrashed()->findOrFail($invoice->id)->forceFill(['paymethod' => $gateway->uuid, 'external_id' => $reference]);
             rescue(fn () => $gateway->processPayment($earlier, $request));
             $request->session()->forget(self::NOTICES);
         }

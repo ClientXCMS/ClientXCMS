@@ -61,7 +61,7 @@ Route::get('/licensing/return', [LicenseController::class, 'return'])->name('lic
 Route::get('/locale/{locale}', [LocaleController::class, 'setLocale'])->name('locale');
 Route::get('/darkmode', [DarkModeController::class, 'darkmode'])->name('darkmode.switch');
 Route::get('/gdpr', [GDPRController::class, 'gdpr'])->name('gdpr');
-Route::get('/gateways/{invoice:uuid}/{gateway}/return', [PaymentGatewayController::class, 'return'])->middleware(['auth'])->name('gateways.return');
+Route::get('/gateways/{invoice:uuid}/{gateway}/return', [PaymentGatewayController::class, 'return'])->middleware(['auth'])->name('gateways.return')->withTrashed();
 Route::get('/gateways/{invoice:uuid}/{gateway}/cancel', [PaymentGatewayController::class, 'cancel'])->middleware(['auth'])->name('gateways.cancel');
 Route::get('/source/gateway/{gateway}/return', [PaymentGatewayController::class, 'sourceReturn'])->middleware(['auth'])->name('gateways.source.return');
 Route::post('/gateways/{gateway}/notification', [PaymentGatewayController::class, 'notification'])->withoutMiddleware('csrf')->name('gateways.notification');

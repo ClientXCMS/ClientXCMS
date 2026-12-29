@@ -550,6 +550,43 @@ namespace Tests\Feature\Security {
             ]);
         }
 
+        /** Its page can still be open when staff delete the invoice. */
+        #[DataProvider('references')]
+        public function test_a_payment_made_after_the_invoice_was_deleted_is_told_to_staff(string $gateway, string $payment): void
+        {
+            Event::fake([InvoiceCompleted::class]);
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, $gateway, 'pay_1');
+            $invoice->fresh()->delete();
+            $this->fakePayment($gateway, 10000, 'EUR');
+
+            $this->actingAs(Customer::factory()->create())->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => $gateway]))->assertForbidden();
+            $this->assertSame([], $this->unapplied($invoice));
+            foreach (range(1, 2) as $ignored) {
+                $this->returnFrom($invoice, $gateway)->assertNotFound()->assertSessionMissing(['success', 'error', 'warning']);
+            }
+
+            $this->assertSame([[$gateway, $payment, '100.00', 'EUR']], $this->unapplied($invoice));
+            $stored = Invoice::withTrashed()->find($invoice->id);
+            $this->assertSame([true, Invoice::STATUS_PENDING, null], [$stored->trashed(), $stored->status, $stored->paid_at]);
+            Event::assertNotDispatched(InvoiceCompleted::class);
+        }
+
+        #[TestWith(['balance'])]
+        #[TestWith(['none'])]
+        public function test_the_return_address_of_a_deleted_invoice_settles_nothing(string $gateway): void
+        {
+            Gateway::updateOrCreate(['uuid' => $gateway], ['name' => $gateway, 'status' => 'active']);
+            $invoice = $this->invoice('balance');
+            $invoice->customer->update(['balance' => 100]);
+            $invoice->update(['paymethod' => $gateway] + ($gateway === 'none' ? ['total' => 0] : []));
+            $invoice->delete();
+
+            $this->returnFrom($invoice, $gateway)->assertNotFound();
+
+            $this->assertSame([Invoice::STATUS_PENDING, 100.0], [Invoice::withTrashed()->find($invoice->id)->status, (float) $invoice->customer->fresh()->balance]);
+        }
+
         #[TestWith([['status' => 'hidden']])]
         #[TestWith([['minimal_amount' => 500]])]
         public function test_a_payment_made_before_the_gateway_was_closed_settles_the_invoice(array $settings): void
