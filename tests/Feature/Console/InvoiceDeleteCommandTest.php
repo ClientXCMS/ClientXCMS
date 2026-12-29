@@ -2,12 +2,14 @@
 
 namespace Tests\Feature\Console;
 
+use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class InvoiceDeleteCommandTest extends TestCase
@@ -71,5 +73,21 @@ class InvoiceDeleteCommandTest extends TestCase
         $this->artisan('clientxcms:invoice-delete')->assertExitCode(Command::SUCCESS);
 
         $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
+    }
+
+    public function test_an_invoice_paid_while_the_old_ones_are_cancelled_stays_paid(): void
+    {
+        Customer::factory()->create();
+        Setting::updateSettings(['remove_pending_invoice' => 7, 'remove_pending_invoice_type' => 'cancel'], null, false);
+        [$first, $second] = Invoice::factory()->count(2)->create(['created_at' => now()->subDays(8), 'status' => Invoice::STATUS_PENDING])->all();
+        Event::listen(InvoiceCancelled::class, function (InvoiceCancelled $event) use ($first, $second) {
+            if ($event->invoice->is($first)) {
+                Invoice::whereKey($second->id)->update(['status' => Invoice::STATUS_PAID]);
+            }
+        });
+
+        $this->artisan('clientxcms:invoice-delete')->assertExitCode(Command::SUCCESS);
+
+        $this->assertSame([Invoice::STATUS_CANCELLED, Invoice::STATUS_PAID], [$first->fresh()->status, $second->fresh()->status]);
     }
 }

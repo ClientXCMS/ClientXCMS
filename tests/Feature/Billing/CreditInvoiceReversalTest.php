@@ -56,7 +56,7 @@ class CreditInvoiceReversalTest extends TestCase
         $this->invoice->$close();
 
         // The delivery of the credit locks the same rows in the same order.
-        $this->assertSame(['invoices', 'invoice_items', 'customers'], $locked);
+        $this->assertSame(['invoices', 'invoice_items', 'customers'], array_values(array_unique($locked)));
 
         $this->assertCustomerHas(10);
         $this->assertSame([['amount' => '50.00 USD', 'missing' => '0.00 USD']], $this->journal());

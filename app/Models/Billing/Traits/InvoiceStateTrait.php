@@ -54,12 +54,24 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_CANCELLED) {
             return;
         }
-        DB::transaction(function () {
+        $cancelled = DB::transaction(function () {
+            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status');
+            // Only an invoice seen as paid is cancelled once paid: a payment confirmed meanwhile is kept.
+            if ($stored === self::STATUS_CANCELLED || ($stored === self::STATUS_PAID && $this->status !== self::STATUS_PAID)) {
+                return false;
+            }
             $this->returnInstalments();
             $this->status = self::STATUS_CANCELLED;
             $this->save();
             $this->takeBackCredit();
+
+            return true;
         });
+        if (! $cancelled) {
+            $this->refresh();
+
+            return;
+        }
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
@@ -81,8 +93,14 @@ trait InvoiceStateTrait
             return;
         }
         if ($this->hasPaymentInProgress()) {
-            // Money is on its way at the provider: the invoice stays open and its history says why.
-            $this->releaseServices('service_ended', $service);
+            DB::transaction(function () use ($service) {
+                $stored = static::whereKey($this->id)->lockForUpdate()->first();
+                if ($stored?->isUnpaid() || $stored?->isDraft()) {
+                    // Money is on its way at the provider: the invoice stays open and its history says why.
+                    $stored->releaseServices('service_ended', $service);
+                }
+            });
+            $this->refresh();
 
             return;
         }
