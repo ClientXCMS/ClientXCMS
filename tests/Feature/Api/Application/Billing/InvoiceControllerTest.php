@@ -86,6 +86,24 @@ class InvoiceControllerTest extends TestCase
         $this->assertSoftDeleted('invoices', ['id' => $invoice->id]);
     }
 
+    public function test_an_invoice_paid_while_it_is_deleted_is_kept_with_its_lines(): void
+    {
+        $this->seed(\Database\Seeders\AdminSeeder::class);
+        $invoice = Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'status' => Invoice::STATUS_PENDING]);
+        InvoiceItem::factory()->create(['invoice_id' => $invoice->id]);
+        $read = false;
+        Invoice::retrieved(function (Invoice $copy) use ($invoice, &$read) {
+            if (! $read && $copy->is($invoice)) {
+                $read = true;
+                Invoice::whereKey($invoice->id)->toBase()->update(['status' => Invoice::STATUS_PAID]);
+            }
+        });
+
+        $this->performAction('DELETE', '/api/application/invoices/'.$invoice->id)->assertForbidden();
+
+        $this->assertSame([Invoice::STATUS_PAID, 1], [Invoice::find($invoice->id)?->status, $invoice->items()->count()]);
+    }
+
     public function test_api_invoice_validate()
     {
         $this->seed(\Database\Seeders\AdminSeeder::class);
