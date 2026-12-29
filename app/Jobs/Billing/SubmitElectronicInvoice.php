@@ -15,6 +15,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class SubmitElectronicInvoice implements ShouldQueue
 {
@@ -54,7 +55,7 @@ class SubmitElectronicInvoice implements ShouldQueue
             $result = $provider->submitInvoice($document, $artifact);
         } catch (\Throwable $exception) {
             $document->update(['status' => ElectronicDocument::STATUS_FAILED, 'last_error_code' => class_basename($exception), 'last_error_message' => $exception->getMessage()]);
-            $this->event($document, 'failed', ElectronicDocument::STATUS_FAILED, ['error' => $exception->getMessage()]);
+            $this->event($document, 'failed', ElectronicDocument::STATUS_FAILED, ['error' => $exception->getMessage()], (string) Str::uuid());
             throw $exception;
         }
         $document->update(['provider_document_id' => $result->externalId, 'status' => $result->status, 'structured_document_path' => $result->artifactPath, 'submitted_at' => now(), 'delivered_at' => $result->status === ElectronicDocument::STATUS_DELIVERED ? now() : null, 'raw_response' => $result->response, 'last_error_code' => null, 'last_error_message' => null]);
@@ -87,8 +88,8 @@ class SubmitElectronicInvoice implements ShouldQueue
         });
     }
 
-    private function event(ElectronicDocument $document, string $code, string $status, array $payload): void
+    private function event(ElectronicDocument $document, string $code, string $status, array $payload, ?string $id = null): void
     {
-        ElectronicDocumentEvent::firstOrCreate(['electronic_document_id' => $document->id, 'provider_event_id' => hash('sha256', $document->idempotency_key.'|'.$code)], ['provider_status' => $status, 'internal_status' => $status, 'event_code' => $code, 'payload' => $payload, 'occurred_at' => now(), 'received_at' => now()]);
+        ElectronicDocumentEvent::firstOrCreate(['electronic_document_id' => $document->id, 'provider_event_id' => $id ?? hash('sha256', $document->idempotency_key.'|'.$code)], ['provider_status' => $status, 'internal_status' => $status, 'event_code' => $code, 'payload' => $payload, 'occurred_at' => now(), 'received_at' => now()]);
     }
 }

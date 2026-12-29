@@ -226,6 +226,21 @@ class ElectronicInvoiceTransmissionTest extends TestCase
         $this->assertSame([ElectronicDocument::STATUS_SUBMITTED, 'recording-1', $this->provider->received[0]['key']], [$document->status, $document->provider_document_id, $document->idempotency_key], 'a provider can keep its reference');
     }
 
+    public function test_the_history_keeps_every_attempt_that_failed(): void
+    {
+        $this->freezeSecond();
+        foreach (['First', 'Second', 'Second'] as $message) {
+            $this->provider->answers = [new \RuntimeException($message)];
+            try {
+                $this->send();
+            } catch (\RuntimeException) {
+            }
+        }
+
+        $this->assertSame(['First', 'Second', 'Second'], ElectronicDocumentEvent::where('event_code', 'failed')->orderBy('id')->get()->pluck('payload.error')->all());
+        $this->assertSame(1, ElectronicDocumentEvent::where('event_code', 'submitted')->count());
+    }
+
     private function retry(ElectronicDocument $document, array $permissions = [Permission::MANAGE_SETTINGS]): TestResponse
     {
         return $this->performAdminAction('POST', route('admin.electronic-invoicing.retry', ['document', $document]), [], $permissions);
