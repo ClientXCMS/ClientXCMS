@@ -4,6 +4,7 @@ namespace Tests\Feature\Services;
 
 use App\Mail\Service\NotifyExpirationEmail;
 use App\Models\Provisioning\Service;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\AddsPackColumn;
@@ -45,6 +46,16 @@ class PackServiceEndTest extends TestCase
         $this->artisan('services:notify-expiration')->assertSuccessful();
 
         Notification::assertSentToTimes($this->pack->customer, NotifyExpirationEmail::class, 1);
+    }
+
+    public function test_the_customer_is_reminded_of_the_end_of_a_service_whose_pack_is_deleted(): void
+    {
+        $this->pack->delete();
+        $this->travelTo($this->included->expires_at->subDays(3));
+
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+
+        Notification::assertSentToTimes($this->included->customer, NotifyExpirationEmail::class, 1);
     }
 
     public function test_the_services_of_a_pack_stay_active_while_the_suspension_of_the_pack_is_disabled(): void
@@ -119,6 +130,37 @@ class PackServiceEndTest extends TestCase
     public static function ends(): array
     {
         return ['cancelled' => [Service::STATUS_CANCELLED], 'expired' => [Service::STATUS_EXPIRED]];
+    }
+
+    #[DataProvider('scheduledLists')]
+    public function test_a_scheduled_task_reads_the_pack_of_its_services_at_once(string $list, string $status, int $days, array $arguments = []): void
+    {
+        $queries = function () use ($list, $status, $days, $arguments) {
+            Service::query()->update(['status' => $status, 'expires_at' => now()->addDays($days)]);
+            DB::enableQueryLog();
+            DB::flushQueryLog();
+            Service::$list(...$arguments);
+            DB::disableQueryLog();
+
+            return count(DB::getQueryLog());
+        };
+        $queries();
+        $one = $queries();
+        for ($i = 0; $i < 4; $i++) {
+            $this->service($this->pack);
+        }
+
+        $this->assertSame($one, $queries());
+    }
+
+    public static function scheduledLists(): array
+    {
+        return [
+            'renewal invoices' => ['getShouldCreateInvoice', Service::STATUS_ACTIVE, 1],
+            'reminders' => ['getShouldNotifyExpiration', Service::STATUS_ACTIVE, 3, [[3]]],
+            'suspensions' => ['getShouldSuspend', Service::STATUS_ACTIVE, -20],
+            'expirations' => ['getShouldExpire', Service::STATUS_SUSPENDED, -20],
+        ];
     }
 
     private function statuses(): array

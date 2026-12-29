@@ -48,6 +48,7 @@ use App\Services\Store\RecurringService;
 use App\Traits\Controllers\ServiceControllerTrait;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Spatie\QueryBuilder\AllowedFilter;
 use Spatie\QueryBuilder\QueryBuilder;
@@ -161,19 +162,13 @@ class ServiceController extends AbstractCrudController
         $params['panel_html'] = ProvisioningTabDTO::renderPanel($service, true);
         $params['renewals'] = $service->serviceRenewals()->whereRaw('(renewed_at IS NOT NULL OR first_period = 1)')->orderBy('created_at', 'desc')->get();
         $params['products'] = $this->getProductsList();
-        $params['invoices'] = $service->customer ? $service->customer->getPendingInvoices()->mapWithKeys(function (Invoice $invoice) {
-            return [$invoice->id => __('global.invoice').' - '.$invoice->invoice_number];
-        })->put('none', __('global.none')) : collect()->put('none', __('global.none'));
+        $params['invoices'] = $this->invoicesToRenewOn($service);
         $params['servers'] = $this->getServersList($service->type);
         $params['types'] = $this->getProductTypes();
         $params['paymentmethods'] = $service->customer ? $service->customer->getPaymentMethodsArray() : collect();
         $params['pricing'] = $service->getPricing();
         $params['recurrings'] = app(RecurringService::class)->getRecurrings();
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeOptions($service);
         if ($service->delivery_errors != null && $service->status == Service::STATUS_PENDING) {
             \Session::flash('warning', $service->delivery_errors);
         }
@@ -369,16 +364,10 @@ class ServiceController extends AbstractCrudController
         $params['panel_html'] = $tab_html;
         $params['renewals'] = $service->serviceRenewals()->whereRaw('(renewed_at IS NOT NULL OR first_period = 1)')->orderBy('created_at', 'desc')->get();
         $params['paymentmethods'] = $service->customer->getPaymentMethodsArray();
-        $params['invoices'] = $service->customer->getPendingInvoices()->mapWithKeys(function (Invoice $invoice) {
-            return [$invoice->id => __('global.invoice').' - '.$invoice->invoice_number];
-        })->put('none', __('global.none'));
+        $params['invoices'] = $this->invoicesToRenewOn($service);
         $params['intab'] = true;
 
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeOptions($service);
 
         return $this->showView($params);
     }
@@ -400,6 +389,26 @@ class ServiceController extends AbstractCrudController
         return $this->updateRedirect($service);
     }
 
+    private function upgradeOptions(Service $service): Collection
+    {
+        return collect($service->product?->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
+            $price = (new UpgradeDTO($service))->generatePrice($product);
+            // The next periods of a service included in a pack are billed at the price of the pack.
+            $message = $service->isIncludedInPack()
+                ? $price->getPriceByDisplayMode(($price->firstpayment_ht ?? $price->price_ht) + $price->setup_ht).' '.$price->getSymbol().' '.$price->taxTitle()
+                : $price->pricingMessage();
+
+            return [$product->id => $product->trans('name').' - '.$message];
+        });
+    }
+
+    private function invoicesToRenewOn(Service $service): Collection
+    {
+        $invoices = staff_has_permission(Permission::MANAGE_INVOICES) ? $service->customer?->getPendingInvoicesArray() : null;
+
+        return collect($invoices)->put('none', __('global.none'));
+    }
+
     public function renew(Request $request, Service $service)
     {
         $this->checkPermission(Permission::CREATE_INVOICES, $service);
@@ -411,8 +420,11 @@ class ServiceController extends AbstractCrudController
 
             return back()->with('success', __('provisioning.admin.services.renewals.removed'));
         } else {
+            $mode = $request->invoice_id == 'none' ? InvoiceService::CREATE_INVOICE : InvoiceService::APPEND_SERVICE;
+            if ($mode === InvoiceService::APPEND_SERVICE) {
+                $this->checkPermission(Permission::MANAGE_INVOICES);
+            }
             try {
-                $mode = $request->invoice_id == 'none' ? InvoiceService::CREATE_INVOICE : InvoiceService::APPEND_SERVICE;
                 $invoice_id = $request->get('invoice_id') == 'none' ? null : $request->get('invoice_id');
                 $invoice = ServiceService::createRenewalInvoice($service, $request->get('billing'), $mode, $invoice_id);
                 $service->invoice_id = $invoice->id;

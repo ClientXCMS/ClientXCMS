@@ -12,6 +12,10 @@ Return the date read at the registrar, never a date of the service, and null whe
 is unknown. A status other than `active` or `act` means that the date is not settled.
 A registrar without `getDomain` keeps one year ordered for twelve months paid.
 
+While `renew` runs, `data['expires_at']` is absent from the service: read the current
+end date at the registrar. Set this key only to the date the registrar returned: it is
+then kept, otherwise the core writes the end date of the service.
+
 Optional capabilities:
 
 * `DomainCatalogInterface::catalogPage(Server, offset, limit)` returns a

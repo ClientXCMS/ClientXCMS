@@ -408,6 +408,9 @@ class InvoiceService
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
+        if ($service->isIncludedInPack()) {
+            throw new WrongPaymentException(__('provisioning.admin.services.renewals.included_in_pack'));
+        }
         // Only an upgrade gives its own price: the period it bills stays optional until it is paid.
         $status = $price === null ? ServiceRenewals::STATUS_PENDING : ServiceRenewals::STATUS_WITH_UPGRADE;
         // The renewal line and its row go together: without the row, the total of the invoice is never computed.

@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\DatedDomainRegistrar;
+use Tests\Fixtures\LocklessCacheStore;
 use Tests\Fixtures\PackServerType;
 use Tests\Fixtures\RecordingProductType;
 use Tests\Fixtures\RecordingServerType;
@@ -470,6 +471,166 @@ class PackDomainRenewalTest extends TestCase
         ];
     }
 
+    #[DataProvider('settlements')]
+    public function test_the_year_after_one_already_renewed_at_the_registrar_is_ordered(bool $byStaff): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-13');
+        $registrar->remembersAttempts = true;
+        $registrar->refusal = 'Insufficient funds';
+        $this->payOn('2027-03-10', '2027-03-13', 'annually', '12');
+        $registrar->refusal = null;
+        $registrar->end = Carbon::parse('2028-03-13');
+        if ($byStaff) {
+            $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+        }
+
+        $this->assertSame([1 => 1, 2 => 1], $this->yearsByPayment('annually', 2));
+        $this->assertSame('2030-03-13', $registrar->end->toDateString());
+    }
+
+    public static function settlements(): array
+    {
+        return ['sent again by staff' => [true], 'next payment' => [false]];
+    }
+
+    /** The registrar cannot be read when the second year is ordered. */
+    #[DataProvider('yearsMadeUnseen')]
+    public function test_a_year_made_while_the_registrar_could_not_be_read_is_settled_without_an_order(string $end, bool $byHand, bool $byStaff): void
+    {
+        $registrar = $this->useDatedRegistrar($end);
+        $this->payOn('2027-03-10', '2027-03-13', 'annually', '12');
+        $registrar->refusal = $byHand ? 'The registrar does not answer' : null;
+        $registrar->losesAnswers = ! $byHand;
+        $registrar->readingFailure = new \RuntimeException('The registrar does not answer');
+        $this->assertSame([1 => 1], $this->yearsByPayment('annually', 1));
+        if ($byHand) {
+            $this->assertFalse($this->domain->fresh()->retryServerRenewal()->success);
+        }
+        $registrar->end = Carbon::parse($end)->addYears(2);
+        $registrar->refusal = $registrar->readingFailure = null;
+        $registrar->losesAnswers = false;
+        if ($byStaff) {
+            $registrar->years = [];
+            $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+            $this->assertSame([], $registrar->years);
+        }
+
+        $this->assertSame([1 => 1, 2 => 1], $this->yearsByPayment('annually', 2));
+        $this->assertSame(Carbon::parse($end)->addYears(4)->toDateString(), $registrar->end->toDateString());
+    }
+
+    public static function yearsMadeUnseen(): array
+    {
+        return [
+            'by hand, sent again by staff' => ['2027-03-13', true, true],
+            'by hand, next payment' => ['2027-03-13', true, false],
+            'answer lost, sent again by staff' => ['2027-03-13', false, true],
+            'answer lost, next payment' => ['2027-03-13', false, false],
+            'domain that ends before its pack' => ['2027-02-20', false, true],
+        ];
+    }
+
+    public function test_a_date_that_does_not_follow_the_orders_is_still_known_after_it_could_not_be_read(): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $registrar->frozen = true;
+        $this->payOn('2027-03-10', '2027-03-13', 'monthly', '3');
+        $this->assertSame([], $this->yearsByPayment('monthly', 10));
+        $registrar->refusal = 'The registrar does not answer';
+        $registrar->readingFailure = new \RuntimeException('The registrar does not answer');
+        $this->assertSame([1 => 1], $this->yearsByPayment('monthly', 1));
+        $registrar->refusal = $registrar->readingFailure = null;
+        $registrar->years = [];
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame([12 => 1], $this->yearsByPayment('monthly', 12));
+    }
+
+    public function test_a_date_that_does_not_follow_a_year_sent_again_gives_way_to_the_months_paid(): void
+    {
+        $registrar = $this->refuseOn('2027-03-20', 'monthly', '3');
+        $registrar->frozen = true;
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([11 => 1], $this->yearsByPayment('monthly', 12));
+    }
+
+    public function test_several_years_ordered_at_once_do_not_stand_for_the_next_one(): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-03-20');
+        $this->payOn('2027-03-10', '2027-03-13', 'biennially', '12');
+        $this->assertSame([2], $registrar->years);
+        $registrar->refusal = 'The registrar does not answer';
+        $registrar->readingFailure = new \RuntimeException('The registrar does not answer');
+        $this->assertSame([1 => 1], $this->yearsByPayment('monthly', 1));
+        $registrar->refusal = $registrar->readingFailure = null;
+        $registrar->years = [];
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame('2030-03-20', $registrar->end->toDateString());
+    }
+
+    public function test_years_made_by_hand_are_followed_until_the_end_they_give(): void
+    {
+        $registrar = $this->refuseOn('2027-03-20', 'annually', '12');
+        $registrar->end = Carbon::parse('2030-03-20');
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([2 => 1, 3 => 1], $this->yearsByPayment('annually', 3));
+    }
+
+    public function test_a_year_made_by_hand_does_not_stand_for_the_next_one(): void
+    {
+        $registrar = $this->refuseOn('2027-03-13', 'semiannually', '6', '2027-03-20');
+        $registrar->end = Carbon::parse('2028-03-01');
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+        $this->assertSame([], $this->yearsByPayment('semiannually', 0));
+        $registrar->years = [];
+        $registrar->refusal = 'The registrar does not answer';
+        $registrar->readingFailure = new \RuntimeException('The registrar does not answer');
+        $this->assertSame([1 => 1], $this->yearsByPayment('semiannually', 1));
+        $registrar->refusal = $registrar->readingFailure = null;
+        $registrar->years = [];
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([1], $registrar->years);
+    }
+
+    /** The registry ends the domain three weeks before the pack. */
+    #[DataProvider('refusedReadings')]
+    public function test_a_year_refused_is_sent_again_whether_the_end_of_the_domain_was_read_or_not(?\Throwable $failure, string $end = '2028-08-20'): void
+    {
+        $registrar = $this->useDatedRegistrar('2027-08-20');
+        $this->payOn('2027-03-08', '2027-03-10', 'semiannually', '6');
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame([], $this->yearsByPayment('semiannually', 1));
+        $registrar->end = Carbon::parse($end);
+        $registrar->refusal = 'The registrar does not answer';
+        $registrar->readingFailure = $failure;
+        $this->assertSame([1 => 1], $this->yearsByPayment('semiannually', 1));
+        $registrar->refusal = $registrar->readingFailure = null;
+        $registrar->years = [];
+
+        $this->assertTrue($this->domain->fresh()->retryServerRenewal()->success);
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame(Carbon::parse($end)->addYear()->toDateString(), $registrar->end->toDateString());
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+    }
+
+    public static function refusedReadings(): array
+    {
+        $failure = new \RuntimeException('The registrar does not answer');
+
+        return ['read' => [null], 'not read' => [$failure], 'not read, a day later than the years ordered' => [$failure, '2028-08-21']];
+    }
+
     #[DataProvider('endsOfTheDay')]
     public function test_a_year_renewed_until_a_month_before_the_end_of_the_pack_is_settled_whatever_the_hour(string $hour): void
     {
@@ -601,6 +762,24 @@ class PackDomainRenewalTest extends TestCase
         $this->assertSame([1 => 1, 2 => 1], $this->yearsByPayment('annually', 2));
     }
 
+    public function test_a_transferred_domain_delivered_twice_at_once_is_ordered_one_year(): void
+    {
+        $registrar = $this->transferDomain('annually');
+        $registrar->end = now()->addMonths(3);
+        $this->domain->fresh()->forceFill(['data' => array_merge($this->domain->fresh()->data, ['registrar_status' => 'active'])])->saveQuietly();
+        [$first, $during, $after] = [$this->domain->fresh(), $this->domain->fresh(), $this->domain->fresh()];
+        $after->getMetadata(Service::REGISTRAR_ORDER_KEY);
+        $registrar->frozen = true;
+        $registrar->whileReading = fn () => $this->assertTrue($during->deliver()->success);
+
+        $this->assertTrue($first->deliver()->success);
+        $this->assertTrue($after->deliver()->success);
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame('9', $this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+    }
+
     /** @param array<int, int> $expected */
     #[DataProvider('transferredDomains')]
     public function test_a_transferred_domain_that_covers_its_pack_only_sets_the_months_counted(string $billing, ?int $months, string $counter, array $expected): void
@@ -646,6 +825,17 @@ class PackDomainRenewalTest extends TestCase
 
         $this->assertSame(0, $registrar->readings);
         $this->assertSame([], $registrar->years);
+    }
+
+    public function test_a_service_is_delivered_with_a_cache_that_cannot_lock(): void
+    {
+        Cache::extend('lockless', fn () => Cache::repository(new LocklessCacheStore));
+        config(['cache.stores.lockless' => ['driver' => 'lockless'], 'cache.default' => 'lockless']);
+        $service = $this->service(['status' => Service::STATUS_PENDING, 'type' => 'none']);
+
+        $this->assertTrue($service->deliver()->success);
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
     }
 
     public function test_what_the_registrar_stores_on_the_service_while_it_is_read_is_kept(): void

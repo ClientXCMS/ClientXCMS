@@ -101,6 +101,8 @@ trait ServerRenewalTrait
             $paidUntil ??= $this->type === 'domain' ? $this->pack?->expires_at : null;
             if ($paidUntil !== null) {
                 if ($this->isRenewedAtRegistrar($paidUntil)) {
+                    // The registrar was not called: it must not take the next renewal for this one.
+                    $this->renewals++;
                     $this->storeRefusedRenewals([], '', null);
                     ActionLog::log(ActionLog::OTHER, get_class($this), $this->id, auth('admin')->id(), null, ['message' => 'service:renewal-already-done']);
 
@@ -109,6 +111,9 @@ trait ServerRenewalTrait
                 $this->rememberRegistrarOrder(null);
             }
             $result = $this->renewOnServer($refusal['billings'][0]);
+            if ($result->success && $paidUntil !== null) {
+                $this->countRegistrarYears($refusal['billings'][0]);
+            }
             $result->success
                 ? $this->storeRefusedRenewals(array_slice($refusal['billings'], 1), $refusal['message'], $refusal['failed_at'])
                 : $this->storeRefusedRenewals($refusal['billings'], $result->message, now()->toDateTimeString());
@@ -163,8 +168,19 @@ trait ServerRenewalTrait
     private function followTransferredDomain(): void
     {
         $paidUntil = $this->type === 'domain' && ($this->data['operation'] ?? null) === 'transfer' ? $this->pack?->expires_at : null;
-        if ($paidUntil !== null) {
+        if ($paidUntil === null) {
+            return;
+        }
+        $lock = Cache::lock('service-server-renewal:'.$this->id, 300);
+        if (! $lock->get()) {
+            return;
+        }
+        try {
+            // Another delivery may have followed it since this service was loaded.
+            $this->updateMetadataCache();
             $this->orderFromRegistrar($paidUntil, null, $this->registrarMonths() ?? 12);
+        } finally {
+            $lock->release();
         }
     }
 
@@ -172,15 +188,15 @@ trait ServerRenewalTrait
     private function orderFromRegistrar(?Carbon $paidUntil, ?string $due, int|float $months): void
     {
         $end = $paidUntil === null ? null : $this->endAtRegistrar($paidUntil);
-        if ($end !== null) {
+        $order = $this->lastRegistrarOrder();
+        // A date that has not moved since the years ordered does not follow the orders.
+        if ($end !== null && ($end->toDateString() !== ($order['end'] ?? null) || ($order['years'] ?? 1) === 0)) {
             [$due, $months] = $this->dueUntil($paidUntil, $end, $due, $months);
         }
         if ($due !== null) {
             $this->rememberRegistrarOrder($end);
             $result = $this->renewOnServer($due);
-            if (! $result->success) {
-                $this->keepRefusedRenewal($due, $result->message);
-            }
+            $result->success ? $this->countRegistrarYears($due) : $this->keepRefusedRenewal($due, $result->message);
         }
         // Stored last: an interruption renews a year too early, never too late.
         $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, $months);
@@ -239,9 +255,8 @@ trait ServerRenewalTrait
             return null;
         }
         $end = $this->readEndAtRegistrar($paidUntil);
-        $known = [$paidUntil->toDateString(), $this->expires_at?->toDateString(), $order['end'] ?? null];
 
-        return in_array($end?->toDateString(), $known, true) ? null : $end;
+        return in_array($end?->toDateString(), [$paidUntil->toDateString(), $this->expires_at?->toDateString()], true) ? null : $end;
     }
 
     /** Whether the registrar has renewed the domain since the refusal, without an order from here. */
@@ -251,12 +266,13 @@ trait ServerRenewalTrait
         if ($end === null) {
             return false;
         }
-        $before = $this->lastRegistrarOrder()['end'] ?? null;
-        // A date that has moved is not a copy of ours, and the few weeks of dueUntil() are accepted.
-        $renewed = $before === null
+        $order = $this->lastRegistrarOrder();
+        // A date beyond the years ordered since the last one read is not a copy of ours, and the few weeks of dueUntil() are accepted.
+        $renewed = ($order['end'] ?? null) === null
             ? $end->toDateString() > max($paidUntil->toDateString(), $this->expires_at?->toDateString())
-            : $end->toDateString() > $before && $end->copy()->addMonth() >= $paidUntil->copy()->startOfDay();
+            : $end > Carbon::parse($order['end'])->addYears($order['years'] ?? 0)->addMonth() && $end->copy()->addMonth() >= $paidUntil->copy()->startOfDay();
         if ($renewed) {
+            $this->keepRegistrarOrder(['end' => $end->toDateString(), 'years' => 0] + $order);
             $this->attachMetadata(self::REGISTRAR_MONTHS_KEY, max(0, $this->monthsOfPack($end->copy()->subYear(), $paidUntil)));
         }
 
@@ -292,12 +308,25 @@ trait ServerRenewalTrait
 
     private function rememberRegistrarOrder(?Carbon $end): void
     {
-        $end = $end?->toDateString() ?? $this->lastRegistrarOrder()['end'] ?? null;
-        $this->attachMetadata(self::REGISTRAR_ORDER_KEY, json_encode(['end' => $end, 'ordered_at' => now()->toDateTimeString()]));
+        // An unread date leaves the last one read, with the years ordered since.
+        $order = $end === null ? $this->lastRegistrarOrder() : ['end' => $end->toDateString(), 'years' => 0];
+        $this->keepRegistrarOrder(['ordered_at' => now()->toDateTimeString()] + $order);
+    }
+
+    private function countRegistrarYears(string $billing): void
+    {
+        $order = $this->lastRegistrarOrder();
+        $years = max(1, (int) ceil($this->monthsPaidFor($billing) / 12));
+        $this->keepRegistrarOrder(['years' => ($order['years'] ?? 0) + $years] + $order);
+    }
+
+    private function keepRegistrarOrder(array $order): void
+    {
+        $this->attachMetadata(self::REGISTRAR_ORDER_KEY, json_encode($order));
     }
 
     /**
-     * @return array{end?: ?string, ordered_at?: string}
+     * @return array{end?: string, years?: int, ordered_at?: string}
      */
     private function lastRegistrarOrder(): array
     {

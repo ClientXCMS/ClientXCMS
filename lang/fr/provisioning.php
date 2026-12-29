@@ -452,6 +452,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         ],
         'new_product' => 'Nouveau produit',
         'old_product' => 'Ancien produit',
+        'included_in_pack' => 'Ce service est compris dans un pack. Seuls les jours restants et les éventuels frais d\'installation sont facturés : ajustez le prix du pack pour la suite.',
       ],
       'delivery' => [
         'btn' => 'Livrer le service',
