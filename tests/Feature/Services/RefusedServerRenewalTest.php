@@ -105,6 +105,7 @@ class RefusedServerRenewalTest extends TestCase
         $this->assertCount(1, $this->driver->renewed);
 
         $this->assertTrue($this->service->fresh()->retryServerRenewal()->success);
+        $this->assertNull($this->service->fresh()->getMetadata(Service::REGISTRAR_ORDER_KEY));
         $this->assertFalse($outdated->retryServerRenewal()->success);
         $this->assertCount(2, $this->driver->renewed);
     }

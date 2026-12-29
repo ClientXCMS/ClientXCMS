@@ -19,6 +19,9 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
 
     public ?string $refusal = null;
 
+    /** Grants the next renewals, but its answer is lost. */
+    public bool $losesAnswers = false;
+
     public ?\Throwable $readingFailure = null;
 
     /** The date given does not follow the orders. */
@@ -62,6 +65,9 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
         $this->attempt = null;
         if (! $this->frozen) {
             $this->end = $this->end?->copy()->addYears($years);
+        }
+        if ($this->losesAnswers) {
+            return new ServiceStateChangeDTO($service, false, 'Timed out');
         }
         if ($this->end !== null) {
             $this->store($service, []);
