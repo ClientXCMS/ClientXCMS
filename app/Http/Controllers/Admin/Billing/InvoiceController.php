@@ -137,9 +137,7 @@ class InvoiceController extends AbstractCrudController
     {
         return [
             new MassActionDTO('delete', __('global.delete'), function (Invoice $invoice) {
-                abort_if(! $invoice->canDelete(), 409, __('admin.invoices.mass.not_deletable'));
-                $invoice->items()->delete();
-                $invoice->delete();
+                abort_if(! $invoice->deleteWithLines(), 409, __('admin.invoices.mass.not_deletable'));
             }),
             new MassActionDTO('complete', __('admin.invoices.mass.complete'), function (Invoice $invoice) {
                 $this->abortIfAlready($invoice, Invoice::STATUS_PAID);
@@ -149,6 +147,8 @@ class InvoiceController extends AbstractCrudController
                 $this->abortIfAlready($invoice, Invoice::STATUS_CANCELLED);
                 $this->abortIfCreditSpent($invoice);
                 $invoice->cancel();
+
+                return $invoice->status === Invoice::STATUS_CANCELLED;
             }),
             new MassActionDTO('refund', __('admin.invoices.mass.refund'), function (Invoice $invoice) {
                 $this->abortIfAlready($invoice, Invoice::STATUS_REFUNDED);
@@ -159,6 +159,8 @@ class InvoiceController extends AbstractCrudController
                 $this->abortIfAlready($invoice, Invoice::STATUS_FAILED);
                 $this->abortIfCreditSpent($invoice);
                 $invoice->fail();
+
+                return $invoice->status === Invoice::STATUS_FAILED;
             }),
         ];
     }
@@ -474,9 +476,7 @@ class InvoiceController extends AbstractCrudController
     public function destroy(Invoice $invoice)
     {
         $this->checkPermission('delete');
-        abort_if(! $invoice->canDelete(), 404);
-        $invoice->items()->delete();
-        $invoice->delete();
+        abort_if(! $invoice->deleteWithLines(), 404);
 
         return $this->deleteRedirect($invoice);
     }
