@@ -261,7 +261,7 @@ class ElectronicInvoiceTransmissionTest extends TestCase
 
     public static function statuses_held_by_the_provider(): array
     {
-        return [['pending'], ['submitted'], ['delivered'], ['received'], ['accepted'], ['approved']];
+        return [['pending'], ['submitted'], ['delivered'], ['received'], ['accepted'], ['approved'], ['processing'], ['sent'], ['not_delivered']];
     }
 
     #[DataProvider('statuses_to_send_again')]
@@ -280,14 +280,14 @@ class ElectronicInvoiceTransmissionTest extends TestCase
 
     public static function statuses_to_send_again(): array
     {
-        return [['refused'], ['declined'], ['not_delivered'], ['submission_failed'], ['error']];
+        return [['refused'], ['declined'], ['submission_failed'], ['error']];
     }
 
     public function test_an_invoice_requested_twice_is_sent_once(): void
     {
         $this->document('refused', ['provider_document_id' => 'turned-down']);
         $document = $this->document('declined', ['provider_document_id' => 'turned-down-again']);
-        $this->provider->answers = ['processing'];
+        $this->provider->answers = ['queued'];
         Queue::fake();
         $this->retry($document);
         $this->retry($document);
