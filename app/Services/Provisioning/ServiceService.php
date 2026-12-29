@@ -129,7 +129,8 @@ class ServiceService
             }
 
             // APPEND_SERVICE
-            $invoice = Invoice::where('customer_id', $service->customer_id)->find($invoice_id);
+            $invoice = Invoice::where('customer_id', $service->customer_id)
+                ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_DRAFT])->find($invoice_id);
             if ($invoice === null) {
                 throw new WrongPaymentException('Invoice not found');
             }

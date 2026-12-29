@@ -7,6 +7,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class ServiceControllerRbacTest extends TestCase
@@ -83,6 +84,23 @@ class ServiceControllerRbacTest extends TestCase
 
         $this->assertSame(0, $invoice->items()->count());
         $this->assertNull($service->fresh()->invoice_id);
+    }
+
+    #[TestWith([Invoice::STATUS_PENDING, 1])]
+    #[TestWith([Invoice::STATUS_DRAFT, 1])]
+    #[TestWith([Invoice::STATUS_PAID, 0])]
+    #[TestWith([Invoice::STATUS_CANCELLED, 0])]
+    #[TestWith([Invoice::STATUS_REFUNDED, 0])]
+    #[TestWith([Invoice::STATUS_FAILED, 0])]
+    public function test_renew_adds_to_an_open_invoice_only(string $status, int $lines): void
+    {
+        $service = $this->service();
+        $invoice = Invoice::factory()->create(['customer_id' => $service->customer_id, 'status' => $status]);
+
+        $this->renewOn($service, $invoice, ['*'])->assertRedirect();
+
+        $this->assertSame($lines, $invoice->items()->count());
+        $this->assertSame($lines === 1 ? $invoice->id : null, $service->fresh()->invoice_id);
     }
 
     public function test_the_existing_invoices_are_listed_with_the_permission_to_manage_invoices(): void
