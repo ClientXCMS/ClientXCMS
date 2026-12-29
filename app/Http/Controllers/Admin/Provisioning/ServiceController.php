@@ -168,11 +168,7 @@ class ServiceController extends AbstractCrudController
         $params['paymentmethods'] = $service->customer ? $service->customer->getPaymentMethodsArray() : collect();
         $params['pricing'] = $service->getPricing();
         $params['recurrings'] = app(RecurringService::class)->getRecurrings();
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeOptions($service);
         if ($service->delivery_errors != null && $service->status == Service::STATUS_PENDING) {
             \Session::flash('warning', $service->delivery_errors);
         }
@@ -371,11 +367,7 @@ class ServiceController extends AbstractCrudController
         $params['invoices'] = $this->invoicesToRenewOn($service);
         $params['intab'] = true;
 
-        $params['upgrade_products'] = $service->product ? collect($service->product->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
-            $price = (new UpgradeDTO($service))->generatePrice($product);
-
-            return [$product->id => $product->trans('name').' - '.$price->pricingMessage()];
-        }) : collect();
+        $params['upgrade_products'] = $this->upgradeOptions($service);
 
         return $this->showView($params);
     }
@@ -395,6 +387,19 @@ class ServiceController extends AbstractCrudController
         $service->save();
 
         return $this->updateRedirect($service);
+    }
+
+    private function upgradeOptions(Service $service): Collection
+    {
+        return collect($service->product?->getUpgradeProducts())->mapWithKeys(function (Product $product) use ($service) {
+            $price = (new UpgradeDTO($service))->generatePrice($product);
+            // The next periods of a service included in a pack are billed at the price of the pack.
+            $message = $service->isIncludedInPack()
+                ? $price->getPriceByDisplayMode(($price->firstpayment_ht ?? $price->price_ht) + $price->setup_ht).' '.$price->getSymbol().' '.$price->taxTitle()
+                : $price->pricingMessage();
+
+            return [$product->id => $product->trans('name').' - '.$message];
+        });
     }
 
     private function invoicesToRenewOn(Service $service): Collection

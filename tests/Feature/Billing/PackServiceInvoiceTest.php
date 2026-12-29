@@ -2,15 +2,23 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Abstracts\AbstractPanelProvisioning;
+use App\Contracts\Provisioning\PanelProvisioningInterface;
+use App\DTO\Provisioning\ProvisioningTabDTO;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
+use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\AddsPackColumn;
+use Tests\Fixtures\RecordingProductType;
+use Tests\Fixtures\RecordingServerType;
 use Tests\TestCase;
 
 /** The price of a pack covers the services it includes. */
@@ -123,6 +131,73 @@ class PackServiceInvoiceTest extends TestCase
 
         $this->get($process($this->pack))->assertRedirect();
         $this->assertSame(1, Invoice::count());
+    }
+
+    #[TestWith([2, 0, 6])]
+    #[TestWith([15, 5, 50])]
+    #[TestWith([0, 0, 0])]
+    #[TestWith([10, 0, 0, true])]
+    public function test_the_staff_reads_what_the_upgrade_of_a_service_included_in_a_pack_costs_once(int $days, int $setup, float $total, bool $trial = false): void
+    {
+        $offer = $this->offerOneHundred($days, $setup, $trial);
+        $shown = $offer->name.' - '.(float) $total.' $ '.__('store.ttc');
+
+        foreach ($this->upgradeForms($this->included) as $form) {
+            $this->assertSame([$offer->id => $shown], $form->viewData('upgrade_products')->all());
+            $form->assertSee(__('provisioning.admin.services.upgrade.included_in_pack'))
+                ->assertSee('aria-describedby="upgrade-included-in-pack"', false);
+        }
+
+        $this->performAdminAction('POST', route('admin.services.upgrade', $this->included), ['product_id' => $offer->id, 'type' => 'invoice'])->assertRedirect();
+        $this->assertEquals($total, Invoice::sole()->subtotal);
+    }
+
+    public function test_the_staff_reads_the_first_payment_then_the_price_by_period_for_a_service_billed_on_its_own(): void
+    {
+        $offer = $this->offerOneHundred(15, 0);
+        $shown = $offer->name.' - '.__('store.product.setupmessage', ['first' => 37.5, 'recurring' => 100, 'currency' => '$', 'tax' => __('store.ttc'), 'unit' => __('recurring.month')]);
+
+        foreach ($this->upgradeForms($this->pack) as $form) {
+            $this->assertSame([$offer->id => $shown], $form->viewData('upgrade_products')->all());
+            $form->assertDontSee(__('provisioning.admin.services.upgrade.included_in_pack'))
+                ->assertDontSee('upgrade-included-in-pack', false);
+        }
+    }
+
+    private function offerOneHundred(int $days, int $setup, bool $trial = false): Product
+    {
+        app('extension')->addProductType(new class(new RecordingServerType) extends RecordingProductType
+        {
+            public function panel(): ?PanelProvisioningInterface
+            {
+                return new class extends AbstractPanelProvisioning
+                {
+                    protected string $uuid = 'recording';
+
+                    public function tabs(Service $service): array
+                    {
+                        return [new ProvisioningTabDTO(['uuid' => 'console', 'active' => true, 'title' => 'Console', 'permission' => 'service.show', 'icon' => ''])];
+                    }
+                };
+            }
+        });
+        $this->travelTo('2027-06-10 10:00');
+        $current = $this->createProductModel('active', 10, ['monthly' => 10]);
+        $end = now()->addDays($days);
+        Service::query()->update(['product_id' => $current->id, 'type' => RecordingServerType::UUID, 'expires_at' => $end, 'trial_ends_at' => $trial ? $end : null]);
+
+        return $this->createProductModel('active', 10, ['monthly' => 100, 'setup_monthly' => $setup]);
+    }
+
+    /** @return TestResponse[] the page of the service, then one of its tabs */
+    private function upgradeForms(Service $service): array
+    {
+        $this->withoutVite();
+
+        return [
+            $this->performAdminAction('GET', route('admin.services.show', $service))->assertOk(),
+            $this->performAdminAction('GET', route('admin.services.tab', [$service, 'console']))->assertOk(),
+        ];
     }
 
     public static function daysLeft(): array
