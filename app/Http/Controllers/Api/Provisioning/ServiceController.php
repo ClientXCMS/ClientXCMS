@@ -326,12 +326,11 @@ class ServiceController extends AbstractApiController
      *      ),
      * )
      */
-    public function unsuspend(string $id)
+    public function unsuspend(Service $service)
     {
-        $item = Service::findOrFail($id);
-        $result = $item->unsuspend();
+        $result = $service->unsuspend();
 
-        return response()->json(['data' => $item, 'result' => $result]);
+        return response()->json(['data' => $service, 'result' => $result]);
     }
 
     /**
@@ -370,11 +369,10 @@ class ServiceController extends AbstractApiController
      *      ),
      * )
      */
-    public function destroy(string $id)
+    public function destroy(Service $service)
     {
-        $item = Service::findOrFail($id);
-        $item->delete();
+        $service->delete();
 
-        return response()->json($item);
+        return response()->json($service);
     }
 }
