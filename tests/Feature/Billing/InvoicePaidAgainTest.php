@@ -163,6 +163,24 @@ class InvoicePaidAgainTest extends TestCase
         $this->assertSame([Service::STATUS_ACTIVE, Service::STATUS_ACTIVE], Service::whereKey($ids)->pluck('status')->all());
     }
 
+    public function test_a_line_only_keeps_the_services_of_its_customer(): void
+    {
+        $line = $this->paidLine(2);
+        [$moved, $kept] = Service::orderBy('id')->get()->all();
+        $moved->update(['customer_id' => Customer::factory()->create()->id]);
+        $before = $moved->fresh()->only('customer_id', 'status', 'expires_at', 'delivery_attempts');
+        $this->travel(20)->days();
+
+        $this->closeThenPayAgain($line);
+        $this->deliver();
+
+        $this->assertEquals($before, $moved->fresh()->only('customer_id', 'status', 'expires_at', 'delivery_attempts'));
+        $services = Service::where('customer_id', $line->invoice->customer_id)->orderBy('id')->get();
+        $this->assertSame([Service::STATUS_ACTIVE, Service::STATUS_ACTIVE], $services->pluck('status')->all());
+        $this->assertSame($kept->id, $services[0]->id);
+        $this->assertSame($services->implode('id', ','), $line->fresh()->getMetadata('services'));
+    }
+
     /** One service of the line is in use, the other is not delivered yet. */
     public function test_a_service_in_use_keeps_its_end_date(): void
     {

@@ -188,7 +188,7 @@ class InvoiceService
         $services = [];
         // A line paid again after its invoice was closed keeps its services: only those that have ended are replaced.
         $known = $item->getMetadata('services');
-        $kept = $known === null ? collect() : Service::whereKey(explode(',', $known))->orderBy('id')->get()->reject->isTerminated();
+        $kept = $known === null ? collect() : Service::whereKey(explode(',', $known))->where('customer_id', $invoice->customer_id)->orderBy('id')->get()->reject->isTerminated();
         foreach ($kept as $service) {
             if ($service->isPending()) {
                 $service->update(['expires_at' => $expiresAt, 'trial_ends_at' => $trial_ends_at]);
