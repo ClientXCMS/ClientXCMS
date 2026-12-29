@@ -50,6 +50,8 @@ namespace Tests\Feature\Security {
 
         private string $openedPage = '';
 
+        private bool $otherPagePaid = false;
+
         protected function setUp(): void
         {
             parent::setUp();
@@ -394,7 +396,7 @@ namespace Tests\Feature\Security {
             $this->assertSame([Invoice::STATUS_PAID, $gateway, $payment], array_values($invoice->fresh()->only('status', 'paymethod', 'external_id')));
             $this->assertSame([], $this->unapplied($invoice));
 
-            $this->payOtherPage($other);
+            $this->otherPage(paid: true);
             foreach (range(1, 2) as $ignored) {
                 $this->returnFrom($invoice, $other)->assertRedirect(route('front.invoices.show', $invoice));
             }
@@ -402,15 +404,6 @@ namespace Tests\Feature\Security {
             $this->assertSame([[$other, 'other_1', '100.00', 'EUR']], $this->unapplied($invoice));
             $this->assertSame([Invoice::STATUS_PAID, $gateway, $payment], array_values($invoice->fresh()->only('status', 'paymethod', 'external_id')));
             Event::assertDispatchedTimes(InvoiceCompleted::class, 1);
-        }
-
-        private function payOtherPage(string $gateway): void
-        {
-            self::$stancerPayments['other_1'] = ['id' => 'other_1', 'status' => 'captured', 'amount' => 10000, 'currency' => 'eur'];
-            Http::fake([
-                '*/online-checkout/payment-links/other_1' => Http::response(['payment_link' => ['id' => 'other_1', 'order_id' => 'other_order']]),
-                '*/orders/other_order' => Http::response(['order' => ['state' => 'COMPLETED', 'total_money' => ['amount' => 10000, 'currency' => 'EUR']]]),
-            ]);
         }
 
         #[DataProvider('references')]
@@ -437,7 +430,7 @@ namespace Tests\Feature\Security {
             $this->openPage($invoice, 'stancer', 'pay_1');
             $this->openPage($invoice, 'stancer', 'other_1');
             self::$stancerPayments = ['pay_1' => ['id' => 'pay_1', 'status' => 'captured', 'amount' => 10000, 'currency' => 'eur']];
-            $both && $this->payOtherPage('stancer');
+            $both && $this->otherPage(paid: true);
             $both || self::$stancerPayments['other_1'] = ['id' => 'other_1', 'status' => 'expired', 'amount' => 10000, 'currency' => 'eur'];
 
             $this->returnFrom($invoice, 'stancer')->assertSessionHas('success', __('store.checkout.success'))->assertSessionMissing('warning');
@@ -456,7 +449,7 @@ namespace Tests\Feature\Security {
             $this->openPage($invoice, 'stancer', 'pay_1');
             $this->openPage($invoice, 'stancer', 'other_1');
             self::$stancerPayments = ['pay_1' => ['id' => 'pay_1', 'status' => $status, 'amount' => 10000, 'currency' => 'eur']];
-            $this->payOtherPage('stancer');
+            $this->otherPage(paid: true);
 
             $this->returnFrom($invoice, 'stancer')->assertRedirect(route('front.invoices.show', $invoice));
 
@@ -501,6 +494,60 @@ namespace Tests\Feature\Security {
             }
 
             $this->assertSame([Invoice::STATUS_PAID, []], [$invoice->fresh()->status, $this->unapplied($invoice)]);
+        }
+
+        public static function checkedPayments(): array
+        {
+            $cases = [];
+            foreach (self::references() as [$gateway, $payment]) {
+                $cases[$gateway.', the same page'] = [$gateway, $payment, false];
+                $cases[$gateway.', a new page'] = [$gateway, $payment, true];
+            }
+
+            return $cases;
+        }
+
+        #[DataProvider('checkedPayments')]
+        public function test_a_payment_that_staff_checked_leaves_a_reopened_invoice_to_pay(string $gateway, string $payment, bool $newPage): void
+        {
+            Event::fake([InvoiceCompleted::class]);
+            $invoice = $this->invoice('balance');
+            $this->openPage($invoice, $gateway, 'pay_1');
+            $invoice->fresh()->cancel();
+            $this->fakePayment($gateway, 10000, 'EUR');
+            $this->returnFrom($invoice, $gateway);
+            $this->assertSame([[$gateway, $payment, '100.00', 'EUR']], $this->unapplied($invoice));
+            $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
+            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+            if ($newPage) {
+                self::$stancerPayments['pay_1'] = self::$stancerPayment;
+                $this->openPage($invoice, $gateway, 'other_1');
+                $this->otherPage(paid: false);
+            }
+
+            foreach (range(1, 2) as $ignored) {
+                $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing('success');
+            }
+
+            $this->assertSame([Invoice::STATUS_PENDING, null], array_values($invoice->fresh()->only('status', 'paid_at')));
+            $this->assertCount(1, $this->unapplied($invoice));
+            Event::assertNotDispatched(InvoiceCompleted::class);
+            if ($newPage) {
+                $this->otherPage(paid: true);
+                $this->returnFrom($invoice, $gateway);
+                $this->assertSame([Invoice::STATUS_PAID, 'other_1'], array_values($invoice->fresh()->only('status', 'external_id')));
+            }
+        }
+
+        private function otherPage(bool $paid): void
+        {
+            $this->otherPagePaid = $paid;
+            self::$stancerPayments['other_1'] = ['id' => 'other_1', 'status' => $paid ? 'captured' : 'expired', 'amount' => 10000, 'currency' => 'eur'];
+            Http::fake([
+                '*/v0.1/checkouts/other_1' => fn () => Http::response(['id' => 'other_1', 'status' => $this->otherPagePaid ? 'PAID' : 'PENDING', 'amount' => 100, 'currency' => 'EUR']),
+                '*/online-checkout/payment-links/other_1' => Http::response(['payment_link' => ['id' => 'other_1', 'order_id' => 'other_order']]),
+                '*/orders/other_order' => fn () => Http::response(['order' => ['state' => $this->otherPagePaid ? 'COMPLETED' : 'OPEN', 'total_money' => ['amount' => 10000, 'currency' => 'EUR']]]),
+            ]);
         }
 
         #[TestWith([['status' => 'hidden']])]

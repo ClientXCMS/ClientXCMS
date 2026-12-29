@@ -35,6 +35,7 @@ use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Theme\ThemeManager;
@@ -434,6 +435,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         // Paid before its history named the payment.
         return in_array($this->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)
             && $this->external_id === $payment && $this->paymethod === $gateway;
+    }
+
+    /** True for a payment that no longer settles anything: it settled this invoice, or staff dealt with it. */
+    public function alreadyCounted(?string $gateway, ?string $payment): bool
+    {
+        return $this->wasSettledBy($gateway, $payment) || (filled($payment) && SavedPaymentService::wasChecked($this, $payment));
     }
 
     /** The customer left the page of a gateway without paying: written once for each time they opened it. */

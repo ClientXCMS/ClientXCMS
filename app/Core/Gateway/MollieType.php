@@ -355,9 +355,14 @@ class MollieType extends AbstractGatewayType
             $payment = str_starts_with($id, 'tr_') ? $this->known(fn () => Mollie::api()->payments->get($id)) : null;
         }
 
+        if ($payment && $invoice->alreadyCounted(self::UUID, $payment->id)) {
+            SavedPaymentService::answered($invoice, self::UUID);
+
+            return null;
+        }
+
         return $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING
-            && ($payment->isOpen() || $payment->isPending() || $payment->isPaid())
-            && ! $invoice->wasSettledBy(self::UUID, $payment->id) && ! SavedPaymentService::wasChecked($invoice, $payment->id) ? $payment : null;
+            && ($payment->isOpen() || $payment->isPending() || $payment->isPaid()) ? $payment : null;
     }
 
     /** Null for what this Mollie account does not know, after a change of key for instance. */

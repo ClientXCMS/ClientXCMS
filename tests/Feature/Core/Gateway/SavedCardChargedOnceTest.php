@@ -461,6 +461,25 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([$second], $this->logged(InvoiceLog::PAID_INVOICE));
     }
 
+    #[TestWith([StripeType::class, 'pi_1', 'pi_2'])]
+    #[TestWith([MollieType::class, 'tr_1', 'tr_2'])]
+    public function test_a_charge_whose_answer_was_lost_no_longer_counts_once_staff_dealt_with_it(string $gateway, string $first, string $second): void
+    {
+        $this->mollie->status = 'paid';
+        $this->stripe->answers = $this->mollie->answers = false;
+        $this->charge(new $gateway);
+        $this->stripe->answers = $this->mollie->answers = true;
+        $this->invoice->fresh()->cancel();
+        $this->invoice->recordUnappliedPayment($first, 100, 'EUR', (new $gateway)->uuid());
+        $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
+        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->travel(1)->seconds();
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame([Invoice::STATUS_PAID, $second], array_values($this->invoice->fresh()->only('status', 'external_id')));
+    }
+
     /** A debit started before its history named it is known by the reference of the invoice only. */
     #[TestWith(['recurring', 1])]
     #[TestWith(['oneoff', 2])]

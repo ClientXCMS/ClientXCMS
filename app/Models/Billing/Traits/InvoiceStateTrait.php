@@ -255,7 +255,7 @@ trait InvoiceStateTrait
             $declared = $payment + $stored->only('paymethod', 'external_id');
             $settles = $allowClosed
                 ? $stored->status !== self::STATUS_PAID
-                : $stored->canPay() && ! $stored->wasSettledBy($declared['paymethod'], $declared['external_id']);
+                : $stored->canPay() && ! $stored->alreadyCounted($declared['paymethod'], $declared['external_id']);
             if (! $settles) {
                 return false;
             }

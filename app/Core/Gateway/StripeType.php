@@ -431,7 +431,13 @@ class StripeType extends AbstractGatewayType
             $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
         }
 
-        return $intent && in_array($intent->status, ['processing', 'succeeded'], true) && ! $invoice->wasSettledBy(self::UUID, $intent->id) ? $intent : null;
+        if ($intent && $invoice->alreadyCounted(self::UUID, $intent->id)) {
+            SavedPaymentService::answered($invoice, self::UUID);
+
+            return null;
+        }
+
+        return $intent && in_array($intent->status, ['processing', 'succeeded'], true) ? $intent : null;
     }
 
     private function charge(Invoice $invoice, string $customerId, PaymentMethodSourceDTO $sourceDTO): PaymentIntent

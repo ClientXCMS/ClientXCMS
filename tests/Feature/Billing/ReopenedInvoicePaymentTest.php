@@ -221,6 +221,52 @@ class ReopenedInvoicePaymentTest extends TestCase
         Event::assertNotDispatched(InvoiceCompleted::class);
     }
 
+    /** Staff refunded it or used it another way. */
+    #[TestWith(['stripe'])]
+    #[TestWith(['mollie'])]
+    #[TestWith(['paypal_method'])]
+    public function test_a_payment_that_staff_checked_leaves_a_reopened_invoice_to_pay(string $gateway): void
+    {
+        $invoice = $this->invoiceOf($gateway);
+        $invoice->cancel();
+        $this->announce($gateway, $invoice, 'tr_1');
+        $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+        $this->announce($gateway, $invoice, 'tr_1');
+        $this->assertSame([Invoice::STATUS_PENDING, ['tr_1']], [$invoice->fresh()->status, $this->toCheck($invoice)]);
+
+        $this->announce($gateway, $invoice, 'tr_2');
+        $this->assertSame([Invoice::STATUS_PAID, 'tr_2'], $this->settlement($invoice));
+    }
+
+    /** Staff did not deal with it yet. */
+    public function test_a_payment_to_check_settles_the_invoice_that_staff_reopen(): void
+    {
+        $invoice = $this->invoiceOf('mollie');
+        $invoice->cancel();
+        $this->announce('mollie', $invoice, 'tr_1');
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+        $this->announce('mollie', $invoice, 'tr_1');
+
+        $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], $this->settlement($invoice));
+    }
+
+    /** An extension can name no payment at all. */
+    public function test_a_checked_payment_without_a_reference_does_not_hold_back_the_next_one(): void
+    {
+        $invoice = $this->invoiceOf('stripe');
+        $invoice->cancel();
+        $invoice->fresh()->complete();
+        $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+        $invoice->fresh()->fill(['external_id' => ''])->complete();
+
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+    }
+
     public function test_a_new_payment_received_after_a_reopened_invoice_was_cancelled_is_to_check(): void
     {
         $invoice = $this->invoiceOf('mollie');
