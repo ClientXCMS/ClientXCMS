@@ -164,11 +164,11 @@ class UpdateInvoiceRequest extends FormRequest
             Invoice::STATUS_CANCELLED => $invoice->cancel(),
             Invoice::STATUS_REFUNDED => $invoice->refund(),
             Invoice::STATUS_FAILED => $invoice->fail(),
-            default => null,
+            default => $invoice->status = $status,
         };
 
-        $invoice->status = $status;
-        if (array_key_exists('paid_at', $validatedData) && ($validatedData['paid_at'] !== null || $status !== Invoice::STATUS_PAID)) {
+        // An invoice paid meanwhile stays paid, with its date.
+        if (array_key_exists('paid_at', $validatedData) && ($validatedData['paid_at'] !== null || ! in_array(Invoice::STATUS_PAID, [$status, $invoice->status], true))) {
             $invoice->paid_at = $validatedData['paid_at'];
         }
         $invoice->save();
