@@ -89,11 +89,10 @@ class SavedPaymentService
             ->first(fn (string $payment) => ! $invoice->alreadyCounted($gateway, $payment));
     }
 
-    /** True while staff have to check a payment of this gateway that did not settle the invoice. */
-    private static function waitsForStaff(Invoice $invoice, string $gateway): bool
+    /** True while staff have to check a payment received for this invoice, by any gateway. */
+    private static function waitsForStaff(Invoice $invoice): bool
     {
-        return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->where('context->gateway', $gateway)->whereNull('context->checked_at')->get()
-            ->contains(fn (InvoiceLog $log) => ! $invoice->wasSettledBy($gateway, $log->context['external_id'] ?? null));
+        return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
     }
 
     /** Staff dealt with this payment: it no longer holds back another charge. */
@@ -111,7 +110,7 @@ class SavedPaymentService
     /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff. */
     public static function attempt(Invoice $invoice, string $gateway, bool $expires = true): string
     {
-        if (self::waitsForStaff($invoice, $gateway)) {
+        if (self::waitsForStaff($invoice)) {
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);

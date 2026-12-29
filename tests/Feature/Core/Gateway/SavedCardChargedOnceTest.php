@@ -543,6 +543,34 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([2, $second], [$this->payments(), $this->invoice->fresh()->external_id]);
     }
 
+    #[TestWith([StripeType::class])]
+    #[TestWith([MollieType::class])]
+    public function test_nothing_is_charged_until_staff_check_the_payment_of_another_gateway(string $gateway): void
+    {
+        $this->mollie->status = 'paid';
+        $this->invoice->recordUnappliedPayment('pay_1', 100, 'EUR', 'paypal_method');
+
+        foreach (range(1, 2) as $ignored) {
+            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+        }
+        $this->assertSame([0, Invoice::STATUS_PENDING], [$this->payments(), $this->invoice->fresh()->status]);
+
+        $this->invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+        $this->assertTrue($this->charge(new $gateway)->success);
+        $this->assertSame([1, Invoice::STATUS_PAID], [$this->payments(), $this->invoice->fresh()->status]);
+    }
+
+    public function test_the_payment_of_another_gateway_that_settled_the_invoice_does_not_hold_back_a_charge(): void
+    {
+        $this->invoice->recordUnappliedPayment('pay_1', 100, 'EUR', 'paypal_method');
+        $this->assertTrue($this->invoice->fresh()->fill(['paymethod' => 'paypal_method', 'external_id' => 'pay_1'])->complete());
+        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertSame(1, $this->payments());
+    }
+
     /** @return array<string, array> */
     public static function moneyGivenBack(): array
     {

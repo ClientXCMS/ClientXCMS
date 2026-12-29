@@ -303,9 +303,12 @@ namespace Tests\Feature\Security {
             $invoice->recordMismatchedPayment('pi_1', 12, 'EUR', 'stripe');
             $this->stubCharge('COMPLETED', '100.00');
 
-            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            $this->assertSame([0, []], [$this->charges(), preg_grep('/pi_1/', PayPalApiStub::$calls)]);
 
-            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+            $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->markAsChecked($this->createAdminModel());
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
+            $this->assertSame([Invoice::STATUS_PAID, 1], [$invoice->fresh()->status, $this->charges()]);
         }
 
         public function test_a_charge_confirmed_after_the_invoice_was_closed_is_written_in_its_history(): void
