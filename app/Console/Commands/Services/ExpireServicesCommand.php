@@ -47,8 +47,8 @@ class ExpireServicesCommand extends Command
     {
         $this->info('Running services:expire at '.now()->format('Y-m-d H:i:s'));
 
-        $successful = $this->eachOf(Service::getShouldExpire(), fn (Service $service) => $this->tell($service, $service->expire()));
-        $successful = $this->eachOf(Service::getShouldSuspend(), fn (Service $service) => $this->tell($service, $service->suspendForExpiry())) && $successful;
+        $successful = $this->eachOf(Service::getShouldExpire(), fn (Service $service) => $this->tell($service, $service->expire()), 'disable_expiration');
+        $successful = $this->eachOf(Service::getShouldSuspend(), fn (Service $service) => $this->tell($service, $service->suspendForExpiry()), 'disable_suspension') && $successful;
         $successful = $this->eachOf(Service::getShouldCancel(), function (Service $service) {
             $service->markAsCancelled();
             $this->info('Service '.$service->id.' has been marked as cancelled.');
@@ -63,13 +63,14 @@ class ExpireServicesCommand extends Command
     }
 
     // An error on a service is reported, and never keeps the next ones from being processed.
-    private function eachOf(iterable $services, \Closure $process): bool
+    // $turnedOffBy is the setting of a service that keeps it out of this step.
+    private function eachOf(iterable $services, \Closure $process, ?string $turnedOffBy = null): bool
     {
         $successful = true;
         foreach ($services as $service) {
             try {
                 $stored = $service->fresh();
-                if ($stored === null || $this->hasMoved($service, $stored)) {
+                if ($stored === null || $this->hasMoved($service, $stored) || ($turnedOffBy && $stored->metadata()->where('key', $turnedOffBy)->exists())) {
                     $this->info($service->id.' : changed since the task started, left for the next run.');
 
                     continue;

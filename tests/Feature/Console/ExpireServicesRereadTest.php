@@ -18,7 +18,7 @@ class ExpireServicesRereadTest extends TestCase
     use RefreshDatabase;
 
     /** Runs the task on two due services: $meanwhile happens to the second one while the server works on the first. */
-    private function runWhile(array $state, \Closure $meanwhile): array
+    private function runWhile(array $state, \Closure $meanwhile, bool $stillDue = false): array
     {
         Mail::fake();
         $customer = $this->createCustomerModel();
@@ -59,7 +59,7 @@ class ExpireServicesRereadTest extends TestCase
 
         $this->artisan('services:expire')->assertExitCode(Command::SUCCESS);
 
-        $this->assertSame([$services[0]->id], $server->asked, 'the server is only asked about the service still due');
+        $this->assertSame($stillDue ? array_column($services, 'id') : [$services[0]->id], $server->asked, 'the server is only asked about the services still due');
 
         return $services;
     }
@@ -98,6 +98,23 @@ class ExpireServicesRereadTest extends TestCase
         );
 
         $this->assertDatabaseHas('services', ['id' => $decided->id] + $decision);
+    }
+
+    /** The team turns an automatic step off: that step leaves the service, the other one does not depend on it. */
+    #[TestWith([Service::STATUS_ACTIVE, 'disable_suspension', false])]
+    #[TestWith([Service::STATUS_SUSPENDED, 'disable_expiration', false])]
+    #[TestWith([Service::STATUS_ACTIVE, 'disable_expiration', true])]
+    #[TestWith([Service::STATUS_SUSPENDED, 'disable_suspension', true])]
+    public function test_a_step_turned_off_during_the_task_is_not_taken(string $status, string $setting, bool $stillDue): void
+    {
+        [, $service] = $this->runWhile(
+            ['status' => $status, 'expires_at' => now()->subDays(30)],
+            fn (Service $service) => $service->attachMetadata($setting, true),
+            $stillDue,
+        );
+
+        $next = $status === Service::STATUS_ACTIVE ? Service::STATUS_SUSPENDED : Service::STATUS_EXPIRED;
+        $this->assertSame($stillDue ? $next : $status, $service->fresh()->status);
     }
 
     #[TestWith(['deleteQuietly'])]
