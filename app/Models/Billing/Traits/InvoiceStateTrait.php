@@ -303,7 +303,7 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_FAILED) {
             return;
         }
-        $failed = DB::transaction(function () {
+        $failed = $this->holdingServices(function () {
             // Locked: a payment confirmed at the same time is either seen here or waits for the end of the change.
             if (static::withTrashed()->whereKey($this->id)->lockForUpdate()->first()?->wasPaid()) {
                 return false;

@@ -197,6 +197,8 @@ class InvoiceCancelRaceTest extends TestCase
     #[TestWith(['cleaning that cancels'])]
     #[TestWith(['cleaning that deletes'])]
     #[TestWith(['staff form that fails it'])]
+    #[TestWith(['mass action that fails it'])]
+    #[TestWith(['payment that fails'])]
     public function test_whatever_closes_a_renewal_holds_its_service_first(string $way): void
     {
         Setting::updateSettings(['store_currency' => 'USD', 'store_vat_enabled' => false, 'billing_mode' => 'proforma', 'remove_pending_invoice' => 30, 'remove_pending_invoice_type' => $way === 'cleaning that deletes' ? 'delete' : 'cancel']);
@@ -209,13 +211,16 @@ class InvoiceCancelRaceTest extends TestCase
         match ($way) {
             'cancel' => $invoice->cancel(),
             'customer who leaves the payment' => $this->actingAs(Customer::first(), 'web')->get(route('gateways.cancel', ['invoice' => $invoice, 'gateway' => 'balance']))->assertRedirect(),
+            'payment that fails' => $invoice->fail(),
+            'mass action that fails it' => $this->performAdminAction('POST', route('admin.invoices.mass_action'), ['action' => 'fail', 'ids' => (string) $invoice->id])->assertRedirect(),
             'staff form that fails it' => $this->sendForm('staff form', $invoice, ['currency' => 'USD', 'status' => Invoice::STATUS_FAILED])->assertSessionHas('success'),
             default => $this->artisan('clientxcms:invoice-delete')->assertSuccessful(),
         };
 
         $this->assertSame(['lock services', 'lock invoices'], array_slice($steps, 0, 2));
-        $this->assertSame($way === 'staff form that fails it', (bool) Invoice::find($invoice->id)?->canPay(), 'a failed invoice can still be paid');
-        $this->assertSame($way === 'staff form that fails it' ? $invoice->id : null, $service->fresh()->invoice_id);
+        $fails = str_contains($way, 'fails');
+        $this->assertSame($fails, (bool) Invoice::find($invoice->id)?->canPay(), 'a failed invoice can still be paid');
+        $this->assertSame($fails ? $invoice->id : null, $service->fresh()->invoice_id);
     }
 
     /** An extension that replaces an invoice keeps the basket of the customer. */
