@@ -29,6 +29,9 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
 
     public int $readings = 0;
 
+    /** Called once, while the next answer is on its way. */
+    public ?\Closure $whileReading = null;
+
     /** Recognises a renewal it has already been asked for by the counter of the service, until it has confirmed it. */
     public bool $remembersAttempts = false;
 
@@ -75,6 +78,8 @@ class DatedDomainRegistrar extends FakeDomainRegistrar
             $this->repeatsData => Carbon::make($service->data['expires_at'] ?? null),
             default => $this->end?->copy(),
         };
+        [$callback, $this->whileReading] = [$this->whileReading, null];
+        $callback && $callback();
         $this->store($service, ['registrar_id' => 'read-at-the-registrar']);
         if ($this->readingFailure !== null) {
             throw $this->readingFailure;

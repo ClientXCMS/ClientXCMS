@@ -165,8 +165,16 @@ trait ServerRenewalTrait
     private function followTransferredDomain(): void
     {
         $paidUntil = $this->type === 'domain' && ($this->data['operation'] ?? null) === 'transfer' ? $this->pack?->expires_at : null;
-        if ($paidUntil !== null) {
+        $lock = Cache::lock('service-server-renewal:'.$this->id, 300);
+        if ($paidUntil === null || ! $lock->get()) {
+            return;
+        }
+        try {
+            // Another delivery may have followed it since this service was loaded.
+            $this->updateMetadataCache();
             $this->orderFromRegistrar($paidUntil, null, $this->registrarMonths() ?? 12);
+        } finally {
+            $lock->release();
         }
     }
 

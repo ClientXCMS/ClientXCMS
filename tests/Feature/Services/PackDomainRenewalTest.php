@@ -649,6 +649,24 @@ class PackDomainRenewalTest extends TestCase
         $this->assertSame([1 => 1, 2 => 1], $this->yearsByPayment('annually', 2));
     }
 
+    public function test_a_transferred_domain_delivered_twice_at_once_is_ordered_one_year(): void
+    {
+        $registrar = $this->transferDomain('annually');
+        $registrar->end = now()->addMonths(3);
+        $this->domain->fresh()->forceFill(['data' => array_merge($this->domain->fresh()->data, ['registrar_status' => 'active'])])->saveQuietly();
+        [$first, $during, $after] = [$this->domain->fresh(), $this->domain->fresh(), $this->domain->fresh()];
+        $after->getMetadata(Service::REGISTRAR_ORDER_KEY);
+        $registrar->frozen = true;
+        $registrar->whileReading = fn () => $this->assertTrue($during->deliver()->success);
+
+        $this->assertTrue($first->deliver()->success);
+        $this->assertTrue($after->deliver()->success);
+
+        $this->assertSame([1], $registrar->years);
+        $this->assertSame('9', $this->domain->fresh()->getMetadata(Service::REGISTRAR_MONTHS_KEY));
+        $this->assertNull($this->domain->fresh()->refusedServerRenewal());
+    }
+
     /** @param array<int, int> $expected */
     #[DataProvider('transferredDomains')]
     public function test_a_transferred_domain_that_covers_its_pack_only_sets_the_months_counted(string $billing, ?int $months, string $counter, array $expected): void
