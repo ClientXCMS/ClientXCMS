@@ -28,6 +28,9 @@ class InvoiceObserver
 {
     public function updated(Invoice $invoice)
     {
+        if ($invoice->isDirty('external_id')) {
+            $invoice->nameSettlement();
+        }
         if ($invoice->isDirty('status')) {
             $this->namePastSettlement($invoice);
             $status = $invoice->status;

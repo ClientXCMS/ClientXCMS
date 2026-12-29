@@ -275,7 +275,7 @@ class SavedCardChargedOnceTest extends TestCase
 
         $this->charge($gateway);
 
-        $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], array_values($this->invoice->fresh()->only('status', 'external_id')));
+        $this->assertPaidWith('tr_1');
     }
 
     /** @return array<string, array> */

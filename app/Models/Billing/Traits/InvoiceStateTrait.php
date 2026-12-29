@@ -39,6 +39,9 @@ use Illuminate\Support\Facades\DB;
 
 trait InvoiceStateTrait
 {
+    /** The line that this instance wrote in the history when it settled the invoice. */
+    protected ?InvoiceLog $settlement = null;
+
     public function cancel(bool $clearBasket = true)
     {
         if ($this->status !== self::STATUS_CANCELLED) {
@@ -260,18 +263,28 @@ trait InvoiceStateTrait
                 return false;
             }
             // Staff who mark an invoice as paid name no payment: the one of a gateway can still come.
-            $stored->storePayment($payment, $allowClosed ? [] : ['gateway' => $declared['paymethod'], 'external_id' => $declared['external_id']]);
+            $this->settlement = $stored->storePayment($payment, $allowClosed ? [] : ['gateway' => $declared['paymethod'], 'external_id' => $declared['external_id']]);
 
             return true;
         }, self::SETTLEMENT_ATTEMPTS);
     }
 
     /** Only for an invoice that the caller locked and found payable. */
-    private function storePayment(array $payment, array $settledBy): void
+    private function storePayment(array $payment, array $settledBy): InvoiceLog
     {
         $number = $this->hasFinalNumber() ? $this->invoice_number : Invoice::generateInvoiceNumber($this->created_at->format('Y-m'), false);
         static::whereKey($this->id)->update($payment + ['status' => self::STATUS_PAID, 'paid_at' => now(), 'invoice_number' => $number]);
-        InvoiceLog::log($this, InvoiceLog::PAID_INVOICE, $settledBy);
+
+        return InvoiceLog::log($this, InvoiceLog::PAID_INVOICE, $settledBy);
+    }
+
+    /** A gateway can name its payment on the invoice that it just settled: its history names it too. */
+    public function nameSettlement(): void
+    {
+        $context = $this->settlement?->context ?? [];
+        if (isset($context['gateway']) && blank($context['external_id'] ?? null)) {
+            $this->settlement->update(['context' => ['external_id' => $this->external_id] + $context]);
+        }
     }
 
     private function afterSettlement(bool $clearBasket = true): void
@@ -405,19 +418,10 @@ trait InvoiceStateTrait
     private function leavePayment(?string $status, array $payment, bool $allowClosed): void
     {
         // Without the reference of a payment, a paid invoice is only completed again.
-        if (! $allowClosed && ($status !== self::STATUS_PAID || filled($this->external_id)) && ! $this->namesItsSettlement()) {
+        if (! $allowClosed && ($status !== self::STATUS_PAID || filled($this->external_id))) {
             $this->recordUnappliedPayment($this->external_id, $this->total, $this->currency);
         }
         $this->fill(Arr::only($this->getOriginal(), array_keys($payment)));
-    }
-
-    /** A gateway can name its payment on the invoice once it settled it: the history then names the gateway only. */
-    private function namesItsSettlement(): bool
-    {
-        $settlement = $this->logs()->where('status', InvoiceLog::PAID_INVOICE)->latest('id')->first()?->context ?? [];
-
-        return filled($settlement['gateway'] ?? null) && $settlement['gateway'] === $this->paymethod && blank($settlement['external_id'] ?? null)
-            && static::whereKey($this->id)->value('external_id') === $this->external_id;
     }
 
     private function clearBasket(bool $clearBasket = true)

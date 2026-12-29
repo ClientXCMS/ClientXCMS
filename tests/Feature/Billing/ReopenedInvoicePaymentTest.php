@@ -297,6 +297,52 @@ class ReopenedInvoicePaymentTest extends TestCase
         $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], $this->settlement($invoice));
     }
 
+    /** An extension can name the payment on the invoice before it settles it. */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_a_second_payment_is_to_check_when_the_first_one_named_nothing(bool $saved): void
+    {
+        $invoice = $this->invoiceOf(ScriptedGatewayType::UUID);
+        $invoice->complete();
+
+        foreach (range(1, 2) as $ignored) {
+            $second = $invoice->fresh()->fill(['external_id' => 'tr_2']);
+            $saved && $second->save();
+            $second->complete();
+        }
+
+        $this->assertSame(['tr_2'], $this->toCheck($invoice));
+    }
+
+    public function test_a_payment_named_after_it_settled_the_invoice_counts_once(): void
+    {
+        $invoice = $this->invoiceOf(ScriptedGatewayType::UUID);
+        $invoice->complete();
+        foreach (['tr_1', 'tr_9'] as $reference) {
+            $invoice->update(['external_id' => $reference]);
+        }
+        $this->assertSame(['tr_1'], $invoice->logs()->where('status', InvoiceLog::PAID_INVOICE)->get()->pluck('context.external_id')->all());
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING, 'external_id' => 'tr_1']);
+
+        $invoice->fresh()->complete();
+        $this->assertSame([Invoice::STATUS_PENDING, []], [$invoice->fresh()->status, $this->toCheck($invoice)]);
+
+        $invoice->fresh()->fill(['external_id' => 'tr_2'])->complete();
+        $this->assertSame([Invoice::STATUS_PAID, 'tr_2'], $this->settlement($invoice));
+    }
+
+    /** Staff who mark an invoice as paid name no payment. */
+    public function test_a_payment_named_after_staff_marked_the_invoice_as_paid_is_to_check(): void
+    {
+        $invoice = $this->invoiceOf(ScriptedGatewayType::UUID);
+        $invoice->complete(false, allowClosed: true);
+        $invoice->update(['external_id' => 'tr_1']);
+
+        $invoice->fresh()->complete();
+
+        $this->assertSame([['tr_1'], []], [$this->toCheck($invoice), $invoice->logs()->where('status', InvoiceLog::PAID_INVOICE)->sole()->context]);
+    }
+
     /** The invoice names another gateway until its card is charged. */
     #[TestWith(['stripe', StripeType::class])]
     #[TestWith(['mollie', MollieType::class])]
