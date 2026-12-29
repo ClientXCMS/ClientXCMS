@@ -116,6 +116,28 @@ trait InvoiceStateTrait
             && (blank($this->invoice_number) || InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
+    /**
+     * False when the invoice is kept, for instance because it has just been paid: this copy then tells its state.
+     *
+     * @param  ?\Closure(Invoice): bool  $allowed  canDelete() by default
+     */
+    public function deleteWithLines(?\Closure $allowed = null): bool
+    {
+        $deleted = DB::transaction(function () use ($allowed) {
+            // Locked first: an invoice paid at the same moment is never deleted.
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored === null || ! ($allowed === null ? $stored->canDelete() : $allowed($stored))) {
+                return false;
+            }
+            $stored->items()->delete();
+
+            return (bool) $stored->delete();
+        });
+        $this->refresh();
+
+        return $deleted;
+    }
+
     /** False when the invoice is left as it was, for the caller to close it. */
     public function withdrawLinesOf(Service $service): bool
     {

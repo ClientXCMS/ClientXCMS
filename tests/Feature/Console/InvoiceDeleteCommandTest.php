@@ -6,6 +6,7 @@ use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -86,8 +87,28 @@ class InvoiceDeleteCommandTest extends TestCase
             }
         });
 
-        $this->artisan('clientxcms:invoice-delete')->assertExitCode(Command::SUCCESS);
+        $this->artisan('clientxcms:invoice-delete')
+            ->expectsOutputToContain("Invoice #{$first->id} canceled.")
+            ->expectsOutputToContain("Invoice #{$second->id} kept: it is now paid.")
+            ->assertExitCode(Command::SUCCESS);
 
         $this->assertSame([Invoice::STATUS_CANCELLED, Invoice::STATUS_PAID], [$first->fresh()->status, $second->fresh()->status]);
+    }
+
+    public function test_an_invoice_paid_while_the_old_ones_are_deleted_is_kept_with_its_lines(): void
+    {
+        Customer::factory()->create();
+        Setting::updateSettings(['remove_pending_invoice' => 7, 'remove_pending_invoice_type' => 'delete'], null, false);
+        [$first, $second] = Invoice::factory()->count(2)->create(['created_at' => now()->subDays(8), 'status' => Invoice::STATUS_PENDING])->all();
+        InvoiceItem::factory()->create(['invoice_id' => $second->id]);
+        Invoice::deleted(fn (Invoice $deleted) => $deleted->is($first) ? Invoice::find($second->id)->complete() : null);
+
+        $this->artisan('clientxcms:invoice-delete')
+            ->expectsOutputToContain("Invoice #{$first->id} deleted.")
+            ->expectsOutputToContain("Invoice #{$second->id} kept: it is now paid.")
+            ->assertExitCode(Command::SUCCESS);
+
+        $this->assertSoftDeleted($first);
+        $this->assertSame([Invoice::STATUS_PAID, 1], [Invoice::find($second->id)?->status, $second->items()->count()]);
     }
 }

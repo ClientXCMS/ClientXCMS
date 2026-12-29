@@ -5,6 +5,7 @@ namespace Tests\Feature\Services;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
@@ -135,6 +136,18 @@ class DeletedServiceInvoiceTest extends TestCase
 
         $this->assertSoftDeleted($invoice);
         $this->assertEquals(50, $this->customer->fresh()->balance);
+    }
+
+    public function test_an_invoice_is_deleted_once(): void
+    {
+        $invoice = $this->renewalInvoice(InvoiceService::PRO_FORMA, 'delete');
+        $sameTime = Invoice::find($invoice->id);
+
+        $this->assertTrue($invoice->deleteWithLines());
+        $this->assertFalse($sameTime->deleteWithLines());
+
+        $this->assertTrue($sameTime->trashed());
+        $this->assertSame(1, $invoice->logs()->where('status', InvoiceLog::DELETE_INVOICE)->count());
     }
 
     private function renewalInvoice(string $mode, string $setting): Invoice
