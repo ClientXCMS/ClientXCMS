@@ -52,6 +52,7 @@ class Kernel extends ConsoleKernel
         $schedule->command('invoices:delivery')
             ->name('invoices:delivery')->sentryMonitor()
             ->sendOutputTo(storage_path('logs/invoices-delivery.log'))
+            ->withoutOverlapping(30)
             ->everyMinute();
         $schedule->command('services:expire')
             ->everyMinute()
