@@ -11,6 +11,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
+use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -231,5 +232,11 @@ class InvoicePaidAgainTest extends TestCase
 
         $this->assertSame(1, Service::withTrashed()->count());
         $this->assertSame($service->id, InvoiceLog::where('status', InvoiceLog::DELIVERY_REFUSED)->sole()->context['service_id']);
+        app()->setLocale('fr');
+        $this->seed(GatewaySeeder::class);
+        $message = __('admin.invoices.show.logs.statuses.delivery_refused');
+        $this->performAdminAction('GET', route('admin.invoices.show', $line->invoice))->assertOk()->assertSee($message)
+            ->assertDontSee(route('admin.invoices.deliver', ['invoiceItem' => $line, 'invoice' => $line->invoice]));
+        $this->assertStringContainsString('livrez la ligne si elle est encore à livrer', $message, 'the line of this invoice has no button to deliver it');
     }
 }
