@@ -151,6 +151,9 @@ class InvoiceController extends AbstractCrudController
             }),
             new MassActionDTO('fail', __('admin.invoices.mass.fail'), function (Invoice $invoice) {
                 $invoice->fail();
+                if ($invoice->status !== Invoice::STATUS_FAILED) {
+                    throw new \RuntimeException(Invoice::paidStaysPaidMessage(Invoice::STATUS_FAILED));
+                }
             }),
         ];
     }

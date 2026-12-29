@@ -154,7 +154,7 @@ class UpdateInvoiceRequest extends FormRequest
 
         return DB::transaction(function () use ($invoice) {
             // Locked: a payment confirmed at the same time is either seen here or waits for the end of the change.
-            if (Invoice::whereKey($invoice->id)->lockForUpdate()->value('status') === Invoice::STATUS_PAID) {
+            if (Invoice::whereKey($invoice->id)->lockForUpdate()->first()?->wasPaid()) {
                 $this->refuseToReopen();
             }
 
@@ -171,7 +171,7 @@ class UpdateInvoiceRequest extends FormRequest
 
     private function refuseToReopen(): never
     {
-        $message = __('admin.invoices.paid_stays_paid', ['state' => Invoice::getStatuses()[$this->validated('status')]]);
+        $message = Invoice::paidStaysPaidMessage($this->validated('status'));
         if ($this->hasSession()) {
             // The tab of the form is closed when the page comes back, the message of the field would not be seen.
             $this->session()->flash('error', $message);
@@ -185,6 +185,10 @@ class UpdateInvoiceRequest extends FormRequest
         if ($validatedData['status'] != $invoice->status) {
             if ($validatedData['status'] == Invoice::STATUS_PAID) {
                 $invoice->complete(false, allowClosed: true);
+                // Left empty, the date is the one of the change.
+                if (blank($validatedData['paid_at'] ?? null)) {
+                    unset($validatedData['paid_at']);
+                }
             }
             if ($validatedData['status'] == Invoice::STATUS_CANCELLED && ! $invoice->cancelWithBalance(Arr::pull($validatedData, 'balance'))) {
                 return false;

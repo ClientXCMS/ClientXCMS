@@ -275,14 +275,40 @@ trait InvoiceStateTrait
         event(new InvoiceRefunded($this));
     }
 
+    /** True for good once the customer paid it, even if it was closed since: it is not asked again. */
+    public function wasPaid(): bool
+    {
+        return $this->status === self::STATUS_PAID
+            || ($this->paid_at !== null && in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_REFUNDED], true));
+    }
+
+    /** What the team reads when it asks for a state that a paid invoice does not take. */
+    public static function paidStaysPaidMessage(string $state): string
+    {
+        return __('admin.invoices.paid_stays_paid', ['state' => self::getStatuses()[$state]]);
+    }
+
     public function fail(bool $clearBasket = true)
     {
         $wasIssued = $this->issued_at !== null;
         if ($this->status === self::STATUS_FAILED) {
             return;
         }
-        $this->status = self::STATUS_FAILED;
-        $this->save();
+        $failed = DB::transaction(function () {
+            // Locked: a payment confirmed at the same time is either seen here or waits for the end of the change.
+            if (static::withTrashed()->whereKey($this->id)->lockForUpdate()->first()?->wasPaid()) {
+                return false;
+            }
+            $this->status = self::STATUS_FAILED;
+            $this->save();
+
+            return true;
+        });
+        if (! $failed) {
+            $this->refresh();
+
+            return;
+        }
 
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
