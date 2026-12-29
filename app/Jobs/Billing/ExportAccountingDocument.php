@@ -17,6 +17,9 @@ class ExportAccountingDocument implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /** The metadata that the extension of each provider writes on an invoice it has exported. */
+    public const INVOICE_REFERENCES = ['abby' => 'abby_income_book_id', 'pennylane' => 'pennylane_invoice_id'];
+
     public int $tries = 4;
 
     public array $backoff = [300, 900, 3600];
@@ -33,14 +36,19 @@ class ExportAccountingDocument implements ShouldQueue
             return;
         }
         $invoice = $this->document instanceof CreditNote ? $this->document->invoice : $this->document;
-        $legacyKey = $provider->key() === 'abby' ? 'abby_income_book_id' : ($provider->key() === 'pennylane' ? 'pennylane_invoice_id' : null);
-        if ($legacyKey && $invoice->hasMetadata($legacyKey)) {
+        $reference = self::INVOICE_REFERENCES[$provider->key()] ?? null;
+        // The reference is the one of the invoice: its credit notes are documents of their own.
+        if ($reference && $this->document instanceof Invoice && $invoice->hasMetadata($reference)) {
+            // A run can stop between the answer of the provider and the end of its export.
+            AccountingExport::whereMorphedTo('exportable', $invoice)->where('provider', $provider->key())->whereIn('status', [AccountingExport::STATUS_PENDING, AccountingExport::STATUS_FAILED])
+                ->update(['status' => AccountingExport::STATUS_COMPLETED, 'external_id' => $invoice->getMetadata($reference), 'completed_at' => now()]);
+
             return;
         }
         $event = $this->document instanceof CreditNote ? 'credit_note' : 'invoice';
         $fingerprint = hash('sha256', json_encode([$provider->key(), $event, $this->document::class, $this->document->getKey(), $this->document->identifier(), $invoice->billing_snapshot], JSON_THROW_ON_ERROR));
         $export = AccountingExport::firstOrCreate(['idempotency_key' => $fingerprint], ['exportable_type' => $this->document::class, 'exportable_id' => $this->document->getKey(), 'provider' => $provider->key(), 'event_type' => $event, 'status' => AccountingExport::STATUS_PENDING]);
-        if (in_array($export->status, [AccountingExport::STATUS_COMPLETED, AccountingExport::STATUS_SUBMITTED, AccountingExport::STATUS_WAITING_PAYMENT], true)) {
+        if ($export->isSettled()) {
             return;
         }
         if (in_array('defer_invoice_until_payment', $provider->capabilities(), true) && $this->document instanceof Invoice) {
@@ -48,12 +56,16 @@ class ExportAccountingDocument implements ShouldQueue
 
             return;
         }
+        if (! $export->startAttempt()) {
+            $this->release(AccountingExport::ATTEMPT_SECONDS);
+
+            return;
+        }
         try {
             $artifact = $renderer->render($this->document);
-            $result = $provider->exportDocument($this->document, $artifact, $export);
-            $export->update(['status' => $result->status, 'external_id' => $result->externalId, 'payload_sha256' => $artifact->sha256, 'response' => $result->response, 'submitted_at' => now(), 'completed_at' => $result->status === AccountingExport::STATUS_COMPLETED ? now() : null, 'last_error_code' => null, 'last_error_message' => null]);
+            $export->answered($provider->exportDocument($this->document, $artifact, $export), $artifact->sha256);
         } catch (\Throwable $exception) {
-            $export->update(['status' => AccountingExport::STATUS_FAILED, 'last_error_code' => class_basename($exception), 'last_error_message' => $exception->getMessage()]);
+            $export->failed($exception);
             throw $exception;
         }
     }

@@ -449,6 +449,7 @@ return [
     'reason' => 'Raison de l\'avoir',
     'amount_exceeds_remaining' => 'Le montant de l\'avoir ne peut pas dépasser le montant restant de la facture (:remaining)',
     'invoice_not_paid' => 'Un avoir crédite le solde du client : il ne peut être émis que sur une facture payée.',
+    'other_currency' => 'Un avoir crédite le solde du client, tenu en :currency : il ne peut pas être émis sur une facture en :invoice_currency.',
     'subheading' => 'Voici la liste de tous les avoirs du système',
     'fund_reason' => 'Avoir émis pour un ajout de fond au client : :number',
     'created_success' => 'L\'avoir a été émis avec succès',
@@ -507,6 +508,9 @@ return [
     'cancelled_at' => 'Annulé le :date',
     'itemcancelled' => 'L\'article a été annulé avec succès',
     'not_in_pending' => 'Cette facture ne peut pas être modifier',
+    'changed_meanwhile' => 'Cette facture a changé entre-temps, par exemple parce qu\'elle vient d\'être payée. Rien n\'a été modifié.',
+    'paid_stays_paid' => 'Cette facture a été payée : elle ne peut pas repasser à l\'état « :state ». Pour rendre l\'argent au client, émettez un avoir. Si elle a été marquée payée par erreur, annulez-la en vidant sa date de paiement, puis changez son état. Rien n\'a été modifié.',
+    'closed_after_payment' => 'Cette facture a été payée, puis annulée ou remboursée : elle ne peut pas repasser à l\'état « :state ». Pour facturer de nouveau le client, créez une autre facture. Si elle avait été marquée payée par erreur, videz sa date de paiement, enregistrez, puis changez son état. Rien n\'a été modifié.',
     'draft' => [
       'add' => 'Ajouter un article',
       'unitprice' => 'Prix unitaire',

@@ -19,6 +19,7 @@
 
 namespace App\Http\Controllers\Admin\Billing;
 
+use App\Core\Gateway\BalanceType;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
@@ -142,6 +143,12 @@ class CreditNoteController extends AbstractCrudController
             // The amount goes to the balance of the customer: there must be a payment to give back.
             if ($invoice->status !== Invoice::STATUS_PAID) {
                 return __('admin.credit_notes.invoice_not_paid');
+            }
+            if (! BalanceType::acceptsCurrency($invoice->currency)) {
+                return __('admin.credit_notes.other_currency', [
+                    'currency' => strtoupper((string) setting('store_currency', 'EUR')),
+                    'invoice_currency' => strtoupper((string) $invoice->currency),
+                ]);
             }
 
             // Ensure the credit notes do not exceed the invoice total. A deleted one still counts: the balance kept its amount.

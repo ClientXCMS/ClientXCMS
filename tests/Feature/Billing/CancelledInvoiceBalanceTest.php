@@ -12,13 +12,15 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\ReadsInvoiceForm;
 use Tests\TestCase;
 
 /** What a customer paid from the balance on an invoice comes back once when that invoice is cancelled, whoever cancels it. */
 class CancelledInvoiceBalanceTest extends TestCase
 {
-    use RefreshDatabase;
+    use ReadsInvoiceForm, RefreshDatabase;
 
     private Customer $customer;
 
@@ -136,6 +138,72 @@ class CancelledInvoiceBalanceTest extends TestCase
 
         $this->assertCustomerHas(97);
         $this->assertSame(0.0, (float) $invoice->fresh()->balance);
+    }
+
+    /** Staff read the page, the customer pays 2 more from the balance, then staff send the form without touching the amount. */
+    public function test_an_instalment_paid_after_the_form_was_opened_comes_back_too(): void
+    {
+        $form = $this->openForm($this->invoice->fresh());
+        $this->assertTrue($this->invoice->fresh()->addBalance(2));
+        $this->assertCustomerHas(94);
+
+        $this->sendForm(['status' => 'cancelled'] + $form)->assertSessionHas('success');
+
+        $this->assertCustomerHas(100);
+        $this->assertSame([Invoice::STATUS_CANCELLED, 0.0], [$this->invoice->fresh()->status, (float) $this->invoice->fresh()->balance]);
+    }
+
+    public function test_an_instalment_paid_after_the_form_was_opened_stays_on_an_invoice_kept_open(): void
+    {
+        $form = $this->openForm($this->invoice->fresh());
+        $this->assertTrue($this->invoice->fresh()->addBalance(2));
+
+        $this->sendForm(['notes' => 'Changed'] + $form)->assertSessionHas('success');
+
+        $invoice = $this->invoice->fresh();
+        $this->assertSame(['Changed', 6.0, 4.0], [$invoice->notes, (float) $invoice->balance, (float) $invoice->total]);
+        $this->assertCustomerHas(94);
+    }
+
+    /** An amount typed over another one than the page showed would be a guess. */
+    public function test_an_amount_typed_in_a_form_opened_before_an_instalment_is_not_taken(): void
+    {
+        $form = $this->openForm($this->invoice->fresh());
+        $this->assertTrue($this->invoice->fresh()->addBalance(2));
+
+        $this->sendForm(['status' => 'cancelled', 'balance' => 1] + $form)->assertSessionHas('error', __('admin.invoices.changed_meanwhile'))->assertSessionMissing('success');
+
+        $this->assertSame([Invoice::STATUS_PENDING, 6.0], [$this->invoice->fresh()->status, (float) $this->invoice->fresh()->balance]);
+        $this->assertCustomerHas(94);
+    }
+
+    public function test_an_invoice_paid_for_more_than_a_half_can_be_cancelled_by_its_form(): void
+    {
+        $this->assertTrue($this->invoice->fresh()->addBalance(2));
+
+        $this->sendForm(['status' => 'cancelled'] + $this->openForm($this->invoice->fresh()))->assertSessionHas('success');
+
+        $this->assertCustomerHas(100);
+    }
+
+    public function test_an_amount_typed_in_an_up_to_date_form_is_taken(): void
+    {
+        $this->sendForm(['status' => 'cancelled', 'balance' => 1] + $this->openForm($this->invoice->fresh()))->assertSessionHas('success');
+
+        $this->assertCustomerHas(97);
+    }
+
+    public function test_a_form_sent_back_for_a_mistake_still_tells_the_amount_it_showed(): void
+    {
+        $form = $this->openForm($this->invoice->fresh());
+        $this->assertTrue($this->invoice->fresh()->addBalance(2));
+
+        $this->assertSame(4.0, (float) $this->withSession(['_old_input' => $form])->openForm($this->invoice->fresh())['shown_balance']);
+    }
+
+    private function sendForm(array $fields): TestResponse
+    {
+        return $this->performAdminAction('PUT', route('admin.invoices.update', $this->invoice), $fields)->assertRedirect();
     }
 
     public function test_an_invoice_opened_again_gives_back_only_what_was_paid_since(): void

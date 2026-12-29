@@ -4,6 +4,7 @@ namespace Tests\Feature\Admin\Billing;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
+use App\Models\Admin\Setting;
 use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -67,6 +68,31 @@ class CreditNoteControllerTest extends TestCase
 
         $this->issue($invoice, 1)->assertSessionHas('error');
         $this->assertEqualsWithDelta(120, $this->balance(), 0.001);
+    }
+
+    public function test_the_balance_is_credited_in_the_currency_of_the_store_only(): void
+    {
+        Setting::updateSettings(['store_currency' => 'EUR']);
+        $yen = $this->invoice(Invoice::STATUS_PAID);
+        $yen->update(['currency' => 'JPY']);
+
+        $this->issue($yen, 100)->assertSessionHas('error', __('admin.credit_notes.other_currency', ['currency' => 'EUR', 'invoice_currency' => 'JPY']));
+
+        $this->assertEqualsWithDelta(0, $this->balance(), 0.001);
+        $this->assertDatabaseCount('credit_notes', 0);
+
+        Setting::updateSettings(['store_currency' => 'JPY']);
+        $this->issue($yen, 100)->assertSessionHas('success');
+        $this->assertEqualsWithDelta(100, $this->balance(), 0.001);
+        $this->assertDatabaseHas('credit_notes', ['invoice_id' => $yen->id, 'currency' => 'JPY']);
+    }
+
+    public function test_the_refusal_names_both_currencies(): void
+    {
+        $message = trans('admin.credit_notes.other_currency', ['currency' => 'EUR', 'invoice_currency' => 'JPY'], 'fr');
+
+        $this->assertStringContainsString('EUR', $message);
+        $this->assertStringContainsString('JPY', $message);
     }
 
     public function test_deleting_a_credit_note_does_not_allow_its_amount_to_be_credited_again(): void

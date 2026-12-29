@@ -22,6 +22,7 @@ namespace App\Console\Commands\Services;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
 
 class ExpireServicesCommand extends Command
 {
@@ -46,8 +47,8 @@ class ExpireServicesCommand extends Command
     {
         $this->info('Running services:expire at '.now()->format('Y-m-d H:i:s'));
 
-        $successful = $this->eachOf(Service::getShouldExpire(), fn (Service $service) => $this->tell($service, $service->expire()));
-        $successful = $this->eachOf(Service::getShouldSuspend(), fn (Service $service) => $this->tell($service, $service->suspendForExpiry())) && $successful;
+        $successful = $this->eachOf(Service::getShouldExpire(), fn (Service $service) => $this->tell($service, $service->expire()), 'disable_expiration');
+        $successful = $this->eachOf(Service::getShouldSuspend(), fn (Service $service) => $this->tell($service, $service->suspendForExpiry()), 'disable_suspension') && $successful;
         $successful = $this->eachOf(Service::getShouldCancel(), function (Service $service) {
             $service->markAsCancelled();
             $this->info('Service '.$service->id.' has been marked as cancelled.');
@@ -62,12 +63,19 @@ class ExpireServicesCommand extends Command
     }
 
     // An error on a service is reported, and never keeps the next ones from being processed.
-    private function eachOf(iterable $services, \Closure $process): bool
+    // $turnedOffBy is the setting of a service that keeps it out of this step.
+    private function eachOf(iterable $services, \Closure $process, ?string $turnedOffBy = null): bool
     {
         $successful = true;
         foreach ($services as $service) {
             try {
-                $process($service);
+                $stored = $service->fresh();
+                if ($stored === null || $this->hasMoved($service, $stored) || ($turnedOffBy && $stored->metadata()->where('key', $turnedOffBy)->exists())) {
+                    $this->info($service->id.' : changed since the task started, left for the next run.');
+
+                    continue;
+                }
+                $process($stored);
             } catch (\Throwable $e) {
                 $successful = false;
                 report($e);
@@ -76,6 +84,14 @@ class ExpireServicesCommand extends Command
         }
 
         return $successful;
+    }
+
+    // A service paid, reactivated or kept while the task was working is no longer the one that was due.
+    private function hasMoved(Service $listed, Service $stored): bool
+    {
+        $due = ['status', 'expires_at', 'cancelled_at', 'is_cancelled', 'deleted_at'];
+
+        return Arr::only($listed->getAttributes(), $due) !== Arr::only($stored->getAttributes(), $due);
     }
 
     // A refusal of the server is told without making the task fail.

@@ -21,7 +21,6 @@ namespace App\Console\Commands\Purge;
 
 use App\Models\Billing\Invoice;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 
 class InvoiceDeleteCommand extends Command
 {
@@ -58,7 +57,7 @@ class InvoiceDeleteCommand extends Command
         $invoices = Invoice::whereIn('status', $statuses)->where('created_at', '<', now()->subDays($days))->get();
         foreach ($invoices as $invoice) {
             try {
-                DB::transaction(function () use ($invoice, $statuses, $active) {
+                $invoice->holdingServices(function () use ($invoice, $statuses, $active) {
                     // The invoice can be paid after the list was read.
                     $stored = Invoice::whereKey($invoice->id)->whereIn('status', $statuses)->lockForUpdate()->first();
                     if ($stored === null) {

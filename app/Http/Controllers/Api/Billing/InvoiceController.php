@@ -195,14 +195,22 @@ class InvoiceController extends AbstractApiController
      *         description="Invoice updated successfully",
      *
      *         @OA\JsonContent(ref="#/components/schemas/Invoice")
+     *     ),
+     *
+     *     @OA\Response(
+     *         response=409,
+     *         description="The state of the invoice changed meanwhile, nothing was updated"
      *     )
      * )
      */
     public function update(UpdateInvoiceRequest $request, Invoice $invoice)
     {
-        $request->update($invoice);
+        if (! $request->update($invoice)) {
+            return response()->json(['message' => __('admin.invoices.changed_meanwhile')], 409);
+        }
 
-        return response()->json($invoice, 200);
+        // An invoice paid by someone else meanwhile was left as it is: the answer tells what is stored.
+        return response()->json($invoice->refresh(), 200);
     }
 
     /**

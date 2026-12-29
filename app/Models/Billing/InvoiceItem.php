@@ -432,6 +432,7 @@ class InvoiceItem extends Model
     public function uncancel()
     {
         $this->cancelled_at = null;
+        $this->refunded_at = null;
         $this->save();
     }
 

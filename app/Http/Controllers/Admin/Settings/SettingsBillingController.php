@@ -24,7 +24,6 @@ use App\Helpers\EnvEditor;
 use App\Http\Controllers\Controller;
 use App\Models\Admin\Permission;
 use App\Models\Admin\Setting;
-use App\Models\Billing\Invoice;
 use App\Services\Billing\InvoiceService;
 use App\Services\Store\CurrencyService;
 use App\Services\Store\TaxesService;
@@ -127,9 +126,6 @@ class SettingsBillingController extends Controller
         $validated['add_setupfee_on_upgrade'] = $validated['add_setupfee_on_upgrade'] ?? 'false';
         $validated['billing_vat_on_debits'] = $validated['billing_vat_on_debits'] ?? 'false';
         $validated['einvoicing_enabled'] = $validated['einvoicing_enabled'] ?? 'false';
-        if (\setting('billing_invoice_prefix') !== $validated['billing_invoice_prefix']) {
-            Invoice::updateInvoicePrefix($validated['billing_invoice_prefix']);
-        }
         EnvEditor::updateEnv([
             'STORE_FIXED_VAT_RATE' => Arr::pull($validated, 'store_fixed_vat_rate'),
             'STORE_VAT_COUNTRY' => null,

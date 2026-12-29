@@ -1,6 +1,8 @@
 <form method="POST" action="{{ route($routePath . '.update', ['invoice' => $invoice]) }}">
     @method('PUT')
     @csrf
+    <input type="hidden" name="shown_status" value="{{ old('shown_status', $invoice->status) }}">
+    <input type="hidden" name="shown_balance" value="{{ old('shown_balance', $invoice->balance) }}">
 
     <div class="grid sm:grid-cols-3 gap-2">
         @php($paymentDetailsUrl = $invoice->gateway ? $invoice->gateway->paymentType()->getPaymentDetailsUrl($invoice) : null)

@@ -214,7 +214,8 @@ class BasketController extends \App\Http\Controllers\Controller
     {
         $row = BasketRow::findByProductOnSession($product);
         $row->quantity = request()->has('plus') ? $row->quantity + 1 : $row->quantity - 1;
-        if ($row->quantity < 1 || $row->quantity > $product->stock || $product->isNotValid(true) || $row->quantity > 100) {
+        $tooMany = $row->quantity > 100 || ($product->stock != Product::UNLIMITED_STOCK && $row->quantity > $product->stock);
+        if ($row->quantity < 1 || $tooMany || $product->isNotValid(true)) {
             $row->delete();
 
             return redirect()->route('front.store.basket.show')->with('success', __('store.basket.removed'));

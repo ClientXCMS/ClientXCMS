@@ -87,6 +87,8 @@ return [
     'set_default' => 'Définir comme défaut',
     'manage' => 'Gérer',
     'deleted' => 'Moyen de paiement supprimé',
+    'deleted_next' => 'Moyen de paiement supprimé. Vos renouvellements automatiques utilisent maintenant :method.',
+    'deleted_last' => 'Moyen de paiement supprimé. Vos renouvellements automatiques n\'ont plus de moyen de paiement : ajoutez-en un avant le prochain prélèvement.',
     'add_paypal' => 'Ajouter un compte PayPal',
     'add_method' => 'Ajouter une méthode',
     'add_method_with' => 'Ajouter une méthode avec :method',

@@ -24,6 +24,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class PaymentGatewayController extends Controller
 {
@@ -83,7 +84,11 @@ class PaymentGatewayController extends Controller
             $gateway = Gateway::where('uuid', $gateway)->first();
             abort_if(! $gateway, 404);
             if (method_exists($gateway->paymentType(), 'sourceReturn')) {
-                return $gateway->paymentType()->sourceReturn($request);
+                $response = $gateway->paymentType()->sourceReturn($request);
+                // The method was added on the page of the provider: the list read before does not hold it.
+                Cache::forget('payment_methods_'.auth('web')->id());
+
+                return $response;
             }
 
             return abort(404);
