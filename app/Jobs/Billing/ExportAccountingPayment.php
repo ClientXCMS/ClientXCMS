@@ -33,15 +33,19 @@ class ExportAccountingPayment implements ShouldQueue
         }
         $key = hash('sha256', implode('|', [$provider->key(), 'payment', $this->transaction->uuid]));
         $export = AccountingExport::firstOrCreate(['idempotency_key' => $key], ['exportable_type' => $this->transaction::class, 'exportable_id' => $this->transaction->id, 'provider' => $provider->key(), 'event_type' => $this->transaction->type, 'status' => AccountingExport::STATUS_PENDING]);
-        if (in_array($export->status, [AccountingExport::STATUS_COMPLETED, AccountingExport::STATUS_MANUAL_REVIEW], true)) {
+        if ($export->isSettled()) {
+            return;
+        }
+        if (! $export->startAttempt()) {
+            $this->release(AccountingExport::ATTEMPT_SECONDS);
+
             return;
         }
         try {
             $artifact = $renderer->render($this->transaction->invoice);
-            $result = $provider->recordPayment($this->transaction, $artifact, $export);
-            $export->update(['status' => $result->status, 'external_id' => $result->externalId, 'payload_sha256' => $artifact->sha256, 'response' => $result->response, 'submitted_at' => now(), 'completed_at' => $result->status === AccountingExport::STATUS_COMPLETED ? now() : null, 'last_error_code' => null, 'last_error_message' => null]);
+            $export->answered($provider->recordPayment($this->transaction, $artifact, $export), $artifact->sha256);
         } catch (\Throwable $exception) {
-            $export->update(['status' => AccountingExport::STATUS_FAILED, 'last_error_code' => class_basename($exception), 'last_error_message' => $exception->getMessage()]);
+            $export->failed($exception);
             throw $exception;
         }
     }

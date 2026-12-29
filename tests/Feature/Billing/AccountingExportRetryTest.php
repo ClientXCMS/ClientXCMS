@@ -4,10 +4,12 @@ namespace Tests\Feature\Billing;
 
 use App\Contracts\Billing\ElectronicInvoiceRendererInterface;
 use App\Jobs\Billing\ExportAccountingDocument;
+use App\Jobs\Billing\ExportAccountingPayment;
 use App\Models\Account\Customer;
 use App\Models\Admin\Permission;
 use App\Models\Billing\AccountingExport;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\PaymentTransaction;
 use App\Services\Billing\AccountingProviderRegistry;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
@@ -115,5 +117,74 @@ class AccountingExportRetryTest extends TestCase
 
         $this->assertSame([], $this->provider->received);
         $this->assertSame([AccountingExport::STATUS_COMPLETED, 'https://example.com/customer_invoices/42'], array_values($export->fresh()->only('status', 'external_id')));
+    }
+
+    private function payment(): PaymentTransaction
+    {
+        return PaymentTransaction::create(['uuid' => fake()->uuid(), 'invoice_id' => $this->invoice->id, 'type' => 'payment', 'amount' => 120, 'currency' => 'EUR', 'external_id' => 'pay_1', 'idempotency_key' => str_repeat('a', 64), 'occurred_at' => now()]);
+    }
+
+    private function exportPayment(PaymentTransaction $payment): ExportAccountingPayment
+    {
+        $job = (new ExportAccountingPayment($payment, 'pennylane'))->withFakeQueueInteractions();
+        $this->app->call([$job, 'handle']);
+
+        return $job;
+    }
+
+    /** Two runs at once: the second one comes while the provider receives the payment. */
+    public function test_a_payment_being_exported_is_left_to_the_run_in_progress(): void
+    {
+        $payment = $this->payment();
+        $second = null;
+        $this->provider->during = function () use ($payment, &$second) {
+            $this->provider->during = null;
+            $second = $this->exportPayment($payment);
+        };
+
+        $this->exportPayment($payment)->assertNotReleased();
+
+        $this->assertSame(['pay_1'], $this->provider->received);
+        $second->assertReleased(600);
+        $this->assertSame([AccountingExport::STATUS_COMPLETED, 'pay_1'], array_values(AccountingExport::sole()->only('status', 'external_id')));
+    }
+
+    #[TestWith([AccountingExport::STATUS_COMPLETED, 1])]
+    #[TestWith([AccountingExport::STATUS_SUBMITTED, 1])]
+    #[TestWith([AccountingExport::STATUS_MANUAL_REVIEW, 2])]
+    public function test_a_payment_is_only_exported_again_when_the_provider_does_not_keep_it(string $answer, int $times): void
+    {
+        $this->provider->answer = $answer;
+        $payment = $this->payment();
+        $this->exportPayment($payment);
+        $this->travel(1)->hours();
+        if ($times === 1) {
+            $this->exportPayment($payment);
+        }
+
+        $this->artisan('accounting:reconcile')->assertSuccessful();
+        $this->assertCount(1, $this->provider->received, 'nothing leaves twice without a request');
+        $this->retry(AccountingExport::sole())->assertSessionHas($times === 1 ? 'info' : 'success');
+
+        $this->assertCount($times, $this->provider->received);
+    }
+
+    public function test_a_payment_that_failed_is_exported_again_by_the_hourly_task(): void
+    {
+        $payment = $this->payment();
+        $this->provider->during = fn () => throw new \RuntimeException('Timeout');
+        try {
+            $this->exportPayment($payment);
+            $this->fail('The provider did not answer.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Timeout', $exception->getMessage());
+        }
+        $this->assertSame([AccountingExport::STATUS_FAILED, 'Timeout'], array_values(AccountingExport::sole()->only('status', 'last_error_message')));
+        $this->provider->during = null;
+
+        $this->artisan('accounting:reconcile')->assertSuccessful();
+
+        $this->assertSame(['pay_1', 'pay_1'], $this->provider->received);
+        $this->assertSame(AccountingExport::STATUS_COMPLETED, AccountingExport::sole()->status);
     }
 }

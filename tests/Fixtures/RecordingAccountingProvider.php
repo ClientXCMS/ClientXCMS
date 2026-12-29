@@ -20,7 +20,7 @@ class RecordingAccountingProvider implements AccountingExportProviderInterface
 
     public ?\DateTimeInterface $activatedAt = null;
 
-    /** Called while a document is being received. */
+    /** Called while a document or a payment is being received. */
     public ?\Closure $during = null;
 
     public string $answer = AccountingExport::STATUS_COMPLETED;
@@ -49,17 +49,22 @@ class RecordingAccountingProvider implements AccountingExportProviderInterface
 
     public function exportDocument(Invoice|CreditNote $document, GeneratedElectronicInvoice $artifact, AccountingExport $export): AccountingExportResult
     {
-        $this->received[] = $document->identifier();
-        if ($this->during) {
-            ($this->during)();
-        }
-
-        return new AccountingExportResult($this->answer, $document->identifier());
+        return $this->receive($document->identifier());
     }
 
     public function recordPayment(PaymentTransaction $transaction, GeneratedElectronicInvoice $artifact, AccountingExport $export): AccountingExportResult
     {
-        return new AccountingExportResult(AccountingExport::STATUS_COMPLETED);
+        return $this->receive((string) $transaction->external_id);
+    }
+
+    private function receive(string $name): AccountingExportResult
+    {
+        $this->received[] = $name;
+        if ($this->during) {
+            ($this->during)();
+        }
+
+        return new AccountingExportResult($this->answer, $name);
     }
 
     public function status(AccountingExport $export): AccountingStatusResult
