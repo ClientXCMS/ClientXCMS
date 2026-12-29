@@ -160,7 +160,8 @@ class UpdateInvoiceRequest extends FormRequest
         // Last, as a payment issues the invoice and starts its deliveries.
         match ($status) {
             $invoice->status => null,
-            Invoice::STATUS_PAID => $invoice->complete(false, allowClosed: true),
+            // Another payment may have paid it meanwhile: this copy then takes what is stored.
+            Invoice::STATUS_PAID => $invoice->complete(false, allowClosed: true) || $invoice->refresh(),
             Invoice::STATUS_CANCELLED => $invoice->cancel(),
             Invoice::STATUS_REFUNDED => $invoice->refund(),
             Invoice::STATUS_FAILED => $invoice->fail(),
