@@ -3,6 +3,7 @@
 namespace Tests\Feature\Services;
 
 use App\Events\Core\Invoice\InvoiceCancelled;
+use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
@@ -12,8 +13,10 @@ use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use Database\Seeders\GatewaySeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -139,6 +142,48 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
         $this->assertNull($this->service->fresh()->invoice_id);
         $this->assertSame(0, ServiceRenewals::where('invoice_id', $copy->id)->count());
         $this->assertSame(['reason' => 'service_ended', 'service_id' => $ending->id], $copy->logs()->where('status', InvoiceLog::OUTDATED_INVOICE)->sole()->context);
+    }
+
+    #[TestWith(['cancelled at once', Service::STATUS_CANCELLED])]
+    #[TestWith(['expiration', Service::STATUS_EXPIRED])]
+    public function test_the_line_paid_while_its_service_ends_is_refused_and_the_team_reads_it_on_the_invoice(string $end, string $status): void
+    {
+        $this->service->fresh()->update(['expires_at' => now()->addMinute()]);
+        $this->travel(2)->minutes();
+        $ending = Service::with('invoice')->find($this->service->id);
+        Invoice::whereKey($this->invoice->id)->update(['status' => Invoice::STATUS_PAID, 'paid_at' => now()]);
+
+        self::ends()[$end][0]($ending);
+        // The payment goes on: its delivery finds the service ended.
+        event(new InvoiceCompleted(Invoice::find($this->invoice->id)));
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertSame($status, $this->service->fresh()->status);
+        $this->assertNull($this->invoice->items()->sole()->delivered_at);
+        $this->assertSame(1, $this->invoice->logs()->where('status', InvoiceLog::DELIVERY_REFUSED)->count());
+        $this->performAdminAction('GET', route('admin.invoices.show', $this->invoice), [], ['admin.show_invoices', 'admin.manage_invoices'])
+            ->assertOk()->assertSee(__('admin.invoices.show.logs.statuses.delivery_refused'));
+    }
+
+    public function test_an_invoice_paid_while_the_team_removes_the_renewal_stays_paid_and_renews_the_service(): void
+    {
+        $expiresAt = $this->service->fresh()->expires_at;
+        $paid = false;
+        // The payment is confirmed right after the page has read the invoice of the service.
+        DB::listen(function (QueryExecuted $query) use (&$paid) {
+            if (! $paid && preg_match('/from `invoices` where `invoices`\.`id` = \? .*limit 1$/', $query->sql)) {
+                $paid = true;
+                Invoice::find($this->invoice->id)->complete();
+            }
+        });
+
+        $this->performAdminAction('POST', route('admin.services.renew', $this->service))->assertRedirect();
+
+        $this->assertTrue($paid);
+        $this->assertSame(Invoice::STATUS_PAID, $this->invoice->fresh()->status);
+        $this->assertNotNull($this->invoice->items()->sole()->delivered_at);
+        $this->assertEquals($expiresAt->addMonth(), $this->service->fresh()->expires_at);
+        $this->assertNull($this->service->fresh()->invoice_id);
     }
 
     public function test_the_team_can_cancel_an_invoice_it_sees_as_paid(): void
