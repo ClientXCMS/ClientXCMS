@@ -68,8 +68,8 @@ class InvoiceMassActionTest extends TestCase
     }
 
     #[TestWith(['delete', 'admin.invoices.mass.not_deletable'])]
-    #[TestWith(['cancel', 'admin.flash.mass_action_unknown_reason'])]
-    #[TestWith(['fail', 'admin.flash.mass_action_unknown_reason'])]
+    #[TestWith(['cancel', 'admin.invoices.mass.paid_meanwhile'])]
+    #[TestWith(['fail', 'admin.invoices.mass.paid_meanwhile'])]
     public function test_an_invoice_paid_during_the_action_is_kept_and_announced_as_refused(string $action, string $reason): void
     {
         $paid = $this->invoice(Invoice::STATUS_PENDING);

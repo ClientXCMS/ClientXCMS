@@ -147,8 +147,7 @@ class InvoiceController extends AbstractCrudController
                 $this->abortIfAlready($invoice, Invoice::STATUS_CANCELLED);
                 $this->abortIfCreditSpent($invoice);
                 $invoice->cancel();
-
-                return $invoice->status === Invoice::STATUS_CANCELLED;
+                abort_if($invoice->status === Invoice::STATUS_PAID, 409, __('admin.invoices.mass.paid_meanwhile'));
             }),
             new MassActionDTO('refund', __('admin.invoices.mass.refund'), function (Invoice $invoice) {
                 $this->abortIfAlready($invoice, Invoice::STATUS_REFUNDED);
@@ -159,8 +158,7 @@ class InvoiceController extends AbstractCrudController
                 $this->abortIfAlready($invoice, Invoice::STATUS_FAILED);
                 $this->abortIfCreditSpent($invoice);
                 $invoice->fail();
-
-                return $invoice->status === Invoice::STATUS_FAILED;
+                abort_if($invoice->status === Invoice::STATUS_PAID, 409, __('admin.invoices.mass.paid_meanwhile'));
             }),
         ];
     }
