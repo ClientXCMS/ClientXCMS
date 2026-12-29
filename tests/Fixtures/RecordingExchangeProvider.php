@@ -19,6 +19,12 @@ class RecordingExchangeProvider implements ElectronicExchangeProviderInterface
     /** @var list<\Throwable|string> The next answers, a status or an error: accepted once the list is empty. */
     public array $answers = [];
 
+    /** @var list<string|null> The references of the documents whose status was asked. */
+    public array $asked = [];
+
+    /** The status given when it is asked: the one already known when null. */
+    public ?string $status = null;
+
     public function __construct(private string $name = 'recording') {}
 
     public function key(): string
@@ -54,6 +60,8 @@ class RecordingExchangeProvider implements ElectronicExchangeProviderInterface
 
     public function fetchStatus(ElectronicDocument $document): ProviderStatusResult
     {
-        return new ProviderStatusResult($document->status);
+        $this->asked[] = $document->provider_document_id;
+
+        return new ProviderStatusResult($this->status ?? $document->status);
     }
 }

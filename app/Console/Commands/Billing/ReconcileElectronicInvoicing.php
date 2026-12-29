@@ -22,7 +22,7 @@ class ReconcileElectronicInvoicing extends Command
 
     public function handle(ElectronicProviderRegistry $registry): int
     {
-        ElectronicDocument::with('documentable')->whereIn('status', [ElectronicDocument::STATUS_PENDING, ElectronicDocument::STATUS_SUBMITTED])->where('provider', '!=', 'manual')->chunkById(100, function ($documents) use ($registry) {
+        ElectronicDocument::with('documentable')->whereIn('status', ElectronicDocument::IN_PROGRESS)->where('provider', '!=', 'manual')->chunkById(100, function ($documents) use ($registry) {
             foreach ($documents as $document) {
                 try {
                     $result = $registry->get($document->provider)->fetchStatus($document);

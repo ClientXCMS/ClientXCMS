@@ -19,8 +19,11 @@ class ElectronicDocument extends Model
     /** Longer than any call to a provider: past it, an attempt without an answer has stopped. */
     public const ATTEMPT_SECONDS = 600;
 
-    /** The answers that say the provider keeps the invoice: ours, then the words of the providers that are stored untranslated. */
-    private const HELD = [self::STATUS_PENDING, self::STATUS_SUBMITTED, self::STATUS_DELIVERED, 'received', 'accepted', 'approved', 'processing', 'sent', 'not_delivered'];
+    /** The provider has not settled the invoice yet, so it is asked again: our statuses, then the words of the providers that are stored untranslated. */
+    public const IN_PROGRESS = [self::STATUS_PENDING, self::STATUS_SUBMITTED, 'processing', 'sent'];
+
+    /** The answers that say the provider keeps the invoice. */
+    private const HELD = [...self::IN_PROGRESS, self::STATUS_DELIVERED, 'received', 'accepted', 'approved', 'not_delivered'];
 
     protected $fillable = [
         'documentable_type', 'documentable_id', 'provider', 'provider_document_id',

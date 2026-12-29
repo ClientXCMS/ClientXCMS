@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\ChangingInvoiceRenderer;
 use Tests\Fixtures\RecordingExchangeProvider;
 use Tests\TestCase;
@@ -281,6 +282,42 @@ class ElectronicInvoiceTransmissionTest extends TestCase
     public static function statuses_to_send_again(): array
     {
         return [['refused'], ['declined'], ['submission_failed'], ['error']];
+    }
+
+    #[TestWith(['pending'])]
+    #[TestWith(['submitted'])]
+    #[TestWith(['processing'])]
+    #[TestWith(['sent'])]
+    public function test_the_hourly_task_asks_what_became_of_an_invoice_still_in_progress(string $status): void
+    {
+        $document = $this->document($status, ['provider_document_id' => 'held', 'submitted_at' => now()]);
+
+        $this->reconcileAnHourLater();
+        $this->assertSame(['held'], $this->provider->asked);
+        $this->assertSame($status, $document->fresh()->status);
+
+        $this->provider->status = 'declined';
+        $this->reconcileAnHourLater();
+        $this->reconcileAnHourLater();
+        $this->assertSame(['held', 'held'], $this->provider->asked, 'an answer that ends the invoice is not asked again');
+        $this->assertSame('declined', $document->fresh()->status);
+        $this->assertSame([], $this->provider->received, 'nothing leaves without a request');
+
+        $this->retry($document)->assertSessionHas('success', __('einvoicing.admin.dashboard.retry_planned'));
+        $this->assertCount(1, $this->provider->received);
+    }
+
+    #[TestWith(['delivered'])]
+    #[TestWith(['accepted'])]
+    #[TestWith(['rejected'])]
+    #[TestWith(['refused'])]
+    public function test_the_hourly_task_does_not_ask_about_an_invoice_that_is_settled(string $status): void
+    {
+        $this->document($status, ['provider_document_id' => 'settled', 'submitted_at' => now()]);
+
+        $this->reconcileAnHourLater();
+
+        $this->assertSame([], $this->provider->asked);
     }
 
     public function test_an_invoice_requested_twice_is_sent_once(): void
