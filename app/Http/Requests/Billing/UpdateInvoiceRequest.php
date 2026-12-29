@@ -139,6 +139,10 @@ class UpdateInvoiceRequest extends FormRequest
     /** False when nothing was written, as the state of the invoice changed since it was read. */
     public function update(Invoice $invoice): bool
     {
+        // The form tells the state it was opened with: the team chose from that one.
+        if (($this->input('shown_status') ?? $invoice->status) !== $invoice->status) {
+            return false;
+        }
         if (! in_array($this->validated('status'), self::NOT_PAID, true)) {
             return $this->write($invoice);
         }

@@ -12,11 +12,12 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\ReadsInvoiceForm;
 use Tests\TestCase;
 
 class PaidInvoiceFormTest extends TestCase
 {
-    use RefreshDatabase;
+    use ReadsInvoiceForm, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -124,6 +125,42 @@ class PaidInvoiceFormTest extends TestCase
         $this->send($invoice, $to)->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertSame([$to, 'After'], array_values($invoice->fresh()->only('status', 'notes')));
+    }
+
+    /** Staff read the page, the invoice changes, then they send the form of that page. */
+    #[TestWith([Invoice::STATUS_CANCELLED])]
+    #[TestWith([Invoice::STATUS_REFUNDED])]
+    #[TestWith([Invoice::STATUS_PENDING])]
+    public function test_a_form_opened_before_the_payment_leaves_the_paid_invoice_as_it_is(string $sent): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $form = $this->openForm($invoice);
+        $invoice->complete();
+
+        $this->performAdminAction('PUT', route('admin.invoices.update', $invoice), ['status' => $sent, 'notes' => 'After'] + $form)
+            ->assertRedirect()->assertSessionHas('error', __('admin.invoices.changed_meanwhile'))->assertSessionMissing('success');
+
+        $this->assertKeptPaid($invoice);
+        $this->assertNull($invoice->items()->sole()->cancelled_at, 'the line is still delivered');
+    }
+
+    public function test_a_paid_invoice_is_cancelled_by_the_form_that_shows_it_paid(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PAID);
+
+        $this->performAdminAction('PUT', route('admin.invoices.update', $invoice), ['status' => Invoice::STATUS_CANCELLED] + $this->openForm($invoice))->assertRedirect()->assertSessionMissing('error');
+
+        $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
+    }
+
+    /** A form sent back for a mistake keeps the state it was opened with. */
+    public function test_a_form_sent_back_for_a_mistake_still_tells_what_it_showed(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $form = $this->openForm($invoice);
+        $invoice->complete();
+
+        $this->assertSame(Invoice::STATUS_PENDING, $this->withSession(['_old_input' => $form])->openForm($invoice)['shown_status']);
     }
 
     /** An extension may close the invoice as soon as it is paid: the form does not write its own state over it. */
