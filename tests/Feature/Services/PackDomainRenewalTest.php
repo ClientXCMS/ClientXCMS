@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\DatedDomainRegistrar;
+use Tests\Fixtures\LocklessCacheStore;
 use Tests\Fixtures\PackServerType;
 use Tests\Fixtures\RecordingProductType;
 use Tests\Fixtures\RecordingServerType;
@@ -824,6 +825,17 @@ class PackDomainRenewalTest extends TestCase
 
         $this->assertSame(0, $registrar->readings);
         $this->assertSame([], $registrar->years);
+    }
+
+    public function test_a_service_is_delivered_with_a_cache_that_cannot_lock(): void
+    {
+        Cache::extend('lockless', fn () => Cache::repository(new LocklessCacheStore));
+        config(['cache.stores.lockless' => ['driver' => 'lockless'], 'cache.default' => 'lockless']);
+        $service = $this->service(['status' => Service::STATUS_PENDING, 'type' => 'none']);
+
+        $this->assertTrue($service->deliver()->success);
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
     }
 
     public function test_what_the_registrar_stores_on_the_service_while_it_is_read_is_kept(): void

@@ -168,8 +168,11 @@ trait ServerRenewalTrait
     private function followTransferredDomain(): void
     {
         $paidUntil = $this->type === 'domain' && ($this->data['operation'] ?? null) === 'transfer' ? $this->pack?->expires_at : null;
+        if ($paidUntil === null) {
+            return;
+        }
         $lock = Cache::lock('service-server-renewal:'.$this->id, 300);
-        if ($paidUntil === null || ! $lock->get()) {
+        if (! $lock->get()) {
             return;
         }
         try {
