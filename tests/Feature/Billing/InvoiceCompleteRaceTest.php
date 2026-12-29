@@ -60,7 +60,22 @@ class InvoiceCompleteRaceTest extends TestCase
         Event::assertDispatchedTimes(InvoiceCompleted::class, 1, 'second complete() on the same model instance must short-circuit before re-firing the event');
     }
 
-    public function test_a_payment_tells_whether_the_invoice_is_paid(): void
+    public function test_a_payment_tells_whether_it_paid_the_invoice(): void
+    {
+        $row = $this->pendingInvoice();
+        $pay = fn (string $payment, string $gateway = 'stripe') => Invoice::find($row->id)->fill(['paymethod' => $gateway, 'external_id' => $payment])->complete();
+        $waiting = Invoice::find($row->id)->fill(['paymethod' => 'stripe', 'external_id' => 'pi_2']);
+
+        $this->assertSame([true, true], [$pay('pi_1'), $pay('pi_1')]);
+        $this->assertSame([false, false, false], [$pay('pi_2'), $pay('pi_1', 'mollie'), $waiting->complete()]);
+        $this->assertSame([Invoice::STATUS_PAID, 'pi_1'], array_values($row->fresh()->only('status', 'external_id')));
+
+        $byStaff = $this->pendingInvoice()->fill(['external_id' => 'page_1']);
+        $byStaff->save();
+        $this->assertSame([true, true], [$byStaff->complete(false, allowClosed: true), $byStaff->complete(false, allowClosed: true)]);
+    }
+
+    public function test_a_payment_without_a_reference_tells_whether_the_invoice_is_paid(): void
     {
         $invoice = $this->pendingInvoice();
         $this->assertSame([true, true], [$invoice->complete(), $invoice->complete()]);

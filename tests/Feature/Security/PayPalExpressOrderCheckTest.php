@@ -605,6 +605,35 @@ namespace Tests\Feature\Security {
             $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 0.5], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
         }
 
+        #[TestWith([PayPalExpressCheckoutType::UUID, 'CAPTURE-1', []])]
+        #[TestWith(['stripe', 'pi_1', ['CAPTURE-1']])]
+        public function test_the_payer_reads_what_became_of_the_captured_order(string $gateway, string $payment, array $toCheck): void
+        {
+            [$customer, $invoice] = $this->pendingInvoice();
+            $this->stubOrder($invoice, '100.00');
+            $this->stubCapture('100.00');
+            PayPalApiStub::$effects['POST /v2/checkout/orders/'.self::ORDER.'/capture'] = fn () => $invoice->fresh()->fill(['paymethod' => $gateway, 'external_id' => $payment])->complete();
+
+            $response = $this->returnFromPayPal($customer, $invoice);
+
+            $toCheck === [] ? $response->assertSessionMissing('error') : $response->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            $this->assertSame($toCheck, $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->map(fn (InvoiceLog $log) => $log->context['external_id'])->all());
+            $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($invoice->fresh()->only('status', 'external_id')));
+        }
+
+        #[TestWith([PayPalExpressCheckoutType::UUID, 'CAPTURE-1', 'success'])]
+        #[TestWith(['stripe', 'pi_1', 'error'])]
+        public function test_the_customer_reads_what_became_of_the_charge_of_a_saved_account(string $gateway, string $payment, string $notice): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $this->stubCharge('COMPLETED', '100.00');
+            PayPalApiStub::$effects['POST /v2/checkout/orders'] = fn () => $invoice->fresh()->fill(['paymethod' => $gateway, 'external_id' => $payment])->complete();
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas($notice)->assertSessionMissing($notice === 'error' ? 'success' : 'error');
+
+            $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($invoice->fresh()->only('status', 'external_id')));
+        }
+
         public function test_an_order_already_captured_settles_the_invoice_once_without_another_capture(): void
         {
             [$customer, $invoice] = $this->pendingInvoice();

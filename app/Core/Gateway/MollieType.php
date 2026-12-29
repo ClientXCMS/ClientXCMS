@@ -330,7 +330,7 @@ class MollieType extends AbstractGatewayType
         }
     }
 
-    /** Settles the invoice with a payment of its exact amount, and tells staff of another one. True once the invoice is paid. */
+    /** Settles the invoice with a payment of its exact amount, and tells staff of another one. True once this payment settled it. */
     private function settle(Invoice $invoice, Payment $payment): bool
     {
         $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));

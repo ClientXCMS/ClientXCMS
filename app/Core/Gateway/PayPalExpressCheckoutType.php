@@ -338,7 +338,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
         if ($status === 'PENDING') {
             return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_awaiting_confirmation'), $invoice, $sourceDTO, pending: true);
         }
-        $paid = $status === 'COMPLETED' && $invoice->refresh()->status === Invoice::STATUS_PAID;
+        $paid = $status === 'COMPLETED';
 
         return new GatewayPayInvoiceResultDTO($paid, $paid ? 'Done' : __('store.checkout.wrong_payment'), $invoice, $sourceDTO);
     }
@@ -372,7 +372,9 @@ class PayPalExpressCheckoutType extends AbstractGatewayType
 
                 return 'MISMATCH';
             }
-            $invoice->fill(['paymethod' => self::UUID, 'external_id' => $capture->id, 'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? 0])->complete();
+            if (! $invoice->fill(['paymethod' => self::UUID, 'external_id' => $capture->id, 'fees' => $capture->seller_receivable_breakdown->paypal_fee->value ?? 0])->complete()) {
+                return 'NOT_APPLIED';
+            }
         } else {
             logger()->warning('PayPal payment is not completed', ['invoice_id' => $invoice->id, 'capture' => $capture->id ?? null, 'capture_status' => $status]);
         }

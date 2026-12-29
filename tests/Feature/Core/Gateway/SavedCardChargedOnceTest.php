@@ -243,7 +243,7 @@ class SavedCardChargedOnceTest extends TestCase
         $cases = [];
         foreach (['pi_1' => StripeType::class, 'tr_1' => MollieType::class] as $payment => $gateway) {
             $cases[$gateway.', cancelled'] = [$gateway, $payment, fn (Invoice $invoice) => $invoice->cancel(), Invoice::STATUS_CANCELLED, 'error'];
-            $cases[$gateway.', paid another way'] = [$gateway, $payment, fn (Invoice $invoice) => $invoice->fill(['paymethod' => 'paypal_method', 'external_id' => 'other_1'])->complete(), Invoice::STATUS_PAID, 'success'];
+            $cases[$gateway.', paid another way'] = [$gateway, $payment, fn (Invoice $invoice) => $invoice->fill(['paymethod' => 'paypal_method', 'external_id' => 'other_1'])->complete(), Invoice::STATUS_PAID, 'error'];
         }
 
         return $cases;
@@ -255,9 +255,22 @@ class SavedCardChargedOnceTest extends TestCase
         $this->mollie->status = 'paid';
         $this->stripe->onCharge = $this->mollie->onCharge = fn () => $close($this->invoice->fresh());
 
-        $this->assertSame($notice === 'error' ? ['error', __('store.checkout.wrong_payment')] : ['success', __('admin.invoices.paidsuccess')], $this->charge(new $gateway)->notice());
+        $this->assertSame([$notice, __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
 
         $this->assertSame([$status, [$payment]], [$this->invoice->fresh()->status, $this->logged(InvoiceLog::PAYMENT_NOT_APPLIED)]);
+    }
+
+    /** The notification of a gateway can come before its answer. */
+    #[TestWith([StripeType::class, 'pi_1'])]
+    #[TestWith([MollieType::class, 'tr_1'])]
+    public function test_a_charge_announced_before_its_answer_is_told_as_paid(string $gateway, string $payment): void
+    {
+        $this->mollie->status = 'paid';
+        $this->stripe->onCharge = $this->mollie->onCharge = fn () => $this->invoice->fresh()->fill(['paymethod' => (new $gateway)->uuid(), 'external_id' => $payment])->complete();
+
+        $this->assertSame(['success', __('admin.invoices.paidsuccess')], $this->charge(new $gateway)->notice());
+
+        $this->assertPaidWith($payment);
     }
 
     /** An extension can name its payment on the invoice that it settled, and leave it to the core to store it. */

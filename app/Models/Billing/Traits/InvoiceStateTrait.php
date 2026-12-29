@@ -226,25 +226,24 @@ trait InvoiceStateTrait
             || (filled($this->invoice_number) && ! InvoiceSequenceService::isProforma((string) $this->invoice_number));
     }
 
-    /** A gateway fills paymethod, payment_method_id, external_id and fees before the call: they are stored only when its payment settles the invoice. Tells whether the stored invoice is paid. */
+    /** A gateway fills paymethod, payment_method_id, external_id and fees before the call: they are stored only when its payment settles the invoice. True once this payment settled it, now or before, false when another one did. */
     public function complete(bool $clearBasket = true, bool $allowClosed = false): bool
     {
         $payment = Arr::only($this->getDirty(), ['paymethod', 'payment_method_id', 'external_id', 'fees']);
-        if ($this->status === self::STATUS_PAID || (! $allowClosed && ! $this->canPay())) {
-            $this->leavePayment($this->status, $payment, $allowClosed);
+        if ($this->status !== self::STATUS_PAID && ($allowClosed || $this->canPay()) && $this->settle($payment, $allowClosed)) {
+            $this->afterSettlement($clearBasket);
 
-            return $this->status === self::STATUS_PAID;
+            return true;
         }
-
-        if (! $this->settle($payment, $allowClosed)) {
-            $status = static::whereKey($this->id)->value('status');
-            $this->leavePayment($status, $payment, $allowClosed);
-
-            return $status === self::STATUS_PAID;
+        $stored = static::find($this->id);
+        // Without the reference of a payment, a paid invoice is only completed again.
+        $settled = $stored?->status === self::STATUS_PAID && ($allowClosed || blank($this->external_id) || $stored->wasSettledBy($this->paymethod, $this->external_id));
+        if (! $settled && ! $allowClosed) {
+            $this->recordUnappliedPayment($this->external_id, $this->total, $this->currency);
         }
-        $this->afterSettlement($clearBasket);
+        $this->fill(Arr::only($this->getOriginal(), array_keys($payment)));
 
-        return true;
+        return $settled;
     }
 
     /** Marks the stored invoice as paid, for one caller only: a payment never reopens a closed invoice. */
@@ -413,15 +412,6 @@ trait InvoiceStateTrait
             $this->generatePdf(true);
         }
         event(new InvoiceFailed($this));
-    }
-
-    private function leavePayment(?string $status, array $payment, bool $allowClosed): void
-    {
-        // Without the reference of a payment, a paid invoice is only completed again.
-        if (! $allowClosed && ($status !== self::STATUS_PAID || filled($this->external_id))) {
-            $this->recordUnappliedPayment($this->external_id, $this->total, $this->currency);
-        }
-        $this->fill(Arr::only($this->getOriginal(), array_keys($payment)));
     }
 
     private function clearBasket(bool $clearBasket = true)

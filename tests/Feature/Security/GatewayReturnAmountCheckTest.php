@@ -482,6 +482,45 @@ namespace Tests\Feature\Security {
             $this->assertSame([Invoice::STATUS_PAID, 'stripe', 'pi_1'], array_values($invoice->fresh()->only('status', 'paymethod', 'external_id')));
         }
 
+        public static function paymentsDuringTheReturn(): array
+        {
+            $cases = [];
+            foreach (['sumup' => 'txn_1', 'square' => 'pay_1'] as $gateway => $payment) {
+                $cases[$gateway.', the same payment'] = [$gateway, $gateway, $payment, 'success'];
+                $cases[$gateway.', another payment'] = [$gateway, 'stripe', 'pi_1', 'error'];
+            }
+
+            return $cases;
+        }
+
+        /** The payer can open the return address twice at once, or pay another way at the same time. */
+        #[DataProvider('paymentsDuringTheReturn')]
+        public function test_the_payer_reads_what_became_of_the_payment_of_the_page(string $gateway, string $settledBy, string $payment, string $notice): void
+        {
+            $invoice = $this->invoice($gateway);
+            $settle = function () use ($invoice, $settledBy, $payment) {
+                $invoice->fresh()->fill(['paymethod' => $settledBy, 'external_id' => $payment])->complete();
+            };
+            Http::fake([
+                '*/v0.1/checkouts/pay_1' => function () use ($settle) {
+                    $settle();
+
+                    return Http::response(['id' => 'pay_1', 'status' => 'PAID', 'amount' => 100, 'currency' => 'EUR', 'transaction_id' => 'txn_1']);
+                },
+                '*/online-checkout/payment-links/pay_1' => function () use ($settle) {
+                    $settle();
+
+                    return Http::response(['payment_link' => ['id' => 'pay_1', 'order_id' => 'ord_1']]);
+                },
+                '*/orders/ord_1' => Http::response(['order' => ['id' => 'ord_1', 'state' => 'COMPLETED', 'total_money' => ['amount' => 10000, 'currency' => 'EUR']]]),
+            ]);
+
+            $this->comeBack($invoice)->assertSessionHas($notice)->assertSessionMissing($notice === 'error' ? 'success' : 'error');
+
+            $this->assertCount($notice === 'error' ? 1 : 0, $this->unapplied($invoice));
+            $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($invoice->fresh()->only('status', 'external_id')));
+        }
+
         #[DataProvider('references')]
         public function test_the_payment_that_settled_the_invoice_is_not_told_again(string $gateway): void
         {
