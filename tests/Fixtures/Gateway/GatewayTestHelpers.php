@@ -94,10 +94,10 @@ trait GatewayTestHelpers
         return $client;
     }
 
-    protected function fakeMolliePayment(Invoice $invoice, string $value, bool $paid = true, ?string $currency = null, string $id = 'tr_proof'): void
+    protected function fakeMolliePayment(Invoice $invoice, string $value, bool $paid = true, ?string $currency = null, string $id = 'tr_proof', array $payment = []): void
     {
         $this->setEnvValue('MOLLIE_KEY', 'test_dHar4XY7LxsDOtmnkVtjNVWXLSlXsM');
-        $client = new MollieApiClient(new FakeMollieHttpAdapter([
+        $client = new MollieApiClient(new FakeMollieHttpAdapter($payment + [
             'resource' => 'payment',
             'id' => $id,
             'mode' => 'test',

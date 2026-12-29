@@ -333,14 +333,30 @@ class MollieType extends AbstractGatewayType
     /** Settles the invoice with a payment of its exact amount, and tells staff of another one. True once this payment settled it. */
     private function settle(Invoice $invoice, Payment $payment): bool
     {
-        $amountMinor = $this->toMinorUnits((string) ($payment->amount->value ?? ''));
-        if ($amountMinor === null || ! $invoice->matchesPayment($amountMinor, (string) ($payment->amount->currency ?? ''))) {
-            $invoice->recordMismatchedPayment($payment->id, $payment->amount->value ?? null, $payment->amount->currency ?? null, self::UUID);
+        if ($this->isGivenBack($payment)) {
+            return false;
+        }
+        $value = $payment->amount->value ?? null;
+        $amountMinor = $this->toMinorUnits((string) $value);
+        $givenBack = $this->givenBack($payment);
+        if ($givenBack > 0 || $amountMinor === null || ! $invoice->matchesPayment($amountMinor, (string) ($payment->amount->currency ?? ''))) {
+            $invoice->recordMismatchedPayment($payment->id, $givenBack > 0 ? (float) $value - $givenBack : $value, $payment->amount->currency ?? null, self::UUID);
 
             return false;
         }
 
         return $invoice->fill(['paymethod' => self::UUID, 'external_id' => $payment->id])->complete();
+    }
+
+    /** Mollie keeps the status of a payment that the shop refunded or that the bank charged back. */
+    private function givenBack(Payment $payment): float
+    {
+        return round($payment->getAmountRefunded() + $payment->getAmountChargedBack(), 2);
+    }
+
+    private function isGivenBack(Payment $payment): bool
+    {
+        return $this->givenBack($payment) > 0 && $this->givenBack($payment) >= (float) ($payment->amount->value ?? 0);
     }
 
     /** A direct debit stays in progress for days. Before its history named it, the invoice only kept its reference. */
@@ -357,7 +373,7 @@ class MollieType extends AbstractGatewayType
             $payment = str_starts_with($id, 'tr_') ? $this->known(fn () => Mollie::api()->payments->get($id)) : null;
         }
 
-        if ($payment && $invoice->alreadyCounted(self::UUID, $payment->id)) {
+        if ($payment && ($invoice->alreadyCounted(self::UUID, $payment->id) || $this->isGivenBack($payment))) {
             SavedPaymentService::answered($invoice, self::UUID);
 
             return null;

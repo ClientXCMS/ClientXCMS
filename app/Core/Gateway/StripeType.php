@@ -400,8 +400,8 @@ class StripeType extends AbstractGatewayType
         }
         if ($intent->status === 'processing') {
             $result = SavedPaymentService::inProgress($invoice, $sourceDTO, $intent->id);
-        } elseif ($intent->status === 'succeeded' && ! $invoice->matchesPayment((int) $intent->amount, (string) $intent->currency)) {
-            $invoice->recordMismatchedPayment($intent->id, $intent->amount / 100, $intent->currency, self::UUID);
+        } elseif ($intent->status === 'succeeded' && ($this->refunded($intent) > 0 || ! $invoice->matchesPayment((int) $intent->amount, (string) $intent->currency))) {
+            $invoice->recordMismatchedPayment($intent->id, ($intent->amount - $this->refunded($intent)) / 100, $intent->currency, self::UUID);
             $result = new GatewayPayInvoiceResultDTO(false, __('store.checkout.wrong_payment'), $invoice, $sourceDTO);
         } else {
             [$paid, $message] = [false, $intent->status];
@@ -424,21 +424,27 @@ class StripeType extends AbstractGatewayType
         // Asked last: the payment that its history names is an earlier one.
         if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
             $since = intdiv((int) $attempt, 1000) - 60;
-            $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100])->data)
+            $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100, 'expand' => ['data.latest_charge']])->data)
                 ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
         }
         if ($intent === null && $payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
             // Unknown to this Stripe account, after a change of key for instance.
-            $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
+            $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment, ['expand' => ['latest_charge']]), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
         }
 
-        if ($intent && $invoice->alreadyCounted(self::UUID, $intent->id)) {
+        if ($intent && ($invoice->alreadyCounted(self::UUID, $intent->id) || $this->refunded($intent) >= $intent->amount)) {
             SavedPaymentService::answered($invoice, self::UUID);
 
             return null;
         }
 
         return $intent && in_array($intent->status, ['processing', 'succeeded'], true) ? $intent : null;
+    }
+
+    /** In minor units. The status of a payment stays the same once the shop gave it back. */
+    private function refunded(PaymentIntent $intent): int
+    {
+        return (int) ($intent->latest_charge->amount_refunded ?? 0);
     }
 
     private function charge(Invoice $invoice, string $customerId, PaymentMethodSourceDTO $sourceDTO): PaymentIntent

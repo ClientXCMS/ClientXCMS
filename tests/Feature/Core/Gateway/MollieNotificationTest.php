@@ -105,6 +105,20 @@ class MollieNotificationTest extends TestCase
         $this->assertSame([Invoice::STATUS_PAID, []], [$invoice->status, $this->trace($invoice)]);
     }
 
+    /** Mollie announces a payment again when the shop gives it back. */
+    #[TestWith(['12.00', []])]
+    #[TestWith(['5.00', ['7.00']])]
+    public function test_a_payment_given_back_does_not_settle_the_invoice(string $refunded, array $toCheck): void
+    {
+        $this->createGateway('mollie');
+        $invoice = $this->createInvoice(['total' => 12, 'subtotal' => 12]);
+        $this->fakeMolliePayment($invoice, '12.00', true, payment: ['amountRefunded' => ['currency' => 'EUR', 'value' => $refunded]]);
+
+        $this->post('/gateways/mollie/notification', ['id' => 'tr_proof'])->assertOk();
+
+        $this->assertSame([Invoice::STATUS_PENDING, $toCheck], [$invoice->fresh()->status, $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->pluck('context.amount')->all()]);
+    }
+
     public function test_an_open_payment_leaves_the_reference_of_a_paid_invoice(): void
     {
         $this->createGateway('mollie');

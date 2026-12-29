@@ -543,6 +543,75 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([2, $second], [$this->payments(), $this->invoice->fresh()->external_id]);
     }
 
+    /** @return array<string, array> */
+    public static function moneyGivenBack(): array
+    {
+        return [
+            'stripe, whole' => [StripeType::class, '100.00', 'amountRefunded'],
+            'stripe, part' => [StripeType::class, '40.00', 'amountRefunded'],
+            'mollie, whole' => [MollieType::class, '100.00', 'amountRefunded'],
+            'mollie, part' => [MollieType::class, '40.00', 'amountRefunded'],
+            'mollie, charged back' => [MollieType::class, '100.00', 'amountChargedBack'],
+        ];
+    }
+
+    private function giveBack(string $amount, string $field = 'amountRefunded'): void
+    {
+        $this->stripe->refunded = (int) ((float) $amount * 100);
+        $this->mollie->payments = array_map(fn (array $payment) => [$field => ['currency' => 'EUR', 'value' => $amount]] + $payment, $this->mollie->payments);
+    }
+
+    #[DataProvider('moneyGivenBack')]
+    public function test_nothing_is_charged_until_staff_check_a_payment_that_was_given_back(string $gateway, string $amount, string $field): void
+    {
+        $this->reopenedInvoice($gateway);
+        $this->giveBack($amount, $field);
+
+        foreach (range(1, 2) as $ignored) {
+            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+        }
+        $this->assertSame([1, Invoice::STATUS_PENDING], [$this->payments(), $this->invoice->fresh()->status]);
+
+        $this->invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+        $this->assertTrue($this->charge(new $gateway)->success);
+        $this->assertSame([2, Invoice::STATUS_PAID], [$this->payments(), $this->invoice->fresh()->status]);
+    }
+
+    #[TestWith([StripeType::class, true])]
+    #[TestWith([StripeType::class, false])]
+    #[TestWith([MollieType::class, true])]
+    #[TestWith([MollieType::class, false])]
+    public function test_a_payment_given_back_before_it_settled_the_invoice_leaves_it_to_pay(string $gateway, bool $answered): void
+    {
+        [$this->stripe->status, $this->mollie->status] = $answered ? ['processing', 'open'] : ['succeeded', 'paid'];
+        $this->stripe->answers = $this->mollie->answers = $answered;
+        $this->charge(new $gateway);
+        $this->stripe->answers = $this->mollie->answers = true;
+        $this->stripe->setStatus('succeeded');
+        $this->mollie->setStatus('paid');
+        $this->giveBack('100.00');
+        $this->travel(1)->seconds();
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame([2, []], [$this->payments(), $this->logged(...InvoiceLog::PAYMENTS_TO_CHECK)]);
+    }
+
+    #[TestWith([StripeType::class])]
+    #[TestWith([MollieType::class])]
+    public function test_staff_read_what_is_left_of_a_payment_given_back_in_part(string $gateway): void
+    {
+        [$this->stripe->status, $this->mollie->status] = ['processing', 'open'];
+        $this->charge(new $gateway);
+        $this->stripe->setStatus('succeeded');
+        $this->mollie->setStatus('paid');
+        $this->giveBack('40.00');
+
+        $this->assertFalse($this->charge(new $gateway)->success);
+
+        $this->assertSame([1, '60.00'], [$this->payments(), $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->context['amount']]);
+    }
+
     /** A gateway may no longer know the payment, after a change of key for instance. */
     #[TestWith([StripeType::class])]
     #[TestWith([MollieType::class])]

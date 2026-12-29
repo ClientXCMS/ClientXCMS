@@ -22,6 +22,9 @@ class StripeAccountStub implements ClientInterface
 
     public ?\Closure $onCharge = null;
 
+    /** What the shop gave back of each payment, in minor units. */
+    public int $refunded = 0;
+
     public function request($method, $absUrl, $headers, $params, $hasFile)
     {
         $path = (string) parse_url($absUrl, PHP_URL_PATH);
@@ -29,8 +32,8 @@ class StripeAccountStub implements ClientInterface
         return match (true) {
             str_ends_with($path, '/customers/search') => $this->answer(['object' => 'search_result', 'data' => [['object' => 'customer', 'id' => 'cus_proof']]]),
             $method === 'post' && $path === '/v1/payment_intents' => $this->charge($headers, $params),
-            $path === '/v1/payment_intents' => $this->answer(['object' => 'list', 'has_more' => false, 'data' => array_values($this->intents)]),
-            default => $this->retrieve(basename($path)),
+            $path === '/v1/payment_intents' => $this->answer(['object' => 'list', 'has_more' => false, 'data' => array_map(fn (array $intent) => $this->read($intent, in_array('data.latest_charge', $params['expand'] ?? [], true)), array_values($this->intents))]),
+            default => $this->retrieve(basename($path), in_array('latest_charge', $params['expand'] ?? [], true)),
         };
     }
 
@@ -40,11 +43,17 @@ class StripeAccountStub implements ClientInterface
         $this->intents = array_map(fn (array $intent) => ['status' => $status] + $intent, $this->intents);
     }
 
-    private function retrieve(string $id): array
+    /** Stripe names the charge of a payment, and describes it only when asked to. */
+    private function read(array $intent, bool $expanded): array
+    {
+        return ['latest_charge' => $expanded ? ['id' => 'ch_1', 'object' => 'charge', 'amount_refunded' => $this->refunded] : 'ch_1'] + $intent;
+    }
+
+    private function retrieve(string $id, bool $expanded): array
     {
         $intent = collect($this->intents)->firstWhere('id', $id);
 
-        return $intent ? $this->answer($intent) : $this->answer(['error' => ['type' => 'invalid_request_error', 'message' => 'No such payment_intent']], 404);
+        return $intent ? $this->answer($this->read($intent, $expanded)) : $this->answer(['error' => ['type' => 'invalid_request_error', 'message' => 'No such payment_intent']], 404);
     }
 
     private function charge(array $headers, array $params): array
