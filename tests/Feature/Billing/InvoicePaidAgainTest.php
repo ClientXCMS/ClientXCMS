@@ -177,7 +177,26 @@ class InvoicePaidAgainTest extends TestCase
 
         $this->assertSame(2, Service::count());
         $this->assertEquals($end, $inUse->fresh()->expires_at);
+        $this->assertSame(1, $inUse->fresh()->delivery_attempts, 'it is not delivered again');
         $this->assertNotNull($line->fresh()->delivered_at);
+    }
+
+    /** The payment gives the client the service that was missing, a suspension is lifted by the team. */
+    public function test_a_suspended_service_of_the_line_is_neither_delivered_nor_reactivated(): void
+    {
+        $line = $this->paidLine(2);
+        [$suspended, $waiting] = Service::orderBy('id')->get()->all();
+        $this->assertTrue($suspended->deliver()->success);
+        $this->assertTrue($suspended->suspend('Abuse')->success);
+        $before = $suspended->fresh()->only('status', 'suspend_reason', 'delivery_attempts', 'expires_at');
+
+        $this->closeThenPayAgain($line);
+        $this->deliver();
+
+        $this->assertEquals($before, $suspended->fresh()->only('status', 'suspend_reason', 'delivery_attempts', 'expires_at'));
+        $this->assertSame(Service::STATUS_ACTIVE, $waiting->fresh()->status);
+        $this->assertSame(2, Service::count());
+        $this->assertNotNull($line->fresh()->delivered_at, 'both services were delivered, nothing is left to do for the line');
     }
 
     #[TestWith(['deleted'])]

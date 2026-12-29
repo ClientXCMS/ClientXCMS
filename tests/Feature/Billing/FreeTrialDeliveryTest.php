@@ -15,6 +15,7 @@ use App\Models\Store\Pricing;
 use App\Services\Store\RecurringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\FakeFreetrialConfig;
 use Tests\Fixtures\FakeFreetrialDTO;
 use Tests\TestCase;
@@ -134,6 +135,24 @@ class FreeTrialDeliveryTest extends TestCase
         $this->assertSame(['active', 'active'], Service::pluck('status')->all());
         $this->assertSame(2, ConfigOptionService::count());
         $this->assertFalse(Cache::has('pricing'));
+    }
+
+    #[TestWith([Service::STATUS_ACTIVE])]
+    #[TestWith([Service::STATUS_SUSPENDED])]
+    public function test_a_trial_already_delivered_is_not_delivered_again_with_the_rest_of_its_line(string $status): void
+    {
+        $line = $this->paidFreeTrialLine(['quantity' => 2]);
+        $this->artisan('invoices:delivery')->assertSuccessful();
+        [$delivered, $waiting] = Service::orderBy('id')->get()->all();
+        $delivered->update(['status' => $status]);
+        $waiting->update(['status' => Service::STATUS_PENDING]);
+        InvoiceItem::whereKey($line->id)->update(['delivered_at' => null]);
+
+        $this->artisan('invoices:delivery')->assertSuccessful();
+
+        $this->assertSame([$status, Service::STATUS_ACTIVE], Service::orderBy('id')->pluck('status')->all());
+        $this->assertSame([1, 2], Service::orderBy('id')->pluck('delivery_attempts')->all());
+        $this->assertNotNull($line->fresh()->delivered_at);
     }
 
     public function test_a_free_trial_with_a_one_time_option_is_delivered_with_an_option_that_does_not_expire(): void
