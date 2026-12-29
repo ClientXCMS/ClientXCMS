@@ -157,6 +157,7 @@ class PackDomainRenewalTest extends TestCase
     public static function endsOfPack(): array
     {
         return [
+            'monthly, from the end of a month' => ['2026-12-29 10:00', '2027-01-29 10:00', 'monthly', [11 => 1]],
             'annual pack paid monthly before its delivery' => ['2027-03-10', '2028-03-10', 'monthly', [1 => 1, 12 => 1]],
             'monthly pack paid annually before its delivery' => ['2027-03-10', '2027-04-10', 'annually', [11 => 1]],
             'pack already renewed twice' => ['2027-03-10', '2027-06-10', 'monthly', [9 => 1]],

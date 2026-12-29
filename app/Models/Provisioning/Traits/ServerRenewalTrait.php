@@ -307,7 +307,7 @@ trait ServerRenewalTrait
     private function monthsOfPack(Carbon $from, Carbon $until): int
     {
         // A month from the 31st of January ends on the 3rd of March, more than a month after a delivery on the 1st of February.
-        return (int) ceil($from->copy()->addDays(3)->diffInMonths($until));
+        return (int) ceil($from->copy()->startOfDay()->addDays(3)->diffInMonths($until->copy()->startOfDay()));
     }
 
     private function monthsPaidFor(string $billing): int|float
