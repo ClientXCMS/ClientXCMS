@@ -703,7 +703,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     public function resolveRouteBinding($value, $field = null)
     {
         $model = $this->where('uuid', $value)->first();
-        if (! $model) {
+        if (! $model && ctype_digit((string) $value)) {
             $model = $this->where('id', $value)->first();
         }
 
