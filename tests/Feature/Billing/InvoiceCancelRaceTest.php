@@ -193,12 +193,12 @@ class InvoiceCancelRaceTest extends TestCase
     }
 
     #[TestWith(['cancel'])]
-    #[TestWith(['customer who leaves the payment'])]
     #[TestWith(['cleaning that cancels'])]
     #[TestWith(['cleaning that deletes'])]
     #[TestWith(['staff form that fails it'])]
     #[TestWith(['mass action that fails it'])]
     #[TestWith(['payment that fails'])]
+    #[TestWith(['payment that fails while it is awaited'])]
     public function test_whatever_closes_a_renewal_holds_its_service_first(string $way): void
     {
         Setting::updateSettings(['store_currency' => 'USD', 'store_vat_enabled' => false, 'billing_mode' => 'proforma', 'remove_pending_invoice' => 30, 'remove_pending_invoice_type' => $way === 'cleaning that deletes' ? 'delete' : 'cancel']);
@@ -210,8 +210,8 @@ class InvoiceCancelRaceTest extends TestCase
 
         match ($way) {
             'cancel' => $invoice->cancel(),
-            'customer who leaves the payment' => $this->actingAs(Customer::first(), 'web')->get(route('gateways.cancel', ['invoice' => $invoice, 'gateway' => 'balance']))->assertRedirect(),
             'payment that fails' => $invoice->fail(),
+            'payment that fails while it is awaited' => $invoice->failUnlessPaid(),
             'mass action that fails it' => $this->performAdminAction('POST', route('admin.invoices.mass_action'), ['action' => 'fail', 'ids' => (string) $invoice->id])->assertRedirect(),
             'staff form that fails it' => $this->sendForm('staff form', $invoice, ['currency' => 'USD', 'status' => Invoice::STATUS_FAILED])->assertSessionHas('success'),
             default => $this->artisan('clientxcms:invoice-delete')->assertSuccessful(),
