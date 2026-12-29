@@ -790,6 +790,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $model ?? abort(404);
     }
 
+    /** For the routes that open a deleted invoice. */
+    public function resolveSoftDeletableRouteBinding($value, $field = null)
+    {
+        return $this->withTrashed()->where('uuid', $value)->first() ?? $this->resolveRouteBinding($value, $field);
+    }
+
     public function getRouteKeyName()
     {
         return 'uuid';

@@ -133,7 +133,7 @@ class InvoiceLog extends Model
             $invoices = static::where('id', '>', $older)->whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at')
                 ->orderBy('id')->pluck('invoice_id')->unique();
             // Read apart: MariaDB turns an "exists" into a read of every invoice.
-            $invoices = $invoices->intersect(Invoice::whereKey($invoices)->pluck('id'));
+            $invoices = $invoices->intersect(Invoice::withTrashed()->whereKey($invoices)->pluck('id'));
 
             return ['count' => $invoices->count(), 'invoice' => $invoices->first()];
         });

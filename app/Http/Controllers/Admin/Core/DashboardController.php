@@ -157,7 +157,7 @@ class DashboardController
             ];
         }
         if (staff_has_permission(Permission::SHOW_INVOICES) && ($payments = InvoiceLog::paymentsToCheck())['count'] > 0) {
-            $oldest = Invoice::find($payments['invoice']);
+            $oldest = Invoice::withTrashed()->find($payments['invoice']);
             if ($oldest === null) {
                 // Deleted since the count was kept.
                 InvoiceLog::forgetPaymentsToCheck();

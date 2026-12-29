@@ -33,13 +33,50 @@ class PaymentsToCheckTest extends TestCase
         $this->dashboard(Permission::MANAGE_SETTINGS)->assertDontSee([__('admin.dashboard.payments_to_check', ['count' => 2]), route('admin.invoices.show', $first)]);
     }
 
-    public function test_the_dashboard_opens_after_an_announced_invoice_is_deleted(): void
+    public function test_staff_check_the_payment_of_a_deleted_invoice(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->delete();
+        $invoice->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
+        $log = $this->payment($invoice);
+        $page = route('admin.invoices.show', $invoice);
+        $check = route('admin.invoices.check_payment', [$invoice, $log]);
+
+        $this->dashboard(Permission::SHOW_INVOICES)->assertSee(__('admin.dashboard.payments_to_check', ['count' => 1]))->assertSee($page);
+        $this->performAdminAction('GET', $page, [], [Permission::MANAGE_SETTINGS])->assertForbidden();
+        $this->performAdminAction('GET', $page, [], [Permission::SHOW_INVOICES])->assertOk()->assertSee('pay_1')->assertDontSee($check);
+        $this->performAdminAction('GET', $page, [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk()
+            ->assertSee([__('admin.invoices.show.logs.statuses.delete_invoice'), $check]);
+        $this->check($invoice, $log, Permission::SHOW_INVOICES)->assertForbidden();
+        $this->check($invoice, $log)->assertRedirect()->assertSessionHas('success');
+
+        $this->assertArrayHasKey('checked_at', $log->fresh()->context);
+        $this->assertTrue(Invoice::withTrashed()->find($invoice->id)->trashed());
+        $this->dashboard(Permission::SHOW_INVOICES)->assertDontSee($page);
+    }
+
+    public function test_the_page_of_a_deleted_invoice_shows_its_history_only(): void
+    {
+        [$invoice, $other] = [$this->invoice(), $this->invoice()];
+        $invoice->delete();
+        $actions = array_map(fn (string $action) => route('admin.invoices.'.$action, $invoice), ['notify', 'pdf', 'regenerate_pdf']);
+        $page = fn (Invoice $invoice) => $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertOk();
+
+        $page($invoice)->assertDontSee([...$actions, 'method="POST" action="'.route('admin.invoices.update', $invoice), 'credit-note-overlay'], false);
+        $page($other)->assertSee(array_map(fn (string $action) => route('admin.invoices.'.$action, $other), ['notify', 'pdf', 'regenerate_pdf']))->assertDontSee(__('admin.invoices.show.logs.statuses.delete_invoice'));
+        $this->performAdminAction('GET', route('admin.invoices.show', $other->id), [], [Permission::SHOW_INVOICES])->assertOk()->assertSee($other->uuid);
+        foreach ($actions as $address) {
+            $this->performAdminAction(str_ends_with($address, 'regenerate') ? 'POST' : 'GET', $address, [], [Permission::SHOW_INVOICES, Permission::MANAGE_INVOICES])->assertNotFound();
+        }
+    }
+
+    public function test_the_dashboard_opens_once_an_announced_invoice_no_longer_exists(): void
     {
         [$deleted, $other] = [$this->invoice(), $this->invoice()];
         $deleted->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
         $other->recordUnappliedPayment('pay_2', 12, 'EUR', 'stripe');
         $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $deleted));
-        $deleted->delete();
+        Invoice::whereKey($deleted->id)->forceDelete();
 
         $this->dashboard(Permission::SHOW_INVOICES)->assertDontSee([route('admin.invoices.show', $deleted), __('admin.dashboard.payments_to_check_link')]);
         $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $other))->assertSee(__('admin.dashboard.payments_to_check', ['count' => 1]));
@@ -85,13 +122,11 @@ class PaymentsToCheckTest extends TestCase
         $this->assertSame([], $sent->fresh()->context);
     }
 
-    public function test_only_the_recent_payments_of_an_existing_invoice_are_announced(): void
+    public function test_only_the_recent_payments_are_announced(): void
     {
-        [$old, $deleted] = [$this->invoice(), $this->invoice()];
+        $old = $this->invoice();
         $old->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
         InvoiceLog::query()->update(['created_at' => now()->subDays(31)]);
-        $deleted->recordUnappliedPayment('pay_2', 12, 'EUR', 'stripe');
-        Invoice::whereKey($deleted->id)->update(['deleted_at' => now()]);
 
         $this->assertSame(0, InvoiceLog::paymentsToCheck()['count']);
 
