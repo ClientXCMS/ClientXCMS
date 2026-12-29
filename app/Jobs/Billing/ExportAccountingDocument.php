@@ -20,6 +20,9 @@ class ExportAccountingDocument implements ShouldQueue
     /** The metadata that the extension of each provider writes on an invoice it has exported. */
     public const INVOICE_REFERENCES = ['abby' => 'abby_income_book_id', 'pennylane' => 'pennylane_invoice_id'];
 
+    /** Longer than any call to a provider: past it, an export without an answer has stopped. */
+    private const ATTEMPT_SECONDS = 600;
+
     public int $tries = 4;
 
     public array $backoff = [300, 900, 3600];
@@ -52,13 +55,27 @@ class ExportAccountingDocument implements ShouldQueue
 
             return;
         }
+        if (! $this->startAttempt($export)) {
+            $this->release(self::ATTEMPT_SECONDS);
+
+            return;
+        }
+        $export->refresh();
         try {
             $artifact = $renderer->render($this->document);
             $result = $provider->exportDocument($this->document, $artifact, $export);
-            $export->update(['status' => $result->status, 'external_id' => $result->externalId, 'payload_sha256' => $artifact->sha256, 'response' => $result->response, 'submitted_at' => now(), 'completed_at' => $result->status === AccountingExport::STATUS_COMPLETED ? now() : null, 'last_error_code' => null, 'last_error_message' => null]);
+            $export->update(['status' => $result->status, 'external_id' => $result->externalId, 'payload_sha256' => $artifact->sha256, 'response' => $result->response, 'submitted_at' => $result->status === AccountingExport::STATUS_MANUAL_REVIEW ? null : now(), 'completed_at' => $result->status === AccountingExport::STATUS_COMPLETED ? now() : null, 'last_error_code' => null, 'last_error_message' => null]);
         } catch (\Throwable $exception) {
-            $export->update(['status' => AccountingExport::STATUS_FAILED, 'last_error_code' => class_basename($exception), 'last_error_message' => $exception->getMessage()]);
+            $export->update(['status' => AccountingExport::STATUS_FAILED, 'submitted_at' => null, 'last_error_code' => class_basename($exception), 'last_error_message' => $exception->getMessage()]);
             throw $exception;
         }
+    }
+
+    /** One statement, so that two runs at once cannot both start. */
+    private function startAttempt(AccountingExport $export): bool
+    {
+        return AccountingExport::whereKey($export->id)
+            ->where(fn ($query) => $query->whereNull('submitted_at')->orWhere('submitted_at', '<=', now()->subSeconds(self::ATTEMPT_SECONDS)))
+            ->update(['submitted_at' => now()]) === 1;
     }
 }

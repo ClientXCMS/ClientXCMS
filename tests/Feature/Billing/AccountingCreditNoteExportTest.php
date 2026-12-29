@@ -134,4 +134,89 @@ class AccountingCreditNoteExportTest extends TestCase
         $this->artisan('accounting:reconcile', ['--credit-notes' => true])->assertSuccessful();
         $this->assertSame(['AV-BEFORE', 'AV-AFTER'], $abby->received);
     }
+
+    /** Two runs at once: the second one comes while the provider receives the credit note. */
+    public function test_a_document_being_exported_is_left_to_the_run_in_progress(): void
+    {
+        $this->freezeSecond();
+        $creditNote = $this->creditNote($this->exportedInvoice(), 'AV-1');
+        $provider = $this->provider();
+        $second = null;
+        $provider->during = function () use ($creditNote, $provider, &$second) {
+            $provider->during = null;
+            $second = $this->export($creditNote);
+        };
+
+        $this->export($creditNote)->assertNotReleased();
+
+        $this->assertSame(['AV-1'], $provider->received);
+        $second->assertReleased(600);
+        $this->assertSame(AccountingExport::STATUS_COMPLETED, AccountingExport::sole()->status);
+    }
+
+    #[TestWith([AccountingExport::STATUS_PENDING, 10, true])]
+    #[TestWith([AccountingExport::STATUS_PENDING, 9, false])]
+    #[TestWith([AccountingExport::STATUS_FAILED, 10, true])]
+    #[TestWith([AccountingExport::STATUS_COMPLETED, 60, false])]
+    public function test_an_export_is_taken_over_once_nobody_works_on_it(string $status, int $minutes, bool $exported): void
+    {
+        $this->freezeSecond();
+        $creditNote = $this->creditNote($this->exportedInvoice(), 'AV-1');
+        $provider = $this->provider();
+        $this->export($creditNote);
+        AccountingExport::sole()->update(['status' => $status, 'submitted_at' => now()->subMinutes($minutes)]);
+        $provider->received = [];
+
+        $this->export($creditNote);
+
+        $this->assertSame($exported ? ['AV-1'] : [], $provider->received);
+    }
+
+    public function test_an_export_that_failed_is_tried_again_at_once(): void
+    {
+        $creditNote = $this->creditNote($this->exportedInvoice(), 'AV-1');
+        $provider = $this->provider();
+        $provider->during = fn () => throw new \RuntimeException('Timeout');
+        foreach (['first', 'second'] as $attempt) {
+            try {
+                $this->export($creditNote);
+                $this->fail('The provider did not answer the '.$attempt.' attempt.');
+            } catch (\RuntimeException $exception) {
+                $this->assertSame('Timeout', $exception->getMessage());
+            }
+        }
+        $provider->during = null;
+
+        $this->export($creditNote);
+
+        $this->assertSame(['AV-1', 'AV-1', 'AV-1'], $provider->received);
+        $this->assertSame(AccountingExport::STATUS_COMPLETED, AccountingExport::sole()->status);
+    }
+
+    /** The team asks for it again once the document is corrected, and a double click exports it once. */
+    public function test_an_export_to_review_is_tried_again_at_once_by_a_single_run(): void
+    {
+        $this->freezeSecond();
+        $creditNote = $this->creditNote($this->exportedInvoice(), 'AV-1');
+        $provider = $this->provider();
+        $provider->answer = AccountingExport::STATUS_MANUAL_REVIEW;
+        $this->export($creditNote);
+        $provider->during = function () use ($creditNote, $provider) {
+            $provider->during = null;
+            $this->travel(1)->minutes();
+            $this->export($creditNote)->assertReleased(600);
+        };
+
+        $this->export($creditNote);
+
+        $this->assertSame(['AV-1', 'AV-1'], $provider->received);
+    }
+
+    private function export(CreditNote $creditNote): ExportAccountingDocument
+    {
+        $job = (new ExportAccountingDocument($creditNote, 'pennylane'))->withFakeQueueInteractions();
+        $this->app->call([$job, 'handle']);
+
+        return $job;
+    }
 }
