@@ -1000,7 +1000,8 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public function canUpgrade()
     {
-        if ($this->product_id == null) {
+        // Nothing bills the new price of a service included in a pack: only the staff changes its offer.
+        if ($this->product_id == null || $this->isIncludedInPack()) {
             return false;
         }
 

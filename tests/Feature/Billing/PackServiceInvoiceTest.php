@@ -94,14 +94,35 @@ class PackServiceInvoiceTest extends TestCase
         foreach ([$this->pack, $this->included] as $service) {
             $service->forceFill(['product_id' => $small->id, 'expires_at' => now()->addDays($days)])->saveQuietly();
         }
-        $this->assertTrue($this->included->canUpgrade());
-
         $invoice = InvoiceService::createInvoiceFromUpgrade($this->included->fresh(), $big);
 
         $this->assertSame(['upgrade'], $invoice->items->pluck('type')->all());
         $this->assertEquals($total, $invoice->fresh()->subtotal);
         $this->assertSame(0, ServiceRenewals::where('service_id', $this->included->id)->count());
         $this->assertSame($days <= 3, InvoiceService::createInvoiceFromUpgrade($this->pack->fresh(), $big)->items->contains('type', 'renewal'));
+    }
+
+    public function test_the_customer_changes_the_offer_of_a_pack_and_not_of_a_service_it_includes(): void
+    {
+        $this->withoutVite();
+        [$small, $big] = [$this->createProductModel('active', 10, ['monthly' => 10]), $this->createProductModel('active', 10, ['monthly' => 40])];
+        foreach ([$this->pack, $this->included] as $service) {
+            $service->forceFill(['product_id' => $small->id, 'trial_ends_at' => null])->saveQuietly();
+        }
+        $this->be($this->pack->customer, 'web');
+        $upgrade = fn (Service $service) => route('front.services.upgrade', $service);
+        $process = fn (Service $service) => route('front.services.upgrade_process', [$service, $big]);
+
+        $this->get(route('front.services.show', $this->pack))->assertOk()->assertSee($upgrade($this->pack), false);
+        $this->get(route('front.services.show', $this->included))->assertOk()->assertDontSee($upgrade($this->included), false);
+        $this->get($upgrade($this->included))->assertNotFound();
+        $this->get($process($this->included))->assertNotFound();
+        $this->included->forceFill(['trial_ends_at' => now()->addDay()])->saveQuietly();
+        $this->get($process($this->included))->assertNotFound();
+        $this->assertSame(0, Invoice::count());
+
+        $this->get($process($this->pack))->assertRedirect();
+        $this->assertSame(1, Invoice::count());
     }
 
     public static function daysLeft(): array
