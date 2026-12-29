@@ -7,6 +7,7 @@ use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
@@ -184,6 +185,54 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
         $this->assertNotNull($this->invoice->items()->sole()->delivered_at);
         $this->assertEquals($expiresAt->addMonth(), $this->service->fresh()->expires_at);
         $this->assertNull($this->service->fresh()->invoice_id);
+    }
+
+    public static function closings(): array
+    {
+        return [
+            'cancelled' => [fn (Invoice $invoice) => $invoice->cancel()],
+            'cancelled by the customer' => [fn (Invoice $invoice) => $invoice->cancelUnpaid()],
+            'deleted' => [fn (Invoice $invoice) => $invoice->deleteWithLines()],
+            'left open for its payment' => [function (Invoice $invoice, Service $service) {
+                $invoice->markPaymentInProgress('debit_1');
+                $invoice->withdrawService($service);
+            }],
+        ];
+    }
+
+    #[DataProvider('closings')]
+    public function test_an_invoice_releases_its_service_with_the_locks_of_a_renewal_in_the_same_order(\Closure $close): void
+    {
+        // Two locks taken in the opposite order by the creation of a renewal would stop one of both.
+        $locked = [];
+        DB::listen(function (QueryExecuted $query) use (&$locked) {
+            $ids = ['services' => $this->service->id, 'invoices' => $this->invoice->id];
+            if (preg_match('/ from `(services|invoices)` where `\w+`\.`id` (?:= |in \()(\d+).* for update/', $query->toRawSql(), $table) && $ids[$table[1]] === (int) $table[2]) {
+                $locked[] = $table[1];
+            }
+        });
+        ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
+        $this->assertSame(['services', 'invoices'], array_values(array_unique($locked)));
+
+        [$copy, $service, $locked] = [Invoice::find($this->invoice->id), $this->service->fresh(), []];
+        $close($copy, $service);
+
+        // The lines of a shared invoice are looked at on their own before.
+        $kept = array_slice($locked, $locked[0] === 'invoices' && $copy->hasPaymentInProgress() ? 1 : 0);
+        $this->assertSame(['services', 'invoices'], array_values(array_unique($kept)));
+        $this->assertNull($this->service->fresh()->invoice_id);
+    }
+
+    public function test_a_service_is_released_before_its_cancelled_invoice_lets_a_renewal_in(): void
+    {
+        $linked = [];
+        InvoiceItem::updated(function () use (&$linked) {
+            $linked[] = Service::whereKey($this->service->id)->value('invoice_id');
+        });
+
+        Invoice::find($this->invoice->id)->cancel();
+
+        $this->assertSame([null], $linked);
     }
 
     public function test_the_team_can_cancel_an_invoice_it_sees_as_paid(): void

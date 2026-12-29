@@ -54,7 +54,7 @@ trait InvoiceStateTrait
         if ($this->status === self::STATUS_CANCELLED) {
             return;
         }
-        $cancelled = DB::transaction(function () {
+        $cancelled = $this->holdingServices(function () {
             $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status');
             // Only an invoice seen as paid is cancelled once paid: a payment confirmed meanwhile is kept.
             if ($stored === self::STATUS_CANCELLED || ($stored === self::STATUS_PAID && $this->status !== self::STATUS_PAID)) {
@@ -64,6 +64,8 @@ trait InvoiceStateTrait
             $this->status = self::STATUS_CANCELLED;
             $this->save();
             $this->takeBackCredit();
+            // Here, as a renewal that waits for the service links it to its own invoice next.
+            $this->clearServiceAssociation();
 
             return true;
         });
@@ -75,12 +77,24 @@ trait InvoiceStateTrait
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
-        $this->clearServiceAssociation();
         $this->clearBasket($clearBasket);
         if (! $wasIssued) {
             $this->generatePdf(true);
         }
         event(new InvoiceCancelled($this));
+    }
+
+    /** Runs in a transaction that holds the services of this invoice. The creation of a renewal takes the service, then its invoice: whatever closes the invoice takes them in the same order, so that one waits for the other. */
+    public function holdingServices(\Closure $change): mixed
+    {
+        // Read before the transaction, which must only see what is stored once it holds its locks.
+        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
+
+        return DB::transaction(function () use ($services, $change) {
+            Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');
+
+            return $change();
+        });
     }
 
     /**
@@ -93,7 +107,7 @@ trait InvoiceStateTrait
             return;
         }
         if ($this->hasPaymentInProgress()) {
-            DB::transaction(function () use ($service) {
+            $this->holdingServices(function () use ($service) {
                 $stored = static::whereKey($this->id)->lockForUpdate()->first();
                 if ($stored?->isUnpaid() || $stored?->isDraft()) {
                     // Money is on its way at the provider: the invoice stays open and its history says why.
@@ -123,7 +137,7 @@ trait InvoiceStateTrait
      */
     public function deleteWithLines(?\Closure $allowed = null): bool
     {
-        $deleted = DB::transaction(function () use ($allowed) {
+        $deleted = $this->holdingServices(function () use ($allowed) {
             // Locked first: an invoice paid at the same moment is never deleted.
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
             if ($stored === null || ! ($allowed === null ? $stored->canDelete() : $allowed($stored))) {
@@ -566,7 +580,7 @@ trait InvoiceStateTrait
     /** Gives back to the balance of the customer what was already paid with it. */
     public function cancelUnpaid(bool $clearBasket = true): void
     {
-        DB::transaction(function () use ($clearBasket) {
+        $this->holdingServices(function () use ($clearBasket) {
             $invoice = static::whereKey($this->id)->lockForUpdate()->first();
             if (! $invoice?->isUnpaid() && ! $invoice?->isDraft()) {
                 return;
