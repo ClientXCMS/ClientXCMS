@@ -16,6 +16,9 @@ class ElectronicDocument extends Model
 
     public const STATUS_FAILED = 'failed';
 
+    /** Longer than any call to a provider: past it, an attempt without an answer has stopped. */
+    public const ATTEMPT_SECONDS = 600;
+
     protected $fillable = [
         'documentable_type', 'documentable_id', 'provider', 'provider_document_id',
         'format', 'status', 'idempotency_key', 'payload_sha256',
@@ -44,6 +47,12 @@ class ElectronicDocument extends Model
     public function scopeAccepted($query)
     {
         return $query->whereNotNull('provider_document_id')->whereNotIn('status', [self::STATUS_FAILED, self::STATUS_REJECTED]);
+    }
+
+    /** The attempt stopped before the provider answered, so nothing else will end it. */
+    public function scopeInterrupted($query)
+    {
+        return $query->where('status', self::STATUS_SUBMITTED)->whereNull('provider_document_id')->where('submitted_at', '<=', now()->subSeconds(self::ATTEMPT_SECONDS));
     }
 
     public static function idempotencyKey(Invoice|CreditNote $document, string $provider, string $payloadHash): string

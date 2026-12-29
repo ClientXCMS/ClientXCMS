@@ -161,6 +161,34 @@ class ElectronicInvoiceTransmissionTest extends TestCase
         $this->assertSame([$document->idempotency_key], array_column($this->provider->received, 'key'), 'an attempt that stopped without an answer is taken over');
     }
 
+    public function test_the_hourly_task_takes_over_an_attempt_that_stopped_without_an_answer(): void
+    {
+        $this->freezeSecond();
+        $document = $this->document(ElectronicDocument::STATUS_SUBMITTED, ['submitted_at' => now()]);
+
+        $this->travel(9)->minutes();
+        $this->artisan('einvoicing:reconcile')->assertSuccessful();
+        $this->assertSame([], $this->provider->received, 'the attempt can still be in progress');
+
+        for ($pass = 0; $pass < 3; $pass++) {
+            $this->reconcileAnHourLater();
+        }
+
+        $this->assertSame([$document->idempotency_key], array_column($this->provider->received, 'key'), 'sent once, under the key the provider may know');
+        $this->assertSame('recording-1', $document->fresh()->provider_document_id);
+    }
+
+    public function test_only_an_attempt_without_an_answer_for_ten_minutes_has_stopped(): void
+    {
+        $this->freezeSecond();
+        $stopped = $this->document(ElectronicDocument::STATUS_SUBMITTED, ['submitted_at' => now()->subMinutes(10)]);
+        $this->document(ElectronicDocument::STATUS_SUBMITTED, ['submitted_at' => now()->subSeconds(599)]);
+        $this->document(ElectronicDocument::STATUS_SUBMITTED, ['submitted_at' => now()->subDay(), 'provider_document_id' => 'answered']);
+        $this->document(ElectronicDocument::STATUS_REJECTED, ['submitted_at' => now()->subDay()]);
+
+        $this->assertSame([$stopped->id], ElectronicDocument::interrupted()->pluck('id')->all());
+    }
+
     public function test_the_invoice_is_locked_before_its_documents_are_read(): void
     {
         $steps = [];

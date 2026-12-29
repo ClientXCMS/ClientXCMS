@@ -20,9 +20,6 @@ class SubmitElectronicInvoice implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /** Longer than any call to a provider: past it, an attempt without an answer has stopped. */
-    private const ATTEMPT_SECONDS = 600;
-
     public int $tries = 4;
 
     public array $backoff = [300, 900, 3600];
@@ -64,8 +61,8 @@ class SubmitElectronicInvoice implements ShouldQueue
                 return null;
             }
             $document = $documents->latest('id')->first() ?? $this->source->electronicDocuments()->make(['provider' => $provider, 'format' => 'factur-x-en16931']);
-            if ($document->status === ElectronicDocument::STATUS_SUBMITTED && $document->submitted_at?->gt(now()->subSeconds(self::ATTEMPT_SECONDS))) {
-                $this->release(self::ATTEMPT_SECONDS);
+            if ($document->status === ElectronicDocument::STATUS_SUBMITTED && $document->submitted_at?->gt(now()->subSeconds(ElectronicDocument::ATTEMPT_SECONDS))) {
+                $this->release(ElectronicDocument::ATTEMPT_SECONDS);
 
                 return null;
             }

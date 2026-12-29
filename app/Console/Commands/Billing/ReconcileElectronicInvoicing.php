@@ -32,7 +32,8 @@ class ReconcileElectronicInvoicing extends Command
             }
         });
         ElectronicDocument::with('documentable')->whereHasMorph('documentable', [Invoice::class, CreditNote::class])
-            ->where('status', ElectronicDocument::STATUS_FAILED)->where('provider', '!=', 'manual')->where('updated_at', '<=', now()->subMinutes(5))
+            ->where('provider', '!=', 'manual')
+            ->where(fn ($query) => $query->where(fn ($query) => $query->where('status', ElectronicDocument::STATUS_FAILED)->where('updated_at', '<=', now()->subMinutes(5)))->orWhere(fn ($query) => $query->interrupted()))
             // Only the last attempt of an invoice counts, and none does once the provider has accepted one.
             ->whereNotExists(ElectronicDocument::from('electronic_documents as others')
                 ->whereColumn('others.documentable_type', 'electronic_documents.documentable_type')
