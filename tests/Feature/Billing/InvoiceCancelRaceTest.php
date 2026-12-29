@@ -8,6 +8,8 @@ use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
+use App\Models\Provisioning\ServiceRenewals;
+use App\Services\Provisioning\ServiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -155,6 +157,42 @@ class InvoiceCancelRaceTest extends TestCase
         $this->assertSame([Invoice::STATUS_CANCELLED, 'Changed'], array_values($invoice->fresh()->only('status', 'notes')));
         $this->assertSame('lock', $steps[0] ?? null, 'the balance is written once the state is sure');
         $this->assertStringContainsString('Rien', trans('admin.invoices.changed_meanwhile', [], 'fr'));
+    }
+
+    /** The renewal of a service locks the service, then its invoice: the form takes them in the same order, so that one waits for the other. */
+    #[TestWith([true, true])]
+    #[TestWith([true, false])]
+    #[TestWith([false, true])]
+    public function test_the_form_that_cancels_a_renewal_holds_its_service_first(bool $linked, bool $recorded): void
+    {
+        Setting::updateSettings(['store_currency' => 'USD', 'store_vat_enabled' => false, 'billing_mode' => 'proforma']);
+        $service = $this->createServiceModel(Customer::first()->id)->refresh();
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly')->fresh();
+        if (! $linked) {
+            $service->update(['invoice_id' => null]);
+        }
+        if (! $recorded) {
+            ServiceRenewals::where('invoice_id', $invoice->id)->delete();
+        }
+        $level = DB::transactionLevel();
+        $steps = [];
+        DB::listen(function ($query) use (&$steps, $level, $service) {
+            $table = preg_match('/^(?:select .* from|update) `(services|invoices)`/', $query->sql, $match) ? $match[1] : null;
+            if ($table && DB::transactionLevel() > $level && ($table === 'invoices' || in_array($service->id, $query->bindings) || str_contains($query->sql, 'in ('.$service->id.')'))) {
+                $steps[] = (str_contains($query->sql, 'for update') ? 'lock ' : (str_starts_with($query->sql, 'update') ? 'write ' : 'read ')).$table;
+            }
+        });
+        $eventLevels = [];
+        Event::listen(InvoiceCancelled::class, function () use (&$eventLevels) {
+            $eventLevels[] = DB::transactionLevel();
+        });
+
+        $this->sendForm('staff form', $invoice, ['currency' => 'USD'])->assertSessionHas('success');
+
+        $this->assertSame(['lock services', 'lock invoices'], array_slice($steps, 0, 2));
+        $this->assertSame($linked, in_array('write services', $steps, true), 'the service leaves the invoice before a renewal can link it to the next one');
+        $this->assertSame([$level], $eventLevels, 'the extensions are told one time, after the cancellation is stored');
+        $this->assertSame([Invoice::STATUS_CANCELLED, null], [$invoice->fresh()->status, $service->fresh()->invoice_id]);
     }
 
     private function sendForm(string $path, Invoice $invoice, array $data): TestResponse

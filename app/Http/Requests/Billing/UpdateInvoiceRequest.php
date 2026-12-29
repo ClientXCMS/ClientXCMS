@@ -186,7 +186,7 @@ class UpdateInvoiceRequest extends FormRequest
             if ($validatedData['status'] == Invoice::STATUS_PAID) {
                 $invoice->complete(false, allowClosed: true);
             }
-            if ($validatedData['status'] == Invoice::STATUS_CANCELLED && ! $this->cancelInvoice($invoice, Arr::pull($validatedData, 'balance'))) {
+            if ($validatedData['status'] == Invoice::STATUS_CANCELLED && ! $invoice->cancelWithBalance(Arr::pull($validatedData, 'balance'))) {
                 return false;
             }
             if ($validatedData['status'] == Invoice::STATUS_REFUNDED) {
@@ -206,20 +206,5 @@ class UpdateInvoiceRequest extends FormRequest
         }
 
         return true;
-    }
-
-    private function cancelInvoice(Invoice $invoice, mixed $balance): bool
-    {
-        return DB::transaction(function () use ($invoice, $balance) {
-            // Locked: a payment confirmed at the same time waits, so the balance is only written on an invoice that closes.
-            if (Invoice::whereKey($invoice->id)->lockForUpdate()->value('status') !== $invoice->status) {
-                return false;
-            }
-            // The balance typed in the form is read first: the cancellation gives it back.
-            $invoice->update(['balance' => $balance ?? $invoice->balance]);
-            $invoice->cancel();
-
-            return true;
-        });
     }
 }
