@@ -3,14 +3,17 @@
 namespace Tests\Feature\Billing;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
+use App\Mail\Invoice\SubscriptionFailedEmail;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\PaymentTransaction;
 use App\Models\Billing\Subscription;
+use App\Models\Billing\SubscriptionLog;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Store\GatewayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
@@ -88,6 +91,36 @@ class SavedPaymentMethodTest extends TestCase
 
         $this->assertCount(1, ScriptedGatewayType::$charges);
         $this->assertSame([Invoice::STATUS_PENDING, 'paypal_method', null], array_values($invoice->fresh()->only('status', 'paymethod', 'payment_method_id')));
+    }
+
+    /** @return array<string, array> */
+    public static function closings(): array
+    {
+        return [
+            'still to pay' => [fn (Invoice $invoice) => null, 1, true],
+            'cancelled' => [fn (Invoice $invoice) => $invoice->cancel(), 0, true],
+            'deleted' => [fn (Invoice $invoice) => $invoice->delete(), 0, true],
+            'paid another way' => [fn (Invoice $invoice) => $invoice->fill(['paymethod' => 'stripe', 'external_id' => 'pi_1'])->complete(), 0, false],
+        ];
+    }
+
+    /** The money can be taken for an invoice closed meanwhile: staff check that payment. */
+    #[DataProvider('closings')]
+    public function test_the_customer_reads_that_a_renewal_was_refused_only_for_an_invoice_still_to_pay(\Closure $close, int $emails, bool $retried): void
+    {
+        ScriptedGatewayType::$answer = 'refused';
+        ScriptedGatewayType::$onCharge = fn (Invoice $invoice) => $close(Invoice::find($invoice->id));
+        $invoice = $this->invoiceToPay();
+        $service = $this->createServiceModel($invoice->customer_id);
+        $service->update(['invoice_id' => $invoice->id]);
+        Subscription::createOrUpdateForService($service, $this->card($invoice))->update(['billing_day' => now()->day]);
+
+        $this->artisan('services:notify-expiration')->run();
+
+        $this->assertCount(1, ScriptedGatewayType::$charges);
+        Notification::assertSentToTimes($invoice->customer, SubscriptionFailedEmail::class, $emails);
+        $this->assertSame($retried, $service->fresh()->hasMetadata('renewal_error'));
+        $this->assertSame(0, SubscriptionLog::count());
     }
 
     public function test_an_invoice_whose_saved_method_is_not_confirmed_yet_names_it(): void

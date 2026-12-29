@@ -195,7 +195,14 @@ class Subscription extends Model
 
         $result = SavedPaymentService::charge($invoice, $gateway, $source);
         if (! $result->success) {
-            $this->notifyUser($source);
+            // Closed or paid another way during the charge: the card did not refuse it, and staff check what it paid.
+            $stored = Invoice::find($invoice->id);
+            if ($stored?->status === Invoice::STATUS_PAID) {
+                return $result;
+            }
+            if ($stored?->canPay()) {
+                $this->notifyUser($source);
+            }
             throw new \Exception('Failed to pay invoice for service '.$service->id.'('.$result->invoice->id.') :'.$result->message);
         }
 
