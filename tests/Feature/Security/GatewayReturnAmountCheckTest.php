@@ -33,12 +33,14 @@ namespace Tests\Feature\Security {
     use Illuminate\Testing\TestResponse;
     use PHPUnit\Framework\Attributes\DataProvider;
     use PHPUnit\Framework\Attributes\TestWith;
+    use Tests\Fixtures\ReopensInvoice;
     use Tests\Fixtures\SetsEnvironment;
     use Tests\TestCase;
 
     class GatewayReturnAmountCheckTest extends TestCase
     {
         use RefreshDatabase;
+        use ReopensInvoice;
         use SetsEnvironment;
 
         public static array $stancerPayment = [];
@@ -190,13 +192,13 @@ namespace Tests\Feature\Security {
             $this->assertSame(0, $invoice->logs()->count());
         }
 
-        /** Staff can set a paid invoice back to failed or to pending. */
+        /** Staff can cancel a paid invoice, then set it to failed or to pending. */
         #[TestWith([Invoice::STATUS_FAILED])]
         #[TestWith([Invoice::STATUS_PENDING])]
         public function test_the_payment_of_an_invoice_that_staff_reopened_counts_once(string $status): void
         {
             $invoice = $this->invoice('square', Invoice::STATUS_PAID);
-            $invoice->update(['status' => $status]);
+            $this->reopen($invoice, ['status' => $status]);
             $this->fakePayment('square', 10000, 'EUR');
 
             $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing('success');
@@ -228,7 +230,7 @@ namespace Tests\Feature\Security {
                 $this->returnFrom($invoice, $gateway);
             }
             $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($invoice->fresh()->only('status', 'external_id')));
-            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+            $this->reopen($invoice);
 
             foreach (range(1, 2) as $ignored) {
                 $this->returnFrom($invoice, $gateway)->assertRedirect(route('front.invoices.show', $invoice))->assertSessionMissing('success');
@@ -557,7 +559,7 @@ namespace Tests\Feature\Security {
             $this->returnFrom($invoice, $gateway);
             $this->assertSame([[$gateway, $payment, '100.00', 'EUR']], $this->unapplied($invoice));
             $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
-            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+            $this->reopen($invoice);
             if ($newPage) {
                 self::$stancerPayments['pay_1'] = self::$stancerPayment;
                 $this->openPage($invoice, $gateway, 'other_1');

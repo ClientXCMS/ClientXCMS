@@ -21,6 +21,7 @@ use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\MollieAccountStub;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
 use Tests\Fixtures\Gateway\StripeAccountStub;
+use Tests\Fixtures\ReopensInvoice;
 use Tests\TestCase;
 
 /** Asked twice, a payment by a saved method is taken once. */
@@ -28,6 +29,7 @@ class SavedCardChargedOnceTest extends TestCase
 {
     use GatewayTestHelpers;
     use RefreshDatabase;
+    use ReopensInvoice;
 
     private StripeAccountStub $stripe;
 
@@ -231,7 +233,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->stripe->setStatus($first);
         if ($first === 'succeeded') {
             $this->charge(new StripeType);
-            $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+            $this->reopen($this->invoice);
         }
         [$this->stripe->status, $this->stripe->answers] = ['succeeded', false];
         $this->travel(1)->seconds();
@@ -335,7 +337,7 @@ class SavedCardChargedOnceTest extends TestCase
     {
         $this->mollie->status = 'paid';
         $this->charge(new $gateway);
-        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($this->invoice);
         $this->travel(1)->seconds();
 
         $this->assertTrue($this->charge(new $gateway)->success);
@@ -493,7 +495,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->invoice->fresh()->cancel();
         $this->invoice->recordUnappliedPayment($first, 100, 'EUR', (new $gateway)->uuid());
         $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
-        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($this->invoice);
         $this->travel(1)->seconds();
 
         $this->assertTrue($this->charge(new $gateway)->success);
@@ -508,7 +510,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->stripe->onCharge = $this->mollie->onCharge = fn () => $this->invoice->fresh()->cancel();
         $this->charge(new $gateway);
         $this->stripe->onCharge = $this->mollie->onCharge = null;
-        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($this->invoice);
         $this->travel(1)->seconds();
     }
 
@@ -529,7 +531,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($this->invoice->fresh()->only('status', 'external_id')));
         $this->assertSame([1, [$payment]], [$this->payments(), $this->logged(InvoiceLog::PAID_INVOICE)]);
 
-        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($this->invoice);
         $this->assertTrue($this->charge(new $gateway)->success);
         $this->assertSame(2, $this->payments());
     }
@@ -572,7 +574,7 @@ class SavedCardChargedOnceTest extends TestCase
     {
         $this->invoice->recordUnappliedPayment('pay_1', 100, 'EUR', 'paypal_method');
         $this->assertTrue($this->invoice->fresh()->fill(['paymethod' => 'paypal_method', 'external_id' => 'pay_1'])->complete());
-        $this->invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($this->invoice);
 
         $this->assertTrue($this->charge(new StripeType)->success);
 

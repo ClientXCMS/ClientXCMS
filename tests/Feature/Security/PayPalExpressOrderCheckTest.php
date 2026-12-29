@@ -59,6 +59,7 @@ namespace Tests\Feature\Security {
     use Illuminate\Support\Facades\Log;
     use Illuminate\Support\Facades\Notification;
     use PHPUnit\Framework\Attributes\TestWith;
+    use Tests\Fixtures\ReopensInvoice;
     use Tests\Fixtures\SetsEnvironment;
     use Tests\TestCase;
 
@@ -118,6 +119,7 @@ namespace Tests\Feature\Security {
     class PayPalExpressOrderCheckTest extends TestCase
     {
         use RefreshDatabase;
+        use ReopensInvoice;
         use SetsEnvironment;
 
         private const ORDER = 'ORDER-1';
@@ -274,7 +276,7 @@ namespace Tests\Feature\Security {
             $this->stubCaptureState('COMPLETED', '100.00');
             $this->payWithTheSavedAccount($customer, $invoice);
             $this->assertSame([Invoice::STATUS_PAID, 1], [$invoice->fresh()->status, $this->charges()]);
-            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+            $this->reopen($invoice);
             $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
 
             $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('success');
@@ -332,7 +334,7 @@ namespace Tests\Feature\Security {
             PayPalApiStub::$effects['POST /v2/checkout/orders'] = fn () => $invoice->fresh()->cancel();
             $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
             PayPalApiStub::$effects = [];
-            $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+            $this->reopen($invoice);
 
             return [$customer, $invoice];
         }

@@ -14,11 +14,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Tests\Fixtures\ReopensInvoice;
 use Tests\TestCase;
 
 class PaymentsToCheckTest extends TestCase
 {
     use RefreshDatabase;
+    use ReopensInvoice;
 
     public function test_the_dashboard_announces_the_invoices_with_a_payment_to_check(): void
     {
@@ -123,7 +125,7 @@ class PaymentsToCheckTest extends TestCase
         $this->dashboard(Permission::SHOW_INVOICES)->assertSee(route('admin.invoices.show', $invoice));
         $page()->assertSee(route('admin.invoices.check_payment', [$invoice, $first]));
 
-        $invoice->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
         $this->assertTrue($invoice->fresh()->fill(['external_id' => 'pay_1'])->complete());
 
         $this->dashboard(Permission::SHOW_INVOICES)->assertDontSee(route('admin.invoices.show', $invoice));

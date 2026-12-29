@@ -16,12 +16,16 @@ use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
+use Tests\Fixtures\ReadsInvoiceForm;
+use Tests\Fixtures\ReopensInvoice;
 use Tests\TestCase;
 
 class ReopenedInvoicePaymentTest extends TestCase
 {
     use GatewayTestHelpers;
+    use ReadsInvoiceForm;
     use RefreshDatabase;
+    use ReopensInvoice;
 
     /** Mollie names the payment on the invoice before the customer pays it, the others once it is paid. */
     #[TestWith(['stripe', false])]
@@ -36,7 +40,7 @@ class ReopenedInvoicePaymentTest extends TestCase
         $invoice = $this->invoiceOf($gateway);
         $this->announce($gateway, $invoice, 'tr_1');
         $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], $this->settlement($invoice));
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
         if ($asked) {
             $this->travel(1)->minutes();
             InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway]);
@@ -56,13 +60,32 @@ class ReopenedInvoicePaymentTest extends TestCase
         Event::assertDispatchedTimes(InvoiceCompleted::class, 2);
     }
 
+    #[TestWith([Invoice::STATUS_PENDING])]
+    #[TestWith([Invoice::STATUS_FAILED])]
+    public function test_only_a_new_payment_settles_the_invoice_that_the_form_opened_again(string $status): void
+    {
+        $invoice = $this->invoiceOf('stripe', ['notes' => 'Note']);
+        $this->announce('stripe', $invoice, 'tr_1');
+        $send = fn (string $status, array $changes = []) => $this->performAdminAction('PUT', route('admin.invoices.update', $invoice), $changes + ['status' => $status] + $this->openForm($invoice->fresh()));
+
+        $send($status)->assertUnprocessable()->assertJsonValidationErrors('status');
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $send(Invoice::STATUS_CANCELLED, ['paid_at' => ''])->assertRedirect()->assertSessionHas('success');
+        $send($status)->assertRedirect()->assertSessionHas('success');
+
+        $this->announce('stripe', $invoice, 'tr_1');
+        $this->assertSame([$status, 'tr_1'], $this->settlement($invoice));
+        $this->announce('stripe', $invoice, 'tr_2');
+        $this->assertSame([[Invoice::STATUS_PAID, 'tr_2'], []], [$this->settlement($invoice), $this->toCheck($invoice)]);
+    }
+
     #[TestWith(['stripe', 'tr_1'])]
     #[TestWith(['mollie', 'tr_2'])]
     public function test_a_payment_that_settled_an_invoice_before_its_history_named_it_counts_once(string $gateway, string $asked): void
     {
         $invoice = $this->invoiceOf($gateway, ['external_id' => 'tr_1', 'status' => Invoice::STATUS_PAID, 'paid_at' => '2026-01-02 03:04:05']);
         $this->announce($gateway, $invoice, 'tr_1');
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
         $invoice->fresh()->update(['external_id' => $asked]);
 
         $this->announce($gateway, $invoice, 'tr_1');
@@ -79,7 +102,7 @@ class ReopenedInvoicePaymentTest extends TestCase
         $recent->recordUnappliedPayment('tr_9', 100, 'EUR', 'stripe');
         $old = $this->createInvoice(['paymethod' => 'stripe', 'external_id' => 'tr_1', 'status' => Invoice::STATUS_PAID, 'paid_at' => now()->subYear()]);
 
-        $old->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($old);
         InvoiceLog::forgetPaymentsToCheck();
 
         $this->assertSame(['count' => 1, 'invoice' => $recent->id], InvoiceLog::paymentsToCheck());
@@ -122,7 +145,7 @@ class ReopenedInvoicePaymentTest extends TestCase
     {
         $invoice = $this->invoiceOf('mollie', ['external_id' => 'tr_1']);
         $invoice->complete(false, allowClosed: true);
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
 
         $this->announce('mollie', $invoice, 'tr_1');
 
@@ -132,7 +155,7 @@ class ReopenedInvoicePaymentTest extends TestCase
     public function test_a_reopened_invoice_that_names_no_payment_can_be_settled(): void
     {
         $invoice = $this->invoiceOf('stripe', ['status' => Invoice::STATUS_PAID, 'paid_at' => now()->subDay()]);
-        $invoice->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
 
         $invoice->complete();
 
@@ -153,7 +176,7 @@ class ReopenedInvoicePaymentTest extends TestCase
     {
         $invoice = $this->invoiceOf('stripe');
         $this->announce('stripe', $invoice, 'tr_1');
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
 
         $invoice->fresh()->complete(false, allowClosed: true);
 
@@ -173,7 +196,7 @@ class ReopenedInvoicePaymentTest extends TestCase
         $invoice->pay(Gateway::where('uuid', 'balance')->sole(), request());
         $this->get($page);
         $this->assertSame([Invoice::STATUS_PAID, 400.0], [$invoice->fresh()->status, $balance()]);
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
         $this->get($page);
         $this->assertSame([Invoice::STATUS_PENDING, 400.0], [$invoice->fresh()->status, $balance()]);
 
@@ -194,7 +217,7 @@ class ReopenedInvoicePaymentTest extends TestCase
             return $this->settlement($invoice);
         };
         $this->assertSame([Invoice::STATUS_PAID, 'tr_1'], $comeBack('tr_1'));
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
 
         $this->assertSame([Invoice::STATUS_PENDING, 'tr_1'], $comeBack('tr_1'));
         $this->assertSame([Invoice::STATUS_PAID, 'tr_2'], $comeBack('tr_2'));
@@ -231,7 +254,7 @@ class ReopenedInvoicePaymentTest extends TestCase
         $invoice->cancel();
         $this->announce($gateway, $invoice, 'tr_1');
         $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
 
         $this->announce($gateway, $invoice, 'tr_1');
         $this->assertSame([Invoice::STATUS_PENDING, ['tr_1']], [$invoice->fresh()->status, $this->toCheck($invoice)]);
@@ -246,7 +269,7 @@ class ReopenedInvoicePaymentTest extends TestCase
         $invoice = $this->invoiceOf('mollie');
         $invoice->cancel();
         $this->announce('mollie', $invoice, 'tr_1');
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
 
         $this->announce('mollie', $invoice, 'tr_1');
 
@@ -260,7 +283,7 @@ class ReopenedInvoicePaymentTest extends TestCase
         $invoice->cancel();
         $invoice->fresh()->complete();
         $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->markAsChecked($this->createAdminModel());
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+        $this->reopen($invoice);
 
         $invoice->fresh()->fill(['external_id' => ''])->complete();
 
@@ -271,7 +294,7 @@ class ReopenedInvoicePaymentTest extends TestCase
     {
         $invoice = $this->invoiceOf('mollie');
         $this->announce('mollie', $invoice, 'tr_1');
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING, 'external_id' => 'tr_2']);
+        $this->reopen($invoice, ['external_id' => 'tr_2']);
         $invoice->fresh()->cancel();
 
         $this->announce('mollie', $invoice, 'tr_2');
@@ -322,7 +345,7 @@ class ReopenedInvoicePaymentTest extends TestCase
             $invoice->update(['external_id' => $reference]);
         }
         $this->assertSame(['tr_1'], $invoice->logs()->where('status', InvoiceLog::PAID_INVOICE)->get()->pluck('context.external_id')->all());
-        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING, 'external_id' => 'tr_1']);
+        $this->reopen($invoice, ['external_id' => 'tr_1']);
 
         $invoice->fresh()->complete();
         $this->assertSame([Invoice::STATUS_PENDING, []], [$invoice->fresh()->status, $this->toCheck($invoice)]);
