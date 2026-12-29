@@ -293,10 +293,10 @@ trait InvoiceStateTrait
             || $this->items()->whereNotNull('delivered_at')->exists();
     }
 
-    /** What the team reads when it asks for a state that a paid invoice does not take. */
-    public static function paidStaysPaidMessage(string $state): string
+    /** What the team reads when it asks for a state that an invoice paid once does not take. */
+    public function paidStaysPaidMessage(string $state): string
     {
-        return __('admin.invoices.paid_stays_paid', ['state' => self::getStatuses()[$state]]);
+        return __($this->status === self::STATUS_PAID ? 'admin.invoices.paid_stays_paid' : 'admin.invoices.closed_after_payment', ['state' => self::getStatuses()[$state]]);
     }
 
     public function fail(bool $clearBasket = true)

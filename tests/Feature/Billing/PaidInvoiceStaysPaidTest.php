@@ -97,7 +97,7 @@ class PaidInvoiceStaysPaidTest extends TestCase
     {
         $invoice = $this->invoice($from, true);
 
-        $this->sendForm($invoice, $to)->assertUnprocessable()->assertJsonValidationErrors(['status' => __('admin.invoices.paid_stays_paid', ['state' => __('global.states.'.$to)])]);
+        $this->sendForm($invoice, $to)->assertUnprocessable()->assertJsonValidationErrors(['status' => __('admin.invoices.closed_after_payment', ['state' => __('global.states.'.$to)])]);
 
         $this->assertSame($from, $invoice->fresh()->status);
     }
@@ -114,15 +114,39 @@ class PaidInvoiceStaysPaidTest extends TestCase
         $this->assertSame([now()->toDateTimeString(), '2026-12-01 10:00:00'], [$today->fresh()->paid_at?->toDateTimeString(), $chosen->fresh()->paid_at->toDateTimeString()]);
     }
 
-    /** An invoice marked as paid by mistake: the team takes the date of payment off first. */
+    /** An invoice marked as paid by mistake: the team does what the message says. */
     public function test_an_invoice_closed_without_a_payment_can_be_opened_again(): void
     {
-        $invoice = $this->invoice(Invoice::STATUS_CANCELLED, true);
+        $open = $this->invoice(Invoice::STATUS_PENDING);
+        $this->sendForm($open, Invoice::STATUS_PAID);
+        $this->assertStringContainsString('marquée payée par erreur, annulez-la en vidant sa date de paiement', $this->refusal($open->fresh()));
 
-        $this->sendForm($invoice, Invoice::STATUS_CANCELLED, ['paid_at' => ''])->assertRedirect();
-        $this->sendForm($invoice->fresh(), Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
+        $this->sendForm($open->fresh(), Invoice::STATUS_CANCELLED, ['paid_at' => ''])->assertRedirect();
+        $this->sendForm($open->fresh(), Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
 
-        $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        $this->assertTrue($open->fresh()->canPay());
+    }
+
+    #[TestWith([Invoice::STATUS_CANCELLED])]
+    #[TestWith([Invoice::STATUS_REFUNDED])]
+    public function test_the_message_of_a_closed_invoice_does_not_offer_to_give_the_money_back(string $status): void
+    {
+        $closed = $this->invoice($status, true);
+        $message = $this->refusal($closed);
+        $this->assertStringNotContainsString('avoir.', $message);
+        $this->assertStringContainsString('marquée payée par erreur, videz sa date de paiement', $message);
+
+        $this->sendForm($closed->fresh(), $status, ['paid_at' => ''])->assertRedirect();
+        $this->sendForm($closed->fresh(), Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertTrue($closed->fresh()->canPay());
+    }
+
+    private function refusal(Invoice $invoice): string
+    {
+        app()->setLocale('fr');
+
+        return $this->sendForm($invoice, Invoice::STATUS_PENDING)->assertUnprocessable()->json('errors.status.0');
     }
 
     #[TestWith([Invoice::STATUS_PENDING, true])]

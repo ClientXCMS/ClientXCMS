@@ -154,8 +154,9 @@ class UpdateInvoiceRequest extends FormRequest
 
         return DB::transaction(function () use ($invoice) {
             // Locked: a payment confirmed at the same time is either seen here or waits for the end of the change.
-            if (Invoice::whereKey($invoice->id)->lockForUpdate()->first()?->wasPaid()) {
-                $this->refuseToReopen();
+            $stored = Invoice::whereKey($invoice->id)->lockForUpdate()->first();
+            if ($stored?->wasPaid()) {
+                $this->refuseToReopen($stored);
             }
 
             return $this->write($invoice);
@@ -169,9 +170,9 @@ class UpdateInvoiceRequest extends FormRequest
         return is_numeric($shown) && is_numeric($balance) && round((float) $shown, 2) === round((float) $balance, 2);
     }
 
-    private function refuseToReopen(): never
+    private function refuseToReopen(Invoice $stored): never
     {
-        $message = Invoice::paidStaysPaidMessage($this->validated('status'));
+        $message = $stored->paidStaysPaidMessage($this->validated('status'));
         if ($this->hasSession()) {
             // The tab of the form is closed when the page comes back, the message of the field would not be seen.
             $this->session()->flash('error', $message);
