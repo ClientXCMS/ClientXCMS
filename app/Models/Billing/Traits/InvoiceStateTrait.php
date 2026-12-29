@@ -288,7 +288,7 @@ trait InvoiceStateTrait
             || PaymentTransaction::where('invoice_id', $this->id)->where('type', 'payment')->exists()
             || $this->logs()->where('context->previous_status', self::STATUS_PAID)->exists()
             || $this->creditNotes()->withTrashed()->exists()
-            || $this->items()->whereNotNull('delivered_at')->exists();
+            || $this->items()->where(fn ($line) => $line->whereNotNull('delivered_at')->orWhereNotNull('refunded_at'))->exists();
     }
 
     /** What the team reads when it asks for a state that an invoice paid once does not take. */

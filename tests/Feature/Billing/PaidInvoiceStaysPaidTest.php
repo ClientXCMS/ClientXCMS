@@ -194,12 +194,27 @@ class PaidInvoiceStaysPaidTest extends TestCase
     {
         $closed = $this->imported($status);
         $closedHere = $this->imported(Invoice::STATUS_PENDING);
-        $status === Invoice::STATUS_CANCELLED ? $closedHere->cancel() : $closedHere->refund();
+        $closedHere->cancel();
+        // The lines of another invoice say nothing about these.
+        $this->imported(Invoice::STATUS_PENDING)->refund();
 
         foreach ([$closed, $closedHere] as $invoice) {
             $this->sendForm($invoice, Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
             $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
         }
+    }
+
+    /** A refund says that money came in: the team tells otherwise by emptying the date, as the message says. */
+    public function test_an_imported_invoice_refunded_by_mistake_opens_again_without_its_date(): void
+    {
+        $invoice = $this->imported(Invoice::STATUS_PENDING);
+        $invoice->refund();
+
+        $this->assertStringContainsString('marquée payée par erreur, videz sa date de paiement', $this->refusal($invoice->fresh()));
+        $this->sendForm($invoice->fresh(), Invoice::STATUS_REFUNDED, ['paid_at' => ''])->assertRedirect();
+        $this->sendForm($invoice->fresh(), Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertTrue($invoice->fresh()->canPay());
     }
 
     #[DataProvider('proofs_of_payment')]
@@ -218,6 +233,7 @@ class PaidInvoiceStaysPaidTest extends TestCase
     {
         return [
             'its line was delivered' => [Invoice::STATUS_CANCELLED, fn (Invoice $invoice) => $invoice->items()->update(['delivered_at' => now()])],
+            'its line was refunded' => [Invoice::STATUS_REFUNDED, fn (Invoice $invoice) => $invoice->items()->update(['refunded_at' => '2023-02-01 10:00:00'])],
             'a payment is in the ledger' => [Invoice::STATUS_CANCELLED, fn (Invoice $invoice) => app(PaymentLedgerRecorderInterface::class)->record($invoice, 'payment', '20.00', now(), 'invoice-paid:'.$invoice->uuid)],
             'a credit note was made for it' => [Invoice::STATUS_CANCELLED, fn (Invoice $invoice) => CreditNote::create(['credit_note_number' => 'AV-1', 'invoice_id' => $invoice->id, 'customer_id' => $invoice->customer_id, 'amount' => 20, 'tax' => 0, 'currency' => 'EUR'])->delete()],
             'it was paid when it was cancelled' => [Invoice::STATUS_PAID, fn (Invoice $invoice) => $invoice->cancel()],
