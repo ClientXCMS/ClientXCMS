@@ -12,8 +12,10 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\AddsPackColumn;
@@ -162,6 +164,38 @@ class PackServiceInvoiceTest extends TestCase
             $form->assertDontSee(__('provisioning.admin.services.upgrade.included_in_pack'))
                 ->assertDontSee('upgrade-included-in-pack', false);
         }
+    }
+
+    public function test_the_pack_of_the_services_of_a_list_is_read_once(): void
+    {
+        $this->withoutVite();
+        $this->service(['monthly' => 10], $this->pack);
+        $this->service(['monthly' => 10], $this->service(['monthly' => 25], customer: $this->pack->customer_id));
+        $customer = $this->pack->customer;
+        $product = $this->createProductModel();
+        Service::query()->update(['product_id' => $product->id]);
+        $this->be($customer, 'web');
+        $pages = [route('front.client.index'), route('front.services.index'), route('front.services.index', ['filter' => 'active']), route('front.services.index', ['filter' => $product->group->slug])];
+        foreach ($pages as $page) {
+            $this->assertSame(1, $this->packReadings(fn () => $this->get($page)->assertOk()->assertSee(route('front.services.show', $this->included), false)), $page);
+        }
+
+        Sanctum::actingAs($customer, ['*']);
+        $this->assertSame(1, $this->packReadings(function () {
+            $services = $this->getJson('/api/client/services')->assertOk()->json('data');
+            $this->assertSame([false, true], [collect($services)->firstWhere('id', $this->included->id)['can_renew'], collect($services)->firstWhere('id', $this->pack->id)['can_renew']]);
+            $this->assertArrayNotHasKey('pack', $services[0]);
+        }));
+    }
+
+    private function packReadings(\Closure $visit): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $visit();
+        DB::disableQueryLog();
+
+        return collect(DB::getQueryLog())->filter(fn (array $query) => preg_match('/from `services` where `services`\.`id` (=|in)/', $query['query']))->count();
     }
 
     private function offerOneHundred(int $days, int $setup, bool $trial = false): Product

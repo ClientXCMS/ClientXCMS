@@ -34,7 +34,7 @@ class ClientController extends Controller
         $invoicesCount = Invoice::accessibleBy($user)->where('status', '!=', 'draft')->count();
         $pending = Invoice::accessibleBy($user)->where('status', Invoice::STATUS_PENDING)->count();
         $ticketsCount = auth()->user()->tickets()->count();
-        $services = Service::accessibleBy($user)->orderBy('created_at', 'desc')->whereNot('status', Service::STATUS_HIDDEN)->limit(5)->get();
+        $services = Service::accessibleBy($user)->with('pack')->orderBy('created_at', 'desc')->whereNot('status', Service::STATUS_HIDDEN)->limit(5)->get();
         $tickets = auth()->user()->tickets()->orderBy('created_at', 'desc')->limit(5)->get();
         $invoices = Invoice::accessibleBy($user)->where('status', '!=', Invoice::STATUS_DRAFT)->orderBy('created_at', 'desc')->limit(5)->paginate();
         $serviceFilters = Service::FILTERS;
