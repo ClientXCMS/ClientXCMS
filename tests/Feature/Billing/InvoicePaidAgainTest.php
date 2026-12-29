@@ -9,11 +9,14 @@ use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
+use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\RecordingProductType;
+use Tests\Fixtures\RecordingServerType;
 use Tests\TestCase;
 
 /** An invoice closed by mistake, opened again, then paid: its lines keep the services of the first payment. */
@@ -47,6 +50,15 @@ class InvoicePaidAgainTest extends TestCase
         $line->invoice->fresh()->complete();
     }
 
+    private function recordingServer(): RecordingServerType
+    {
+        $server = new RecordingServerType;
+        app('extension')->addProductType(new RecordingProductType($server));
+        Product::factory()->create(['type' => RecordingServerType::UUID]);
+
+        return $server;
+    }
+
     private function deliver(): void
     {
         $this->artisan('invoices:delivery')->assertSuccessful();
@@ -72,6 +84,25 @@ class InvoicePaidAgainTest extends TestCase
             $this->assertEquals(now()->addMonth(), $service->expires_at, 'the period starts with the payment that is kept');
             $this->assertEquals($service->expires_at, $service->serviceRenewals()->where('first_period', true)->sole()->end_date);
         }
+    }
+
+    /** No account exists on the server before the delivery. */
+    public function test_the_server_is_not_called_for_a_service_waiting_for_its_delivery(): void
+    {
+        $server = $this->recordingServer();
+        $line = $this->paidLine();
+        $this->travel(20)->days();
+
+        $this->closeThenPayAgain($line);
+
+        $this->assertSame([], $server->renewed);
+        $service = Service::sole();
+        $this->assertEquals(now()->addMonth(), $service->expires_at);
+        $this->assertEquals(now()->addMonth(), $service->serviceRenewals()->sole()->end_date);
+
+        $service->update(['status' => Service::STATUS_ACTIVE]);
+        $service->update(['expires_at' => now()->addYear()]);
+        $this->assertCount(1, $server->renewed, 'the server follows the end date of a service in use');
     }
 
     public function test_a_service_already_delivered_is_left_as_it_is(): void

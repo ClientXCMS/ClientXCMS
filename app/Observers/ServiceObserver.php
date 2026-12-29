@@ -53,8 +53,8 @@ class ServiceObserver
             $model->last_expires_at = $model->getOriginal('expires_at');
             $server = $model->productType()->server();
             try {
-                // Service::renew() tells the server type itself.
-                if ($server != null && $model->renewingBilling === null) {
+                // Service::renew() tells the server type itself, and a service waiting for its delivery has no account to tell about.
+                if ($server != null && $model->renewingBilling === null && ! $model->isPending()) {
                     $server->onRenew($model);
                 }
             } catch (\Exception $e) {
