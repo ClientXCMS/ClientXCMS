@@ -10,7 +10,11 @@ use App\Models\Provisioning\Service;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use Database\Seeders\GatewaySeeder;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -136,6 +140,30 @@ class DeletedServiceInvoiceTest extends TestCase
 
         $this->assertSoftDeleted($invoice);
         $this->assertEquals(50, $this->customer->fresh()->balance);
+    }
+
+    public function test_a_deleted_service_is_taken_before_its_renewals_like_a_renewal_does(): void
+    {
+        $this->renewalInvoice(InvoiceService::PRO_FORMA, 'delete');
+        [$held, $removals] = [null, []];
+        DB::listen(function (QueryExecuted $query) use (&$held, &$removals) {
+            $sql = $query->toRawSql();
+            if (str_contains($sql, "from `services` where `services`.`id` = {$this->service->id} ") && str_contains($sql, 'for update')) {
+                $held = DB::transactionLevel();
+            }
+            if (str_starts_with($sql, 'update `service_renewals` set `deleted_at`') && str_contains($sql, '`service_id` = '.$this->service->id)) {
+                $removals[] = $held === DB::transactionLevel();
+            }
+        });
+        // A lock ends with its transaction.
+        Event::listen(TransactionCommitted::class, function () use (&$held) {
+            $held = null;
+        });
+
+        $this->service->fresh()->delete();
+
+        $this->assertSame([true], $removals);
+        $this->assertSoftDeleted($this->service);
     }
 
     public function test_an_invoice_is_deleted_once(): void

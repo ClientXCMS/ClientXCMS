@@ -23,6 +23,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Support\Facades\DB;
 
 class ServiceObserver
 {
@@ -126,7 +127,11 @@ class ServiceObserver
             $invoice?->withdrawService($model);
         }
         $model->configoptions()->delete();
-        $model->serviceRenewals()->delete();
+        DB::transaction(function () use ($model) {
+            // The creation of a renewal takes the service, then its renewals: this waits for it.
+            Service::whereKey($model->id)->lockForUpdate()->value('id');
+            $model->serviceRenewals()->delete();
+        });
         $this->cancelSubscriptions($model);
     }
 
