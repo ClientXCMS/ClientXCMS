@@ -99,6 +99,10 @@ class SavedPaymentMethodTest extends TestCase
         return [
             'still to pay' => [fn (Invoice $invoice) => null, 1, true],
             'cancelled' => [fn (Invoice $invoice) => $invoice->cancel(), 0, true],
+            'cancelled, once paid' => [function (Invoice $invoice) {
+                $invoice->cancel();
+                $invoice->recordUnappliedPayment('tr_1', 100, 'EUR', ScriptedGatewayType::UUID);
+            }, 0, true],
             'deleted' => [fn (Invoice $invoice) => $invoice->delete(), 0, true],
             'paid another way' => [fn (Invoice $invoice) => $invoice->fill(['paymethod' => 'stripe', 'external_id' => 'pi_1'])->complete(), 0, false],
         ];

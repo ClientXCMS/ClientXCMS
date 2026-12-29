@@ -109,6 +109,14 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertCount(2, ScriptedGatewayType::$charges);
     }
 
+    public function test_a_refused_charge_is_left_to_its_caller(): void
+    {
+        ScriptedGatewayType::$answer = new WrongPaymentException('refused');
+
+        $this->expectExceptionObject(ScriptedGatewayType::$answer);
+        $this->charge(new ScriptedGatewayType);
+    }
+
     #[TestWith(['card_1', 0])]
     #[TestWith(['card_2', 0])]
     #[TestWith(['card_1', 48])]

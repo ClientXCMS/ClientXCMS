@@ -77,7 +77,12 @@ class NotifyExpirationCommand extends Command
                 continue;
             }
             try {
-                $subscription->tryRenew();
+                $result = $subscription->tryRenew();
+                if (! $result->success && $service->fresh()->invoice?->canPay()) {
+                    $this->info('Service '.$service->id.' will be renewed once staff have checked the payment of its invoice.');
+
+                    continue;
+                }
                 $this->info('Service '.$service->id.' has been renewed by subscription.');
                 $service->detachMetadata('renewal_error');
                 $service->detachMetadata('renewal_tries');

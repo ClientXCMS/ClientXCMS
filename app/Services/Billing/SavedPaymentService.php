@@ -51,6 +51,8 @@ class SavedPaymentService
             $success = $result->success;
 
             return $result;
+        } catch (WrongPaymentException $e) {
+            return self::waitsForStaff($invoice) ? new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $source) : throw $e;
         } finally {
             if ($success && ! $invoice->canPay()) {
                 // Settled by this charge: a gateway can name its payment afterwards.
@@ -90,7 +92,7 @@ class SavedPaymentService
     }
 
     /** True while staff have to check a payment received for this invoice, by any gateway. */
-    private static function waitsForStaff(Invoice $invoice): bool
+    public static function waitsForStaff(Invoice $invoice): bool
     {
         return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
     }

@@ -197,7 +197,7 @@ class Subscription extends Model
         if (! $result->success) {
             // Closed or paid another way during the charge: the card did not refuse it, and staff check what it paid.
             $stored = Invoice::find($invoice->id);
-            if ($stored?->status === Invoice::STATUS_PAID) {
+            if ($stored?->status === Invoice::STATUS_PAID || $stored?->canPay() && SavedPaymentService::waitsForStaff($stored)) {
                 return $result;
             }
             if ($stored?->canPay()) {

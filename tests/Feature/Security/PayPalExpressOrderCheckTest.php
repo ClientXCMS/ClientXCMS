@@ -48,6 +48,7 @@ namespace Tests\Feature\Security {
     use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Mail\Invoice\SubscriptionFailedEmail;
+    use App\Models\Admin\Permission;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
     use App\Models\Billing\InvoiceItem;
@@ -356,6 +357,37 @@ namespace Tests\Feature\Security {
 
             $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1', 1], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
             Notification::assertNotSentTo($customer, SubscriptionFailedEmail::class);
+        }
+
+        /** The payment to check is refunded, refunded in part, or was received by another gateway. */
+        #[TestWith(['REFUNDED'])]
+        #[TestWith(['PARTIALLY_REFUNDED'])]
+        #[TestWith([null])]
+        public function test_a_renewal_waits_for_staff_to_check_a_payment_of_its_invoice(?string $refund): void
+        {
+            [$customer, $invoice] = $refund ? $this->reopenedInvoiceOfASavedAccount() : $this->invoiceOfASavedAccount();
+            $refund ? $this->stubCaptureState($refund, '100.00') : $invoice->recordUnappliedPayment('pi_1', 100, 'EUR', 'stripe');
+            $service = $this->createServiceModel($customer->id);
+            $service->update(['invoice_id' => $invoice->id]);
+            $service->attachMetadata('renewal_tries', 2);
+            Subscription::createOrUpdateForService($service, 'VAULT-1')->update(['billing_day' => now()->day]);
+            $charges = $this->charges();
+            Notification::fake();
+
+            $this->artisan('services:notify-expiration')->run();
+
+            $this->assertSame([Invoice::STATUS_PENDING, $charges], [$invoice->fresh()->status, $this->charges()]);
+            $this->performAdminAction('GET', '/admin/dashboard', [], [Permission::SHOW_INVOICES])->assertOk()
+                ->assertSee(__('admin.dashboard.payments_to_check', ['count' => 1]))->assertSee(route('admin.invoices.show', $invoice));
+            $this->assertSame([false, 2, 'active'], [$service->fresh()->hasMetadata('renewal_error'), (int) $service->fresh()->getMetadata('renewal_tries'), $service->fresh()->subscription->state]);
+            Notification::assertNotSentTo($customer, SubscriptionFailedEmail::class);
+
+            $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
+            $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+            $this->artisan('services:notify-expiration')->run();
+
+            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2', $charges + 1], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
+            $this->assertFalse($service->fresh()->hasMetadata('renewal_tries'));
         }
 
         #[TestWith(['COMPLETED', '80.00'])]
