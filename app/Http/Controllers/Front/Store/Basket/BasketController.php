@@ -32,6 +32,7 @@ use App\Models\Store\Product;
 use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\ProductConfigurationPricingService;
@@ -280,7 +281,7 @@ class BasketController extends \App\Http\Controllers\Controller
                 $source = auth('web')->user()->getSourceById($request->paymentmethod);
                 $result = auth('web')->user()->payInvoiceWithPaymentMethod($invoice, $source);
                 if (! $result->success) {
-                    return redirect()->route('front.store.basket.checkout')->with('error', __('client.alerts.invoice_payment_failed'));
+                    return redirect()->route('front.store.basket.checkout')->with('error', SavedPaymentService::waitsForStaff($invoice) ? $result->message : __('client.alerts.invoice_payment_failed'));
                 } else {
                     return redirect()->route('front.invoices.show', $invoice)->with(...$result->notice());
                 }

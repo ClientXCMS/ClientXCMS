@@ -27,6 +27,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Services\Billing\SavedPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
@@ -92,6 +93,10 @@ class PaymentGatewayController extends Controller
             $request->session()->forget(self::NOTICES);
 
             return $page->with('success', __('store.checkout.success'));
+        }
+        // Every gateway answers with the same words, even when it received a payment that staff have to check.
+        if ($request->session()->get('error') === __('store.checkout.wrong_payment') && SavedPaymentService::waitsForStaff($invoice)) {
+            $request->session()->flash('error', __('store.checkout.payment_to_check'));
         }
 
         return $response;

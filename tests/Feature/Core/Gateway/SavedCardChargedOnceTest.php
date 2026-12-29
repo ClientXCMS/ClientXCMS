@@ -143,7 +143,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->stripe->answers = true;
         Invoice::whereKey($this->invoice->id)->update(['total' => 80]);
 
-        $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new StripeType)->notice());
+        $this->assertSame(['error', __('store.checkout.payment_to_check')], $this->charge(new StripeType)->notice());
 
         $this->assertCount(1, $this->stripe->charges);
         $this->assertSame([Invoice::STATUS_PENDING, ['pi_1']], [$this->invoice->fresh()->status, $this->logged(InvoiceLog::PAYMENT_MISMATCH)]);
@@ -265,7 +265,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->mollie->status = 'paid';
         $this->stripe->onCharge = $this->mollie->onCharge = fn () => $close($this->invoice->fresh());
 
-        $this->assertSame([$notice, __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+        $this->assertSame([$notice, __('store.checkout.payment_to_check')], $this->charge(new $gateway)->notice());
 
         $this->assertSame([$status, [$payment]], [$this->invoice->fresh()->status, $this->logged(InvoiceLog::PAYMENT_NOT_APPLIED)]);
     }
@@ -544,7 +544,7 @@ class SavedCardChargedOnceTest extends TestCase
         Invoice::whereKey($this->invoice->id)->update(['total' => 80]);
 
         foreach (range(1, 2) as $ignored) {
-            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+            $this->assertSame(['error', __('store.checkout.payment_to_check')], $this->charge(new $gateway)->notice());
         }
         $this->assertSame([1, Invoice::STATUS_PENDING], [$this->payments(), $this->invoice->fresh()->status]);
 
@@ -561,7 +561,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->invoice->recordUnappliedPayment('pay_1', 100, 'EUR', 'paypal_method');
 
         foreach (range(1, 2) as $ignored) {
-            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+            $this->assertSame(['error', __('store.checkout.payment_to_check')], $this->charge(new $gateway)->notice());
         }
         $this->assertSame([0, Invoice::STATUS_PENDING], [$this->payments(), $this->invoice->fresh()->status]);
 
@@ -606,7 +606,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->giveBack($amount, $field);
 
         foreach (range(1, 2) as $ignored) {
-            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+            $this->assertSame(['error', __('store.checkout.payment_to_check')], $this->charge(new $gateway)->notice());
         }
         $this->assertSame([1, Invoice::STATUS_PENDING], [$this->payments(), $this->invoice->fresh()->status]);
 
@@ -659,7 +659,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->invoice->recordMismatchedPayment('tr_unknown', 100, 'EUR', (new $gateway)->uuid());
 
         foreach (range(1, 2) as $ignored) {
-            $this->assertSame(['error', __('store.checkout.wrong_payment')], $this->charge(new $gateway)->notice());
+            $this->assertSame(['error', __('store.checkout.payment_to_check')], $this->charge(new $gateway)->notice());
         }
         $this->assertSame(0, $this->payments());
 

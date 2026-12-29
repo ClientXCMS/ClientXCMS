@@ -109,7 +109,7 @@ namespace Tests\Feature\Security {
 
                 return;
             }
-            $response->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            $response->assertSessionHas('error', __('store.checkout.payment_to_check'));
             Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => ($context['invoice_id'] ?? null) === $invoice->id
                 && filled($context['external_id'] ?? null) && strcasecmp((string) ($context['currency'] ?? ''), $currency) === 0
                 && (int) round($context['amount'] * 100) === $amountMinor)->once();
@@ -190,6 +190,17 @@ namespace Tests\Feature\Security {
             $this->comeBack($invoice)->assertRedirect(route('front.invoices.show', $invoice));
 
             $this->assertSame(0, $invoice->logs()->count());
+        }
+
+        public function test_the_payer_of_an_invoice_with_an_earlier_payment_to_check_reads_that_it_is_paid(): void
+        {
+            $invoice = $this->invoice('square');
+            $invoice->recordMismatchedPayment('pi_1', 12, 'EUR', 'stripe');
+            $this->fakePayment('square', 10000, 'EUR');
+
+            $this->comeBack($invoice)->assertSessionHas('success')->assertSessionMissing('error');
+
+            $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
         }
 
         /** Staff can cancel a paid invoice, then set it to failed or to pending. */

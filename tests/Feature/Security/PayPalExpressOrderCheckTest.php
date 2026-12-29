@@ -201,7 +201,7 @@ namespace Tests\Feature\Security {
             $this->stubCharge('COMPLETED', $amount, $currency);
 
             foreach (range(1, 2) as $ignored) {
-                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.payment_to_check'));
             }
 
             $this->assertStillPending($invoice);
@@ -306,7 +306,7 @@ namespace Tests\Feature\Security {
             $invoice->recordMismatchedPayment('pi_1', 12, 'EUR', 'stripe');
             $this->stubCharge('COMPLETED', '100.00');
 
-            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.payment_to_check'));
             $this->assertSame([0, []], [$this->charges(), preg_grep('/pi_1/', PayPalApiStub::$calls)]);
 
             $invoice->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->sole()->markAsChecked($this->createAdminModel());
@@ -400,7 +400,7 @@ namespace Tests\Feature\Security {
             $this->stubCaptureState($status, $amount);
 
             foreach (range(1, 2) as $ignored) {
-                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+                $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.payment_to_check'));
             }
             $this->assertSame([Invoice::STATUS_PENDING, 1], [$invoice->fresh()->status, $this->charges()]);
 
@@ -676,7 +676,7 @@ namespace Tests\Feature\Security {
             $payment = ['gateway' => PayPalExpressCheckoutType::UUID, 'external_id' => 'CAPTURE-1', 'amount' => '12.00', 'currency' => 'EUR'];
             Log::spy();
 
-            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.payment_to_check'));
 
             $this->assertStillPending($invoice);
             Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []) => $context === ['invoice_id' => $invoice->id] + $payment)->once();
@@ -705,7 +705,7 @@ namespace Tests\Feature\Security {
 
             $response = $this->returnFromPayPal($customer, $invoice);
 
-            $toCheck === [] ? $response->assertSessionMissing('error') : $response->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            $toCheck === [] ? $response->assertSessionMissing('error') : $response->assertSessionHas('error', __('store.checkout.payment_to_check'));
             $this->assertSame($toCheck, $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->map(fn (InvoiceLog $log) => $log->context['external_id'])->all());
             $this->assertSame([Invoice::STATUS_PAID, $payment], array_values($invoice->fresh()->only('status', 'external_id')));
         }
@@ -743,7 +743,7 @@ namespace Tests\Feature\Security {
             [$customer, $invoice] = $this->pendingInvoice();
             $this->stubCapturedOrder($invoice, $amount, $currency);
 
-            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.wrong_payment'));
+            $this->returnFromPayPal($customer, $invoice)->assertSessionHas('error', __('store.checkout.payment_to_check'));
 
             $this->assertNotCaptured();
             $this->assertStillPending($invoice);

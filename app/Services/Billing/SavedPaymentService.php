@@ -50,9 +50,9 @@ class SavedPaymentService
             $result = $gateway->payInvoice($invoice, $source);
             $success = $result->success;
 
-            return $result;
+            return $success || ! self::waitsForStaff($invoice) ? $result : self::toCheck($invoice, $source);
         } catch (WrongPaymentException $e) {
-            return self::waitsForStaff($invoice) ? new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $source) : throw $e;
+            return self::waitsForStaff($invoice) ? self::toCheck($invoice, $source) : throw $e;
         } finally {
             if ($success && ! $invoice->canPay()) {
                 // Settled by this charge: a gateway can name its payment afterwards.
@@ -81,6 +81,11 @@ class SavedPaymentService
         }
 
         return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_in_progress'), $invoice, $source, pending: true);
+    }
+
+    private static function toCheck(Invoice $invoice, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
+    {
+        return new GatewayPayInvoiceResultDTO(false, __('store.checkout.payment_to_check'), $invoice, $source);
     }
 
     /** The payment to read before another charge: one that waits for staff, else the last one that the gateway had yet to confirm. */
