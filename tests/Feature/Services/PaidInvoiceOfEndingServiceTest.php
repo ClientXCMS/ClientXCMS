@@ -203,24 +203,83 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
     #[DataProvider('closings')]
     public function test_an_invoice_releases_its_service_with_the_locks_of_a_renewal_in_the_same_order(\Closure $close): void
     {
-        // Two locks taken in the opposite order by the creation of a renewal would stop one of both.
-        $locked = [];
-        DB::listen(function (QueryExecuted $query) use (&$locked) {
-            $ids = ['services' => $this->service->id, 'invoices' => $this->invoice->id];
-            if (preg_match('/ from `(services|invoices)` where `\w+`\.`id` (?:= |in \()(\d+).* for update/', $query->toRawSql(), $table) && $ids[$table[1]] === (int) $table[2]) {
-                $locked[] = $table[1];
+        $order = ["services {$this->service->id}", "invoices {$this->invoice->id}"];
+        $this->assertSame($order, $this->locksOf(fn () => ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly')));
+        [$copy, $service] = [Invoice::find($this->invoice->id), $this->service->fresh()];
+
+        $this->assertSame($order, $this->locksOf(fn () => $close($copy, $service)));
+
+        $this->assertNull($this->service->fresh()->invoice_id);
+    }
+
+    public static function departures(): array
+    {
+        return [
+            'ended' => [fn (Service $service) => $service->invoice->withdrawService($service)],
+            'added to another invoice' => [fn (Service $service, Invoice $draft) => $draft->addService($service)],
+        ];
+    }
+
+    #[DataProvider('departures')]
+    public function test_a_service_leaves_a_shared_invoice_with_the_locks_of_all_its_services_in_the_same_order(\Closure $leave): void
+    {
+        $leaving = $this->serviceOn($this->invoice);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, $this->invoice->currency, '');
+
+        $locks = $this->locksOf(fn () => $leave($leaving, $draft));
+
+        $this->assertSame(["services {$this->service->id}", "services {$leaving->id}", "invoices {$this->invoice->id}"], $locks);
+        $this->assertSame([$this->service->id], $this->invoice->fresh()->items->pluck('related_id')->all());
+        $this->assertNotSame($this->invoice->id, $leaving->fresh()->invoice_id);
+    }
+
+    public function test_a_service_invoiced_meanwhile_leaves_that_invoice_with_the_locks_of_all_its_services_first(): void
+    {
+        $moving = $this->serviceOn($this->invoice);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, $this->invoice->currency, '');
+        $kept = $this->createServiceModel($this->customer->id, 'active', ['monthly' => 25]);
+        $kept->update(['billing' => 'monthly', 'expires_at' => now()->addDays(3)->startOfSecond()]);
+        $meanwhile = ServiceService::createRenewalInvoice($kept->fresh(), 'monthly');
+        $moved = false;
+        DB::listen(function (QueryExecuted $query) use (&$moved, $moving, $meanwhile) {
+            if (! $moved && str_starts_with($query->sql, 'select `invoice_id` from `services`')) {
+                $moved = true;
+                $meanwhile->addService($moving->fresh());
             }
         });
-        ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
-        $this->assertSame(['services', 'invoices'], array_values(array_unique($locked)));
 
-        [$copy, $service, $locked] = [Invoice::find($this->invoice->id), $this->service->fresh(), []];
-        $close($copy, $service);
+        $locks = $this->locksOf(fn () => $draft->addService($moving->fresh()));
 
-        // The lines of a shared invoice are looked at on their own before.
-        $kept = array_slice($locked, $locked[0] === 'invoices' && $copy->hasPaymentInProgress() ? 1 : 0);
-        $this->assertSame(['services', 'invoices'], array_values(array_unique($kept)));
-        $this->assertNull($this->service->fresh()->invoice_id);
+        $this->assertTrue($moved);
+        $this->assertSame(["services {$kept->id}", "invoices {$meanwhile->id}"], array_values(array_intersect($locks, ["services {$kept->id}", "invoices {$meanwhile->id}"])));
+        $this->assertSame([$kept->id], $meanwhile->fresh()->items->pluck('related_id')->all());
+        $this->assertSame([$moving->id], $draft->fresh()->items->pluck('related_id')->all());
+        $this->assertSame($draft->id, $moving->fresh()->invoice_id);
+    }
+
+    private function serviceOn(Invoice $invoice): Service
+    {
+        $service = $this->createServiceModel($this->customer->id, 'active', ['monthly' => 25]);
+        $service->update(['billing' => 'monthly', 'expires_at' => now()->addDays(3)->startOfSecond()]);
+        $invoice->addService($service->fresh());
+
+        return $service->fresh();
+    }
+
+    /** The services and invoices locked by this action, each at its first lock. Two actions that take them in the opposite order would stop one of both. */
+    private function locksOf(\Closure $action): array
+    {
+        $locks = [];
+        DB::listen(function (QueryExecuted $query) use (&$locks) {
+            if (preg_match('/ from `(services|invoices)` where `\w+`\.`id` (?:= (\d+)|in \(([\d, ]+)\).* order by `id` asc).* for update/', $query->toRawSql(), $lock)) {
+                $ids = array_map(intval(...), explode(',', $lock[3] ?? $lock[2]));
+                sort($ids);
+                array_push($locks, ...array_map(fn (int $id) => "{$lock[1]} $id", $ids));
+            }
+        });
+        $action();
+
+        return array_values(array_unique($locks));
     }
 
     public function test_a_service_is_released_before_its_cancelled_invoice_lets_a_renewal_in(): void

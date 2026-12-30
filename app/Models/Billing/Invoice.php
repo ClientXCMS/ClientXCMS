@@ -298,9 +298,13 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
         $this->ensureAcceptsService($service);
-        DB::transaction(function () use ($service, $nature) {
+        $linked = Service::whereKey($service->id)->value('invoice_id');
+        $add = function () use ($service, $nature, $linked): bool {
             Service::whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
+            if ($service->invoice_id !== $linked) {
+                return false;
+            }
             $service->nextPeriodPrice();
             $previous = $service->invoice_id === $this->id ? null : Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
             if ($previous?->canPay()) {
@@ -321,7 +325,15 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 $this->unsetRelation('items')->recalculate();
             }
             $service->update(['invoice_id' => $this->id]);
-        });
+
+            return true;
+        };
+        // The invoice that the service leaves is locked after all its services, as everywhere else.
+        $added = Invoice::find($linked)?->holdingServices($add) ?? DB::transaction($add);
+        if (! $added) {
+            // Invoiced elsewhere meanwhile: the locks to take are those of that invoice.
+            $this->addService($service, $nature);
+        }
     }
 
     public function addProduct(Product $product, array $validatedData, array $productData)

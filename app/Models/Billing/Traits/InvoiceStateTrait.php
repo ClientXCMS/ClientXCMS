@@ -155,7 +155,7 @@ trait InvoiceStateTrait
     /** False when the invoice is left as it was, for the caller to close it. */
     public function withdrawLinesOf(Service $service): bool
     {
-        $withdrawn = DB::transaction(function () use ($service) {
+        $withdrawn = $this->holdingServices(function () use ($service) {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
             if ($stored === null || ! $stored->canLoseLines()) {
                 return false;
