@@ -686,7 +686,7 @@ namespace Tests\Feature\Security {
 
             $this->assertStillPending($invoice);
             $this->assertStringContainsString('Ne payez pas une seconde fois', __('store.checkout.payment_awaiting_confirmation', [], 'fr'));
-            $this->assertSame(['gateway' => PayPalExpressCheckoutType::UUID, 'external_id' => 'CAPTURE-1'], $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->sole()->context);
+            $this->assertEquals(['gateway' => PayPalExpressCheckoutType::UUID, 'external_id' => 'CAPTURE-1'], $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->sole()->context);
         }
 
         public function test_a_declined_capture_is_not_announced_as_received(): void

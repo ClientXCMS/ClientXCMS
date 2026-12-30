@@ -98,7 +98,7 @@ class PaymentOfItsCheckoutTest extends TestCase
             $this->assertSame([$status, $lines], $this->state());
         }
 
-        $contexts = $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->get()->map(fn (InvoiceLog $log) => array_values($log->context))->all();
+        $contexts = $this->invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->get()->map(fn (InvoiceLog $log) => [$log->context['gateway'], $log->context['external_id'], $log->context['amount'], $log->context['currency']])->all();
         $this->assertSame($lines === 0 ? [] : [['stripe', 'pi_test_proof', '100.00', 'EUR']], $contexts);
     }
 

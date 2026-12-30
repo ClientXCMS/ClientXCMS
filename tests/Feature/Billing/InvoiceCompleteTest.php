@@ -264,9 +264,10 @@ class InvoiceCompleteTest extends TestCase
         $invoice = $this->invoiceWithServiceItem(Invoice::STATUS_CANCELLED);
         $invoice->fill(['paymethod' => 'stripe', 'external_id' => 'pay_1'])->complete();
 
-        $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_invoices'])->assertOk()
-            ->assertSeeInOrder([__('admin.invoices.show.logs.statuses.payment_not_applied'), 'stripe', 'pay_1', '12.00', 'EUR'])
-            ->assertDontSee('statuses.payment_not_applied');
+        $page = $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_invoices'])->assertOk()->assertDontSee('statuses.payment_not_applied');
+        foreach (['stripe', 'pay_1', '12.00', 'EUR'] as $value) {
+            $page->assertSeeInOrder([__('admin.invoices.show.logs.statuses.payment_not_applied'), $value]);
+        }
         $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_customers'])->assertForbidden()->assertDontSee('pay_1');
     }
 

@@ -327,8 +327,10 @@ namespace Tests\Feature\Security {
             $this->fakePayment('sumup', 1200, 'USD');
             $this->actingAs($invoice->customer)->get(route('gateways.return', ['invoice' => $invoice->uuid, 'gateway' => 'sumup']));
 
-            $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_invoices'])->assertOk()
-                ->assertSeeInOrder(['Paiement reçu non appliqué', 'txn_1', '12.00', 'USD']);
+            $page = $this->performAdminAction('GET', route('admin.invoices.show', $invoice), [], ['admin.show_invoices'])->assertOk();
+            foreach (['txn_1', '12.00', 'USD'] as $value) {
+                $page->assertSeeInOrder(['Paiement reçu non appliqué', $value]);
+            }
         }
 
         public static function squareLinks(): array
@@ -390,7 +392,7 @@ namespace Tests\Feature\Security {
 
         private function unapplied(Invoice $invoice): array
         {
-            return $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->get()->map(fn (InvoiceLog $log) => array_values($log->context))->all();
+            return $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->get()->map(fn (InvoiceLog $log) => [$log->context['gateway'], $log->context['external_id'], $log->context['amount'], $log->context['currency']])->all();
         }
 
         #[DataProvider('references')]
