@@ -83,7 +83,8 @@ class SavedPaymentService
         return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_in_progress'), $invoice, $source, pending: true);
     }
 
-    private static function toCheck(Invoice $invoice, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
+    /** What the payer reads while staff check a payment received for the invoice. */
+    public static function toCheck(Invoice $invoice, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
     {
         return new GatewayPayInvoiceResultDTO(false, __('store.checkout.payment_to_check'), $invoice, $source);
     }

@@ -167,8 +167,11 @@ class Subscription extends Model
             throw new \Exception('No service found for subscription '.$this->id);
         }
 
-        $invoice = $service->invoice;
-        if ($invoice && $invoice->status === 'pending') {
+        $waiting = ServiceService::renewalWaitingForStaff($service);
+        $invoice = $waiting ?? $service->invoice;
+        if ($waiting) {
+            // Its payment can still settle it, and no other invoice bills the same period meanwhile.
+        } elseif ($invoice && $invoice->status === 'pending') {
             // An upgrade is paid only by a customer who chose to.
             if (ServiceService::cancelUpgradesWithRenewal($service)->contains($invoice)) {
                 $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
@@ -193,6 +196,9 @@ class Subscription extends Model
             throw new \Exception('No gateway found for service '.$service->id);
         }
 
+        if ($waiting && ! $waiting->canPay()) {
+            return SavedPaymentService::toCheck($waiting, $source);
+        }
         $result = SavedPaymentService::charge($invoice, $gateway, $source);
         if (! $result->success) {
             // Closed or paid another way during the charge: the card did not refuse it, and staff check what it paid.

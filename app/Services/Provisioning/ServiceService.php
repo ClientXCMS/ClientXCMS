@@ -29,6 +29,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -153,6 +154,16 @@ class ServiceService
             ->latest('id')->get();
     }
 
+    /** The invoice of the next period of this service while staff have to check a payment received for it: until then, nothing else bills that period. */
+    public static function renewalWaitingForStaff(Service $service): ?Invoice
+    {
+        $linked = $service->invoice;
+        $bills = $linked?->canPay() || $linked?->items()->where('type', 'renewal')->where('related_id', $service->id)->whereNull('delivered_at')->exists();
+
+        return self::unpaidUpgradesWithRenewal($service)->prepend($bills ? $linked : null)->filter()
+            ->first(fn (Invoice $invoice) => SavedPaymentService::waitsForStaff($invoice));
+    }
+
     /**
      * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too.
      *
@@ -183,7 +194,8 @@ class ServiceService
     /** The scheduled renewal of a service: the upgrade its customer asked for already bills the next period, so no other invoice is added. */
     public static function createScheduledRenewalInvoice(Service $service): Invoice
     {
-        $upgrade = self::unpaidUpgradesWithRenewal($service)->where('status', Invoice::STATUS_PENDING)
+        $upgrade = self::unpaidUpgradesWithRenewal($service)
+            ->filter(fn (Invoice $invoice) => $invoice->status === Invoice::STATUS_PENDING || SavedPaymentService::waitsForStaff($invoice))
             ->first(fn (Invoice $invoice) => ($invoice->items->where('related_id', $service->id)->firstWhere('type', 'renewal')->data['billing'] ?? null) === $service->billing);
 
         return $upgrade ?? self::createRenewalInvoice($service, $service->billing);
@@ -191,7 +203,7 @@ class ServiceService
 
     /**
      * Locate an open pending invoice we can safely reuse for the requested
-     * billing cycle. Returns null if there is nothing pending, or if the
+     * billing cycle, or a failed one whose payment staff have to check. Returns null if there is nothing pending, or if the
      * pending invoice targets a different billing cycle (caller is expected
      * to cancel it before issuing a new one).
      */
@@ -205,12 +217,13 @@ class ServiceService
             ->orderByDesc('id')
             ->first();
 
-        if ($renewal === null) {
+        $id = $renewal !== null ? $renewal->invoice_id : self::renewalWaitingForStaff($service)?->id;
+        if ($id === null) {
             return null;
         }
 
         /** @var Invoice|null $invoice */
-        $invoice = Invoice::query()->whereKey($renewal->invoice_id)->lockForUpdate()->first();
+        $invoice = Invoice::query()->whereKey($id)->lockForUpdate()->first();
         if ($invoice === null || ! $invoice->canPay()) {
             return null;
         }

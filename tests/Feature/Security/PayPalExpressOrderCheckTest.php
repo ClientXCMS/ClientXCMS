@@ -365,7 +365,10 @@ namespace Tests\Feature\Security {
         #[TestWith(['REFUNDED'])]
         #[TestWith(['PARTIALLY_REFUNDED'])]
         #[TestWith([null])]
-        public function test_a_renewal_waits_for_staff_to_check_a_payment_of_its_invoice(?string $refund): void
+        #[TestWith(['REFUNDED', Invoice::STATUS_FAILED])]
+        #[TestWith(['PARTIALLY_REFUNDED', Invoice::STATUS_FAILED])]
+        #[TestWith([null, Invoice::STATUS_FAILED])]
+        public function test_a_renewal_waits_for_staff_to_check_a_payment_of_its_invoice(?string $refund, string $status = Invoice::STATUS_PENDING): void
         {
             [$customer, $invoice] = $refund ? $this->reopenedInvoiceOfASavedAccount() : $this->invoiceOfASavedAccount();
             $refund ? $this->stubCaptureState($refund, '100.00') : $invoice->recordUnappliedPayment('pi_1', 100, 'EUR', 'stripe');
@@ -373,12 +376,14 @@ namespace Tests\Feature\Security {
             $service->update(['invoice_id' => $invoice->id]);
             $service->attachMetadata('renewal_tries', 2);
             Subscription::createOrUpdateForService($service, 'VAULT-1')->update(['billing_day' => now()->day]);
-            $charges = $this->charges();
+            $status === Invoice::STATUS_FAILED && $invoice->fresh()->fail();
+            [$charges, $invoices] = [$this->charges(), Invoice::count()];
             Notification::fake();
 
             $this->artisan('services:notify-expiration')->run();
 
-            $this->assertSame([Invoice::STATUS_PENDING, $charges], [$invoice->fresh()->status, $this->charges()]);
+            $this->assertSame([$status, $charges], [$invoice->fresh()->status, $this->charges()]);
+            $this->assertSame([$invoices, $invoice->id], [Invoice::count(), $service->fresh()->invoice_id]);
             $this->performAdminAction('GET', '/admin/dashboard', [], [Permission::SHOW_INVOICES])->assertOk()
                 ->assertSee(__('admin.dashboard.payments_to_check', ['count' => 1]))->assertSee(route('admin.invoices.show', $invoice));
             $this->assertSame([false, 2, 'active'], [$service->fresh()->hasMetadata('renewal_error'), (int) $service->fresh()->getMetadata('renewal_tries'), $service->fresh()->subscription->state]);
@@ -388,8 +393,11 @@ namespace Tests\Feature\Security {
             $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
             $this->artisan('services:notify-expiration')->run();
 
-            $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2', $charges + 1], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->charges()]);
-            $this->assertFalse($service->fresh()->hasMetadata('renewal_tries'));
+            $this->assertSame($charges + 1, $this->charges());
+            if ($status === Invoice::STATUS_PENDING) {
+                $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2'], array_values($invoice->fresh()->only('status', 'external_id')));
+                $this->assertFalse($service->fresh()->hasMetadata('renewal_tries'));
+            }
         }
 
         #[TestWith(['COMPLETED', '80.00'])]
