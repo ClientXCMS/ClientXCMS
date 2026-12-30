@@ -24,6 +24,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\GatewayService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -112,7 +113,7 @@ trait HasPaymentMethods
             throw new WrongPaymentException(__('store.checkout.gateway_not_found'));
         }
 
-        return $paymentType->payInvoice($invoice, $sourceDTO);
+        return SavedPaymentService::charge($invoice, $paymentType, $sourceDTO);
     }
 
     public function getSourceById(string $id): PaymentMethodSourceDTO

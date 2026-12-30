@@ -26,6 +26,7 @@ use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
@@ -166,8 +167,11 @@ class Subscription extends Model
             throw new \Exception('No service found for subscription '.$this->id);
         }
 
-        $invoice = $service->invoice;
-        if ($invoice && $invoice->status === 'pending') {
+        $waiting = ServiceService::renewalWaitingForStaff($service);
+        $invoice = $waiting ?? $service->invoice;
+        if ($waiting) {
+            // Its payment can still settle it, and no other invoice bills the same period meanwhile.
+        } elseif ($invoice && $invoice->status === 'pending') {
             // An upgrade is paid only by a customer who chose to.
             if (ServiceService::cancelUpgradesWithRenewal($service)->contains($invoice)) {
                 $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
@@ -192,9 +196,19 @@ class Subscription extends Model
             throw new \Exception('No gateway found for service '.$service->id);
         }
 
-        $result = $gateway->payInvoice($invoice, $source);
+        $result = $waiting ? SavedPaymentService::settleWithPaymentToCheck($waiting, $gateway, $source) : SavedPaymentService::charge($invoice, $gateway, $source);
+        if ($waiting && ! $result->success) {
+            return $result;
+        }
         if (! $result->success) {
-            $this->notifyUser($source);
+            // Closed or paid another way during the charge: the card did not refuse it, and staff check what it paid.
+            $stored = Invoice::find($invoice->id);
+            if ($stored?->status === Invoice::STATUS_PAID || $stored?->canPay() && SavedPaymentService::waitsForStaff($stored)) {
+                return $result;
+            }
+            if ($stored?->canPay()) {
+                $this->notifyUser($source);
+            }
             throw new \Exception('Failed to pay invoice for service '.$service->id.'('.$result->invoice->id.') :'.$result->message);
         }
 
@@ -208,7 +222,6 @@ class Subscription extends Model
                 'end_date' => app(RecurringService::class)->addFrom($service->expires_at, $service->billing),
             ]);
             $result->invoice->attachMetadata('subscription_id', $this->id);
-            $result->invoice->update(['payment_method_id' => $this->payment_method_id, 'paymethod' => $source->gateway_uuid]);
             $this->last_payment_at = now();
             $this->cycles++;
             $this->save();

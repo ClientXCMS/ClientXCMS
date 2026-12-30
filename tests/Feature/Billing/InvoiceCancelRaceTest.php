@@ -12,6 +12,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -91,6 +92,34 @@ class InvoiceCancelRaceTest extends TestCase
         $this->assertSame(Invoice::STATUS_CANCELLED, $second->status);
         $this->assertSame(1, $this->cancellations($first));
         Event::assertDispatchedTimes(InvoiceCancelled::class, 1);
+    }
+
+    public function test_a_payment_confirmed_as_soon_as_the_invoice_failed_keeps_its_lines_to_deliver(): void
+    {
+        $invoice = $this->invoice();
+        $level = DB::transactionLevel();
+        $paid = null;
+        Event::listen(function (TransactionCommitted $event) use ($invoice, $level, &$paid) {
+            if ($paid === null && $event->connection->transactionLevel() === $level) {
+                $paid = false;
+                $paid = Invoice::find($invoice->id)->fill(['external_id' => 'pay_1'])->complete();
+            }
+        });
+
+        $invoice->fail();
+
+        $this->assertSame([true, Invoice::STATUS_PAID], [$paid, $invoice->fresh()->status]);
+        $this->assertNull($invoice->items()->sole()->cancelled_at);
+    }
+
+    public function test_the_lines_of_a_failed_invoice_are_cancelled(): void
+    {
+        $invoice = $this->invoice();
+
+        $invoice->fail();
+
+        $this->assertSame(Invoice::STATUS_FAILED, $invoice->fresh()->status);
+        $this->assertNotNull($invoice->items()->sole()->cancelled_at);
     }
 
     public function test_the_state_is_read_under_a_lock(): void
@@ -193,12 +222,12 @@ class InvoiceCancelRaceTest extends TestCase
     }
 
     #[TestWith(['cancel'])]
-    #[TestWith(['customer who leaves the payment'])]
     #[TestWith(['cleaning that cancels'])]
     #[TestWith(['cleaning that deletes'])]
     #[TestWith(['staff form that fails it'])]
     #[TestWith(['mass action that fails it'])]
     #[TestWith(['payment that fails'])]
+    #[TestWith(['payment that fails while it is awaited'])]
     public function test_whatever_closes_a_renewal_holds_its_service_first(string $way): void
     {
         Setting::updateSettings(['store_currency' => 'USD', 'store_vat_enabled' => false, 'billing_mode' => 'proforma', 'remove_pending_invoice' => 30, 'remove_pending_invoice_type' => $way === 'cleaning that deletes' ? 'delete' : 'cancel']);
@@ -210,8 +239,8 @@ class InvoiceCancelRaceTest extends TestCase
 
         match ($way) {
             'cancel' => $invoice->cancel(),
-            'customer who leaves the payment' => $this->actingAs(Customer::first(), 'web')->get(route('gateways.cancel', ['invoice' => $invoice, 'gateway' => 'balance']))->assertRedirect(),
             'payment that fails' => $invoice->fail(),
+            'payment that fails while it is awaited' => $invoice->failUnlessPaid(),
             'mass action that fails it' => $this->performAdminAction('POST', route('admin.invoices.mass_action'), ['action' => 'fail', 'ids' => (string) $invoice->id])->assertRedirect(),
             'staff form that fails it' => $this->sendForm('staff form', $invoice, ['currency' => 'USD', 'status' => Invoice::STATUS_FAILED])->assertSessionHas('success'),
             default => $this->artisan('clientxcms:invoice-delete')->assertSuccessful(),

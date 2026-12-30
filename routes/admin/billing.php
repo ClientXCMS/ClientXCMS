@@ -29,7 +29,7 @@ Route::get('/earn', [DashboardController::class, 'earn'])->name('earn')->middlew
 Route::get('/electronic-invoicing', [ElectronicInvoicingController::class, 'index'])->name('electronic-invoicing.index');
 Route::get('/electronic-invoicing/{kind}/{id}/download', [ElectronicInvoicingController::class, 'download'])->name('electronic-invoicing.download')->whereIn('kind', ['document', 'period']);
 Route::post('/electronic-invoicing/{kind}/{id}/retry', [ElectronicInvoicingController::class, 'retry'])->name('electronic-invoicing.retry')->whereIn('kind', ['document', 'period', 'accounting']);
-Route::resource('/invoices', InvoiceController::class)->names('invoices')->except('edit');
+Route::resource('/invoices', InvoiceController::class)->names('invoices')->except('edit')->withTrashed(['show']);
 Route::get('/invoices/{invoice}/notify', [InvoiceController::class, 'notify'])->name('invoices.notify');
 Route::get('/invoices/{invoice}/pdf', [InvoiceController::class, 'pdf'])->name('invoices.pdf');
 Route::post('/invoices/{invoice}/regenerate', [InvoiceController::class, 'regeneratePdf'])->name('invoices.regenerate_pdf')->middleware('throttle:30,1');
@@ -40,6 +40,7 @@ Route::get('/invoices/{invoice}/config', [InvoiceController::class, 'config'])->
 Route::post('/invoices/{invoice}/deliver/{invoiceItem}', [InvoiceController::class, 'deliver'])->name('invoices.deliver');
 Route::post('/invoices/{invoice}/send', [InvoiceController::class, 'send'])->name('invoices.send');
 Route::post('/invoices/{invoice}/pay', [InvoiceController::class, 'payInvoice'])->name('invoices.pay');
+Route::post('/invoices/{invoice}/logs/{invoiceLog}/check', [InvoiceController::class, 'checkPayment'])->name('invoices.check_payment')->withTrashed();
 Route::delete('invoices/{invoice}/delete/{invoiceItem}', [InvoiceController::class, 'deleteItem'])->name('invoices.deleteitem');
 Route::patch('invoices/{invoice}/update/{invoiceItem}', [InvoiceController::class, 'updateItem'])->name('invoices.updateitem');
 Route::post('invoices/{invoice}/cancel/{invoiceItem}', [InvoiceController::class, 'cancelItem'])->name('invoices.cancelitem');

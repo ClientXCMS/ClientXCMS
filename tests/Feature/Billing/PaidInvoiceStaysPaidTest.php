@@ -54,7 +54,7 @@ class PaidInvoiceStaysPaidTest extends TestCase
 
     private function sendForm(Invoice $invoice, string $status, array $fields = []): TestResponse
     {
-        return $this->performAdminAction('PUT', route('admin.invoices.update', $invoice), $fields + ['status' => $status, 'notes' => 'After', 'paymethod' => 'balance', 'fees' => 0, 'tax' => 0, 'currency' => 'EUR', 'due_date' => now()->addWeek()->toDateString(), 'paid_at' => $invoice->paid_at?->toDateTimeString()]);
+        return $this->performAdminAction('PUT', route('admin.invoices.update', $invoice), $fields + ['status' => $status, 'notes' => 'After', 'paymethod' => 'balance', 'fees' => '0.00', 'tax' => '0.00', 'currency' => 'EUR', 'due_date' => now()->addWeek()->toDateString(), 'paid_at' => $invoice->paid_at?->toDateTimeString()]);
     }
 
     public function test_the_mass_action_leaves_a_paid_invoice_and_says_why(): void
@@ -158,7 +158,7 @@ class PaidInvoiceStaysPaidTest extends TestCase
         $this->assertSame(0.0, (float) $customer->fresh()->balance, 'nothing leaves while the invoice is closed');
         $this->sendForm($invoice->fresh(), $status, ['paid_at' => ''])->assertRedirect();
         $this->sendForm($invoice->fresh(), Invoice::STATUS_PENDING)->assertRedirect()->assertSessionHasNoErrors();
-        $invoice->fresh()->complete();
+        $invoice->fresh()->fill(['external_id' => 'second-payment'])->complete();
         $this->artisan('invoices:delivery')->assertSuccessful();
         $this->artisan('invoices:delivery')->assertSuccessful();
 

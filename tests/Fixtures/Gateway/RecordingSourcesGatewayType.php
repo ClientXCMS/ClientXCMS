@@ -18,12 +18,16 @@ class RecordingSourcesGatewayType extends AbstractGatewayType
     /** @var array<int, float> totals asked by invoice id: each one stays in progress, like a direct debit */
     public static array $debits = [];
 
+    public static ?\Closure $onSources = null;
+
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto) {}
 
     public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto) {}
 
     public function getSources(Customer $customer): array
     {
+        self::$onSources && (self::$onSources)();
+
         return [new PaymentMethodSourceDTO('src_'.$customer->id, 'visa', '4242', '12', '30', $customer->id, self::UUID)];
     }
 

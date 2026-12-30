@@ -28,7 +28,11 @@ class InvoiceObserver
 {
     public function updated(Invoice $invoice)
     {
+        if ($invoice->isDirty('external_id')) {
+            $invoice->nameSettlement();
+        }
         if ($invoice->isDirty('status')) {
+            $this->namePastSettlement($invoice);
             $status = $invoice->status;
             $closed = $invoice->getOriginal('status') === Invoice::STATUS_PAID ? ['previous_status' => Invoice::STATUS_PAID] : [];
             if ($status == Invoice::STATUS_PAID) {
@@ -53,6 +57,17 @@ class InvoiceObserver
             if (in_array($status, [Invoice::STATUS_CANCELLED, Invoice::STATUS_REFUNDED, Invoice::STATUS_FAILED], true)) {
                 ServiceRenewals::cancelPendingForInvoice($invoice->id);
             }
+        }
+    }
+
+    /** An invoice paid before its history named the payment: its reference can change once it is no longer paid. */
+    private function namePastSettlement(Invoice $invoice): void
+    {
+        if ($invoice->getOriginal('status') === Invoice::STATUS_PAID && $invoice->logs()->where('status', InvoiceLog::PAID_INVOICE)->doesntExist()) {
+            $invoice->logs()->create([
+                'status' => InvoiceLog::PAID_INVOICE,
+                'context' => ['gateway' => $invoice->getOriginal('paymethod'), 'external_id' => $invoice->getOriginal('external_id'), 'paid_at' => $invoice->paid_at?->format('d/m/Y H:i')],
+            ]);
         }
     }
 

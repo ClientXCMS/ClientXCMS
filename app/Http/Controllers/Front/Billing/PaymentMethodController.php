@@ -130,13 +130,8 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
         try {
             $source = $invoice->customer->getSourceById($source);
             $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
-            if ($result->success) {
-                $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
 
-                return back()->with('success', __('admin.invoices.paidsuccess'));
-            } else {
-                return back()->with('error', $result->message);
-            }
+            return back()->with(...$result->notice());
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
         }

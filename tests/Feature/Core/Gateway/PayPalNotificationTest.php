@@ -5,10 +5,12 @@ namespace Tests\Feature\Core\Gateway;
 use App\Core\Gateway\PayPalMethodType;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class PayPalNotificationTest extends TestCase
@@ -52,6 +54,42 @@ class PayPalNotificationTest extends TestCase
         $fresh = $invoice->fresh();
         $this->assertSame(Invoice::STATUS_PAID, $fresh->status);
         $this->assertSame('PAID-TXN', $fresh->external_id);
+    }
+
+    #[TestWith([null])]
+    #[TestWith(['unknown'])]
+    #[TestWith(['-1.00'])]
+    public function test_a_payment_announced_without_its_fee_pays_invoice(?string $fee): void
+    {
+        $invoice = $this->createPayPalInvoice(['status' => Invoice::STATUS_PENDING, 'external_id' => null]);
+
+        $this->assertEmptyOk($this->postIpn($invoice, ['payment_status' => 'Completed', 'txn_id' => 'PAID-TXN', 'mc_fee' => $fee]));
+
+        $this->assertSame([Invoice::STATUS_PAID, 'PAID-TXN', 0.0], [$invoice->fresh()->status, $invoice->fresh()->external_id, (float) $invoice->fresh()->fees]);
+    }
+
+    /** Taxes and shipping set in the PayPal account of the merchant come on top of the invoice. */
+    #[TestWith([['mc_gross' => '12.84', 'tax' => '0.84']])]
+    #[TestWith([['mc_gross' => '18.34', 'tax' => '0.84', 'mc_shipping' => '5.00', 'mc_handling' => '0.50']])]
+    #[TestWith([['mc_gross' => '12.00', 'tax' => '2.00']])]
+    #[TestWith([['mc_gross' => '12.00', 'tax' => '0.00', 'mc_shipping' => '', 'mc_handling' => 'none']])]
+    public function test_what_the_paypal_account_adds_to_the_invoice_does_not_block_its_payment(array $amounts): void
+    {
+        $invoice = $this->createPayPalInvoice(['status' => Invoice::STATUS_PENDING, 'external_id' => null]);
+
+        $this->assertEmptyOk($this->postIpn($invoice, ['payment_status' => 'Completed', 'txn_id' => 'PAID-TXN'] + $amounts));
+
+        $this->assertSame([Invoice::STATUS_PAID, 'PAID-TXN', []], [$invoice->fresh()->status, $invoice->fresh()->external_id, $this->trace($invoice)]);
+    }
+
+    public function test_a_reversal_leaves_a_deleted_invoice_as_it_is(): void
+    {
+        $invoice = $this->createPayPalInvoice();
+        $invoice->delete();
+
+        $this->assertEmptyOk($this->postIpn($invoice, ['payment_status' => 'Reversed', 'mc_gross' => '-12.00', 'parent_txn_id' => $invoice->external_id]));
+
+        $this->assertSame(Invoice::STATUS_PAID, Invoice::withTrashed()->find($invoice->id)->status);
     }
 
     public function test_reversal_of_own_txn_refunds(): void
@@ -174,6 +212,49 @@ class PayPalNotificationTest extends TestCase
         foreach ($responses as $response) {
             $this->assertEmptyOk($response);
         }
+    }
+
+    #[TestWith([['paymethod' => 'stripe', 'status' => 'pending'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['paymethod' => 'stripe', 'status' => 'paid'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['status' => 'paid'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['status' => 'cancelled'], ['mc_gross' => '15.00'], InvoiceLog::PAYMENT_NOT_APPLIED, '15.00', 'EUR'])]
+    #[TestWith([['status' => 'refunded'], [], InvoiceLog::PAYMENT_NOT_APPLIED, '12.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '1.00'], InvoiceLog::PAYMENT_MISMATCH, '1.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '12.01'], InvoiceLog::PAYMENT_MISMATCH, '12.01', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '24.00'], InvoiceLog::PAYMENT_MISMATCH, '24.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '15.00', 'tax' => '2.00'], InvoiceLog::PAYMENT_MISMATCH, '15.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => '2.00', 'tax' => '-10.00'], InvoiceLog::PAYMENT_MISMATCH, '2.00', 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_gross' => 'twelve'], InvoiceLog::PAYMENT_MISMATCH, null, 'EUR'])]
+    #[TestWith([['status' => 'pending'], ['mc_currency' => 'USD'], InvoiceLog::PAYMENT_MISMATCH, '12.00', 'USD'])]
+    public function test_a_payment_that_cannot_be_applied_is_written_once_in_the_history(array $attributes, array $ipn, string $expected, ?string $amount, string $currency): void
+    {
+        $invoice = $this->createPayPalInvoice($attributes);
+
+        foreach (range(1, 2) as $ignored) {
+            $this->assertEmptyOk($this->postIpn($invoice, $ipn + ['payment_status' => 'Completed', 'txn_id' => 'TXN-NEW']));
+        }
+
+        $this->assertInvoiceUntouched($invoice, $attributes['status']);
+        $this->assertEquals([[$expected, ['gateway' => 'paypal_method', 'external_id' => 'TXN-NEW', 'amount' => $amount, 'currency' => $currency]]], $this->trace($invoice));
+    }
+
+    public function test_only_a_completed_payment_to_the_merchant_is_written_in_the_history(): void
+    {
+        $other = $this->createPayPalInvoice(['paymethod' => 'stripe', 'status' => Invoice::STATUS_PENDING]);
+        $paid = $this->createPayPalInvoice();
+
+        $this->postIpn($other, ['payment_status' => 'Pending']);
+        $this->postIpn($other, ['payment_status' => 'Pending', 'mc_currency' => 'USD']);
+        $this->postIpn($other, ['payment_status' => 'Completed', 'receiver_email' => 'someone-else@example.test']);
+        $this->postIpn($paid, ['payment_status' => 'Completed', 'txn_id' => $paid->external_id]);
+        $this->postIpn($paid, ['payment_status' => 'Pending', 'mc_currency' => 'USD']);
+
+        $this->assertSame([[], []], [$this->trace($other), $this->trace($paid)]);
+    }
+
+    private function trace(Invoice $invoice): array
+    {
+        return $invoice->logs()->whereIn('status', [InvoiceLog::PAYMENT_MISMATCH, InvoiceLog::PAYMENT_NOT_APPLIED])->get()->map(fn (InvoiceLog $log) => [$log->status, $log->context])->all();
     }
 
     private function setEnv(string $key, string $value): void

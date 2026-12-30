@@ -100,6 +100,8 @@ return [
     'queue_jobs_failed' => ':count tâche(s) de la file d’attente ont échoué.',
     'renewals_refused' => 'Renouvellements payés mais refusés par le serveur : :count service(s) concerné(s). Ouvrez chaque service, lisez le motif, puis relancez le renouvellement.',
     'renewals_refused_link' => 'Voir les services au renouvellement refusé',
+    'payments_to_check' => 'Paiements reçus mais non appliqués : :count facture(s) à vérifier. Ouvrez la facture, lisez son historique, puis marquez le paiement comme vérifié.',
+    'payments_to_check_link' => 'Ouvrir la plus ancienne facture à vérifier',
     'tooltips' => [
       'users' => [
         'label' => 'Utilisateurs',
@@ -558,6 +560,8 @@ return [
           'system' => 'Système',
         ],
         'no_context' => 'Aucun détail supplémentaire',
+        'check' => 'Marquer comme vérifié',
+        'checked' => 'Le paiement est marqué comme vérifié.',
         'statuses' => [
           'pay_invoice' => 'Facture payée',
           'cancel_invoice' => 'Facture annulée',
@@ -566,8 +570,10 @@ return [
           'send_invoice' => 'Facture envoyée',
           'paid_invoice' => 'Paiement confirmé',
           'payment_mismatch' => 'Paiement reçu non appliqué, son montant ou sa devise diffère de la facture : à vérifier',
+          'payment_not_applied' => 'Paiement reçu non appliqué, la facture est déjà réglée, fermée ou passée à un autre moyen de paiement : à vérifier',
           'failed_invoice' => 'Paiement échoué',
           'pending_invoice' => 'Paiement en attente',
+          'payment_left' => 'Le client a quitté la page de paiement sans payer',
           'add_line' => 'Ligne ajoutée',
           'remove_line' => 'Ligne supprimée',
           'delete_invoice' => 'Facture supprimée',

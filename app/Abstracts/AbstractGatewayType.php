@@ -84,6 +84,12 @@ abstract class AbstractGatewayType implements GatewayTypeInterface
         return abort(404);
     }
 
+    /** Whether a provider sends back this address of the shop, as the request or the configuration writes it. */
+    protected function isAddressOfShop(?string $address, string $route, array $parameters): bool
+    {
+        return in_array($address, [route($route, $parameters), rtrim((string) config('app.url'), '/').route($route, $parameters, false)], true);
+    }
+
     abstract public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto);
 
     abstract public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto);

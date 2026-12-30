@@ -19,6 +19,7 @@
 
 namespace App\Console\Commands\Services;
 
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
 
@@ -77,7 +78,12 @@ class NotifyExpirationCommand extends Command
                 continue;
             }
             try {
-                $subscription->tryRenew();
+                $result = $subscription->tryRenew();
+                if (! $result->success && $result->invoice->fresh()?->status !== Invoice::STATUS_PAID) {
+                    $this->info('Service '.$service->id.' will be renewed once staff have checked the payment of its invoice.');
+
+                    continue;
+                }
                 $this->info('Service '.$service->id.' has been renewed by subscription.');
                 $service->detachMetadata('renewal_error');
                 $service->detachMetadata('renewal_tries');

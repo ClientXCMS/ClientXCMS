@@ -9,11 +9,15 @@ use App\Models\Billing\Invoice;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Product;
+use App\Services\Core\PaymentTypeService;
 use App\Services\SettingsService;
+use App\Services\Store\GatewayService;
 use Database\Seeders\EmailTemplateSeeder;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\Gateway\ScriptedGatewayType;
 use Tests\RefreshExtensionDatabase;
 use Tests\TestCase;
 
@@ -233,6 +237,23 @@ class CheckoutTest extends TestCase
 
         $this->assertEquals(Product::orderBy('id', 'DESC')->first()->id, $item->related_id);
         $this->assertEquals([], $item->data);
+    }
+
+    #[TestWith([true, 'store.checkout.payment_to_check'])]
+    #[TestWith([false, 'client.alerts.invoice_payment_failed'])]
+    public function test_the_customer_reads_why_the_saved_method_did_not_pay_the_order(bool $received, string $message): void
+    {
+        $user = $this->createCustomerModel();
+        $this->createBasket($user);
+        $user->markEmailAsVerified();
+        app(PaymentTypeService::class)->add(ScriptedGatewayType::UUID, ScriptedGatewayType::class);
+        Gateway::create(['uuid' => ScriptedGatewayType::UUID, 'name' => 'Scripted', 'status' => 'active']);
+        GatewayService::forgotAvailable();
+        ScriptedGatewayType::$answer = 'refused';
+        ScriptedGatewayType::$onCharge = fn (Invoice $invoice) => $received && $invoice->recordMismatchedPayment('tr_1', 5, 'USD', ScriptedGatewayType::UUID);
+
+        $this->actingAs($user)->post(route('front.store.basket.checkout'), ['gateway' => ScriptedGatewayType::UUID, 'paymentmethod' => 'scripted_'.$user->id, 'accept_tos' => 'on'] + $user->only('firstname', 'lastname', 'address', 'address2', 'city', 'zipcode', 'phone', 'region', 'country'))
+            ->assertRedirect(route('front.store.basket.checkout'))->assertSessionHas('error', __($message));
     }
 
     protected function createBasket(?Customer $customer = null)

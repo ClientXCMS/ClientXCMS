@@ -95,7 +95,7 @@ class Metadata extends Model
     // Same rule for the keys that end with a server or an order.
     private const RESERVED_PREFIXES = [
         Customer::class => 'plesk_account_',
-        Invoice::class => 'binance_order_',
+        Invoice::class => ['binance_order_', 'saved_payment_attempt_'],
     ];
 
     protected $fillable = [

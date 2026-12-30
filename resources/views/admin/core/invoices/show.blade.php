@@ -51,6 +51,9 @@
                         <h2 class="text-xl font-semibold text-gray-800 dark:text-gray-200 flex items-center gap-2">
                             {{ __('global.invoice') }} #{{ $invoice->invoice_number ?? $invoice->id }}
                             <x-badge-state state="{{ $invoice->status }}"></x-badge-state>
+                            @if ($invoice->trashed())
+                                <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-gray-100 text-gray-800 dark:bg-gray-800 dark:text-gray-200">{{ __($translatePrefix . '.show.logs.statuses.delete_invoice') }}</span>
+                            @endif
                         </h2>
                         <p class="text-sm text-gray-600 dark:text-gray-400">
                             @if ($invoice->customer)
@@ -65,9 +68,10 @@
                 </div>
 
                 @if (
-                    !$invoice->isDraft() ||
-                        staff_has_permission('admin.create_invoices') ||
-                        (staff_has_permission('admin.manage_invoices') && $invoice->canDelete()))
+                    !$invoice->trashed() &&
+                        (!$invoice->isDraft() ||
+                            staff_has_permission('admin.create_invoices') ||
+                            (staff_has_permission('admin.manage_invoices') && $invoice->canDelete())))
                     <div class="flex items-center gap-2">
                         <div class="hs-dropdown relative inline-flex">
                             <button id="hs-dropdown-with-title" type="button" class="hs-dropdown-toggle btn btn-secondary"
@@ -153,6 +157,11 @@
             </div>
         </div>
 
+        @if ($invoice->trashed())
+            <div class="card">
+                @include('admin/core/invoices/tabs/logs')
+            </div>
+        @else
         <div class="flex flex-col md:flex-row gap-4">
             <div class="md:w-2/3">
                 <div class="card">
@@ -375,4 +384,5 @@
                 </div>
             @endif
         </div>
+        @endif
     @endsection
