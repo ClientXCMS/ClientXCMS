@@ -25,15 +25,21 @@ class SavedPaymentService
 
     private const ATTEMPT = 'saved_payment_attempt_';
 
+    /** @var array<int, true> the invoices that only a payment already received can settle for now */
+    private static array $withoutNewCharge = [];
+
     /** Charges a saved payment method, one request at a time for an invoice: the next one finds the invoice as the first one left it. */
     public static function charge(Invoice $invoice, GatewayTypeInterface $gateway, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
     {
         try {
             return Cache::lock('saved-payment:'.$invoice->id, self::LOCK_SECONDS)->block(self::WAIT_SECONDS, function () use ($invoice, $gateway, $source) {
                 if (! $invoice->refresh()->canPay()) {
+                    if (isset(self::$withoutNewCharge[$invoice->id])) {
+                        return self::toCheck($invoice, $source);
+                    }
                     throw new WrongPaymentException($invoice->notPayableMessage());
                 }
-                if (! $gateway instanceof SettlesWithPaymentToCheck && self::waitsForStaff($invoice)) {
+                if (! $gateway instanceof SettlesWithPaymentToCheck && self::refusesNewCharge($invoice)) {
                     return self::toCheck($invoice, $source);
                 }
 
@@ -41,6 +47,17 @@ class SavedPaymentService
             });
         } catch (LockTimeoutException) {
             return self::inProgress($invoice, $source);
+        }
+    }
+
+    /** For an invoice that was waiting for staff when it was chosen: even when they check its payment meanwhile, nothing new is charged and nothing is refused. */
+    public static function settleWithPaymentToCheck(Invoice $invoice, GatewayTypeInterface $gateway, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
+    {
+        self::$withoutNewCharge[$invoice->id] = true;
+        try {
+            return self::charge($invoice, $gateway, $source);
+        } finally {
+            unset(self::$withoutNewCharge[$invoice->id]);
         }
     }
 
@@ -56,7 +73,7 @@ class SavedPaymentService
 
             return $success || ! self::waitsForStaff($invoice) ? $result : self::toCheck($invoice, $source);
         } catch (WrongPaymentException $e) {
-            return self::waitsForStaff($invoice) ? self::toCheck($invoice, $source) : throw $e;
+            return self::refusesNewCharge($invoice) ? self::toCheck($invoice, $source) : throw $e;
         } finally {
             if ($success && ! $invoice->canPay()) {
                 // Settled by this charge: a gateway can name its payment afterwards.
@@ -88,7 +105,7 @@ class SavedPaymentService
     }
 
     /** What the payer reads while staff check a payment received for the invoice. */
-    public static function toCheck(Invoice $invoice, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
+    private static function toCheck(Invoice $invoice, PaymentMethodSourceDTO $source): GatewayPayInvoiceResultDTO
     {
         return new GatewayPayInvoiceResultDTO(false, __('store.checkout.payment_to_check'), $invoice, $source);
     }
@@ -107,6 +124,11 @@ class SavedPaymentService
         return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
     }
 
+    private static function refusesNewCharge(Invoice $invoice): bool
+    {
+        return isset(self::$withoutNewCharge[$invoice->id]) || self::waitsForStaff($invoice);
+    }
+
     /** Staff dealt with this payment: it no longer holds back another charge. */
     public static function wasChecked(Invoice $invoice, string $payment): bool
     {
@@ -122,7 +144,7 @@ class SavedPaymentService
     /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff. */
     public static function attempt(Invoice $invoice, string $gateway, bool $expires = true): string
     {
-        if (self::waitsForStaff($invoice)) {
+        if (self::refusesNewCharge($invoice)) {
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);

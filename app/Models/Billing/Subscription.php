@@ -196,10 +196,10 @@ class Subscription extends Model
             throw new \Exception('No gateway found for service '.$service->id);
         }
 
-        if ($waiting && ! $waiting->canPay()) {
-            return SavedPaymentService::toCheck($waiting, $source);
+        $result = $waiting ? SavedPaymentService::settleWithPaymentToCheck($waiting, $gateway, $source) : SavedPaymentService::charge($invoice, $gateway, $source);
+        if ($waiting && ! $result->success) {
+            return $result;
         }
-        $result = SavedPaymentService::charge($invoice, $gateway, $source);
         if (! $result->success) {
             // Closed or paid another way during the charge: the card did not refuse it, and staff check what it paid.
             $stored = Invoice::find($invoice->id);

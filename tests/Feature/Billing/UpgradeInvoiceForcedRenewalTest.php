@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Mail\Invoice\SubscriptionFailedEmail;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Gateway;
@@ -14,6 +15,7 @@ use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
@@ -304,6 +306,42 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
         $this->artisan('services:notify-expiration')->run();
         $this->assertCount(1, RecordingSourcesGatewayType::$debits);
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_a_payment_checked_during_the_automatic_payment_lets_the_next_one_choose_its_invoice(bool $upgrade): void
+    {
+        $service = $this->orderedService();
+        $invoice = $upgrade ? $this->linkedUpgrade($service) : $this->linkedRenewal($service);
+        $invoice->fresh()->recordUnappliedPayment('pi_1', 1, 'USD', 'stripe');
+        $service->attachMetadata('renewal_tries', 2);
+        RecordingSourcesGatewayType::$onSources = fn () => $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+
+        $this->assertSame([], $this->automaticPayment($service));
+
+        $this->assertFalse(SavedPaymentService::waitsForStaff($invoice), 'staff checked it meanwhile');
+        $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        $this->assertSame([false, 2], [$service->fresh()->hasMetadata('renewal_error'), (int) $service->fresh()->getMetadata('renewal_tries')]);
+        Notification::assertNotSentTo($this->customer, SubscriptionFailedEmail::class);
+
+        $this->artisan('services:notify-expiration')->run();
+        $this->assertSame([$service->fresh()->invoice_id => 5.0], RecordingSourcesGatewayType::$debits);
+        $this->assertSame($upgrade ? Invoice::STATUS_CANCELLED : Invoice::STATUS_PENDING, $invoice->fresh()->status);
+    }
+
+    #[TestWith([Invoice::STATUS_PAID])]
+    #[TestWith([Invoice::STATUS_CANCELLED])]
+    public function test_an_invoice_closed_by_staff_during_the_automatic_payment_is_not_a_refused_one(string $status): void
+    {
+        $service = $this->orderedService();
+        $invoice = $this->linkedRenewal($service);
+        $invoice->fresh()->recordUnappliedPayment('pi_1', 1, 'USD', 'stripe');
+        RecordingSourcesGatewayType::$onSources = fn () => $status === Invoice::STATUS_PAID ? $invoice->fresh()->complete(allowClosed: true) : $invoice->fresh()->cancel();
+
+        $this->assertSame([], $this->automaticPayment($service));
+
+        $this->assertSame([$status, false], [$invoice->fresh()->status, $service->fresh()->hasMetadata('renewal_error')]);
     }
 
     public function test_an_automatic_payment_follows_a_delivered_period_whose_second_payment_is_being_checked(): void
@@ -659,6 +697,12 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         GatewayService::forgotAvailable();
         Cache::forget('payment_methods_'.$this->customer->id);
         RecordingSourcesGatewayType::$debits = [];
+    }
+
+    protected function tearDown(): void
+    {
+        RecordingSourcesGatewayType::$onSources = null;
+        parent::tearDown();
     }
 
     /** @return array<int, float> the totals debited, by invoice id */

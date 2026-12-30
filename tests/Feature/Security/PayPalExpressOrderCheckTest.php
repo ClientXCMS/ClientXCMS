@@ -55,6 +55,7 @@ namespace Tests\Feature\Security {
     use App\Models\Billing\InvoiceLog;
     use App\Models\Billing\Subscription;
     use App\Models\Billing\SubscriptionLog;
+    use App\Services\Billing\SavedPaymentService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Log;
     use Illuminate\Support\Facades\Notification;
@@ -398,6 +399,29 @@ namespace Tests\Feature\Security {
                 $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-2'], array_values($invoice->fresh()->only('status', 'external_id')));
                 $this->assertFalse($service->fresh()->hasMetadata('renewal_tries'));
             }
+        }
+
+        public function test_a_payment_checked_while_paypal_tells_its_state_starts_no_charge_for_the_renewal(): void
+        {
+            [$customer, $invoice] = $this->reopenedInvoiceOfASavedAccount();
+            $this->stubCaptureState('REFUNDED', '100.00');
+            PayPalApiStub::$effects['GET /v2/payments/captures/CAPTURE-1'] = fn () => $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+            $service = $this->createServiceModel($customer->id);
+            $service->update(['invoice_id' => $invoice->id]);
+            Subscription::createOrUpdateForService($service, 'VAULT-1')->update(['billing_day' => now()->day]);
+            $charges = $this->charges();
+            Notification::fake();
+
+            $this->artisan('services:notify-expiration')->run();
+
+            $this->assertFalse(SavedPaymentService::waitsForStaff($invoice), 'staff checked it meanwhile');
+            $this->assertSame([$charges, false], [$this->charges(), $service->fresh()->hasMetadata('renewal_error')]);
+            Notification::assertNotSentTo($customer, SubscriptionFailedEmail::class);
+
+            PayPalApiStub::$effects = [];
+            $this->stubCharge('COMPLETED', '100.00', 'EUR', 'CAPTURE-2');
+            $this->artisan('services:notify-expiration')->run();
+            $this->assertSame([$charges + 1, 'CAPTURE-2'], [$this->charges(), $invoice->fresh()->external_id]);
         }
 
         #[TestWith(['COMPLETED', '80.00'])]
