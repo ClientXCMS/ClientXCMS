@@ -395,6 +395,8 @@ trait InvoiceStateTrait
             }
             $this->status = self::STATUS_FAILED;
             $this->save();
+            // Before a payment that waits for the invoice, which gives its lines back.
+            $this->items->each(fn (InvoiceItem $item) => $item->cancel());
 
             return true;
         });
@@ -404,9 +406,6 @@ trait InvoiceStateTrait
             return;
         }
 
-        $this->items->map(function (InvoiceItem $item) {
-            $item->cancel();
-        });
         $this->clearBasket($clearBasket);
         if (! $wasIssued) {
             $this->generatePdf(true);
