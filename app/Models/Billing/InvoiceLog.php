@@ -144,16 +144,16 @@ class InvoiceLog extends Model
     }
 
     /**
-     * The status has no index: the history is read once by ranges of its primary key, then only the lines written since.
+     * The status has no index: the history is read once a day by ranges of its primary key, and only the lines written since in between.
      *
      * @return array<int, int>
      */
     private static function uncheckedPayments(): array
     {
         $last = (int) static::withTrashed()->max('id');
-        [$read, $lines] = Cache::get(self::UNCHECKED_PAYMENTS_CACHE, [0, []]);
-        if ($read > $last) {
-            [$read, $lines] = [0, []];
+        [$read, $lines, $fullReadAt] = Cache::get(self::UNCHECKED_PAYMENTS_CACHE, [0, [], 0]);
+        if ($read > $last || $fullReadAt <= now()->subDay()->timestamp) {
+            [$read, $lines, $fullReadAt] = [0, [], now()->timestamp];
         }
         $unchecked = fn () => static::whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at');
         $lines = $unchecked()->whereKey($lines)->pluck('id')->all();
@@ -161,7 +161,7 @@ class InvoiceLog extends Model
             array_push($lines, ...$unchecked()->where('id', '>', $from)->where('id', '<=', $from + self::LINES_BY_READ)->pluck('id'));
         }
         $lines = array_values(array_unique($lines));
-        Cache::forever(self::UNCHECKED_PAYMENTS_CACHE, [$last, $lines]);
+        Cache::forever(self::UNCHECKED_PAYMENTS_CACHE, [$last, $lines, $fullReadAt]);
 
         return $lines;
     }

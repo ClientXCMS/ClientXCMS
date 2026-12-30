@@ -226,6 +226,42 @@ class PaymentsToCheckTest extends TestCase
         $this->assertSame(1, InvoiceLog::paymentsToCheck()['count']);
     }
 
+    public function test_a_line_stored_long_after_its_number_is_announced_the_next_day(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $late = InvoiceLog::log($invoice, InvoiceLog::SEND_INVOICE);
+        InvoiceLog::insert(array_fill(0, 1000, ['invoice_id' => $invoice->id, 'status' => InvoiceLog::SEND_INVOICE, 'context' => '[]']));
+        InvoiceLog::paymentsToCheck();
+        $late->update(['status' => InvoiceLog::PAYMENT_NOT_APPLIED, 'context' => ['gateway' => 'stripe', 'external_id' => 'pay_1']]);
+
+        $this->assertAnnouncedWithinADay($invoice);
+    }
+
+    public function test_the_payment_of_a_restored_history_longer_than_the_one_read_is_announced_the_next_day(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $read = InvoiceLog::log($invoice, InvoiceLog::SEND_INVOICE)->id;
+        InvoiceLog::insert(['id' => $read + 1000, 'invoice_id' => $invoice->id, 'status' => InvoiceLog::SEND_INVOICE, 'context' => '[]']);
+        InvoiceLog::paymentsToCheck();
+        InvoiceLog::query()->forceDelete();
+        InvoiceLog::insert(['id' => $read, 'invoice_id' => $invoice->id, 'status' => InvoiceLog::PAYMENT_NOT_APPLIED, 'context' => '{"gateway":"stripe","external_id":"pay_1"}']);
+        InvoiceLog::insert(['id' => $read + 2000, 'invoice_id' => $invoice->id, 'status' => InvoiceLog::SEND_INVOICE, 'context' => '[]']);
+
+        $this->assertAnnouncedWithinADay($invoice);
+    }
+
+    /** The dashboard is read, and the history written, all day long. */
+    private function assertAnnouncedWithinADay(Invoice $invoice): void
+    {
+        foreach (range(1, 5) as $ignored) {
+            $this->travel(5)->hours();
+            InvoiceLog::log($invoice, InvoiceLog::SEND_INVOICE);
+            InvoiceLog::paymentsToCheck();
+        }
+
+        $this->assertSame(['count' => 1, 'invoice' => $invoice->id], InvoiceLog::paymentsToCheck());
+    }
+
     public function test_the_history_is_read_once(): void
     {
         $invoice = $this->invoice();
