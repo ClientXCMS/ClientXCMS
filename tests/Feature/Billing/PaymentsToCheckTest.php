@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\ReopensInvoice;
 use Tests\TestCase;
 
@@ -226,6 +227,54 @@ class PaymentsToCheckTest extends TestCase
         }
     }
 
+    #[TestWith([Invoice::STATUS_PENDING])]
+    #[TestWith([Invoice::STATUS_FAILED])]
+    public function test_the_page_of_the_customer_tells_that_a_payment_is_being_checked(string $status): void
+    {
+        [$invoice, $other] = [$this->invoice($status), $this->invoice($status)];
+        $invoice->recordUnappliedPayment('pay_1', 5, 'EUR', 'stripe');
+        $phrase = e(__('store.checkout.payment_to_check'));
+        $pay = route('front.invoices.pay', ['invoice' => $invoice, 'gateway' => 'stripe']);
+
+        $page = $this->page($invoice)->assertSeeInOrder(['role="alert"', $phrase, $pay], false);
+        $this->assertSame(1, substr_count($page->getContent(), $phrase));
+        $this->page($other)->assertDontSee($phrase, false);
+
+        $this->check($invoice, $this->payment($invoice))->assertRedirect();
+        $this->page($invoice)->assertDontSee($phrase, false)->assertSee($pay);
+    }
+
+    public function test_the_page_of_a_settled_invoice_does_not_tell_that_another_payment_is_being_checked(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $invoice->recordUnappliedPayment('pay_1', 5, 'EUR', 'stripe');
+        $this->assertTrue($invoice->fresh()->fill(['external_id' => 'pay_2'])->complete());
+
+        $this->page($invoice)->assertDontSee(e(__('store.checkout.payment_to_check')), false);
+    }
+
+    public function test_the_customer_reads_once_that_a_payment_is_being_checked_after_a_refused_charge(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $invoice->recordUnappliedPayment('pay_1', 5, 'EUR', 'stripe');
+        $phrase = __('store.checkout.payment_to_check');
+
+        $this->assertSame(1, substr_count($this->withSession(['error' => $phrase])->page($invoice)->getContent(), e($phrase)));
+        $this->withSession(['error' => __('store.checkout.gateway_not_found')])->page($invoice)->assertSee([__('store.checkout.gateway_not_found'), $phrase]);
+        $this->withSession(['warning' => __('store.checkout.payment_not_completed')])->page($invoice)->assertSee($phrase)->assertDontSee(__('store.checkout.payment_not_completed'));
+    }
+
+    private function page(Invoice $invoice): TestResponse
+    {
+        $level = ob_get_level();
+        $page = $this->actingAs($invoice->customer)->get(route('front.invoices.show', $invoice))->assertOk();
+        while (ob_get_level() > $level) {
+            ob_end_clean();
+        }
+
+        return $page;
+    }
+
     private function rowsRead(): int
     {
         return (int) collect(DB::select("show session status like 'Handler_read%'"))->sum('Value');
@@ -246,10 +295,10 @@ class PaymentsToCheckTest extends TestCase
         return $invoice->logs()->whereIn('status', [InvoiceLog::PAYMENT_MISMATCH, InvoiceLog::PAYMENT_NOT_APPLIED])->sole();
     }
 
-    private function invoice(): Invoice
+    private function invoice(string $status = Invoice::STATUS_CANCELLED): Invoice
     {
         Gateway::firstOrCreate(['uuid' => 'stripe'], ['name' => 'Stripe', 'status' => 'active']);
 
-        return Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'status' => Invoice::STATUS_CANCELLED, 'paymethod' => 'stripe', 'currency' => 'EUR', 'total' => 12, 'external_id' => null]);
+        return Invoice::factory()->create(['customer_id' => Customer::factory()->create()->id, 'status' => $status, 'paymethod' => 'stripe', 'currency' => 'EUR', 'total' => 12, 'external_id' => null]);
     }
 }
