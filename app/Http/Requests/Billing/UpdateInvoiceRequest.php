@@ -184,11 +184,17 @@ class UpdateInvoiceRequest extends FormRequest
         $validatedData = $this->validated();
         if ($validatedData['status'] != $invoice->status) {
             if ($validatedData['status'] == Invoice::STATUS_PAID) {
-                $invoice->complete(false, allowClosed: true);
-                // Left empty, the date is the one of the change.
-                if (blank($validatedData['paid_at'] ?? null)) {
-                    unset($validatedData['paid_at']);
+                if (! $this->saveBeforePayment($invoice, Arr::except($validatedData, ['status', 'paid_at']))) {
+                    return false;
                 }
+                $read = $invoice->status;
+                $invoice->complete(false, allowClosed: true);
+                if ($invoice->status === $read) {
+                    // Paid by the customer meanwhile: the date is the one of that payment.
+                    return true;
+                }
+                // Left empty, the date is the one of the change.
+                $validatedData = Arr::whereNotNull(Arr::only($validatedData, ['status', 'paid_at']));
             }
             if ($validatedData['status'] == Invoice::STATUS_CANCELLED && ! $invoice->cancelWithBalance(Arr::pull($validatedData, 'balance'))) {
                 return false;
@@ -210,5 +216,24 @@ class UpdateInvoiceRequest extends FormRequest
         }
 
         return true;
+    }
+
+    /** The payment issues the invoice, whose content is final from then on. False when a payment issued it since it was read and the team sent something else. */
+    private function saveBeforePayment(Invoice $invoice, array $content): bool
+    {
+        return $invoice->holdingServices(function () use ($invoice, $content) {
+            $stored = Invoice::whereKey($invoice->id)->lockForUpdate()->first();
+            $issued = $stored?->issued_at !== null || ($stored?->status === Invoice::STATUS_PAID && filled($stored->invoice_number));
+            if ($invoice->issued_at === null && $issued) {
+                return ! $stored->fill($content)->isDirty();
+            }
+            $invoice->update($content);
+            // The amounts of an issued invoice are final.
+            if ($invoice->wasChanged(['balance', 'tax']) && ! $invoice->isElectronicallyLocked()) {
+                $invoice->recalculate();
+            }
+
+            return true;
+        });
     }
 }

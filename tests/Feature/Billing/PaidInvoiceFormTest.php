@@ -4,8 +4,11 @@ namespace Tests\Feature\Billing;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Models\Account\Customer;
+use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Services\Billing\InvoiceService;
+use App\Services\Store\TaxesService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -13,11 +16,12 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\ReadsInvoiceForm;
+use Tests\Fixtures\SetsEnvironment;
 use Tests\TestCase;
 
 class PaidInvoiceFormTest extends TestCase
 {
-    use ReadsInvoiceForm, RefreshDatabase;
+    use ReadsInvoiceForm, RefreshDatabase, SetsEnvironment;
 
     protected function setUp(): void
     {
@@ -94,12 +98,14 @@ class PaidInvoiceFormTest extends TestCase
         $this->assertKeptPaid($invoice);
     }
 
-    public function test_the_state_is_read_under_a_lock(): void
+    #[TestWith([Invoice::STATUS_PENDING])]
+    #[TestWith([Invoice::STATUS_PAID])]
+    public function test_the_state_is_read_under_a_lock(string $status): void
     {
         $invoice = $this->invoice(Invoice::STATUS_PENDING);
         DB::enableQueryLog();
 
-        $this->send($invoice, Invoice::STATUS_PENDING);
+        $this->send($invoice, $status);
 
         $queries = collect(DB::getQueryLog())->pluck('query');
         $lock = $queries->search(fn ($sql) => str_contains($sql, 'from `invoices`') && str_contains($sql, 'for update'));
@@ -125,6 +131,122 @@ class PaidInvoiceFormTest extends TestCase
         $this->send($invoice, $to)->assertRedirect()->assertSessionHasNoErrors();
 
         $this->assertSame([$to, 'After'], array_values($invoice->fresh()->only('status', 'notes')));
+    }
+
+    private function numbered(string $mode): Invoice
+    {
+        Setting::updateSettings(['billing_mode' => $mode, 'store_currency' => 'EUR']);
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $invoice->update(['invoice_number' => Invoice::generateInvoiceNumber()]);
+
+        return $invoice;
+    }
+
+    private function sendPaid(Invoice $invoice, array $form, bool $api = false): TestResponse
+    {
+        $fields = ['status' => Invoice::STATUS_PAID] + $form;
+
+        return $api
+            ? $this->performAction('POST', '/api/application/invoices/'.$invoice->id, ['*'], $fields)
+            : $this->performAdminAction('PUT', route('admin.invoices.update', $invoice), $fields);
+    }
+
+    /** Issued as soon as it is created, as the store does when it makes invoices: 20 plus 4 of tax. */
+    private function issuedAtItsCreation(): Invoice
+    {
+        Setting::updateSettings(['billing_mode' => InvoiceService::INVOICE, 'store_currency' => 'USD', 'store_vat_enabled' => true, 'store_vat_rate' => TaxesService::VAT_RATE_FIXED, 'store_mode_tax' => TaxesService::MODE_TAX_EXCLUDED]);
+        $this->putEnvironment(['STORE_FIXED_VAT_RATE' => 20, 'STORE_VAT_COUNTRY' => null]);
+
+        return InvoiceService::createInvoiceFromProduct(Customer::first(), $this->createProductModel(prices: ['monthly' => 20]), 'monthly', 'USD')->fresh();
+    }
+
+    /** The amounts of an issued invoice are final: the balance sent with the payment is written next to them. A store may have changed its mode since the issue. */
+    #[TestWith([InvoiceService::INVOICE, false])]
+    #[TestWith([InvoiceService::INVOICE, true])]
+    #[TestWith([InvoiceService::PRO_FORMA, false])]
+    #[TestWith([InvoiceService::PRO_FORMA, true])]
+    public function test_an_issued_invoice_paid_with_another_balance_keeps_its_amounts(string $mode, bool $api): void
+    {
+        $invoice = $this->issuedAtItsCreation();
+        $this->assertSame([Invoice::STATUS_PENDING, true], [$invoice->status, $invoice->issued_at !== null]);
+        Setting::updateSettings(['billing_mode' => $mode]);
+
+        $shown = $api ? ['paymethod' => 'balance', 'due_date' => $invoice->due_date->toDateTimeString()] + $invoice->only('notes', 'fees', 'tax', 'currency') : $this->openForm($invoice);
+
+        $this->sendPaid($invoice, ['balance' => 5, 'paid_at' => '2026-12-01 10:00:00'] + $shown, $api)->assertStatus($api ? 200 : 302)->assertSessionMissing('error');
+
+        $paid = $invoice->fresh();
+        $this->assertEquals([Invoice::STATUS_PAID, 5, 24, 4, 20], array_values($paid->only('status', 'balance', 'total', 'tax', 'subtotal')));
+        $this->assertSame('2026-12-01 10:00:00', $paid->paid_at->toDateTimeString());
+    }
+
+    /** The payment issues the invoice, whose content is final from then on. */
+    #[TestWith(['proforma'])]
+    #[TestWith(['invoice'])]
+    public function test_the_changes_sent_with_the_payment_are_saved(string $mode): void
+    {
+        $invoice = $this->numbered($mode);
+
+        $this->sendPaid($invoice, ['notes' => 'After'] + $this->openForm($invoice))->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $this->assertSame([Invoice::STATUS_PAID, 'After'], array_values($invoice->fresh()->only('status', 'notes')));
+        $this->assertNotNull($invoice->fresh()->issued_at);
+    }
+
+    #[TestWith(['proforma'])]
+    #[TestWith(['invoice'])]
+    public function test_the_amount_of_the_paid_invoice_follows_the_balance_sent_with_the_payment(string $mode): void
+    {
+        $invoice = $this->numbered($mode);
+
+        $this->sendPaid($invoice, ['balance' => 5] + $this->openForm($invoice))->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertEquals([Invoice::STATUS_PAID, 5, 15], array_values($invoice->fresh()->only('status', 'balance', 'total')));
+    }
+
+    /** The payment of the customer is confirmed once the request has read the invoice. */
+    #[TestWith([['notes' => 'After', 'balance' => 5], 'issued', 'error'])]
+    #[TestWith([['notes' => 'After', 'balance' => 5], 'not issued yet', 'error'])]
+    #[TestWith([['notes' => 'After', 'balance' => 5], 'issued then refunded', 'error'])]
+    #[TestWith([[], 'issued', 'success'])]
+    public function test_an_invoice_issued_since_it_was_read_keeps_its_content(array $changes, string $since, string $notice): void
+    {
+        $invoice = $this->numbered('proforma');
+        $form = $changes + ['paid_at' => '2026-12-01 10:00:00'] + $this->openForm($invoice);
+        $kept = null;
+        Invoice::retrieved(function (Invoice $read) use ($invoice, $since, &$kept) {
+            if ($kept === null && $read->is($invoice)) {
+                $kept = [];
+                $since === 'not issued yet' ? Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PAID, 'paid_at' => now()]) : Invoice::find($invoice->id)->complete();
+                $since === 'issued then refunded' && Invoice::find($invoice->id)->refund();
+                $kept = Invoice::find($invoice->id)->getAttributes();
+            }
+        });
+
+        $this->sendPaid($invoice, $form)->assertRedirect()->assertSessionHas($notice)->assertSessionMissing($notice === 'error' ? 'success' : 'error');
+
+        $this->assertNotNull($kept['paid_at']);
+        $this->assertSame($kept, Invoice::find($invoice->id)->getAttributes());
+    }
+
+    /** The payment of the customer is confirmed once the changes of the team are saved. */
+    public function test_an_invoice_paid_once_the_changes_are_saved_keeps_the_date_of_its_payment(): void
+    {
+        $invoice = $this->numbered('proforma');
+        $form = ['notes' => 'After', 'paid_at' => '2026-12-01 10:00:00'] + $this->openForm($invoice);
+        $paid = false;
+        Invoice::updated(function (Invoice $updated) use ($invoice, &$paid) {
+            if (! $paid && $updated->is($invoice) && $updated->notes === 'After') {
+                $paid = true;
+                Invoice::find($invoice->id)->complete();
+            }
+        });
+
+        $this->sendPaid($invoice, $form)->assertRedirect()->assertSessionHasNoErrors();
+
+        $this->assertTrue($paid);
+        $this->assertSame([Invoice::STATUS_PAID, 'After'], array_values($invoice->fresh()->only('status', 'notes')));
+        $this->assertNotSame('2026-12-01', $invoice->fresh()->paid_at->toDateString(), 'the date of the payment is kept');
     }
 
     /** Staff read the page, the invoice changes, then they send the form of that page. */
