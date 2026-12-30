@@ -7,6 +7,7 @@ use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
+use App\Services\Billing\SavedPaymentService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -183,20 +184,49 @@ class PaymentsToCheckTest extends TestCase
         $this->assertSame([], $sent->fresh()->context);
     }
 
-    public function test_only_the_recent_payments_are_announced(): void
+    public function test_a_payment_is_announced_for_as_long_as_it_holds_back_a_charge(): void
     {
-        $old = $this->invoice();
-        $old->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
-        InvoiceLog::query()->update(['created_at' => now()->subDays(31)]);
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        InvoiceLog::log($invoice, InvoiceLog::PAYMENT_MISMATCH, ['gateway' => 'stripe', 'external_id' => 'pay_1', 'amount' => '5.00', 'currency' => 'EUR']);
+        InvoiceLog::insert(array_fill(0, 1000, ['invoice_id' => $invoice->id, 'status' => InvoiceLog::SEND_INVOICE, 'context' => '[]', 'created_at' => now()]));
+        InvoiceLog::query()->update(['created_at' => now()->subYear()]);
+        $this->assertSame([true, ['count' => 1, 'invoice' => $invoice->id]], [SavedPaymentService::waitsForStaff($invoice), InvoiceLog::paymentsToCheck()]);
 
-        $this->assertSame(0, InvoiceLog::paymentsToCheck()['count']);
-
+        $this->travel(1)->hours();
         $recent = $this->invoice();
         $recent->recordUnappliedPayment('pay_3', 12, 'EUR', 'stripe');
-        $this->assertSame(['count' => 1, 'invoice' => $recent->id], InvoiceLog::paymentsToCheck());
+        $this->assertSame(['count' => 2, 'invoice' => $invoice->id], InvoiceLog::paymentsToCheck());
+
+        $this->payment($invoice)->markAsChecked($this->createAdminModel());
+        $this->assertSame([false, ['count' => 1, 'invoice' => $recent->id]], [SavedPaymentService::waitsForStaff($invoice), InvoiceLog::paymentsToCheck()]);
     }
 
-    public function test_the_history_older_than_the_window_is_not_read(): void
+    public function test_a_line_written_before_the_last_one_read_is_announced(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        $late = InvoiceLog::log($invoice, InvoiceLog::SEND_INVOICE);
+        InvoiceLog::log($invoice, InvoiceLog::SEND_INVOICE);
+        InvoiceLog::paymentsToCheck();
+
+        $late->update(['status' => InvoiceLog::PAYMENT_NOT_APPLIED, 'context' => ['gateway' => 'stripe', 'external_id' => 'pay_1']]);
+        InvoiceLog::forgetPaymentsToCheck();
+
+        $this->assertSame(1, InvoiceLog::paymentsToCheck()['count']);
+    }
+
+    public function test_the_history_starts_over_after_a_restored_database(): void
+    {
+        $invoice = $this->invoice(Invoice::STATUS_PENDING);
+        InvoiceLog::insert(['id' => 5_000_000, 'invoice_id' => $invoice->id, 'status' => InvoiceLog::SEND_INVOICE, 'context' => '[]']);
+        InvoiceLog::paymentsToCheck();
+        InvoiceLog::whereKey(5_000_000)->forceDelete();
+        InvoiceLog::insert(['id' => 1_000_000, 'invoice_id' => $invoice->id, 'status' => InvoiceLog::PAYMENT_NOT_APPLIED, 'context' => '{"gateway":"stripe","external_id":"pay_1"}']);
+        InvoiceLog::forgetPaymentsToCheck();
+
+        $this->assertSame(1, InvoiceLog::paymentsToCheck()['count']);
+    }
+
+    public function test_the_history_is_read_once(): void
     {
         $invoice = $this->invoice();
         $lines = fn (int $count, $date) => InvoiceLog::insert(array_fill(0, $count, ['invoice_id' => $invoice->id, 'status' => InvoiceLog::SEND_INVOICE, 'context' => '[]', 'created_at' => $date]));
@@ -206,7 +236,7 @@ class PaymentsToCheckTest extends TestCase
         foreach (range(1, 4) as $ignored) {
             Invoice::insert(array_map(fn () => ['uuid' => (string) Str::uuid()] + $row, range(1, 500)));
         }
-        foreach ([$invoice, $this->invoice(), $this->invoice()] as $waiting) {
+        foreach ([$this->invoice(), $this->invoice(), $this->invoice()] as $waiting) {
             $waiting->recordUnappliedPayment('pay_1', 12, 'EUR', 'stripe');
         }
         $queries = [];
@@ -215,15 +245,19 @@ class PaymentsToCheckTest extends TestCase
         });
 
         Cache::flush();
-        InvoiceLog::paymentsToCheck();
+        $this->assertSame(3, InvoiceLog::paymentsToCheck()['count']);
+        InvoiceLog::forgetPaymentsToCheck();
+        $queries = [];
+        $this->assertSame(3, InvoiceLog::paymentsToCheck()['count']);
+        $reads = array_values(array_filter($queries, fn (array $query) => str_starts_with($query[0], 'select')));
         InvoiceLog::paymentsToCheck();
 
-        $reads = array_values(array_filter($queries, fn (array $query) => str_starts_with($query[0], 'select')));
-        $this->assertCount(4, $reads, 'the second display reads the cache');
+        $this->assertCount(count($reads), array_filter($queries, fn (array $query) => str_starts_with($query[0], 'select')), 'the next display reads the cache');
+        $this->assertCount(6, $reads);
         foreach ($reads as [$sql, $bindings]) {
             $before = $this->rowsRead();
             DB::select($sql, $bindings);
-            $this->assertLessThan(200, $this->rowsRead() - $before, $sql);
+            $this->assertLessThan(700, $this->rowsRead() - $before, $sql);
         }
     }
 

@@ -96,7 +96,12 @@ class InvoiceLog extends Model
 
     private const PAYMENTS_TO_CHECK_CACHE = 'invoices_payments_to_check';
 
-    private const PAYMENTS_TO_CHECK_DAYS = 30;
+    private const UNCHECKED_PAYMENTS_CACHE = 'invoices_unchecked_payments';
+
+    private const LINES_BY_READ = 50000;
+
+    // A line can be stored after one that has a higher number.
+    private const LINES_READ_AGAIN = 500;
 
     protected $fillable = [
         'invoice_id',
@@ -125,19 +130,40 @@ class InvoiceLog extends Model
         return $this->belongsTo(Customer::class);
     }
 
-    /** @return array{count: int, invoice: int|null} the invoices with a recent payment that no staff member checked, and the one that waits the longest */
+    /** @return array{count: int, invoice: int|null} the invoices with a payment that no staff member checked, and the one that waits the longest */
     public static function paymentsToCheck(): array
     {
         return Cache::remember(self::PAYMENTS_TO_CHECK_CACHE, 300, function () {
-            // The dates have no index: the last line older than the window, read back from the end of the primary key, bounds what is read.
-            $older = (int) static::withTrashed()->where('created_at', '<', now()->subDays(self::PAYMENTS_TO_CHECK_DAYS))->latest('id')->value('id');
-            // Read apart: MariaDB turns an "exists" into a read of every invoice. A payment to check settles its invoice later than its own line.
-            $invoice = fn ($query) => $query->withTrashed()->select('id', 'status', 'paymethod', 'external_id')->with(['settlements' => fn ($query) => $query->where('id', '>', $older)]);
-            $invoices = static::where('id', '>', $older)->whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at')->with(['invoice' => $invoice])->orderBy('id')->get()
+            // Read apart: MariaDB turns an "exists" into a read of every invoice.
+            $invoice = fn ($query) => $query->withTrashed()->select('id', 'status', 'paymethod', 'external_id')->with('settlements');
+            $invoices = static::whereKey(self::uncheckedPayments())->with(['invoice' => $invoice])->orderBy('id')->get()
                 ->filter(fn (self $payment) => $payment->invoice !== null && $payment->isPaymentToCheck())->pluck('invoice_id')->unique();
 
             return ['count' => $invoices->count(), 'invoice' => $invoices->first()];
         });
+    }
+
+    /**
+     * The status has no index: the history is read once by ranges of its primary key, then only the lines written since.
+     *
+     * @return array<int, int>
+     */
+    private static function uncheckedPayments(): array
+    {
+        $last = (int) static::withTrashed()->max('id');
+        [$read, $lines] = Cache::get(self::UNCHECKED_PAYMENTS_CACHE, [0, []]);
+        if ($read > $last) {
+            [$read, $lines] = [0, []];
+        }
+        $unchecked = fn () => static::whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at');
+        $lines = $unchecked()->whereKey($lines)->pluck('id')->all();
+        for ($from = max(0, $read - self::LINES_READ_AGAIN); $from < $last; $from += self::LINES_BY_READ) {
+            array_push($lines, ...$unchecked()->where('id', '>', $from)->where('id', '<=', $from + self::LINES_BY_READ)->pluck('id'));
+        }
+        $lines = array_values(array_unique($lines));
+        Cache::forever(self::UNCHECKED_PAYMENTS_CACHE, [$last, $lines]);
+
+        return $lines;
     }
 
     public static function forgetPaymentsToCheck(): void
