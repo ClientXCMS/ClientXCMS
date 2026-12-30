@@ -4,6 +4,7 @@ namespace Tests\Feature\Services;
 
 use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCompleted;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
@@ -15,6 +16,7 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -204,10 +206,10 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
     public function test_an_invoice_releases_its_service_with_the_locks_of_a_renewal_in_the_same_order(\Closure $close): void
     {
         $order = ["services {$this->service->id}", "invoices {$this->invoice->id}"];
-        $this->assertSame($order, $this->locksOf(fn () => ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly')));
+        $this->assertSame([$order], $this->locksOf(fn () => ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly')));
         [$copy, $service] = [Invoice::find($this->invoice->id), $this->service->fresh()];
 
-        $this->assertSame($order, $this->locksOf(fn () => $close($copy, $service)));
+        $this->assertSame([$order], $this->locksOf(fn () => $close($copy, $service)));
 
         $this->assertNull($this->service->fresh()->invoice_id);
     }
@@ -224,11 +226,11 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
     public function test_a_service_leaves_a_shared_invoice_with_the_locks_of_all_its_services_in_the_same_order(\Closure $leave): void
     {
         $leaving = $this->serviceOn($this->invoice);
-        $draft = InvoiceService::createFreshInvoice($this->customer->id, $this->invoice->currency, '');
+        $draft = $this->draft();
 
         $locks = $this->locksOf(fn () => $leave($leaving, $draft));
 
-        $this->assertSame(["services {$this->service->id}", "services {$leaving->id}", "invoices {$this->invoice->id}"], $locks);
+        $this->assertSame([["services {$this->service->id}", "services {$leaving->id}", "invoices {$this->invoice->id}"]], $locks);
         $this->assertSame([$this->service->id], $this->invoice->fresh()->items->pluck('related_id')->all());
         $this->assertNotSame($this->invoice->id, $leaving->fresh()->invoice_id);
     }
@@ -236,50 +238,145 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
     public function test_a_service_invoiced_meanwhile_leaves_that_invoice_with_the_locks_of_all_its_services_first(): void
     {
         $moving = $this->serviceOn($this->invoice);
-        $draft = InvoiceService::createFreshInvoice($this->customer->id, $this->invoice->currency, '');
-        $kept = $this->createServiceModel($this->customer->id, 'active', ['monthly' => 25]);
-        $kept->update(['billing' => 'monthly', 'expires_at' => now()->addDays(3)->startOfSecond()]);
+        [$draft, $kept] = [$this->draft(), $this->renewableService()];
         $meanwhile = ServiceService::createRenewalInvoice($kept->fresh(), 'monthly');
-        $moved = false;
-        DB::listen(function (QueryExecuted $query) use (&$moved, $moving, $meanwhile) {
-            if (! $moved && str_starts_with($query->sql, 'select `invoice_id` from `services`')) {
-                $moved = true;
-                $meanwhile->addService($moving->fresh());
-            }
-        });
+        $this->onceAfter('select `invoice_id` from `services`', fn () => $meanwhile->addService($moving->fresh()));
 
         $locks = $this->locksOf(fn () => $draft->addService($moving->fresh()));
 
-        $this->assertTrue($moved);
-        $this->assertSame(["services {$kept->id}", "invoices {$meanwhile->id}"], array_values(array_intersect($locks, ["services {$kept->id}", "invoices {$meanwhile->id}"])));
+        $this->assertSame(["services {$moving->id}", "services {$kept->id}", "invoices {$meanwhile->id}"], end($locks));
         $this->assertSame([$kept->id], $meanwhile->fresh()->items->pluck('related_id')->all());
         $this->assertSame([$moving->id], $draft->fresh()->items->pluck('related_id')->all());
         $this->assertSame($draft->id, $moving->fresh()->invoice_id);
     }
 
-    private function serviceOn(Invoice $invoice): Service
+    public function test_a_service_leaves_an_invoice_that_another_one_joins_meanwhile_with_the_locks_of_both_first(): void
+    {
+        [$draft, $joining] = [$this->draft(), $this->renewableService()];
+        $this->onceAfter('select `service_id` from `service_renewals`', fn () => Invoice::find($this->invoice->id)->addService($joining->fresh()));
+
+        $locks = $this->locksOf(fn () => $draft->addService($this->service->fresh()));
+
+        $this->assertSame(["services {$this->service->id}", "services {$joining->id}", "invoices {$this->invoice->id}"], end($locks));
+        $this->assertSame([$joining->id], $this->invoice->fresh()->items->pluck('related_id')->all());
+        $this->assertSame([$this->invoice->id, $draft->id], [$joining->fresh()->invoice_id, $this->service->fresh()->invoice_id]);
+    }
+
+    public function test_a_service_that_changes_invoice_at_every_attempt_is_refused_with_a_message(): void
+    {
+        $draft = $this->draft();
+        $others = [$this->invoice->id, $draft->id];
+        $reads = 0;
+        DB::listen(function (QueryExecuted $query) use (&$reads, $others) {
+            if (str_starts_with($query->sql, 'select `invoice_id` from `services`')) {
+                $this->assertLessThan(10, ++$reads, 'The attempts must be limited.');
+                Service::whereKey($this->service->id)->toBase()->update(['invoice_id' => $others[$reads % 2]]);
+            }
+        });
+
+        $refusal = rescue(fn () => $draft->addService($this->service->fresh()), fn (\Throwable $e) => $e, false);
+
+        $this->assertInstanceOf(WrongPaymentException::class, $refusal);
+        $this->assertSame(__('extensions.settings.processing_error'), $refusal->getMessage());
+        $this->assertCount(0, $draft->fresh()->items);
+        $this->assertSame([Invoice::STATUS_PENDING, 1], [$this->invoice->fresh()->status, $this->invoice->items()->count()]);
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_a_service_deleted_meanwhile_is_refused_with_a_message(bool $linked): void
+    {
+        $draft = $this->draft();
+        Invoice::whereKey($this->invoice->id)->update(['status' => Invoice::STATUS_PAID]);
+        $link = $linked ? $this->invoice->id : null;
+        $this->service->fresh()->update(['invoice_id' => $link]);
+        $added = $this->service->fresh();
+        $this->service->fresh()->delete();
+        $this->assertSame($link, Service::withTrashed()->find($added->id)->invoice_id);
+        $reads = 0;
+        DB::listen(function (QueryExecuted $query) use (&$reads) {
+            if (str_starts_with($query->sql, 'select `invoice_id` from `services`')) {
+                $this->assertLessThan(10, ++$reads, 'The attempts must be limited.');
+            }
+        });
+
+        $refusal = rescue(fn () => $draft->addService($added), fn (\Throwable $e) => $e, false);
+
+        $this->assertCount(0, $draft->fresh()->items);
+        $this->assertInstanceOf(WrongPaymentException::class, $refusal);
+        $this->assertSame(__('provisioning.services.not_found'), $refusal->getMessage());
+        $this->assertSame($link, Service::withTrashed()->find($added->id)->invoice_id);
+    }
+
+    #[TestWith(['cancelled at once'])]
+    #[TestWith(['cancelled at the end of the period'])]
+    public function test_a_service_cancelled_meanwhile_is_refused_with_a_message(string $end): void
+    {
+        $draft = $this->draft();
+        Invoice::whereKey($this->invoice->id)->update(['status' => Invoice::STATUS_PAID]);
+        ServiceRenewals::where('invoice_id', $this->invoice->id)->update(['status' => ServiceRenewals::STATUS_PAID, 'renewed_at' => now()]);
+        $this->onceAfter('select `invoice_id` from `services`', fn () => self::ends()[$end][0]($this->service->fresh()));
+
+        $refusal = rescue(fn () => $draft->addService($this->service->fresh()), fn (\Throwable $e) => $e, false);
+
+        $this->assertNotNull($this->service->fresh()->cancelled_at);
+        $this->assertCount(0, $draft->fresh()->items);
+        $this->assertInstanceOf(WrongPaymentException::class, $refusal);
+        $this->assertSame(__('provisioning.admin.services.renewals.cancelled'), $refusal->getMessage());
+        $this->assertSame($this->invoice->id, $this->service->fresh()->invoice_id);
+    }
+
+    private function draft(): Invoice
+    {
+        return InvoiceService::createFreshInvoice($this->customer->id, $this->invoice->currency, '');
+    }
+
+    /** What another request does right after this read. */
+    private function onceAfter(string $read, \Closure $change): void
+    {
+        $done = false;
+        DB::listen(function (QueryExecuted $query) use (&$done, $read, $change) {
+            if (! $done && str_starts_with($query->sql, $read)) {
+                $done = true;
+                $change();
+            }
+        });
+    }
+
+    private function renewableService(): Service
     {
         $service = $this->createServiceModel($this->customer->id, 'active', ['monthly' => 25]);
         $service->update(['billing' => 'monthly', 'expires_at' => now()->addDays(3)->startOfSecond()]);
+
+        return $service;
+    }
+
+    private function serviceOn(Invoice $invoice): Service
+    {
+        $service = $this->renewableService();
         $invoice->addService($service->fresh());
 
         return $service->fresh();
     }
 
-    /** The services and invoices locked by this action, each at its first lock. Two actions that take them in the opposite order would stop one of both. */
+    /** The services and invoices locked by each transaction of this action, each at its first lock. Two actions that take them in the opposite order would stop one of both. */
     private function locksOf(\Closure $action): array
     {
-        $locks = [];
-        DB::listen(function (QueryExecuted $query) use (&$locks) {
+        [$locks, $transaction] = [[], 0];
+        // The transaction of the test itself is the first level.
+        Event::listen(function (TransactionBeginning $event) use (&$transaction) {
+            $transaction += $event->connection->transactionLevel() === 2 ? 1 : 0;
+        });
+        DB::listen(function (QueryExecuted $query) use (&$locks, &$transaction) {
             if (preg_match('/ from `(services|invoices)` where `\w+`\.`id` (?:= (\d+)|in \(([\d, ]+)\).* order by `id` asc).* for update/', $query->toRawSql(), $lock)) {
                 $ids = array_map(intval(...), explode(',', $lock[3] ?? $lock[2]));
                 sort($ids);
-                array_push($locks, ...array_map(fn (int $id) => "{$lock[1]} $id", $ids));
+                $locks[$transaction] = array_merge($locks[$transaction] ?? [], array_map(fn (int $id) => "{$lock[1]} $id", $ids));
             }
         });
         $action();
 
-        return array_values(array_unique($locks));
+        return array_values(array_unique(array_map(fn (array $taken) => array_values(array_unique($taken)), $locks), SORT_REGULAR));
     }
 
     public function test_a_service_is_released_before_its_cancelled_invoice_lets_a_renewal_in(): void
