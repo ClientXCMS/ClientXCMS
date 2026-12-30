@@ -21,6 +21,7 @@ namespace App\Core\Gateway;
 
 use App\Abstracts\AbstractGatewayType;
 use App\Abstracts\PaymentMethodSourceDTO;
+use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
@@ -36,7 +37,7 @@ use Mollie\Api\Resources\Payment;
 use Mollie\Api\Types\SequenceType;
 use Mollie\Laravel\Facades\Mollie;
 
-class MollieType extends AbstractGatewayType
+class MollieType extends AbstractGatewayType implements SettlesWithPaymentToCheck
 {
     const UUID = 'mollie';
 

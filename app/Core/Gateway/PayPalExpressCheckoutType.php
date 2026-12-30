@@ -21,6 +21,7 @@ namespace App\Core\Gateway;
 
 use App\Abstracts\AbstractGatewayType;
 use App\Abstracts\PaymentMethodSourceDTO;
+use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
@@ -41,7 +42,7 @@ use PayPalCheckoutSdk\Payments\CapturesGetRequest;
 use PayPalHttp\HttpClient;
 use PayPalHttp\HttpRequest;
 
-class PayPalExpressCheckoutType extends AbstractGatewayType
+class PayPalExpressCheckoutType extends AbstractGatewayType implements SettlesWithPaymentToCheck
 {
     const UUID = 'paypal_express_checkout';
 

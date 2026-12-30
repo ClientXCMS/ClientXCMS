@@ -9,7 +9,6 @@ use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
-use App\Services\Billing\SavedPaymentService;
 use Illuminate\Http\Request;
 
 class RecordingSourcesGatewayType extends AbstractGatewayType
@@ -30,7 +29,6 @@ class RecordingSourcesGatewayType extends AbstractGatewayType
 
     public function payInvoice(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): GatewayPayInvoiceResultDTO
     {
-        SavedPaymentService::attempt($invoice, self::UUID);
         self::$debits[$invoice->id] = (float) $invoice->total;
 
         return new GatewayPayInvoiceResultDTO(true, 'pending', $invoice, $sourceDTO);

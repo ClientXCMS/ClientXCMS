@@ -4,6 +4,7 @@ namespace App\Services\Billing;
 
 use App\Abstracts\PaymentMethodSourceDTO;
 use App\Contracts\Store\GatewayTypeInterface;
+use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
@@ -31,6 +32,9 @@ class SavedPaymentService
             return Cache::lock('saved-payment:'.$invoice->id, self::LOCK_SECONDS)->block(self::WAIT_SECONDS, function () use ($invoice, $gateway, $source) {
                 if (! $invoice->refresh()->canPay()) {
                     throw new WrongPaymentException($invoice->notPayableMessage());
+                }
+                if (! $gateway instanceof SettlesWithPaymentToCheck && self::waitsForStaff($invoice)) {
+                    return self::toCheck($invoice, $source);
                 }
 
                 return self::pay($invoice, $gateway, $source);

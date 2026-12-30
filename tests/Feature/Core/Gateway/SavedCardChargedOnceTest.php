@@ -570,6 +570,22 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([1, Invoice::STATUS_PAID], [$this->payments(), $this->invoice->fresh()->status]);
     }
 
+    /** A gateway of an extension knows nothing of the payments that staff check. */
+    #[TestWith(['stripe'])]
+    #[TestWith([ScriptedGatewayType::UUID])]
+    public function test_the_gateway_of_an_extension_is_not_asked_until_staff_checked_the_payment(string $receivedBy): void
+    {
+        $this->invoice->recordUnappliedPayment('pay_1', 100, 'EUR', $receivedBy);
+        $before = $this->invoice->fresh()->only('status', 'paymethod', 'payment_method_id', 'external_id');
+
+        $this->assertSame(['error', __('store.checkout.payment_to_check')], $this->charge(new ScriptedGatewayType)->notice());
+        $this->assertSame([[], $before], [ScriptedGatewayType::$charges, $this->invoice->fresh()->only('status', 'paymethod', 'payment_method_id', 'external_id')]);
+
+        $this->invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->sole()->markAsChecked($this->createAdminModel());
+        $this->assertTrue($this->charge(new ScriptedGatewayType)->success);
+        $this->assertCount(1, ScriptedGatewayType::$charges);
+    }
+
     public function test_the_payment_of_another_gateway_that_settled_the_invoice_does_not_hold_back_a_charge(): void
     {
         $this->invoice->recordUnappliedPayment('pay_1', 100, 'EUR', 'paypal_method');
