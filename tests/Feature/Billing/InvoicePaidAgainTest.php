@@ -48,7 +48,7 @@ class InvoicePaidAgainTest extends TestCase
     {
         $line->invoice->fresh()->$close();
         Invoice::whereKey($line->invoice_id)->update(['status' => Invoice::STATUS_PENDING, 'paid_at' => null]);
-        $line->invoice->fresh()->complete();
+        $this->assertTrue($line->invoice->fresh()->fill(['external_id' => 'second-payment'])->complete());
     }
 
     private function recordingServer(): RecordingServerType
@@ -138,7 +138,7 @@ class InvoicePaidAgainTest extends TestCase
         $renewal = ServiceService::createRenewalInvoice(Service::sole(), 'monthly');
         Invoice::whereKey($line->invoice_id)->update(['status' => Invoice::STATUS_PENDING, 'paid_at' => null]);
 
-        $line->invoice->fresh()->complete();
+        $this->assertTrue($line->invoice->fresh()->fill(['external_id' => 'second-payment'])->complete());
         $this->deliver();
 
         $this->assertSame(Service::STATUS_ACTIVE, Service::sole()->status);
