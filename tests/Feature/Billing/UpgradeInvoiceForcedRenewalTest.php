@@ -344,6 +344,20 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $this->assertSame([$status, false], [$invoice->fresh()->status, $service->fresh()->hasMetadata('renewal_error')]);
     }
 
+    public function test_a_paid_period_still_to_deliver_is_not_a_renewal_that_waits_for_staff(): void
+    {
+        $service = $this->orderedService();
+        $renewal = $this->linkedRenewal($service);
+        $renewal->update(['status' => Invoice::STATUS_PAID]);
+        $renewal->recordUnappliedPayment('pi_1', 5, 'USD', 'stripe');
+        $service->attachMetadata('renewal_tries', 2);
+
+        $this->assertSame([], $this->automaticPayment($service));
+
+        $this->assertStringContainsString('already billed by invoice '.$renewal->id, (string) $service->fresh()->getMetadata('renewal_error'));
+        $this->assertSame(3, (int) $service->fresh()->getMetadata('renewal_tries'));
+    }
+
     public function test_an_automatic_payment_follows_a_delivered_period_whose_second_payment_is_being_checked(): void
     {
         $service = $this->orderedService();

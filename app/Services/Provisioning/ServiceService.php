@@ -158,7 +158,9 @@ class ServiceService
     public static function renewalWaitingForStaff(Service $service): ?Invoice
     {
         $linked = $service->invoice;
-        $bills = $linked?->canPay() || $linked?->items()->where('type', 'renewal')->where('related_id', $service->id)->whereNull('delivered_at')->exists();
+        // A paid one is not waited for: its period is billed.
+        $bills = $linked?->canPay()
+            || ($linked?->status !== Invoice::STATUS_PAID && $linked?->items()->where('type', 'renewal')->where('related_id', $service->id)->whereNull('delivered_at')->exists());
 
         return self::unpaidUpgradesWithRenewal($service)->prepend($bills ? $linked : null)->filter()
             ->first(fn (Invoice $invoice) => SavedPaymentService::waitsForStaff($invoice));
