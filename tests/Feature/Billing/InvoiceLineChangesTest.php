@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\SharedInvoices;
 use Tests\TestCase;
 
@@ -118,6 +119,18 @@ class InvoiceLineChangesTest extends TestCase
 
         $this->assertSame($this->line->only(['unit_price_ht', 'cancelled_at']), $this->line->fresh()?->only(['unit_price_ht', 'cancelled_at']));
         $this->assertSame($to, $this->invoice->fresh()->status);
+    }
+
+    #[TestWith(['free line added'])]
+    #[TestWith(['product added'])]
+    public function test_an_invoice_that_has_just_been_issued_takes_no_line(string $change): void
+    {
+        $this->onceAfter(self::OPENED, fn () => Invoice::whereKey($this->invoice->id)->toBase()->update(['status' => Invoice::STATUS_PENDING, 'issued_at' => now()]));
+
+        self::changes()[$change][0]($this)->assertRedirect()->assertSessionHas('error', __('admin.invoices.draft.notallowed'));
+
+        $this->assertSame([$this->line->id], $this->invoice->items()->pluck('id')->all());
+        $this->assertSame($this->invoice->total, $this->invoice->fresh()->total);
     }
 
     public static function vanished(): array

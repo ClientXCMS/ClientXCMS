@@ -230,10 +230,14 @@ class InvoiceController extends AbstractCrudController
                 return back()->with('error', $productData['error']);
             }
             $productData['options'] = $this->processConfigOptions($product, $validatedData['options'] ?? []);
-            $invoice->addProduct($product, $validatedData, $productData);
+            $add = fn () => $invoice->addProduct($product, $validatedData, $productData);
         } else {
             $validatedData['description'] = $validatedData['description'] ?? '';
-            $invoice->addCustomProduct($validatedData);
+            $add = fn () => $invoice->addCustomProduct($validatedData);
+        }
+        // Checked again once the invoice is held: it may have been issued meanwhile.
+        if (isset($add) && ! $invoice->changeLines(fn () => $invoice->isElectronicallyLocked() ? false : $add())) {
+            return back()->with('error', __('admin.invoices.draft.notallowed'));
         }
 
         return back()->with('success', __('admin.invoices.draft.itemadded'));
