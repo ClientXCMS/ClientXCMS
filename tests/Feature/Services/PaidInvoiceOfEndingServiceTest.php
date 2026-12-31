@@ -195,6 +195,7 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
             'cancelled' => [fn (Invoice $invoice) => $invoice->cancel()],
             'cancelled by the customer' => [fn (Invoice $invoice) => $invoice->cancelUnpaid()],
             'deleted' => [fn (Invoice $invoice) => $invoice->deleteWithLines()],
+            'replaced' => [fn (Invoice $invoice, Service $service) => $invoice->closeFor($service, 'renewal_replaced')],
             'left open for its payment' => [function (Invoice $invoice, Service $service) {
                 $invoice->markPaymentInProgress('debit_1');
                 $invoice->withdrawService($service);
@@ -212,6 +213,18 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
         $this->assertSame([$order], $this->locksOf(fn () => $close($copy, $service)));
 
         $this->assertNull($this->service->fresh()->invoice_id);
+    }
+
+    #[DataProvider('closings')]
+    public function test_an_invoice_that_a_service_joins_meanwhile_is_held_again_after_all_its_services(\Closure $close): void
+    {
+        [$copy, $service, $joining] = [Invoice::find($this->invoice->id), $this->service->fresh(), $this->renewableService()];
+        $this->onceAfter('select `service_id` from `service_renewals`', fn () => Invoice::find($this->invoice->id)->addService($joining->fresh()));
+
+        $locks = $this->locksOf(fn () => $close($copy, $service));
+
+        $this->assertSame($joining->id, ServiceRenewals::withTrashed()->where('invoice_id', $this->invoice->id)->latest('id')->first()->service_id);
+        $this->assertSame(["services {$this->service->id}", "services {$joining->id}", "invoices {$this->invoice->id}"], end($locks));
     }
 
     public static function departures(): array

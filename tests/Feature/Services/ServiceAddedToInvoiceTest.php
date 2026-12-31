@@ -15,6 +15,8 @@ use Database\Seeders\GatewaySeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -125,6 +127,54 @@ class ServiceAddedToInvoiceTest extends TestCase
         $change($this->added, $this->invoice->fresh());
 
         $this->assertSame([], $searches);
+    }
+
+    public static function changesOfItsServices(): array
+    {
+        return [
+            'moved to a draft' => [fn (Service $service, Invoice $invoice, Invoice $draft) => $draft->addService($service)],
+            'renewed for another period' => [fn (Service $service) => ServiceService::createRenewalInvoice($service, 'quarterly')],
+            'leaving' => [fn (Service $service, Invoice $invoice) => $invoice->withdrawService($service)],
+            'replaced' => [fn (Service $service, Invoice $invoice) => $invoice->closeFor($service, 'renewal_replaced')],
+            'cancelled' => [fn (Service $service, Invoice $invoice) => $invoice->cancel()],
+            'cancelled by the customer' => [fn (Service $service, Invoice $invoice) => $invoice->cancelUnpaid()],
+            'deleted' => [fn (Service $service, Invoice $invoice) => $invoice->deleteWithLines()],
+        ];
+    }
+
+    #[DataProvider('changesOfItsServices')]
+    public function test_a_change_given_up_after_some_attempts_leaves_no_trace(\Closure $change): void
+    {
+        [$service, $draft] = [$this->invoice->items->first()->relatedType(), $this->draft()];
+        $joining = Service::factory()->count(10)->create(['customer_id' => $this->customer->id])->modelKeys();
+        Notification::fake();
+        Http::fake();
+        [$writes, $events, $elsewhere] = [[], [], false];
+        Event::listen('App\\*', function (string $event) use (&$events) {
+            $events[] = $event;
+        });
+        DB::listen(function (QueryExecuted $query) use (&$writes, &$joining, &$elsewhere) {
+            if ($elsewhere) {
+                return;
+            }
+            if (! str_starts_with($query->sql, 'select')) {
+                $writes[] = $query->sql;
+            }
+            if (str_starts_with($query->sql, 'select `id` from `services` where `invoice_id` in')) {
+                $elsewhere = true;
+                $this->assertNotEmpty($joining, 'The attempts must be limited.');
+                Service::whereKey(array_pop($joining))->toBase()->update(['invoice_id' => $this->invoice->id]);
+                $elsewhere = false;
+            }
+        });
+
+        $refusal = rescue(fn () => $change($service->fresh(), $this->invoice->fresh(), $draft), fn (\Throwable $e) => $e, false);
+
+        $this->assertInstanceOf(WrongPaymentException::class, $refusal);
+        $this->assertSame(__('extensions.settings.processing_error'), $refusal->getMessage());
+        $this->assertSame([[], []], [$writes, $events]);
+        Notification::assertNothingSent();
+        Http::assertNothingSent();
     }
 
     private function invoiceOf(Service $service): Invoice

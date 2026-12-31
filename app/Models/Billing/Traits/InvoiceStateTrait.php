@@ -85,17 +85,10 @@ trait InvoiceStateTrait
         event(new InvoiceCancelled($this));
     }
 
-    /** Runs in a transaction that holds the services of this invoice. The creation of a renewal takes the service, then its invoice: whatever closes the invoice takes them in the same order, so that one waits for the other. */
+    /** Runs in a transaction that holds the services of this invoice, then this invoice. */
     public function holdingServices(\Closure $change): mixed
     {
-        // Read before the transaction, which must only see what is stored once it holds its locks.
-        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
-
-        return DB::transaction(function () use ($services, $change) {
-            Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');
-
-            return $change();
-        });
+        return self::holding(fn () => [self::servicesOn([$this->id]), [$this->id]], $change);
     }
 
     /**
@@ -593,7 +586,7 @@ trait InvoiceStateTrait
      */
     public function closeFor(Service $service, string $reason): void
     {
-        DB::transaction(function () use ($service, $reason) {
+        $this->holdingServices(function () use ($service, $reason) {
             // Locked first: a payment confirmed at the same moment is never turned into a cancellation.
             $invoice = static::whereKey($this->id)->lockForUpdate()->first();
             if (! $invoice?->isUnpaid() && ! $invoice?->isDraft()) {
