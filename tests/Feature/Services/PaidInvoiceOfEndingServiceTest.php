@@ -16,7 +16,6 @@ use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use Database\Seeders\GatewaySeeder;
 use Illuminate\Database\Events\QueryExecuted;
-use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,11 +24,12 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\SharedInvoices;
 use Tests\TestCase;
 
 class PaidInvoiceOfEndingServiceTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, SharedInvoices;
 
     private Customer $customer;
 
@@ -265,7 +265,7 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
     public function test_a_service_that_changes_invoice_at_every_attempt_is_refused_with_a_message(): void
     {
         $draft = $this->draft();
-        $others = [$this->invoice->id, $draft->id];
+        $others = Invoice::factory()->count(2)->create(['customer_id' => $this->customer->id])->modelKeys();
         $reads = 0;
         DB::listen(function (QueryExecuted $query) use (&$reads, $others) {
             if (str_starts_with($query->sql, 'select `invoice_id` from `services`')) {
@@ -324,59 +324,6 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
         $this->assertInstanceOf(WrongPaymentException::class, $refusal);
         $this->assertSame(__('provisioning.admin.services.renewals.cancelled'), $refusal->getMessage());
         $this->assertSame($this->invoice->id, $this->service->fresh()->invoice_id);
-    }
-
-    private function draft(): Invoice
-    {
-        return InvoiceService::createFreshInvoice($this->customer->id, $this->invoice->currency, '');
-    }
-
-    /** What another request does right after this read. */
-    private function onceAfter(string $read, \Closure $change): void
-    {
-        $done = false;
-        DB::listen(function (QueryExecuted $query) use (&$done, $read, $change) {
-            if (! $done && str_starts_with($query->sql, $read)) {
-                $done = true;
-                $change();
-            }
-        });
-    }
-
-    private function renewableService(): Service
-    {
-        $service = $this->createServiceModel($this->customer->id, 'active', ['monthly' => 25]);
-        $service->update(['billing' => 'monthly', 'expires_at' => now()->addDays(3)->startOfSecond()]);
-
-        return $service;
-    }
-
-    private function serviceOn(Invoice $invoice): Service
-    {
-        $service = $this->renewableService();
-        $invoice->addService($service->fresh());
-
-        return $service->fresh();
-    }
-
-    /** The services and invoices locked by each transaction of this action, each at its first lock. Two actions that take them in the opposite order would stop one of both. */
-    private function locksOf(\Closure $action): array
-    {
-        [$locks, $transaction] = [[], 0];
-        // The transaction of the test itself is the first level.
-        Event::listen(function (TransactionBeginning $event) use (&$transaction) {
-            $transaction += $event->connection->transactionLevel() === 2 ? 1 : 0;
-        });
-        DB::listen(function (QueryExecuted $query) use (&$locks, &$transaction) {
-            if (preg_match('/ from `(services|invoices)` where `\w+`\.`id` (?:= (\d+)|in \(([\d, ]+)\).* order by `id` asc).* for update/', $query->toRawSql(), $lock)) {
-                $ids = array_map(intval(...), explode(',', $lock[3] ?? $lock[2]));
-                sort($ids);
-                $locks[$transaction] = array_merge($locks[$transaction] ?? [], array_map(fn (int $id) => "{$lock[1]} $id", $ids));
-            }
-        });
-        $action();
-
-        return array_values(array_unique(array_map(fn (array $taken) => array_values(array_unique($taken)), $locks), SORT_REGULAR));
     }
 
     public function test_a_service_is_released_before_its_cancelled_invoice_lets_a_renewal_in(): void

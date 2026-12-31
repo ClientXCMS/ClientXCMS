@@ -46,7 +46,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -298,33 +297,18 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ($this->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
-        for ($attempt = 1; $attempt <= 3; $attempt++) {
-            if ($this->addServiceUnderLocks($service, $nature)) {
-                return;
-            }
-        }
-        throw new WrongPaymentException(__('extensions.settings.processing_error'));
-    }
+        self::holding(function () use ($service) {
+            $previous = array_diff([Service::whereKey($service->id)->value('invoice_id')], [$this->id]);
 
-    /** False, with nothing written, when a service joined or left the previous invoice before all the locks were taken. */
-    private function addServiceUnderLocks(Service $service, ?ServiceNature $nature): bool
-    {
-        $linked = Service::whereKey($service->id)->value('invoice_id');
-        $previous = $linked === $this->id ? null : Invoice::find($linked);
-        $held = collect([$service->id])->merge($previous?->linkedServices())->unique();
-
-        return DB::transaction(function () use ($service, $nature, $linked, $previous, $held) {
-            if (! Service::whereKey($held)->orderBy('id')->lockForUpdate()->pluck('id')->contains($service->id)) {
+            return [self::servicesOn($previous)->push($service->id), $previous];
+        }, function () use ($service, $nature) {
+            if (Service::whereKey($service->id)->doesntExist()) {
                 throw new WrongPaymentException(__('provisioning.services.not_found'));
             }
-            // Locked before any other read: from here on, no service can join it.
-            $previous = $previous === null ? null : Invoice::whereKey($linked)->lockForUpdate()->first();
             $service->refresh();
             $this->ensureAcceptsService($service);
-            if ($service->invoice_id !== $linked || $previous?->linkedServices()->diff($held)->isNotEmpty()) {
-                return false;
-            }
             $service->nextPeriodPrice();
+            $previous = $service->invoice_id === $this->id ? null : Invoice::find($service->invoice_id);
             if ($previous?->canPay()) {
                 if ((float) $previous->balance > 0) {
                     throw new WrongPaymentException(__('admin.invoices.draft.partly_paid', ['id' => $previous->id]));
@@ -343,15 +327,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 $this->unsetRelation('items')->recalculate();
             }
             $service->update(['invoice_id' => $this->id]);
-
-            return true;
         });
-    }
-
-    /** Those that holdingServices() takes. */
-    private function linkedServices(): Collection
-    {
-        return Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
     }
 
     public function addProduct(Product $product, array $validatedData, array $productData)

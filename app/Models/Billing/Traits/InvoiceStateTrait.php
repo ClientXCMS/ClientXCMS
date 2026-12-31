@@ -25,6 +25,7 @@ use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Events\Core\Invoice\InvoiceFailed;
 use App\Events\Core\Invoice\InvoiceRefunded;
 use App\Exceptions\PaymentRefusedException;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
@@ -95,6 +96,40 @@ trait InvoiceStateTrait
 
             return $change();
         });
+    }
+
+    /**
+     * Runs in a transaction that holds services, then invoices, each by ascending id. Whatever changes several of them takes them here:
+     * with a single order, one waits for the other. What is held protects the renewals too, they are written by their id only.
+     *
+     * @param  \Closure(): array{0: iterable, 1: iterable}  $needed  the ids of the services and of the invoices to hold, as stored now
+     *
+     * @throws WrongPaymentException when other services keep joining these invoices meanwhile
+     */
+    public static function holding(\Closure $needed, \Closure $change): mixed
+    {
+        $read = fn () => array_map(fn ($ids) => collect($ids)->filter()->unique(), $needed());
+        for ($attempt = 1; $attempt <= 3; $attempt++) {
+            [$services, $invoices] = $read();
+            $done = DB::transaction(function () use ($services, $invoices, $read, $change) {
+                Service::whereKey($services)->orderBy('id')->lockForUpdate()->pluck('id');
+                static::withTrashed()->whereKey($invoices)->orderBy('id')->lockForUpdate()->pluck('id');
+                // Read again now that no service can join: one that came before must be taken before the invoices.
+                [$servicesNow, $invoicesNow] = $read();
+
+                return $servicesNow->diff($services)->isEmpty() && $invoicesNow->diff($invoices)->isEmpty() ? [$change()] : null;
+            });
+            if ($done !== null) {
+                return $done[0];
+            }
+        }
+        throw new WrongPaymentException(__('extensions.settings.processing_error'));
+    }
+
+    /** The services that these invoices link or renew. */
+    public static function servicesOn(iterable $invoices): Collection
+    {
+        return Service::whereIn('invoice_id', $invoices)->pluck('id')->merge(ServiceRenewals::whereIn('invoice_id', $invoices)->pluck('service_id'));
     }
 
     /**
