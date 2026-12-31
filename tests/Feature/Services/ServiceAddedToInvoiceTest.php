@@ -71,6 +71,13 @@ class ServiceAddedToInvoiceTest extends TestCase
         return [
             'cancelled' => [fn (Invoice $invoice) => $invoice->cancel()],
             'deleted' => [fn (Invoice $invoice) => $invoice->deleteWithLines()],
+            'erased' => [function (Invoice $invoice) {
+                Service::where('invoice_id', $invoice->id)->toBase()->update(['invoice_id' => null]);
+                ServiceRenewals::where('invoice_id', $invoice->id)->toBase()->delete();
+                InvoiceItem::where('invoice_id', $invoice->id)->toBase()->delete();
+                InvoiceLog::where('invoice_id', $invoice->id)->toBase()->delete();
+                Invoice::whereKey($invoice->id)->toBase()->delete();
+            }],
             'paid' => [fn (Invoice $invoice) => $invoice->complete()],
             'issued' => [fn (Invoice $invoice) => $invoice->forceFill(['issued_at' => now()])->saveQuietly()],
         ];

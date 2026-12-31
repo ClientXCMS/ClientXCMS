@@ -305,6 +305,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             if (Service::whereKey($service->id)->doesntExist()) {
                 throw new WrongPaymentException(__('provisioning.services.not_found'));
             }
+            if (static::withTrashed()->whereKey($this->id)->doesntExist()) {
+                throw new WrongPaymentException(__('admin.invoices.draft.closed'));
+            }
             $service->refresh();
             $this->refresh();
             $this->ensureAcceptsService($service);
