@@ -289,9 +289,90 @@ class ServiceAddedToInvoiceTest extends TestCase
         $this->assertSame($draft->id, $this->added->fresh()->invoice_id);
     }
 
+    public static function writersOfAPaidPeriod(): array
+    {
+        $ofService = '/^select \* from `service_renewals` where `service_id` = \? and `status` = \? and ';
+
+        return [
+            'added to a draft' => [$ofService.'\S+`deleted_at` is null$/', fn (Service $service, Invoice $paid, Invoice $draft) => $draft->addService($service)],
+            'renewed again' => [$ofService.'`renewed_at` is null and \S+`deleted_at` is null$/', fn (Service $service) => ServiceService::createRenewalInvoice($service, 'quarterly')],
+            'invoice cancelled' => ['/^select \S+ from `service_renewals` where `invoice_id` = \? and `renewed_at` is null/', fn (Service $service, Invoice $paid) => $paid->cancel()],
+        ];
+    }
+
+    #[DataProvider('writersOfAPaidPeriod')]
+    public function test_a_period_recorded_as_renewed_meanwhile_stays_paid(string $read, \Closure $change): void
+    {
+        [$paid, $service] = $this->paidPeriodNotRecordedYet();
+        $recorded = false;
+        $this->onceAfter($read, function () use ($paid, &$recorded) {
+            ServiceRenewals::markRenewed($paid->items->sole());
+            $recorded = true;
+        });
+
+        $change($service, $paid, $this->draft());
+
+        $this->assertTrue($recorded);
+        $this->assertPeriodRenewed($paid);
+    }
+
+    #[TestWith(['added to a draft'])]
+    #[TestWith(['renewed again'])]
+    public function test_a_paid_period_is_recorded_as_renewed_after_another_change(string $change): void
+    {
+        [$paid, $service] = $this->paidPeriodNotRecordedYet();
+
+        self::writersOfAPaidPeriod()[$change][1]($service, $paid, $this->draft());
+        ServiceRenewals::markRenewed($paid->items->sole());
+
+        $this->assertPeriodRenewed($paid);
+    }
+
+    #[TestWith([true, ServiceRenewals::STATUS_PAID])]
+    #[TestWith([false, ServiceRenewals::STATUS_CANCELLED])]
+    public function test_a_period_that_no_line_waits_for_is_closed_when_the_service_is_added(bool $renewed, string $expected): void
+    {
+        [$paid, $service] = $this->paidPeriodNotRecordedYet();
+        ServiceRenewals::where('invoice_id', $paid->id)->update(['renewed_at' => $renewed ? now() : null]);
+
+        $this->draft()->addService($service);
+
+        $this->assertSame($expected, ServiceRenewals::where('invoice_id', $paid->id)->sole()->status);
+    }
+
+    public function test_a_cancelled_invoice_releases_its_waiting_period_only(): void
+    {
+        $waiting = ServiceRenewals::where('invoice_id', $this->invoice->id)->sole();
+        $first = $waiting->replicate(['pending_lock_key'])->fill(['service_id' => $this->added->id, 'first_period' => true, 'status' => ServiceRenewals::STATUS_PAID]);
+        $first->save();
+
+        $this->invoice->cancel();
+
+        $this->assertSame([$first->id], ServiceRenewals::where('invoice_id', $this->invoice->id)->where('status', ServiceRenewals::STATUS_PAID)->pluck('id')->all());
+        $this->assertSoftDeleted($waiting);
+        $this->assertSame(ServiceRenewals::STATUS_CANCELLED, ServiceRenewals::withTrashed()->find($waiting->id)->status);
+    }
+
     private function openLines(Service $service)
     {
         return InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->whereNull(['delivered_at', 'cancelled_at'])->get();
+    }
+
+    /** Paid and delivered, just before its renewal is recorded. */
+    private function paidPeriodNotRecordedYet(): array
+    {
+        $this->invoice->complete();
+        ServiceRenewals::where('invoice_id', $this->invoice->id)->update(['status' => ServiceRenewals::STATUS_PENDING, 'renewed_at' => null]);
+        $paid = $this->invoice->fresh();
+        $this->assertNotNull($paid->items->sole()->delivered_at);
+
+        return [$paid, $paid->items->sole()->relatedType()];
+    }
+
+    private function assertPeriodRenewed(Invoice $invoice): void
+    {
+        $period = ServiceRenewals::withTrashed()->where('invoice_id', $invoice->id)->sole();
+        $this->assertSame([ServiceRenewals::STATUS_PAID, true, false], [$period->status, $period->renewed_at !== null, $period->trashed()]);
     }
 
     private function invoiceOf(Service $service): Invoice

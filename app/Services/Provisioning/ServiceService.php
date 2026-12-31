@@ -247,9 +247,12 @@ class ServiceService
                 }
                 $invoice->cancel();
             }
-            $renewal->status = ServiceRenewals::STATUS_CANCELLED;
-            $renewal->save();
-            $renewal->delete(); // soft delete → frees pending_lock_key
+            if ($invoice?->status === Invoice::STATUS_PAID) {
+                // Kept, as its delivery may still be running and then records the renewal on this row.
+                ServiceRenewals::whereKey($renewal->id)->whereNull('renewed_at')->update(['status' => ServiceRenewals::STATUS_CANCELLED]);
+            } else {
+                ServiceRenewals::cancelWaiting(fn (Builder $query) => $query->whereKey($renewal->id));
+            }
         }
 
         if ($service->invoice_id !== null) {

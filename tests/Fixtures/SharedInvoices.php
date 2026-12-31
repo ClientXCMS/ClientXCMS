@@ -18,12 +18,12 @@ trait SharedInvoices
         return InvoiceService::createFreshInvoice($this->customer->id, $this->invoice->currency, '');
     }
 
-    /** What another request does right after this read. */
+    /** What another request does right after this read, given by its start or by a pattern. */
     private function onceAfter(string $read, \Closure $change): void
     {
         $done = false;
         DB::listen(function (QueryExecuted $query) use (&$done, $read, $change) {
-            if (! $done && str_starts_with($query->sql, $read)) {
+            if (! $done && ($read[0] === '/' ? preg_match($read, $query->sql) : str_starts_with($query->sql, $read))) {
                 $done = true;
                 $change();
             }

@@ -146,37 +146,38 @@ class ServiceRenewals extends Model
      */
     public static function cancelPendingForInvoice(int $invoiceId, ?int $serviceId = null): int
     {
-        $rows = self::where('invoice_id', $invoiceId)
-            ->when($serviceId !== null, fn ($query) => $query->where('service_id', $serviceId))
-            ->whereNull('renewed_at')
-            ->whereIn('status', [self::STATUS_PENDING, self::STATUS_WITH_UPGRADE])
-            ->get();
+        return self::cancelWaiting(fn (Builder $query) => $query->where('invoice_id', $invoiceId)
+            ->when($serviceId !== null, fn (Builder $query) => $query->where('service_id', $serviceId)));
+    }
 
-        foreach ($rows as $row) {
-            $row->status = self::STATUS_CANCELLED;
-            $row->save();
-            $row->delete(); // soft delete - releases the pending_lock_key
-        }
-
-        return $rows->count();
+    /** Releases the pending_lock_key of the periods that are still waiting when they are written. */
+    public static function cancelWaiting(\Closure $which): int
+    {
+        return self::updateFound(
+            fn (Builder $query) => $query->tap($which)->whereNull('renewed_at')->whereIn('status', [self::STATUS_PENDING, self::STATUS_WITH_UPGRADE]),
+            ['status' => self::STATUS_CANCELLED, 'deleted_at' => now()],
+        );
     }
 
     /** Shared by the payment and by the scheduled delivery: the period paid by this renewal line is over and done. */
     public static function markRenewed(InvoiceItem $item): void
     {
-        self::updateFound(self::where('invoice_id', $item->invoice_id)->where('service_id', $item->related_id), ['renewed_at' => now(), 'status' => self::STATUS_PAID]);
+        self::updateFound(fn (Builder $query) => $query->where('invoice_id', $item->invoice_id)->where('service_id', $item->related_id), ['renewed_at' => now(), 'status' => self::STATUS_PAID]);
     }
 
     /** Periods renewed by a version that left them waiting: they no longer block the next renewal invoice. */
     public static function settleRenewedFor(Service $service): void
     {
-        self::updateFound(self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->whereNotNull('renewed_at'), ['status' => self::STATUS_PAID]);
+        self::updateFound(fn (Builder $query) => $query->where('service_id', $service->id)->where('status', self::STATUS_PENDING)->whereNotNull('renewed_at'), ['status' => self::STATUS_PAID]);
     }
 
-    /** By their id: a search by service or by invoice has no index, and an update would hold the renewals of every service. */
-    private static function updateFound(Builder $found, array $values): void
+    /**
+     * By their id: a search by service or by invoice has no index, and an update would hold the renewals of every service.
+     * With the same conditions again: the delivery of a payment does not hold the service, and may write a row once it was read.
+     */
+    private static function updateFound(\Closure $which, array $values): int
     {
-        self::whereKey($found->pluck('id'))->update($values);
+        return self::whereKey(self::query()->tap($which)->pluck('id'))->tap($which)->update($values);
     }
 
     /**
@@ -192,7 +193,10 @@ class ServiceRenewals extends Model
             if ($waiting) {
                 return $row->invoice_id;
             }
-            $row->update(['status' => $row->renewed_at || $row->first_period ? self::STATUS_PAID : self::STATUS_CANCELLED]);
+            // Judged on what is stored now: the period may have been recorded as renewed since it was read.
+            $stored = fn () => self::whereKey($row->id)->where('status', self::STATUS_PENDING);
+            $stored()->whereNull('renewed_at')->where('first_period', false)->update(['status' => self::STATUS_CANCELLED]);
+            $stored()->update(['status' => self::STATUS_PAID]);
         }
 
         return null;
