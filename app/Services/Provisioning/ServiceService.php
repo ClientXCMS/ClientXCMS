@@ -33,9 +33,9 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class ServiceService
 {
@@ -121,9 +121,12 @@ class ServiceService
 
     private static function issueRenewalInvoice(Service $service, string $billing, string $mode, ?int $invoice_id): Invoice
     {
-        return DB::transaction(function () use ($service, $billing, $mode, $invoice_id) {
-            $exists = Service::query()->whereKey($service->id)->lockForUpdate()->exists();
-            if (! $exists) {
+        return Invoice::holding(function () use ($service, $mode, $invoice_id) {
+            $waiting = self::waitingRenewals($service)->pluck('invoice_id');
+
+            return [Invoice::servicesOn($waiting)->push($service->id), $waiting->push($mode === InvoiceService::APPEND_SERVICE ? $invoice_id : null)];
+        }, function () use ($service, $billing, $mode, $invoice_id) {
+            if (Service::whereKey($service->id)->doesntExist()) {
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
             $service->refresh();
@@ -163,9 +166,15 @@ class ServiceService
             }
 
             InvoiceService::appendServiceOnExistingInvoice($service, $target, $billing);
+            $service->update(['invoice_id' => $target->id]);
 
             return $target;
         });
+    }
+
+    private static function waitingRenewals(Service $service): Builder
+    {
+        return ServiceRenewals::where('service_id', $service->id)->where('status', ServiceRenewals::STATUS_PENDING)->whereNull('renewed_at');
     }
 
     /**
@@ -176,20 +185,14 @@ class ServiceService
      */
     private static function findReusablePendingInvoice(Service $service, string $requestedBilling): ?Invoice
     {
-        $renewal = ServiceRenewals::query()
-            ->where('service_id', $service->id)
-            ->where('status', ServiceRenewals::STATUS_PENDING)
-            ->whereNull('renewed_at')
-            ->lockForUpdate()
-            ->orderByDesc('id')
-            ->first();
+        $renewal = self::waitingRenewals($service)->lockForUpdate()->orderByDesc('id')->first();
 
         if ($renewal === null) {
             return null;
         }
 
         /** @var Invoice|null $invoice */
-        $invoice = Invoice::query()->whereKey($renewal->invoice_id)->lockForUpdate()->first();
+        $invoice = Invoice::find($renewal->invoice_id);
         // An invoice that also holds an upgrade is not the renewal the customer (or the subscription) asks for.
         if ($invoice === null || ! $invoice->canPay() || $invoice->items->contains('type', 'upgrade')) {
             return null;
@@ -218,12 +221,7 @@ class ServiceService
      */
     private static function cancelStalePendingRenewals(Service $service, string $requestedBilling): void
     {
-        $renewals = ServiceRenewals::query()
-            ->where('service_id', $service->id)
-            ->where('status', ServiceRenewals::STATUS_PENDING)
-            ->whereNull('renewed_at')
-            ->lockForUpdate()
-            ->get();
+        $renewals = self::waitingRenewals($service)->lockForUpdate()->get();
 
         foreach ($renewals as $renewal) {
             $invoice = Invoice::find($renewal->invoice_id);

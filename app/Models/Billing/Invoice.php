@@ -284,7 +284,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ($service->cancelled_at !== null) {
             throw new WrongPaymentException(__('provisioning.admin.services.renewals.cancelled'));
         }
-        if (! $this->isDraft() && ! $this->canPay()) {
+        if ($this->trashed() || $this->isElectronicallyLocked() || (! $this->isDraft() && ! $this->canPay())) {
             throw new WrongPaymentException(__('admin.invoices.draft.closed'));
         }
     }
@@ -298,14 +298,15 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
         self::holding(function () use ($service) {
-            $previous = array_diff([Service::whereKey($service->id)->value('invoice_id')], [$this->id]);
+            $linked = [Service::whereKey($service->id)->value('invoice_id')];
 
-            return [self::servicesOn($previous)->push($service->id), $previous];
+            return [self::servicesOn($linked)->push($service->id), [...$linked, $this->id]];
         }, function () use ($service, $nature) {
             if (Service::whereKey($service->id)->doesntExist()) {
                 throw new WrongPaymentException(__('provisioning.services.not_found'));
             }
             $service->refresh();
+            $this->refresh();
             $this->ensureAcceptsService($service);
             $service->nextPeriodPrice();
             $previous = $service->invoice_id === $this->id ? null : Invoice::find($service->invoice_id);

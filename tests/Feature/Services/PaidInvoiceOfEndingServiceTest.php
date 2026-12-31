@@ -217,20 +217,20 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
     public static function departures(): array
     {
         return [
-            'ended' => [fn (Service $service) => $service->invoice->withdrawService($service)],
-            'added to another invoice' => [fn (Service $service, Invoice $draft) => $draft->addService($service)],
+            'ended' => [fn (Service $service) => $service->invoice->withdrawService($service), false],
+            'added to another invoice' => [fn (Service $service, Invoice $draft) => $draft->addService($service), true],
         ];
     }
 
     #[DataProvider('departures')]
-    public function test_a_service_leaves_a_shared_invoice_with_the_locks_of_all_its_services_in_the_same_order(\Closure $leave): void
+    public function test_a_service_leaves_a_shared_invoice_with_the_locks_of_all_its_services_in_the_same_order(\Closure $leave, bool $added): void
     {
         $leaving = $this->serviceOn($this->invoice);
         $draft = $this->draft();
 
         $locks = $this->locksOf(fn () => $leave($leaving, $draft));
 
-        $this->assertSame([["services {$this->service->id}", "services {$leaving->id}", "invoices {$this->invoice->id}"]], $locks);
+        $this->assertSame([["services {$this->service->id}", "services {$leaving->id}", "invoices {$this->invoice->id}", ...($added ? ["invoices {$draft->id}"] : [])]], $locks);
         $this->assertSame([$this->service->id], $this->invoice->fresh()->items->pluck('related_id')->all());
         $this->assertNotSame($this->invoice->id, $leaving->fresh()->invoice_id);
     }
@@ -244,7 +244,7 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
 
         $locks = $this->locksOf(fn () => $draft->addService($moving->fresh()));
 
-        $this->assertSame(["services {$moving->id}", "services {$kept->id}", "invoices {$meanwhile->id}"], end($locks));
+        $this->assertSame(["services {$moving->id}", "services {$kept->id}", "invoices {$draft->id}", "invoices {$meanwhile->id}"], end($locks));
         $this->assertSame([$kept->id], $meanwhile->fresh()->items->pluck('related_id')->all());
         $this->assertSame([$moving->id], $draft->fresh()->items->pluck('related_id')->all());
         $this->assertSame($draft->id, $moving->fresh()->invoice_id);
@@ -257,7 +257,7 @@ class PaidInvoiceOfEndingServiceTest extends TestCase
 
         $locks = $this->locksOf(fn () => $draft->addService($this->service->fresh()));
 
-        $this->assertSame(["services {$this->service->id}", "services {$joining->id}", "invoices {$this->invoice->id}"], end($locks));
+        $this->assertSame(["services {$this->service->id}", "services {$joining->id}", "invoices {$this->invoice->id}", "invoices {$draft->id}"], end($locks));
         $this->assertSame([$joining->id], $this->invoice->fresh()->items->pluck('related_id')->all());
         $this->assertSame([$this->invoice->id, $draft->id], [$joining->fresh()->invoice_id, $this->service->fresh()->invoice_id]);
     }
