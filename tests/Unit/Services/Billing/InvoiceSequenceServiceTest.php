@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Services\Billing;
 
+use App\Models\Billing\Invoice;
 use App\Services\Billing\InvoiceSequenceService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -106,5 +107,27 @@ class InvoiceSequenceServiceTest extends TestCase
         // An ignored insert only shares the sequence: two requests would then each wait for the other to change it.
         $this->assertStringContainsString('on duplicate key update', $writes[0]);
         $this->assertSame([1, 2], array_map(fn (string $number) => (int) substr($number, -4), [$first, $second]));
+    }
+
+    public function test_a_sequence_in_use_is_never_counted_again_from_the_invoices(): void
+    {
+        InvoiceSequenceService::nextNumber('2026-05');
+        $prefix = DB::table('invoice_sequences')->value('prefix');
+        DB::table('invoice_sequences')->update(['last_number' => 40]);
+        Invoice::factory()->create(['customer_id' => $this->createCustomerModel()->id, 'invoice_number' => $prefix.'-2026-05-0007']);
+
+        $this->assertStringEndsWith('-0041', InvoiceSequenceService::nextNumber('2026-05'));
+        $this->assertSame([41], DB::table('invoice_sequences')->pluck('last_number')->map(intval(...))->all());
+    }
+
+    public function test_the_number_of_an_invoice_given_up_goes_to_the_next_one(): void
+    {
+        InvoiceSequenceService::nextNumber('2026-05');
+        rescue(fn () => DB::transaction(function () {
+            $this->assertStringEndsWith('-0002', InvoiceSequenceService::nextNumber('2026-05'));
+            throw new \RuntimeException('Given up');
+        }), report: false);
+
+        $this->assertStringEndsWith('-0002', InvoiceSequenceService::nextNumber('2026-05'));
     }
 }
