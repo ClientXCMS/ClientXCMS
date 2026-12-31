@@ -33,9 +33,9 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 class ServiceService
 {
@@ -121,9 +121,12 @@ class ServiceService
 
     private static function issueRenewalInvoice(Service $service, string $billing, string $mode, ?int $invoice_id): Invoice
     {
-        return DB::transaction(function () use ($service, $billing, $mode, $invoice_id) {
-            $exists = Service::query()->whereKey($service->id)->lockForUpdate()->exists();
-            if (! $exists) {
+        return Invoice::holding(function () use ($service, $mode, $invoice_id) {
+            $waiting = self::waitingRenewals($service)->pluck('invoice_id');
+
+            return [Invoice::servicesOn($waiting)->push($service->id), $waiting->push($mode === InvoiceService::APPEND_SERVICE ? $invoice_id : null)];
+        }, function () use ($service, $billing, $mode, $invoice_id) {
+            if (Service::whereKey($service->id)->doesntExist()) {
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
             $service->refresh();
@@ -150,6 +153,10 @@ class ServiceService
             // Checked before the renewal already waiting is cancelled.
             $service->nextPeriodPrice($billing);
 
+            if ($target !== null && ServiceRenewals::releaseSettledFor($service) === $target->id) {
+                throw new WrongPaymentException(__('admin.invoices.draft.renewal_pending', ['id' => $target->id]));
+            }
+
             // Either nothing pending, or pending but with a different billing
             // cycle. In the latter case findReusablePendingInvoice returned
             // null and we still must clean up.
@@ -163,9 +170,15 @@ class ServiceService
             }
 
             InvoiceService::appendServiceOnExistingInvoice($service, $target, $billing);
+            $service->update(['invoice_id' => $target->id]);
 
             return $target;
         });
+    }
+
+    private static function waitingRenewals(Service $service): Builder
+    {
+        return ServiceRenewals::where('service_id', $service->id)->where('status', ServiceRenewals::STATUS_PENDING)->whereNull('renewed_at');
     }
 
     /**
@@ -176,20 +189,14 @@ class ServiceService
      */
     private static function findReusablePendingInvoice(Service $service, string $requestedBilling): ?Invoice
     {
-        $renewal = ServiceRenewals::query()
-            ->where('service_id', $service->id)
-            ->where('status', ServiceRenewals::STATUS_PENDING)
-            ->whereNull('renewed_at')
-            ->lockForUpdate()
-            ->orderByDesc('id')
-            ->first();
+        $renewal = self::waitingRenewals($service)->orderByDesc('id')->first();
 
         if ($renewal === null) {
             return null;
         }
 
         /** @var Invoice|null $invoice */
-        $invoice = Invoice::query()->whereKey($renewal->invoice_id)->lockForUpdate()->first();
+        $invoice = Invoice::find($renewal->invoice_id);
         // An invoice that also holds an upgrade is not the renewal the customer (or the subscription) asks for.
         if ($invoice === null || ! $invoice->canPay() || $invoice->items->contains('type', 'upgrade')) {
             return null;
@@ -218,12 +225,7 @@ class ServiceService
      */
     private static function cancelStalePendingRenewals(Service $service, string $requestedBilling): void
     {
-        $renewals = ServiceRenewals::query()
-            ->where('service_id', $service->id)
-            ->where('status', ServiceRenewals::STATUS_PENDING)
-            ->whereNull('renewed_at')
-            ->lockForUpdate()
-            ->get();
+        $renewals = self::waitingRenewals($service)->get();
 
         foreach ($renewals as $renewal) {
             $invoice = Invoice::find($renewal->invoice_id);
@@ -237,9 +239,20 @@ class ServiceService
                 }
                 $invoice->closeFor($service, 'renewal_replaced');
             }
-            $renewal->status = ServiceRenewals::STATUS_CANCELLED;
-            $renewal->save();
-            $renewal->delete(); // soft delete → frees pending_lock_key
+            // A draft cannot be paid: the service leaves it, so that its period is invoiced once.
+            $onDraft = $invoice?->isDraft() && ! $invoice->items->contains('type', 'upgrade') && $invoice->items->where('type', 'renewal')->contains('related_id', $service->id);
+            if ($onDraft && ! $invoice->withdrawLinesOf($service)) {
+                if ($invoice->concernsMoreThan($service)) {
+                    throw new PaymentRefusedException(__('client.invoices.service_on_shared_invoice', ['number' => $invoice->identifier()]));
+                }
+                $invoice->cancel();
+            }
+            if ($invoice?->status === Invoice::STATUS_PAID) {
+                // Kept, as its delivery may still be running and then records the renewal on this row.
+                ServiceRenewals::whereKey($renewal->id)->whereNull('renewed_at')->update(['status' => ServiceRenewals::STATUS_CANCELLED]);
+            } else {
+                ServiceRenewals::cancelWaiting(fn (Builder $query) => $query->whereKey($renewal->id));
+            }
         }
 
         if ($service->invoice_id !== null) {

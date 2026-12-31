@@ -240,9 +240,7 @@ class InvoiceController extends AbstractApiController
      */
     public function destroy(Invoice $invoice)
     {
-        if ($invoice->canDelete()) {
-            $invoice->delete();
-
+        if ($invoice->deleteWithLines()) {
             return response()->json(['message' => 'Invoice deleted successfully'], 204);
         } else {
             return response()->json(['message' => 'Invoice cannot be deleted'], 403);

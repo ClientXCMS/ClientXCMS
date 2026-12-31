@@ -284,25 +284,35 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ($service->cancelled_at !== null) {
             throw new WrongPaymentException(__('provisioning.admin.services.renewals.cancelled'));
         }
-        if (! $this->isDraft() && ! $this->canPay()) {
+        if ($this->trashed() || $this->isElectronicallyLocked() || (! $this->isDraft() && ! $this->canPay())) {
             throw new WrongPaymentException(__('admin.invoices.draft.closed'));
         }
     }
 
     /**
-     * @throws WrongPaymentException when the invoice cannot take the service, or another one is partly paid or still holds its next renewal
+     * @throws WrongPaymentException when the service is deleted, the invoice cannot take it, or another one is partly paid or still holds its next renewal
      */
     public function addService(Service $service, ?ServiceNature $nature = null)
     {
         if ($this->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
-        $this->ensureAcceptsService($service);
-        DB::transaction(function () use ($service, $nature) {
-            Service::whereKey($service->id)->lockForUpdate()->first();
+        self::holding(function () use ($service) {
+            $linked = [Service::whereKey($service->id)->value('invoice_id')];
+
+            return [self::servicesOn($linked)->push($service->id), [...$linked, $this->id]];
+        }, function () use ($service, $nature) {
+            if (Service::whereKey($service->id)->doesntExist()) {
+                throw new WrongPaymentException(__('provisioning.services.not_found'));
+            }
+            if (static::withTrashed()->whereKey($this->id)->doesntExist()) {
+                throw new WrongPaymentException(__('admin.invoices.draft.closed'));
+            }
             $service->refresh();
+            $this->refresh();
+            $this->ensureAcceptsService($service);
             $service->nextPeriodPrice();
-            $previous = $service->invoice_id === $this->id ? null : Invoice::whereKey($service->invoice_id)->lockForUpdate()->first();
+            $previous = $service->invoice_id === $this->id ? null : Invoice::find($service->invoice_id);
             if ($previous?->canPay()) {
                 if ((float) $previous->balance > 0) {
                     throw new WrongPaymentException(__('admin.invoices.draft.partly_paid', ['id' => $previous->id]));
@@ -326,7 +336,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addProduct(Product $product, array $validatedData, array $productData)
     {
-        InvoiceService::appendProductOnExistingInvoice(new AddProductToInvoiceDTO($this, $product, $validatedData, $productData));
+        $this->changeLines(fn () => InvoiceService::appendProductOnExistingInvoice(new AddProductToInvoiceDTO($this, $product, $validatedData, $productData)));
     }
 
     public function toMailData(?string $locale = null): array
@@ -646,7 +656,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     public function addCustomProduct(array $validatedData)
     {
         $nature = ServiceNature::of($validatedData);
-        DB::transaction(function () use ($validatedData, $nature) {
+        $this->changeLines(function () use ($validatedData, $nature) {
             $id = CustomItem::create([
                 'name' => $validatedData['name'],
                 'description' => $validatedData['description'],

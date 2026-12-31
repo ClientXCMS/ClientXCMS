@@ -19,12 +19,12 @@
 
 namespace App\Http\Requests\Billing;
 
+use App\Exceptions\BusyInvoiceException;
 use App\Models\Billing\Invoice;
 use App\Observers\InvoiceObserver;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -142,33 +142,46 @@ class UpdateInvoiceRequest extends FormRequest
         $status = $validatedData['status'];
         $fields = Arr::except($validatedData, ['status', 'paid_at']);
         $issued = $invoice->issued_at !== null;
-        if ($issued) {
-            $fields = Arr::reject($fields, fn ($value, $field) => $this->isUnchanged($invoice, $field, $value));
-        }
+        // An instalment paid while the form was saved is kept, unless the form changes the amount.
+        $fields = Arr::reject($fields, fn ($value, $field) => ($issued || $field === 'balance') && $this->isUnchanged($invoice, $field, $value));
         $invoice->fill($fields);
         if ($issued) {
             $this->refuseLockedFields($invoice, $status);
         }
 
-        DB::transaction(function () use ($invoice, $issued) {
+        // Cancelled with its fields: an invoice in use keeps both as they were.
+        $cancels = $status === Invoice::STATUS_CANCELLED;
+        Invoice::holding(fn () => [$cancels ? Invoice::servicesOn([$invoice->id]) : [], [$invoice->id]], function () use ($invoice, $issued, $cancels) {
+            // This copy keeps the status it was opened with, which tells what the form asks for.
+            $stored = Invoice::findOrFail($invoice->id);
+            if (! $issued && $stored->issued_at !== null) {
+                throw new BusyInvoiceException(__('extensions.settings.processing_error'));
+            }
             $invoice->save();
             if (! $issued) {
-                $invoice->recalculate();
+                $stored->refresh()->recalculate();
+                foreach (['balance', 'subtotal', 'tax', 'setupfees', 'total'] as $amount) {
+                    $invoice->setAttribute($amount, $stored->$amount)->syncOriginalAttribute($amount);
+                }
+                $invoice->unsetRelation('items');
+            }
+            if ($cancels) {
+                $invoice->cancel();
             }
         });
 
         // Last, as a payment issues the invoice and starts its deliveries.
         match ($status) {
-            $invoice->status => null,
-            Invoice::STATUS_PAID => $invoice->complete(false, allowClosed: true),
-            Invoice::STATUS_CANCELLED => $invoice->cancel(),
+            $invoice->status, Invoice::STATUS_CANCELLED => null,
+            // Another payment may have paid it meanwhile: this copy then takes what is stored.
+            Invoice::STATUS_PAID => $invoice->complete(false, allowClosed: true) || $invoice->refresh(),
             Invoice::STATUS_REFUNDED => $invoice->refund(),
             Invoice::STATUS_FAILED => $invoice->fail(),
-            default => null,
+            default => $invoice->status = $status,
         };
 
-        $invoice->status = $status;
-        if (array_key_exists('paid_at', $validatedData) && ($validatedData['paid_at'] !== null || $status !== Invoice::STATUS_PAID)) {
+        // An invoice paid meanwhile stays paid, with its date.
+        if (array_key_exists('paid_at', $validatedData) && ($validatedData['paid_at'] !== null || ! in_array(Invoice::STATUS_PAID, [$status, $invoice->status], true))) {
             $invoice->paid_at = $validatedData['paid_at'];
         }
         $invoice->save();

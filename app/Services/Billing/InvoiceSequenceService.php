@@ -40,13 +40,24 @@ class InvoiceSequenceService
 
         $yearMonth = $date ?? now()->format('Y-m');
 
-        DB::table('invoice_sequences')->insertOrIgnore([
+        return self::next($prefix, $yearMonth, self::bootstrapCounter($prefix, $yearMonth));
+    }
+
+    /**
+     * The next number of a sequence, shared by the invoices and the credit notes. One given up in a transaction goes to the next caller.
+     *
+     * @param  int  $last  the last number already used, for a sequence that starts
+     */
+    public static function next(string $prefix, string $yearMonth, int $last = 0): string
+    {
+        // Holds the sequence from the start when it exists: an ignored insert only shares it, and two requests would block each other.
+        DB::table('invoice_sequences')->upsert([
             'prefix' => $prefix,
             'year_month' => $yearMonth,
-            'last_number' => self::bootstrapCounter($prefix, $yearMonth),
+            'last_number' => $last,
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ], ['prefix', 'year_month'], ['updated_at']);
 
         return DB::transaction(function () use ($prefix, $yearMonth) {
             $row = DB::table('invoice_sequences')

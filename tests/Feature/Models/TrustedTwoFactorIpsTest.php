@@ -133,7 +133,7 @@ class TrustedTwoFactorIpsTest extends TestCase
         $customer = Customer::factory()->create();
         // pre-F3.0 shape: entries had {ip, until} only
         $customer->attachMetadata('2fa_trusted_ips', json_encode([
-            ['ip' => '1.2.3.4', 'until' => '2026-12-31 10:00:00'],
+            ['ip' => '1.2.3.4', 'until' => now()->addDay()->format('Y-m-d H:i:s')],
         ]));
 
         $entry = $customer->fresh()->twoFactorTrustedIps()[0];

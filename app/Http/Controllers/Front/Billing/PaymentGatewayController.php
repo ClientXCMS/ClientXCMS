@@ -20,6 +20,7 @@
 namespace App\Http\Controllers\Front\Billing;
 
 use App\Abstracts\AbstractGatewayType;
+use App\Exceptions\BusyInvoiceException;
 use App\Exceptions\WrongPaymentException;
 use App\Http\Controllers\Controller;
 use App\Models\Billing\Gateway;
@@ -55,7 +56,12 @@ class PaymentGatewayController extends Controller
             return redirect()->route('front.invoices.show', $invoice)->with('warning', __('client.invoices.payment_pending'));
         }
 
-        $invoice->cancelUnpaid();
+        try {
+            $invoice->cancelUnpaid();
+        } catch (BusyInvoiceException $e) {
+            // The previous page can be the one of the provider.
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $e->customerMessage());
+        }
 
         return redirect()->route('front.invoices.show', $invoice)->with('warning', __('global.invoice_was_cancelled'));
     }

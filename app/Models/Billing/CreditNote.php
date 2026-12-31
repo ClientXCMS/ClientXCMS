@@ -21,12 +21,12 @@ namespace App\Models\Billing;
 
 use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
+use App\Services\Billing\InvoiceSequenceService;
 use App\Theme\ThemeManager;
 use Barryvdh\DomPDF\PDF;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -152,43 +152,12 @@ class CreditNote extends Model
     }
 
     /**
-     * Generate the credit note number using the same atomic counter
-     * pattern as InvoiceSequenceService. Prefix is configurable so
-     * operators can keep their numbering distinct from invoices.
+     * Generate the credit note number with the counter of the invoices, under
+     * its own prefix so that their numberings stay distinct.
      */
     public static function generateNumber(?string $date = null): string
     {
-        $prefix = setting('billing_invoice_prefix', 'CTX').'-AVOIR';
-        $yearMonth = $date ?? now()->format('Y-m');
-
-        // Atomic pre-create, cf. InvoiceSequenceService::nextNumber.
-        DB::table('invoice_sequences')->insertOrIgnore([
-            'prefix' => $prefix,
-            'year_month' => $yearMonth,
-            'last_number' => 0,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        return DB::transaction(function () use ($prefix, $yearMonth) {
-            $row = DB::table('invoice_sequences')
-                ->where('prefix', $prefix)
-                ->where('year_month', $yearMonth)
-                ->lockForUpdate()
-                ->first();
-
-            $next = (int) $row->last_number + 1;
-
-            DB::table('invoice_sequences')
-                ->where('prefix', $prefix)
-                ->where('year_month', $yearMonth)
-                ->update([
-                    'last_number' => $next,
-                    'updated_at' => now(),
-                ]);
-
-            return sprintf('%s-%s-%04d', $prefix, $yearMonth, $next);
-        });
+        return InvoiceSequenceService::next(setting('billing_invoice_prefix', 'CTX').'-AVOIR', $date ?? now()->format('Y-m'));
     }
 
     public function download(): Response

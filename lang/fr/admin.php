@@ -506,6 +506,7 @@ return [
       'not_deletable' => 'seule une facture en brouillon, en attente ou annulée, et jamais émise, peut être supprimée',
       'credit_spent' => 'le client a déjà dépensé une partie du crédit de cette facture. Ouvrez la facture pour voir le montant concerné avant de la rembourser, de l\'annuler ou de la marquer échouée.',
       'already_done' => 'la facture est déjà dans cet état',
+      'paid_meanwhile' => 'la facture a été payée entre-temps',
     ],
     'export' => [
       'btn' => 'Exporter',

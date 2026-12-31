@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class InvoiceUpdateRequestTest extends TestCase
@@ -135,6 +136,44 @@ class InvoiceUpdateRequestTest extends TestCase
 
         $this->assertSame($before, $invoice->fresh()->getRawOriginal());
         $this->assertSame(0, $this->payments($invoice));
+    }
+
+    #[TestWith([Invoice::STATUS_CANCELLED])]
+    #[TestWith([Invoice::STATUS_FAILED])]
+    public function test_an_invoice_paid_while_the_form_closes_it_stays_paid(string $status): void
+    {
+        $invoice = $this->invoice(issued: false);
+        $paid = ['status' => Invoice::STATUS_PAID, 'paid_at' => '2026-01-15 00:00:00'];
+        Invoice::updated(fn (Invoice $saved) => $saved->wasChanged('notes') ? Invoice::whereKey($invoice->id)->toBase()->update($paid) : null);
+
+        $this->update($invoice, ['notes' => 'Another note', 'status' => $status, 'paid_at' => null] + $this->form($invoice))->assertOk()->assertJsonPath('status', Invoice::STATUS_PAID);
+
+        $stored = $invoice->fresh();
+        $this->assertSame([Invoice::STATUS_PAID, '2026-01-15', 'Another note'], [$stored->status, $stored->paid_at?->toDateString(), $stored->notes]);
+        $this->assertNull($stored->items->sole()->cancelled_at);
+    }
+
+    public function test_the_answer_tells_the_state_of_an_invoice_paid_while_it_is_marked_paid(): void
+    {
+        $invoice = $this->invoice(issued: false);
+        $paid = ['status' => Invoice::STATUS_PAID, 'paid_at' => '2026-01-15 00:00:00', 'external_id' => 'payment_1'];
+        Invoice::updated(fn (Invoice $saved) => $saved->wasChanged('notes') ? Invoice::whereKey($invoice->id)->toBase()->update($paid) : null);
+
+        $answer = $this->update($invoice, ['notes' => 'Another note', 'status' => Invoice::STATUS_PAID, 'paid_at' => null] + $this->form($invoice))->assertOk();
+
+        $stored = $invoice->fresh();
+        $this->assertSame([Invoice::STATUS_PAID, 'payment_1', '2026-01-15'], [$stored->status, $stored->external_id, $stored->paid_at->toDateString()]);
+        $this->assertSame([$stored->status, $stored->external_id, $stored->toArray()['paid_at']], [$answer->json('status'), $answer->json('external_id'), $answer->json('paid_at')]);
+        $this->assertSame(0, $this->payments($invoice));
+    }
+
+    public function test_the_form_reopens_a_cancelled_invoice(): void
+    {
+        $invoice = $this->invoice(issued: false, status: Invoice::STATUS_CANCELLED);
+
+        $this->update($invoice, ['status' => Invoice::STATUS_PENDING, 'paid_at' => null] + $this->form($invoice))->assertOk();
+
+        $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
     }
 
     private function invoice(bool $issued, string $status = Invoice::STATUS_PENDING): Invoice

@@ -61,16 +61,13 @@ class InvoiceDeleteCommand extends Command
                 continue;
             }
             try {
-                if ($active === 'delete') {
-                    if ($invoice->isElectronicallyLocked()) {
-                        throw new \LogicException('An issued invoice cannot be deleted.');
-                    }
-                    $invoice->items()->delete();
-                    $invoice->delete();
-                    $this->info('Invoice #'.$invoice->id.' deleted.');
+                $active === 'delete' ? $invoice->deleteWithLines() : $invoice->cancel();
+                if (! in_array($invoice->status, [Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED], true)) {
+                    $this->info('Invoice #'.$invoice->id.' kept: it is now '.$invoice->status.'.');
+                } elseif ($active === 'delete' && ! $invoice->trashed()) {
+                    throw new \LogicException('An issued invoice cannot be deleted.');
                 } else {
-                    $invoice->cancel();
-                    $this->info('Invoice #'.$invoice->id.' canceled.');
+                    $this->info('Invoice #'.$invoice->id.($active === 'delete' ? ' deleted.' : ' canceled.'));
                 }
             } catch (\Throwable $exception) {
                 $successful = false;

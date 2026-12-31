@@ -8,6 +8,7 @@ use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use App\Services\Billing\InvoiceService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
@@ -16,12 +17,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
+use Tests\Fixtures\SharedInvoices;
 use Tests\TestCase;
 
 class SubscriptionWaitingRenewalTest extends TestCase
 {
     use GatewayTestHelpers;
-    use RefreshDatabase;
+    use RefreshDatabase, SharedInvoices;
 
     private Customer $customer;
 
@@ -83,6 +85,42 @@ class SubscriptionWaitingRenewalTest extends TestCase
         }
 
         $this->assertSame([['2027-02-02', $due->id]], ScriptedGatewayType::$charges);
+    }
+
+    public function test_a_renewal_refused_for_a_draft_partly_paid_is_told_to_the_team(): void
+    {
+        $service = $this->subscribed('2027-02-12', 1);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', '');
+        $draft->addService($service);
+        $draft->addService($this->subscribed('2027-02-12', 9));
+        Invoice::whereKey($draft->id)->update(['balance' => 5]);
+        $refusal = __('client.invoices.service_on_shared_invoice', ['number' => $draft->fresh()->identifier()]);
+
+        $this->artisan('services:notify-expiration')->expectsOutputToContain($refusal)->assertFailed();
+
+        $this->assertSame([], ScriptedGatewayType::$charges);
+        $this->assertSame(1, Invoice::count());
+        $this->performAdminAction('GET', route('admin.services.show', $service))->assertOk()->assertSee($refusal);
+    }
+
+    public function test_an_invoice_in_use_does_not_count_as_a_failed_collection(): void
+    {
+        Setting::updateSettings(['max_subscription_tries' => 1], null, false);
+        $service = $this->subscribed('2027-02-12', 1);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', '');
+        $draft->addService($service);
+        $history = $draft->logs()->count();
+        $stop = $this->keepBusy($draft);
+
+        $this->artisan('services:notify-expiration')->expectsOutputToContain(__('extensions.settings.processing_error'))->assertFailed();
+
+        $service = $service->fresh();
+        $this->assertSame([false, false, false], array_map($service->hasMetadata(...), ['renewal_error', 'renewal_tries', 'renewal_last_try']));
+        $this->assertSame([[], $history, null], [ScriptedGatewayType::$charges, $draft->logs()->count(), $service->subscription->cancelled_at]);
+
+        $stop();
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+        $this->assertCount(1, ScriptedGatewayType::$charges);
     }
 
     private function subscribed(string $end, int $day): Service

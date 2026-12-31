@@ -19,10 +19,13 @@
 
 namespace App\Observers;
 
+use App\Exceptions\BusyInvoiceException;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Provisioning\ServiceService;
+use Illuminate\Support\Facades\DB;
 
 class ServiceObserver
 {
@@ -118,18 +121,20 @@ class ServiceObserver
 
     public function deleting(Service $model)
     {
-        $model->releaseStockUnit();
         $invoice = $model->invoice;
-        if ($invoice?->isDisposable() && setting('remove_pending_invoice_type', 'cancel') === 'delete') {
-            if (! $invoice->withdrawLinesOf($model)) {
-                $invoice->items()->delete();
-                $invoice->delete();
-            }
-        } else {
+        $settled = setting('remove_pending_invoice_type', 'cancel') === 'delete'
+            && ($invoice?->withdrawLinesOf($model) || $invoice?->deleteWithLines(fn (Invoice $stored) => $stored->isDisposable()));
+        if (! $settled) {
             $invoice?->withdrawService($model);
         }
+        // After the invoice, which may refuse: a service that is kept keeps its unit.
+        $model->releaseStockUnit();
         $model->configoptions()->delete();
-        $model->serviceRenewals()->delete();
+        DB::transaction(function () use ($model) {
+            // The creation of a renewal takes the service, then its renewals: this waits for it.
+            Service::whereKey($model->id)->lockForUpdate()->value('id');
+            ServiceRenewals::whereKey($model->serviceRenewals()->pluck('id'))->delete();
+        });
         $this->cancelSubscriptions($model);
     }
 
@@ -143,7 +148,14 @@ class ServiceObserver
         Invoice::where('customer_id', $service->customer_id)
             ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])
             ->whereHas('items', fn ($items) => $items->where('type', 'renewal')->where('related_id', $service->id))
-            ->get()->each->withdrawService($service);
+            ->get()->each(function (Invoice $invoice) use ($service) {
+                try {
+                    $invoice->withdrawService($service);
+                } catch (BusyInvoiceException $e) {
+                    // The end of the service is already saved.
+                    report($e);
+                }
+            });
     }
 
     private function cancelSubscriptions(Service $service): void
