@@ -201,6 +201,17 @@ class ServiceAddedToInvoiceTest extends TestCase
         $this->assertEquals([$ends->addMonth(), 1], [$this->added->fresh()->expires_at, $this->added->fresh()->renewals]);
     }
 
+    public function test_a_service_leaves_its_draft_for_a_renewal_with_the_locks_of_all_the_services_of_the_draft_first(): void
+    {
+        $draft = $this->draft();
+        $draft->addService($this->added);
+        $kept = $this->serviceOn($draft);
+
+        $locks = $this->locksOf(fn () => ServiceService::createRenewalInvoice($this->added->fresh(), 'monthly'));
+
+        $this->assertSame([["services {$this->added->id}", "services {$kept->id}", "invoices {$draft->id}"]], $locks);
+    }
+
     public function test_a_draft_closes_when_its_only_service_is_renewed(): void
     {
         $draft = $this->draft();
