@@ -24,8 +24,8 @@ use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Events\Core\Invoice\InvoiceFailed;
 use App\Events\Core\Invoice\InvoiceRefunded;
+use App\Exceptions\BusyInvoiceException;
 use App\Exceptions\PaymentRefusedException;
-use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
@@ -97,7 +97,7 @@ trait InvoiceStateTrait
      *
      * @param  \Closure(): array{0: iterable, 1: iterable}  $needed  the ids of the services and of the invoices to hold, as stored now
      *
-     * @throws WrongPaymentException when other services keep joining these invoices meanwhile
+     * @throws BusyInvoiceException when other services keep joining these invoices meanwhile
      */
     public static function holding(\Closure $needed, \Closure $change): mixed
     {
@@ -116,7 +116,7 @@ trait InvoiceStateTrait
                 return $done[0];
             }
         }
-        throw new WrongPaymentException(__('extensions.settings.processing_error'));
+        throw new BusyInvoiceException(__('extensions.settings.processing_error'));
     }
 
     /** The services that these invoices link or renew. */
