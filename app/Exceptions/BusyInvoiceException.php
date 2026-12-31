@@ -23,7 +23,10 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
-/** Nothing was written: the same request can be sent again. Whoever does not catch it answers with its message, a 409 for the API. */
+/**
+ * The invoices and their services are left as they were, and the same request can be sent again. What was done before asking stays:
+ * a service that its server has ended is recorded as expired. Whoever does not catch it answers with its message, a 409 for the API.
+ */
 class BusyInvoiceException extends PaymentRefusedException implements HttpExceptionInterface
 {
     public function getStatusCode(): int

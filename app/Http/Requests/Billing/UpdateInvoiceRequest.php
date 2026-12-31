@@ -149,7 +149,9 @@ class UpdateInvoiceRequest extends FormRequest
             $this->refuseLockedFields($invoice, $status);
         }
 
-        Invoice::holding(fn () => [[], [$invoice->id]], function () use ($invoice, $issued) {
+        // Cancelled with its fields: an invoice in use keeps both as they were.
+        $cancels = $status === Invoice::STATUS_CANCELLED;
+        Invoice::holding(fn () => [$cancels ? Invoice::servicesOn([$invoice->id]) : [], [$invoice->id]], function () use ($invoice, $issued, $cancels) {
             // This copy keeps the status it was opened with, which tells what the form asks for.
             $stored = Invoice::findOrFail($invoice->id);
             if (! $issued && $stored->issued_at !== null) {
@@ -163,14 +165,16 @@ class UpdateInvoiceRequest extends FormRequest
                 }
                 $invoice->unsetRelation('items');
             }
+            if ($cancels) {
+                $invoice->cancel();
+            }
         });
 
         // Last, as a payment issues the invoice and starts its deliveries.
         match ($status) {
-            $invoice->status => null,
+            $invoice->status, Invoice::STATUS_CANCELLED => null,
             // Another payment may have paid it meanwhile: this copy then takes what is stored.
             Invoice::STATUS_PAID => $invoice->complete(false, allowClosed: true) || $invoice->refresh(),
-            Invoice::STATUS_CANCELLED => $invoice->cancel(),
             Invoice::STATUS_REFUNDED => $invoice->refund(),
             Invoice::STATUS_FAILED => $invoice->fail(),
             default => $invoice->status = $status,
