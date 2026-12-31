@@ -8,6 +8,7 @@ use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use App\Services\Billing\InvoiceService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
@@ -83,6 +84,22 @@ class SubscriptionWaitingRenewalTest extends TestCase
         }
 
         $this->assertSame([['2027-02-02', $due->id]], ScriptedGatewayType::$charges);
+    }
+
+    public function test_a_renewal_refused_for_a_draft_partly_paid_is_told_to_the_team(): void
+    {
+        $service = $this->subscribed('2027-02-12', 1);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', '');
+        $draft->addService($service);
+        $draft->addService($this->subscribed('2027-02-12', 9));
+        Invoice::whereKey($draft->id)->update(['balance' => 5]);
+        $refusal = __('client.invoices.service_on_shared_invoice', ['number' => $draft->fresh()->identifier()]);
+
+        $this->artisan('services:notify-expiration')->expectsOutputToContain($refusal)->assertFailed();
+
+        $this->assertSame([], ScriptedGatewayType::$charges);
+        $this->assertSame(1, Invoice::count());
+        $this->performAdminAction('GET', route('admin.services.show', $service))->assertOk()->assertSee($refusal);
     }
 
     private function subscribed(string $end, int $day): Service

@@ -98,6 +98,21 @@ class ServiceAddedToInvoiceTest extends TestCase
         $this->assertSame(0, ServiceRenewals::withTrashed()->where('service_id', $this->added->id)->count());
     }
 
+    public function test_a_service_renewed_on_a_draft_is_invoiced_there_only_and_leaves_it_when_it_ends(): void
+    {
+        $draft = $this->draft();
+        $kept = $this->serviceOn($draft);
+
+        ServiceService::createRenewalInvoice($this->added, 'monthly', InvoiceService::APPEND_SERVICE, $draft->id);
+
+        $this->assertNotContains($this->added->id, Service::getShouldCreateInvoice()->modelKeys());
+
+        $this->added->fresh()->cancel('Moved', new \DateTime, true);
+
+        $this->assertSame([$kept->id], $draft->fresh()->items->pluck('related_id')->all());
+        $this->assertEquals([Invoice::STATUS_DRAFT, 25], [$draft->fresh()->status, $draft->fresh()->subtotal]);
+    }
+
     public function test_the_two_invoices_of_a_moving_service_are_held_in_the_same_order_both_ways(): void
     {
         $other = $this->invoiceOf($this->added);
