@@ -17,12 +17,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
+use Tests\Fixtures\SharedInvoices;
 use Tests\TestCase;
 
 class SubscriptionWaitingRenewalTest extends TestCase
 {
     use GatewayTestHelpers;
-    use RefreshDatabase;
+    use RefreshDatabase, SharedInvoices;
 
     private Customer $customer;
 
@@ -100,6 +101,26 @@ class SubscriptionWaitingRenewalTest extends TestCase
         $this->assertSame([], ScriptedGatewayType::$charges);
         $this->assertSame(1, Invoice::count());
         $this->performAdminAction('GET', route('admin.services.show', $service))->assertOk()->assertSee($refusal);
+    }
+
+    public function test_an_invoice_in_use_does_not_count_as_a_failed_collection(): void
+    {
+        Setting::updateSettings(['max_subscription_tries' => 1], null, false);
+        $service = $this->subscribed('2027-02-12', 1);
+        $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', '');
+        $draft->addService($service);
+        $history = $draft->logs()->count();
+        $stop = $this->keepBusy($draft);
+
+        $this->artisan('services:notify-expiration')->expectsOutputToContain(__('extensions.settings.processing_error'))->assertFailed();
+
+        $service = $service->fresh();
+        $this->assertSame([false, false, false], array_map($service->hasMetadata(...), ['renewal_error', 'renewal_tries', 'renewal_last_try']));
+        $this->assertSame([[], $history, null], [ScriptedGatewayType::$charges, $draft->logs()->count(), $service->subscription->cancelled_at]);
+
+        $stop();
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+        $this->assertCount(1, ScriptedGatewayType::$charges);
     }
 
     private function subscribed(string $end, int $day): Service

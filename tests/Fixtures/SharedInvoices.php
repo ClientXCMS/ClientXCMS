@@ -30,6 +30,24 @@ trait SharedInvoices
         });
     }
 
+    /** Another service joins this invoice each time its services are read, until the returned closure is called. */
+    private function keepBusy(Invoice $invoice): \Closure
+    {
+        $joining = Service::factory()->count(30)->create(['customer_id' => $this->customer->id])->modelKeys();
+        $joins = false;
+        DB::listen(function (QueryExecuted $query) use ($invoice, &$joining, &$joins) {
+            if (! $joins && $joining !== [] && preg_match("/^select `id` from `services` where `invoice_id` in \((\d+, )*{$invoice->id}[,)]/", $query->toRawSql()) === 1) {
+                $joins = true;
+                Service::whereKey(array_pop($joining))->toBase()->update(['invoice_id' => $invoice->id]);
+                $joins = false;
+            }
+        });
+
+        return function () use (&$joining) {
+            $joining = [];
+        };
+    }
+
     private function renewableService(): Service
     {
         $service = $this->createServiceModel($this->customer->id, 'active', ['monthly' => 25, 'quarterly' => 60]);

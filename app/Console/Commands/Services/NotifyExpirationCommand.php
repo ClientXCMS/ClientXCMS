@@ -19,6 +19,7 @@
 
 namespace App\Console\Commands\Services;
 
+use App\Exceptions\BusyInvoiceException;
 use App\Exceptions\Handler;
 use App\Exceptions\MissingRenewalPriceException;
 use App\Models\Provisioning\Service;
@@ -87,6 +88,10 @@ class NotifyExpirationCommand extends Command
             } catch (MissingRenewalPriceException $e) {
                 // The customer has nothing to pay: neither a failed payment nor a reason to cancel the subscription.
                 $this->warn('No invoice for service '.$service->id.' : '.$e->getMessage());
+            } catch (BusyInvoiceException $e) {
+                // Nothing was asked to the payment provider: not a failed payment either, but the staff may run the task again today.
+                $successful = false;
+                $this->error('Service '.$service->id.' was not renewed by subscription, its invoice is in use : '.$e->getMessage());
             } catch (\Throwable $e) {
                 $successful = false;
                 if ($e instanceof \Error) {
