@@ -185,7 +185,7 @@ class ServiceService
      */
     private static function findReusablePendingInvoice(Service $service, string $requestedBilling): ?Invoice
     {
-        $renewal = self::waitingRenewals($service)->lockForUpdate()->orderByDesc('id')->first();
+        $renewal = self::waitingRenewals($service)->orderByDesc('id')->first();
 
         if ($renewal === null) {
             return null;
@@ -221,7 +221,7 @@ class ServiceService
      */
     private static function cancelStalePendingRenewals(Service $service, string $requestedBilling): void
     {
-        $renewals = self::waitingRenewals($service)->lockForUpdate()->get();
+        $renewals = self::waitingRenewals($service)->get();
 
         foreach ($renewals as $renewal) {
             $invoice = Invoice::find($renewal->invoice_id);

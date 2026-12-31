@@ -22,6 +22,7 @@ namespace App\Models\Provisioning;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use Database\Factories\Provisioning\ServiceRenewalFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -163,15 +164,19 @@ class ServiceRenewals extends Model
     /** Shared by the payment and by the scheduled delivery: the period paid by this renewal line is over and done. */
     public static function markRenewed(InvoiceItem $item): void
     {
-        self::where('invoice_id', $item->invoice_id)->where('service_id', $item->related_id)
-            ->update(['renewed_at' => now(), 'status' => self::STATUS_PAID]);
+        self::updateFound(self::where('invoice_id', $item->invoice_id)->where('service_id', $item->related_id), ['renewed_at' => now(), 'status' => self::STATUS_PAID]);
     }
 
     /** Periods renewed by a version that left them waiting: they no longer block the next renewal invoice. */
     public static function settleRenewedFor(Service $service): void
     {
-        self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->whereNotNull('renewed_at')
-            ->update(['status' => self::STATUS_PAID]);
+        self::updateFound(self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->whereNotNull('renewed_at'), ['status' => self::STATUS_PAID]);
+    }
+
+    /** By their id: a search by service or by invoice has no index, and an update would hold the renewals of every service. */
+    private static function updateFound(Builder $found, array $values): void
+    {
+        self::whereKey($found->pluck('id'))->update($values);
     }
 
     /**
@@ -179,7 +184,7 @@ class ServiceRenewals extends Model
      */
     public static function releaseSettledFor(Service $service): ?int
     {
-        $rows = self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->lockForUpdate()->get();
+        $rows = self::where('service_id', $service->id)->where('status', self::STATUS_PENDING)->get();
         foreach ($rows as $row) {
             $waiting = InvoiceItem::where('invoice_id', $row->invoice_id)->whereHas('invoice')
                 ->where('type', 'renewal')->where('related_id', $service->id)

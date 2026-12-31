@@ -22,6 +22,7 @@ namespace App\Observers;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Provisioning\ServiceService;
 use Illuminate\Support\Facades\DB;
 
@@ -130,7 +131,7 @@ class ServiceObserver
         DB::transaction(function () use ($model) {
             // The creation of a renewal takes the service, then its renewals: this waits for it.
             Service::whereKey($model->id)->lockForUpdate()->value('id');
-            $model->serviceRenewals()->delete();
+            ServiceRenewals::whereKey($model->serviceRenewals()->pluck('id'))->delete();
         });
         $this->cancelSubscriptions($model);
     }

@@ -12,7 +12,9 @@ use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
 use App\Services\Provisioning\ServiceService;
 use Database\Seeders\GatewaySeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -96,6 +98,33 @@ class ServiceAddedToInvoiceTest extends TestCase
         $this->assertSame($invoices, $held($this->locksOf(fn () => $this->invoice->fresh()->addService($this->added->fresh()))));
         $this->assertSame($invoices, $held($this->locksOf(fn () => $other->fresh()->addService($this->added->fresh()))));
         $this->assertSame($other->id, $this->added->fresh()->invoice_id);
+    }
+
+    public static function changes(): array
+    {
+        return self::additions() + [
+            'renewed for another period' => [fn (Service $service) => ServiceService::createRenewalInvoice($service, 'quarterly')],
+            'leaving a shared invoice' => [fn (Service $service, Invoice $invoice) => $invoice->withdrawService($invoice->items->first()->relatedType())],
+            'paid' => [fn (Service $service, Invoice $invoice) => $invoice->complete()],
+            'deleted' => [fn (Service $service) => $service->delete()],
+        ];
+    }
+
+    #[DataProvider('changes')]
+    public function test_the_renewals_of_the_other_services_stay_free(\Closure $change): void
+    {
+        $this->serviceOn($this->invoice);
+        $searches = [];
+        DB::listen(function (QueryExecuted $query) use (&$searches) {
+            $held = str_starts_with($query->sql, 'update `service_renewals`') || preg_match('/ from `service_renewals` .* for update/', $query->sql);
+            if ($held && ! preg_match('/ where ((`service_renewals`\.)?`id` (= \?|in \()|0 = 1 )/', $query->sql)) {
+                $searches[] = $query->sql;
+            }
+        });
+
+        $change($this->added, $this->invoice->fresh());
+
+        $this->assertSame([], $searches);
     }
 
     private function invoiceOf(Service $service): Invoice
