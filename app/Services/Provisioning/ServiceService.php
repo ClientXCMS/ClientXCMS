@@ -153,6 +153,10 @@ class ServiceService
             // Checked before the renewal already waiting is cancelled.
             $service->nextPeriodPrice($billing);
 
+            if ($target !== null && ServiceRenewals::releaseSettledFor($service) === $target->id) {
+                throw new WrongPaymentException(__('admin.invoices.draft.renewal_pending', ['id' => $target->id]));
+            }
+
             // Either nothing pending, or pending but with a different billing
             // cycle. In the latter case findReusablePendingInvoice returned
             // null and we still must clean up.
@@ -234,6 +238,14 @@ class ServiceService
                     throw new PaymentRefusedException(__('client.invoices.service_on_shared_invoice', ['number' => $invoice->identifier()]));
                 }
                 $invoice->closeFor($service, 'renewal_replaced');
+            }
+            // A draft cannot be paid: the service leaves it, so that its period is invoiced once.
+            $onDraft = $invoice?->isDraft() && ! $invoice->items->contains('type', 'upgrade') && $invoice->items->where('type', 'renewal')->contains('related_id', $service->id);
+            if ($onDraft && ! $invoice->withdrawLinesOf($service)) {
+                if ($invoice->concernsMoreThan($service)) {
+                    throw new PaymentRefusedException(__('client.invoices.service_on_shared_invoice', ['number' => $invoice->identifier()]));
+                }
+                $invoice->cancel();
             }
             $renewal->status = ServiceRenewals::STATUS_CANCELLED;
             $renewal->save();

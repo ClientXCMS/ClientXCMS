@@ -7,6 +7,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\SharedInvoices;
 use Tests\TestCase;
 
@@ -175,6 +177,88 @@ class ServiceAddedToInvoiceTest extends TestCase
         $this->assertSame([[], []], [$writes, $events]);
         Notification::assertNothingSent();
         Http::assertNothingSent();
+    }
+
+    public function test_a_service_renewed_while_it_waits_on_a_draft_leaves_the_draft(): void
+    {
+        $draft = $this->draft();
+        $draft->addService($this->added);
+        $removed = $draft->items()->sole()->name;
+        $kept = $this->serviceOn($draft);
+
+        $renewal = ServiceService::createRenewalInvoice($this->added->fresh(), 'monthly');
+
+        $this->assertSame([$renewal->id], $this->openLines($this->added)->pluck('invoice_id')->all());
+        $this->assertSame([Invoice::STATUS_DRAFT, [$kept->id]], [$draft->fresh()->status, $draft->fresh()->items->pluck('related_id')->all()]);
+        $this->assertEquals($draft->fresh()->items->sum('unit_price_ht'), $draft->fresh()->subtotal);
+        $this->assertSame([$renewal->id, $draft->id], [$this->added->fresh()->invoice_id, $kept->fresh()->invoice_id]);
+        $this->assertSame([$removed], InvoiceLog::where('invoice_id', $draft->id)->where('status', InvoiceLog::REMOVE_LINE)->get()->pluck('context.name')->all());
+
+        $ends = $this->added->fresh()->expires_at;
+        $renewal->fresh()->complete();
+        $draft->fresh()->complete(allowClosed: true);
+
+        $this->assertEquals([$ends->addMonth(), 1], [$this->added->fresh()->expires_at, $this->added->fresh()->renewals]);
+    }
+
+    public function test_a_draft_closes_when_its_only_service_is_renewed(): void
+    {
+        $draft = $this->draft();
+        $draft->addService($this->added);
+
+        $renewal = ServiceService::createRenewalInvoice($this->added->fresh(), 'monthly');
+
+        $this->assertSame([$renewal->id], $this->openLines($this->added)->pluck('invoice_id')->all());
+        $this->assertSame([Invoice::STATUS_CANCELLED, Invoice::STATUS_PENDING], [$draft->fresh()->status, $renewal->fresh()->status]);
+        $this->assertSame($renewal->id, $this->added->fresh()->invoice_id);
+        $this->assertSame(1, InvoiceLog::where('invoice_id', $draft->id)->where('status', InvoiceLog::CANCEL_INVOICE)->count());
+    }
+
+    public function test_a_draft_that_no_longer_holds_a_service_stays_as_it_is_when_this_one_is_renewed(): void
+    {
+        $draft = $this->draft();
+        $draft->addService($this->added);
+        $draft->items()->sole()->delete();
+
+        $renewal = ServiceService::createRenewalInvoice($this->added->fresh(), 'monthly');
+
+        $this->assertSame([Invoice::STATUS_DRAFT, Invoice::STATUS_PENDING], [$draft->fresh()->status, $renewal->fresh()->status]);
+        $this->assertSame([$renewal->id], $this->openLines($this->added)->pluck('invoice_id')->all());
+    }
+
+    public function test_a_service_is_not_renewed_when_its_draft_is_partly_paid_and_holds_something_else(): void
+    {
+        $draft = $this->draft();
+        $draft->addService($this->added);
+        $this->serviceOn($draft);
+        Invoice::whereKey($draft->id)->update(['balance' => 5]);
+
+        $refusal = rescue(fn () => ServiceService::createRenewalInvoice($this->added->fresh(), 'monthly'), fn (\Throwable $e) => $e, false);
+
+        $this->assertInstanceOf(WrongPaymentException::class, $refusal);
+        $this->assertSame(__('client.invoices.service_on_shared_invoice', ['number' => $draft->fresh()->identifier()]), $refusal->getMessage());
+        $this->assertSame([Invoice::STATUS_DRAFT, 2], [$draft->fresh()->status, $draft->fresh()->items->count()]);
+        $this->assertSame([$draft->id], $this->openLines($this->added)->pluck('invoice_id')->all());
+    }
+
+    #[TestWith(['monthly'])]
+    #[TestWith(['quarterly'])]
+    public function test_a_service_is_renewed_once_on_the_same_draft(string $billing): void
+    {
+        $draft = $this->draft();
+        $draft->addService($this->added);
+
+        $refusal = rescue(fn () => ServiceService::createRenewalInvoice($this->added->fresh(), $billing, InvoiceService::APPEND_SERVICE, $draft->id), fn (\Throwable $e) => $e, false);
+
+        $this->assertCount(1, $this->openLines($this->added));
+        $this->assertInstanceOf(WrongPaymentException::class, $refusal);
+        $this->assertSame(__('admin.invoices.draft.renewal_pending', ['id' => $draft->id]), $refusal->getMessage());
+        $this->assertSame($draft->id, $this->added->fresh()->invoice_id);
+    }
+
+    private function openLines(Service $service)
+    {
+        return InvoiceItem::where('type', 'renewal')->where('related_id', $service->id)->whereNull(['delivered_at', 'cancelled_at'])->get();
     }
 
     private function invoiceOf(Service $service): Invoice
