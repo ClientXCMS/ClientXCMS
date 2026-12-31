@@ -145,13 +145,14 @@ class DeletedServiceInvoiceTest extends TestCase
     public function test_a_deleted_service_is_taken_before_its_renewals_like_a_renewal_does(): void
     {
         $this->renewalInvoice(InvoiceService::PRO_FORMA, 'delete');
+        $renewal = $this->service->serviceRenewals()->sole()->id;
         [$held, $removals] = [null, []];
-        DB::listen(function (QueryExecuted $query) use (&$held, &$removals) {
+        DB::listen(function (QueryExecuted $query) use (&$held, &$removals, $renewal) {
             $sql = $query->toRawSql();
             if (str_contains($sql, "from `services` where `services`.`id` = {$this->service->id} ") && str_contains($sql, 'for update')) {
                 $held = DB::transactionLevel();
             }
-            if (str_starts_with($sql, 'update `service_renewals` set `deleted_at`') && str_contains($sql, '`service_id` = '.$this->service->id)) {
+            if (str_starts_with($sql, 'update `service_renewals` set `deleted_at`') && str_contains($sql, "`id` in ($renewal)")) {
                 $removals[] = $held === DB::transactionLevel();
             }
         });
