@@ -40,13 +40,14 @@ class InvoiceSequenceService
 
         $yearMonth = $date ?? now()->format('Y-m');
 
-        DB::table('invoice_sequences')->insertOrIgnore([
+        // Holds the sequence from the start when it exists: an ignored insert only shares it, and two requests would block each other.
+        DB::table('invoice_sequences')->upsert([
             'prefix' => $prefix,
             'year_month' => $yearMonth,
             'last_number' => self::bootstrapCounter($prefix, $yearMonth),
             'created_at' => now(),
             'updated_at' => now(),
-        ]);
+        ], ['prefix', 'year_month'], ['updated_at']);
 
         return DB::transaction(function () use ($prefix, $yearMonth) {
             $row = DB::table('invoice_sequences')

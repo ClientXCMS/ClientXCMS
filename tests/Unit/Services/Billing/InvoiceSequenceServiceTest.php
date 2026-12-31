@@ -3,6 +3,7 @@
 namespace Tests\Unit\Services\Billing;
 
 use App\Services\Billing\InvoiceSequenceService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -88,5 +89,22 @@ class InvoiceSequenceServiceTest extends TestCase
             $numbers[] = InvoiceSequenceService::nextNumber('2026-05');
         }
         $this->assertSame(25, count(array_unique($numbers)));
+    }
+
+    public function test_two_numbers_taken_at_the_same_time_wait_for_each_other(): void
+    {
+        $first = InvoiceSequenceService::nextNumber('2026-05');
+        $writes = [];
+        DB::listen(function (QueryExecuted $query) use (&$writes) {
+            if (str_contains($query->sql, '`invoice_sequences`') && ! str_starts_with($query->sql, 'select')) {
+                $writes[] = $query->sql;
+            }
+        });
+
+        $second = InvoiceSequenceService::nextNumber('2026-05');
+
+        // An ignored insert only shares the sequence: two requests would then each wait for the other to change it.
+        $this->assertStringContainsString('on duplicate key update', $writes[0]);
+        $this->assertSame([1, 2], array_map(fn (string $number) => (int) substr($number, -4), [$first, $second]));
     }
 }
