@@ -2,11 +2,13 @@
 
 namespace Tests\Unit\Services\Billing;
 
+use App\Models\Billing\CreditNote;
 use App\Models\Billing\Invoice;
 use App\Services\Billing\InvoiceSequenceService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class InvoiceSequenceServiceTest extends TestCase
@@ -92,9 +94,18 @@ class InvoiceSequenceServiceTest extends TestCase
         $this->assertSame(25, count(array_unique($numbers)));
     }
 
-    public function test_two_numbers_taken_at_the_same_time_wait_for_each_other(): void
+    public static function numberings(): array
     {
-        $first = InvoiceSequenceService::nextNumber('2026-05');
+        return [
+            'invoices' => [fn () => InvoiceSequenceService::nextNumber('2026-05')],
+            'credit notes' => [fn () => CreditNote::generateNumber('2026-05')],
+        ];
+    }
+
+    #[DataProvider('numberings')]
+    public function test_two_numbers_taken_at_the_same_time_wait_for_each_other(\Closure $number): void
+    {
+        $first = $number();
         $writes = [];
         DB::listen(function (QueryExecuted $query) use (&$writes) {
             if (str_contains($query->sql, '`invoice_sequences`') && ! str_starts_with($query->sql, 'select')) {
@@ -102,7 +113,7 @@ class InvoiceSequenceServiceTest extends TestCase
             }
         });
 
-        $second = InvoiceSequenceService::nextNumber('2026-05');
+        $second = $number();
 
         // An ignored insert only shares the sequence: two requests would then each wait for the other to change it.
         $this->assertStringContainsString('on duplicate key update', $writes[0]);
@@ -120,14 +131,24 @@ class InvoiceSequenceServiceTest extends TestCase
         $this->assertSame([41], DB::table('invoice_sequences')->pluck('last_number')->map(intval(...))->all());
     }
 
-    public function test_the_number_of_an_invoice_given_up_goes_to_the_next_one(): void
+    #[DataProvider('numberings')]
+    public function test_a_number_given_up_goes_to_the_next_one(\Closure $number): void
     {
-        InvoiceSequenceService::nextNumber('2026-05');
-        rescue(fn () => DB::transaction(function () {
-            $this->assertStringEndsWith('-0002', InvoiceSequenceService::nextNumber('2026-05'));
+        $number();
+        rescue(fn () => DB::transaction(function () use ($number) {
+            $this->assertStringEndsWith('-0002', $number());
             throw new \RuntimeException('Given up');
         }), report: false);
 
+        $this->assertStringEndsWith('-0002', $number());
+    }
+
+    public function test_credit_notes_have_their_own_numbers_from_the_first_one(): void
+    {
+        InvoiceSequenceService::nextNumber('2026-05');
+        Invoice::factory()->create(['customer_id' => $this->createCustomerModel()->id, 'invoice_number' => 'CTX-AVOIR-2026-05-0007']);
+
+        $this->assertSame(['CTX-AVOIR-2026-05-0001', 'CTX-AVOIR-2026-05-0002'], [CreditNote::generateNumber('2026-05'), CreditNote::generateNumber('2026-05')]);
         $this->assertStringEndsWith('-0002', InvoiceSequenceService::nextNumber('2026-05'));
     }
 }
