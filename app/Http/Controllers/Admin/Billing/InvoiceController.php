@@ -235,7 +235,6 @@ class InvoiceController extends AbstractCrudController
             $validatedData['description'] = $validatedData['description'] ?? '';
             $invoice->addCustomProduct($validatedData);
         }
-        $invoice->recalculate();
 
         return back()->with('success', __('admin.invoices.draft.itemadded'));
     }
@@ -244,11 +243,9 @@ class InvoiceController extends AbstractCrudController
     {
         $this->checkPermission('update');
         $this->ensureItemOf($invoice, $invoiceItem);
-        if (! $invoice->isDraft()) {
+        if (! $invoice->changeLines(fn () => $invoice->isDraft() && $invoice->items()->findOrFail($invoiceItem->id)->delete())) {
             return back()->with('error', __('admin.invoices.draft.notallowed'));
         }
-        $invoiceItem->delete();
-        $invoice->recalculate();
 
         return back()->with('success', __('admin.invoices.draft.itemremoved'));
     }
@@ -257,12 +254,13 @@ class InvoiceController extends AbstractCrudController
     {
         $this->checkPermission('update');
         $this->ensureItemOf($invoice, $invoiceItem);
-        if (! $invoiceItem->setRelation('invoice', $invoice)->isCancellable()) {
+        $cancelled = $invoice->changeLines(function () use ($invoice, $invoiceItem) {
+            $stored = $invoice->items()->findOrFail($invoiceItem->id)->setRelation('invoice', $invoice);
+
+            return $stored->isCancellable() ? $stored->cancel() : false;
+        });
+        if (! $cancelled) {
             return back()->with('error', __('admin.invoices.not_cancellable'));
-        }
-        $invoiceItem->cancel();
-        if (! $invoice->isElectronicallyLocked()) {
-            $invoice->recalculate();
         }
 
         return back()->with('success', __('admin.invoices.itemcancelled'));
@@ -336,23 +334,23 @@ class InvoiceController extends AbstractCrudController
         $validatedData['data'] = ServiceNature::chosen($invoiceItem->data)?->writeOn($validatedData['data']) ?? $validatedData['data'];
         $validatedData['description'] = $validatedData['description'] ?? '';
         $billing = $validatedData['billing'] ?? $invoiceItem->billing();
-        $invoiceItem->fill($validatedData);
-        if ($nature !== null) {
-            $invoiceItem->changeNature($nature);
-        }
-        if (array_key_exists('coupon_id', $validatedData)) {
-            /** @var Coupon $coupon */
-            $coupon = Coupon::find($validatedData['coupon_id']);
-            if ($coupon != null) {
-                $invoiceItem->discount = $coupon->discountArray($invoiceItem->unit_price_ht * $invoiceItem->quantity, $invoiceItem->unit_setup_ht * $invoiceItem->quantity, $billing);
-            } else {
-                $invoiceItem->discount = [];
+        $changed = $invoice->changeLines(function () use ($invoice, $invoiceItem, $validatedData, $nature, $billing) {
+            if (! $invoice->isDraft()) {
+                return false;
             }
-        } else {
-            $invoiceItem->discount = [];
+            $stored = $invoice->items()->findOrFail($invoiceItem->id)->fill($validatedData);
+            if ($nature !== null) {
+                $stored->changeNature($nature);
+            }
+            /** @var ?Coupon $coupon */
+            $coupon = Coupon::find($validatedData['coupon_id'] ?? null);
+            $stored->discount = $coupon?->discountArray($stored->unit_price_ht * $stored->quantity, $stored->unit_setup_ht * $stored->quantity, $billing) ?? [];
+
+            return $stored->save();
+        });
+        if (! $changed) {
+            return back()->with('error', __('admin.invoices.draft.notallowed'));
         }
-        $invoiceItem->save();
-        $invoiceItem->invoice->recalculate();
 
         return back()->with('success', __('admin.invoices.draft.itemupdated'));
     }

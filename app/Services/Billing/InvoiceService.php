@@ -453,7 +453,7 @@ class InvoiceService
     public static function appendProductOnExistingInvoice(AddProductToInvoiceDTO $dto)
     {
         $dto->invoice->items()->create($dto->toArray());
-        $dto->invoice->recalculate();
+        $dto->invoice->unsetRelation('items')->recalculate();
     }
 
     public static function getBillingType()

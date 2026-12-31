@@ -92,6 +92,30 @@ trait InvoiceStateTrait
     }
 
     /**
+     * Changes the lines of this invoice as it is stored now, then gives it the amounts of the lines it is left with.
+     *
+     * @param  \Closure(): mixed  $change  false when this invoice, read again, does not allow the change
+     *
+     * @throws BusyInvoiceException when this invoice has been deleted meanwhile
+     */
+    public function changeLines(\Closure $change): bool
+    {
+        return $this->holdingServices(function () use ($change) {
+            if ($this->refresh()->trashed()) {
+                throw new BusyInvoiceException(__('extensions.settings.processing_error'));
+            }
+            if ($change() === false) {
+                return false;
+            }
+            if (! $this->isElectronicallyLocked()) {
+                $this->unsetRelation('items')->recalculate();
+            }
+
+            return true;
+        });
+    }
+
+    /**
      * Runs in a transaction that holds services, then invoices, each by ascending id. Whatever changes several of them takes them here:
      * with a single order, one waits for the other. What is held protects the renewals too, they are written by their id only.
      *

@@ -336,7 +336,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function addProduct(Product $product, array $validatedData, array $productData)
     {
-        InvoiceService::appendProductOnExistingInvoice(new AddProductToInvoiceDTO($this, $product, $validatedData, $productData));
+        $this->changeLines(fn () => InvoiceService::appendProductOnExistingInvoice(new AddProductToInvoiceDTO($this, $product, $validatedData, $productData)));
     }
 
     public function toMailData(?string $locale = null): array
@@ -656,7 +656,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     public function addCustomProduct(array $validatedData)
     {
         $nature = ServiceNature::of($validatedData);
-        DB::transaction(function () use ($validatedData, $nature) {
+        $this->changeLines(function () use ($validatedData, $nature) {
             $id = CustomItem::create([
                 'name' => $validatedData['name'],
                 'description' => $validatedData['description'],

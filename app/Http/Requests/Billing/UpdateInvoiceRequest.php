@@ -19,12 +19,12 @@
 
 namespace App\Http\Requests\Billing;
 
+use App\Exceptions\BusyInvoiceException;
 use App\Models\Billing\Invoice;
 use App\Observers\InvoiceObserver;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -142,18 +142,26 @@ class UpdateInvoiceRequest extends FormRequest
         $status = $validatedData['status'];
         $fields = Arr::except($validatedData, ['status', 'paid_at']);
         $issued = $invoice->issued_at !== null;
-        if ($issued) {
-            $fields = Arr::reject($fields, fn ($value, $field) => $this->isUnchanged($invoice, $field, $value));
-        }
+        // An instalment paid while the form was saved is kept, unless the form changes the amount.
+        $fields = Arr::reject($fields, fn ($value, $field) => ($issued || $field === 'balance') && $this->isUnchanged($invoice, $field, $value));
         $invoice->fill($fields);
         if ($issued) {
             $this->refuseLockedFields($invoice, $status);
         }
 
-        DB::transaction(function () use ($invoice, $issued) {
+        Invoice::holding(fn () => [[], [$invoice->id]], function () use ($invoice, $issued) {
+            // This copy keeps the status it was opened with, which tells what the form asks for.
+            $stored = Invoice::findOrFail($invoice->id);
+            if (! $issued && $stored->issued_at !== null) {
+                throw new BusyInvoiceException(__('extensions.settings.processing_error'));
+            }
             $invoice->save();
             if (! $issued) {
-                $invoice->recalculate();
+                $stored->refresh()->recalculate();
+                foreach (['balance', 'subtotal', 'tax', 'setupfees', 'total'] as $amount) {
+                    $invoice->setAttribute($amount, $stored->$amount)->syncOriginalAttribute($amount);
+                }
+                $invoice->unsetRelation('items');
             }
         });
 
