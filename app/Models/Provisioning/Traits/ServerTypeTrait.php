@@ -35,6 +35,7 @@ use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -111,7 +112,7 @@ trait ServerTypeTrait
     public function renewForLine(InvoiceItem $line): void
     {
         if ($line->fresh()?->delivered_at === null) {
-            $this->applyRenewal($line->data['billing'] ?? $this->billing, $line);
+            $this->applyRenewal(ServiceService::billedCycle($line, $this), $line);
         }
         $line->refresh();
     }

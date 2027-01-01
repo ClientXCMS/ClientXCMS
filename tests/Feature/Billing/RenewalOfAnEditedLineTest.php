@@ -8,6 +8,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
 use App\Services\Billing\InvoiceService;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -73,6 +74,73 @@ class RenewalOfAnEditedLineTest extends TestCase
         $this->assertSame([[$this->service->fresh()->invoice_id, (float) self::PRICES[$asked]]], $this->payable());
     }
 
+    /** The cycle chosen meanwhile applies from the next renewal. */
+    #[TestWith(['monthly', 'annually', 1, false, 'paid'])]
+    #[TestWith(['monthly', 'annually', 1, false, 'moved first'])]
+    #[TestWith(['monthly', 'annually', 1, true, 'paid'])]
+    #[TestWith(['monthly', 'annually', 1, true, 'delivered later'])]
+    #[TestWith(['monthly', 'annually', 1, true, 'failed first'])]
+    #[TestWith(['monthly', 'annually', 1, true, 'replaced first'])]
+    #[TestWith(['quarterly', 'semiannually', 3, true, 'paid'])]
+    #[TestWith(['annually', 'monthly', 12, true, 'paid'])]
+    public function test_a_renewal_line_is_delivered_for_the_period_it_was_billed_for(string $billed, string $chosen, int $months, bool $withoutItsCycle, string $payment): void
+    {
+        $invoice = $this->validatedInvoice('proforma', $billed, $withoutItsCycle);
+        if ($payment === 'moved first') {
+            $this->service->fresh()->update(['expires_at' => now()->addDays(8)]);
+        }
+        $end = $this->service->fresh()->expires_at->addMonths($months)->toDateTimeString();
+        $this->asCustomer()->post(route('front.services.billing', $this->service), ['billing' => $chosen])->assertSessionHas('success');
+
+        if ($payment === 'delivered later') {
+            Invoice::whereKey($invoice->id)->toBase()->update(['status' => Invoice::STATUS_PAID]);
+            $this->artisan('invoices:delivery')->run();
+        } else {
+            match ($payment) {
+                'failed first' => $invoice->fail(),
+                'replaced first' => ServiceService::createRenewalInvoice($this->service->fresh(), $chosen),
+                default => null,
+            };
+            $this->assertTrue($invoice->fresh()->complete(allowClosed: true));
+        }
+
+        $this->assertSame([Invoice::STATUS_PAID, 10.0], [$invoice->fresh()->status, (float) $invoice->fresh()->total]);
+        $this->assertSame([$chosen, 1, $end], $this->renewed($this->service));
+    }
+
+    public function test_each_line_of_an_invoice_is_delivered_for_its_own_period(): void
+    {
+        Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD']);
+        $invoice = InvoiceService::createFreshInvoice($this->customer->id, 'USD', 'Draft');
+        $services = collect(['monthly' => 1, 'quarterly' => 3])->map(function (int $months, string $billing) use ($invoice) {
+            $service = $this->createServiceModel($this->customer->id, prices: self::PRICES)->refresh();
+            $service->update(['billing' => $billing, 'expires_at' => now()->addDays(3)]);
+            $invoice->addService($service);
+
+            return [$service, [$billing, 1, $service->fresh()->expires_at->addMonths($months)->toDateTimeString()]];
+        });
+        $invoice->items()->toBase()->update(['data' => '[]']);
+        $invoice->fresh()->update(['status' => Invoice::STATUS_PENDING]);
+
+        $this->assertTrue($invoice->fresh()->complete());
+
+        $services->each(fn (array $expected) => $this->assertSame($expected[1], $this->renewed($expected[0])));
+    }
+
+    /** Nothing recorded tells the period of the line any more. */
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_a_line_whose_period_is_not_recorded_follows_the_cycle_of_its_service(bool $recorded): void
+    {
+        $invoice = $this->validatedInvoice('proforma', 'quarterly', true);
+        $recorded ? $this->service->fresh()->update(['expires_at' => now()->addDays(8)]) : $this->service->serviceRenewals()->forceDelete();
+        $end = $this->service->fresh()->expires_at->addMonths(3)->toDateTimeString();
+
+        $this->assertTrue($invoice->fresh()->complete());
+
+        $this->assertSame(['quarterly', 1, $end], $this->renewed($this->service));
+    }
+
     private function validatedInvoice(string $mode, string $billing, bool $withoutItsCycle): Invoice
     {
         Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD', 'billing_mode' => $mode]);
@@ -92,6 +160,14 @@ class RenewalOfAnEditedLineTest extends TestCase
         $this->assertSame([[$draft->id, 10.0]], $this->payable());
 
         return $draft->fresh();
+    }
+
+    /** @return array{0: string, 1: int, 2: string} */
+    private function renewed(Service $service): array
+    {
+        $service = $service->fresh();
+
+        return [$service->billing, (int) $service->renewals, $service->expires_at->toDateTimeString()];
     }
 
     private function changeCycle(string $billing): TestResponse

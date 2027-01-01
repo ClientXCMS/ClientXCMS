@@ -24,6 +24,7 @@ use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\CancellationReason;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
@@ -244,6 +245,19 @@ class ServiceService
         $bills = $existingBilling === null ? self::isRecordedFor($renewal, $service, $requestedBilling) : $existingBilling === $requestedBilling;
 
         return $bills ? $invoice : null;
+    }
+
+    /** The cycle to deliver for a renewal line: the one it was billed for, else the one of its service when nothing recorded tells it. */
+    public static function billedCycle(InvoiceItem $line, Service $service): string
+    {
+        if (isset($line->data['billing'])) {
+            return $line->data['billing'];
+        }
+        // The row of an invoice that failed or was replaced is deleted, and still tells what that invoice bills.
+        $renewal = ServiceRenewals::withTrashed()->where('invoice_id', $line->invoice_id)->where('service_id', $service->id)->latest('id')->first();
+        $cycles = array_diff(app(RecurringService::class)->getRecurringTypes(), ['onetime']);
+
+        return collect($cycles)->first(fn (string $cycle) => self::isRecordedFor($renewal, $service, $cycle)) ?? $service->billing;
     }
 
     /** A renewal line that names no cycle bills the one its recorded dates tell. The recorded end is two cycles away, not one. */
