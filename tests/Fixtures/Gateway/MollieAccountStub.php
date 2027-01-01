@@ -5,7 +5,7 @@ namespace Tests\Fixtures\Gateway;
 use Mollie\Api\Exceptions\ApiException;
 use Mollie\Api\HttpAdapter\MollieHttpAdapterInterface;
 
-/** A Mollie account that keeps the debits it was asked for, and answers a repeated idempotency key with the first debit. */
+/** A Mollie account that keeps the debits it was asked for, lists those of one customer, and answers a repeated idempotency key with the first debit. */
 class MollieAccountStub implements MollieHttpAdapterInterface
 {
     /** @var array<string, array> debits by idempotency key */
@@ -31,7 +31,10 @@ class MollieAccountStub implements MollieHttpAdapterInterface
             throw new ApiException('Mollie does not answer', 503);
         }
         if ($httpMethod !== 'POST' && $id === 'payments') {
-            return $this->object(['count' => count($this->payments), '_embedded' => ['payments' => array_reverse(array_values($this->payments))], '_links' => new \stdClass]);
+            $customer = basename(dirname((string) parse_url($url, PHP_URL_PATH)));
+            $payments = array_filter($this->payments, fn (array $payment) => ($payment['customerId'] ?? $customer) === $customer);
+
+            return $this->object(['count' => count($payments), '_embedded' => ['payments' => array_reverse(array_values($payments))], '_links' => new \stdClass]);
         }
         if ($httpMethod !== 'POST') {
             return $this->object(collect($this->payments)->firstWhere('id', $id) ?? throw new ApiException('No payment exists', 404));

@@ -7,6 +7,7 @@ use App\Contracts\Store\GatewayTypeInterface;
 use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\Exceptions\WrongPaymentException;
+use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -141,16 +142,30 @@ class SavedPaymentService
         return $invoice->metadata()->where('key', self::ATTEMPT.$gateway)->value('value');
     }
 
-    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff. */
-    public static function attempt(Invoice $invoice, string $gateway, bool $expires = true): string
+    /** The customer whose saved method pays: a sub-user can pay the invoice of the owner. */
+    public static function payer(Invoice $invoice, int $customer): Customer
+    {
+        return ($customer === (int) $invoice->customer_id ? null : Customer::withTrashed()->find($customer)) ?? $invoice->customer;
+    }
+
+    /** The customer of the charge that a gateway did not answer: its payment is kept with theirs. */
+    public static function payerOfAttempt(Invoice $invoice, string $attempt): Customer
+    {
+        return self::payer($invoice, (int) (explode('-', $attempt)[1] ?? $invoice->customer_id));
+    }
+
+    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff, nor with the key of another payer: the attempt names the one who is not the customer of the invoice. */
+    public static function attempt(Invoice $invoice, string $gateway, bool $expires = true, ?Customer $payer = null): string
     {
         if (self::refusesNewCharge($invoice)) {
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);
         if ($attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
-            $attempt = (string) now()->getTimestampMs();
+            $attempt = now()->getTimestampMs().($payer === null || $payer->is($invoice->customer) ? '' : '-'.$payer->id);
             $invoice->attachMetadata(self::ATTEMPT.$gateway, $attempt);
+        } elseif ($payer?->isNot(self::payerOfAttempt($invoice, $attempt))) {
+            throw new WrongPaymentException(__('store.checkout.payment_in_progress'));
         }
 
         return $attempt;

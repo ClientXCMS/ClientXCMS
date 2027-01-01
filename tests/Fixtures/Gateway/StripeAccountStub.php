@@ -5,7 +5,7 @@ namespace Tests\Fixtures\Gateway;
 use Stripe\Exception\ApiConnectionException;
 use Stripe\HttpClient\ClientInterface;
 
-/** A Stripe account that keeps the payments it was asked for, and answers a repeated idempotency key with the first payment. */
+/** A Stripe account that keeps the payments it was asked for, lists those of one customer, and answers a repeated idempotency key with the first payment. */
 class StripeAccountStub implements ClientInterface
 {
     /** @var array<string, array> payments by idempotency key */
@@ -30,11 +30,17 @@ class StripeAccountStub implements ClientInterface
         $path = (string) parse_url($absUrl, PHP_URL_PATH);
 
         return match (true) {
-            str_ends_with($path, '/customers/search') => $this->answer(['object' => 'search_result', 'data' => [['object' => 'customer', 'id' => 'cus_proof']]]),
+            str_ends_with($path, '/customers/search') => $this->answer(['object' => 'search_result', 'data' => [['object' => 'customer', 'id' => $this->customerOf($params['query'])]]]),
             $method === 'post' && $path === '/v1/payment_intents' => $this->charge($headers, $params),
-            $path === '/v1/payment_intents' => $this->answer(['object' => 'list', 'has_more' => false, 'data' => array_map(fn (array $intent) => $this->read($intent, in_array('data.latest_charge', $params['expand'] ?? [], true)), array_values($this->intents))]),
+            $path === '/v1/payment_intents' => $this->answer(['object' => 'list', 'has_more' => false, 'data' => array_map(fn (array $intent) => $this->read($intent, in_array('data.latest_charge', $params['expand'] ?? [], true)), array_values(array_filter($this->intents, fn (array $intent) => ($intent['customer'] ?? $params['customer']) === $params['customer'])))]),
             default => $this->retrieve(basename($path), in_array('latest_charge', $params['expand'] ?? [], true)),
         };
+    }
+
+    /** From the address of the customer, as the search of the gateway writes it. */
+    public static function customerOf(string $query): string
+    {
+        return 'cus_'.md5(trim(str_replace('email:', '', $query), '"'));
     }
 
     public function setStatus(string $status): void
@@ -68,6 +74,7 @@ class StripeAccountStub implements ClientInterface
         $this->intents[$key] ??= [
             'id' => 'pi_'.(count($this->intents) + 1),
             'object' => 'payment_intent',
+            'customer' => $params['customer'],
             'amount' => $params['amount'],
             'currency' => strtolower($params['currency']),
             'application_fee_amount' => 0,

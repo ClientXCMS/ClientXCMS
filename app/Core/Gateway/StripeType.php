@@ -394,8 +394,7 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
     {
         try {
             $this->initStripe();
-            $customerId = $this->getCustomerStripe($invoice->customer)->id;
-            $intent = $this->intentToFollow($invoice, $customerId) ?? $this->charge($invoice, $customerId, $sourceDTO);
+            $intent = $this->intentToFollow($invoice) ?? $this->charge($invoice, $sourceDTO);
         } catch (\Exception $e) {
             return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
         }
@@ -419,11 +418,12 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
     }
 
     /** What Stripe took for this invoice without settling it: a payment in progress, or one whose answer was lost. */
-    private function intentToFollow(Invoice $invoice, string $customerId): ?PaymentIntent
+    private function intentToFollow(Invoice $invoice): ?PaymentIntent
     {
         $intent = null;
         // Asked last: the payment that its history names is an earlier one.
         if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
+            $customerId = $this->getCustomerStripe(SavedPaymentService::payerOfAttempt($invoice, $attempt))->id;
             $since = intdiv((int) $attempt, 1000) - 60;
             $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100, 'expand' => ['data.latest_charge']])->data)
                 ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
@@ -448,9 +448,11 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
         return (int) ($intent->latest_charge->amount_refunded ?? 0);
     }
 
-    private function charge(Invoice $invoice, string $customerId, PaymentMethodSourceDTO $sourceDTO): PaymentIntent
+    private function charge(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): PaymentIntent
     {
-        $attempt = SavedPaymentService::attempt($invoice, self::UUID);
+        $payer = SavedPaymentService::payer($invoice, $sourceDTO->customerId);
+        $customerId = $this->getCustomerStripe($payer)->id;
+        $attempt = SavedPaymentService::attempt($invoice, self::UUID, payer: $payer);
         try {
             return $this->stripe->paymentIntents->create([
                 'amount' => $invoice->amountInMinorUnits(),
