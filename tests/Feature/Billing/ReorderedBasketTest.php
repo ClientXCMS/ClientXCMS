@@ -73,7 +73,6 @@ class ReorderedBasketTest extends TestCase
 
         $this->assertTrue($first->is($again));
         $this->assertSame([1, Invoice::STATUS_PENDING, []], [Invoice::count(), $again->status, $again->linkNotices()]);
-        $this->assertArrayNotHasKey('replaces', $again->billing_snapshot);
     }
 
     /** Its options tell it apart by what the customer chose, not by when they were read. */
@@ -122,7 +121,6 @@ class ReorderedBasketTest extends TestCase
         $this->assertEqualsWithDelta([$total, 100 - $total], [(float) $paid->total, (float) $this->customer->fresh()->balance], 0.001);
         $this->assertSame([Invoice::STATUS_CANCELLED, __('client.invoices.replaced')], [$first->fresh()->status, $first->fresh()->closingReason()]);
         $this->assertSame([['replaced_by'], ['replaces']], [array_keys($first->fresh()->linkNotices()), array_keys($paid->linkNotices())]);
-        $this->assertStringContainsString($first->identifier(), $paid->billing_snapshot['replaces']);
         $this->assertNotNull($this->basket->fresh()->completed_at);
     }
 

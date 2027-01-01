@@ -48,6 +48,7 @@ class InvoiceLinksTest extends TestCase
         $this->service->update(['billing' => 'monthly', 'product_id' => $small->id, 'expires_at' => now()->addDays(2)->startOfMinute()]);
     }
 
+    /** On the page of each invoice and in its history, never on the document itself. */
     #[TestWith(['proforma', false])]
     #[TestWith(['invoice', false])]
     #[TestWith(['invoice', true])]
@@ -58,8 +59,9 @@ class InvoiceLinksTest extends TestCase
 
         $this->assertLinked($old, 'replaced_by', $new);
         $this->assertLinked($new, 'replaces', $old);
-        $this->assertStringContainsString($this->notice('replaces', $old), $new->fresh()->fiscalPartiesForPdf()['buyer']['additional_details']);
-        $this->assertStringNotContainsString($new->identifier(), (string) $old->fresh()->fiscalPartiesForPdf()['buyer']['additional_details']);
+        foreach ([[$old, $new], [$new, $old]] as [$invoice, $other]) {
+            $this->assertStringNotContainsString($other->identifier(), json_encode([$invoice->fresh()->billing_snapshot, $invoice->fresh()->fiscalPartiesForPdf()], JSON_UNESCAPED_UNICODE));
+        }
     }
 
     public function test_an_invoice_closed_as_its_period_is_paid_names_the_one_that_was_paid(): void
@@ -87,20 +89,6 @@ class InvoiceLinksTest extends TestCase
         $open->attachMetadata(Invoice::PERIOD_PAID_ON, $upgrade->id);
 
         $this->assertSame([true, false, false], array_map(fn (Invoice $invoice) => $invoice->fresh()->isClosedForPeriodPaidElsewhere(), [$renewal, $replaced, $open]));
-    }
-
-    /** What an issued invoice prints is final. */
-    public function test_a_link_added_after_the_issue_is_shown_but_not_printed(): void
-    {
-        Setting::updateSettings(['billing_mode' => 'invoice']);
-        $renewal = $this->renewal();
-        InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
-        $upgrade = $this->upgrade();
-
-        ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
-
-        $this->assertLinked($renewal, 'replaces', $upgrade);
-        $this->assertStringNotContainsString($upgrade->identifier(), (string) $renewal->fresh()->fiscalPartiesForPdf()['buyer']['additional_details']);
     }
 
     public function test_an_invoice_that_replaces_several_names_them_once_each(): void

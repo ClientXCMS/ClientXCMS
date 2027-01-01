@@ -313,12 +313,6 @@ trait InvoiceReplacementTrait
             })->implode(', ')]))->all();
     }
 
-    /** The mention printed on an invoice that takes the place of others. */
-    public function replacementMention(): ?string
-    {
-        return $this->linkNotices()[self::REPLACES] ?? null;
-    }
-
     /** Shows these links on the page of this invoice, with the reason of its closing for its customer. */
     public function flashLinkNotices(string $route, ?string $reason = null): void
     {

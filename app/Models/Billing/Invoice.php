@@ -399,7 +399,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
             return $this->forceFill([
                 'pdf_sha256' => null,
-                'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this) + array_filter(['replaces' => $this->replacementMention()]),
+                'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this),
                 'issued_at' => now(),
             ])->saveQuietly();
         });
@@ -651,8 +651,6 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         $seller = $snapshot['seller'] ?? [];
         // Snapshots store the seller address as an array, settings as a plain string
         $sellerAddress = is_array($seller['address'] ?? null) ? $seller['address'] : [];
-        // An issued invoice keeps the mention it was issued with.
-        $replaces = $this->issued_at === null ? $this->replacementMention() : ($snapshot['replaces'] ?? null);
         $untaxed = $this->items->whereIn('tax_category', InvoiceItem::UNTAXED_CATEGORIES);
         $taxMention = $untaxed->first()?->tax_exemption_reason;
         if ($taxMention !== null && $untaxed->count() < $this->items->count()) {
@@ -689,7 +687,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 'tax_registration_number' => $buyer['tax_registration_number'] ?? ($legacyBuyer['tax_registration_number'] ?? null),
                 'rna_number' => $buyer['rna_number'] ?? ($legacyBuyer['rna_number'] ?? null),
                 // The legal mention goes with the details that the invoices of every theme print.
-                'additional_details' => implode("\n", array_filter([$replaces, $taxMention, $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null)])) ?: null,
+                'additional_details' => implode("\n", array_filter([$taxMention, $buyer['additional_details'] ?? ($legacyBuyer['billing_details'] ?? null)])) ?: null,
             ],
         ];
     }
