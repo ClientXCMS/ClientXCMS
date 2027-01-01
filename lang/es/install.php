@@ -13,7 +13,7 @@ return [
     'infolicense' => 'Para obtener un ID de cliente y un secreto de cliente, debe tener una licencia CLIENTXCMS. <a href=" :link " target="_blank" class="underline">Haga clic aquí para recuperar sus datos de inicio de sesión de forma gratuita.</a>',
     'migrationwarning' => 'Advertencia: la base de datos no ha sido migrada. Ejecute "php articulado migrar --force --seed" para migrar la base de datos.',
     'detecteddomain' => 'Dominio detectado: :domain. Asegúrese de que el dominio coincida exactamente con su licencia (incluido el subdominio, si corresponde).',
-    'eula' => 'Al ver esta página, acepta los términos de la licencia CLIENTXCMS disponible en clientxcms.com/eula.',
+    'eula' => 'CLIENTXCMS se distribuye bajo la licencia MIT.',
   ],
   'setup_secret' => [
     'label' => 'Código de puesta en servicio',
