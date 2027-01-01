@@ -71,6 +71,7 @@ class EmailControllerTest extends TestCase
 
     public function test_email_read_all(): void
     {
+        $this->freezeSecond();
         $this->seed(EmailTemplateSeeder::class);
         $this->seed(StoreSeeder::class);
         $user = $this->createCustomerModel();
