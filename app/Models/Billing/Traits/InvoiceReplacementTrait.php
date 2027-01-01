@@ -215,10 +215,10 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** Closes this unpaid upgrade, as the service was renewed since: its price counts the days left before. Only a payment already taken keeps it open. */
+    /** Closes this unpaid upgrade, as the service was renewed since: its price was worked out for the former period. Staff are told of a payment already taken once it is confirmed. */
     public function closeRenewedOn(Invoice $paid, Service $service): void
     {
-        if ($this->closeFor($service)) {
+        if ($this->closeFor($service, evenOnceTaken: true)) {
             $this->addLink(self::RENEWED_ON, $paid);
         }
     }

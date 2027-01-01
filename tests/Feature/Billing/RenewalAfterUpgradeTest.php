@@ -291,19 +291,15 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->assertSame([$renewal->id, $upgrade->id], $this->payable());
     }
 
-    /** Its price counts the days left: five before the renewal, a year more after it. Only a debit already accepted keeps the first price. */
-    #[TestWith(['nothing', false])]
-    #[TestWith(['page opened', false])]
-    #[TestWith(['debit accepted', true])]
-    #[TestWith(['checked by staff', true])]
-    public function test_an_upgrade_asked_for_before_the_renewal_was_paid_is_asked_for_again(string $payment, bool $staysOpen): void
+    /** The price of an upgrade is worked out for the current period of the service: once it is renewed, the customer asks for the upgrade again. */
+    #[TestWith(['nothing'])]
+    #[TestWith(['page opened'])]
+    #[TestWith(['debit accepted'])]
+    #[TestWith(['checked by staff'])]
+    public function test_an_upgrade_asked_for_before_the_renewal_was_paid_is_asked_for_again(string $payment): void
     {
-        $this->products[100] = $this->createProductModel('active', 10, ['annually' => 100]);
-        $this->products[300] = $this->createProductModel('active', 10, ['annually' => 300]);
-        PricingService::forgot();
-        $this->service->update(['billing' => 'annually', 'product_id' => $this->products[100]->id, 'expires_at' => Carbon::parse('2026-01-31 00:00:00')]);
-        $upgrade = $this->upgrade(300);
-        $renewal = $this->renewal('annually');
+        $upgrade = $this->upgrade(15);
+        $renewal = $this->renewal();
         match ($payment) {
             'page opened' => InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']),
             'debit accepted' => SavedPaymentService::recordTaken($upgrade, 'mollie', 'tr_1'),
@@ -313,10 +309,23 @@ class RenewalAfterUpgradeTest extends TestCase
 
         $this->pay($renewal);
 
-        $this->assertSame($staysOpen ? [$upgrade->id] : [], $this->payable());
-        $this->assertSame($staysOpen ? null : __('client.invoices.upgrade_before_renewal'), $upgrade->fresh()->closingReason());
-        $this->assertSame($staysOpen ? [] : ['renewed_on'], array_keys($upgrade->fresh()->linkNotices()));
-        $this->assertSame([2.69, 205.56], [round((float) $upgrade->total, 2), $staysOpen ? 205.56 : round((float) $this->upgrade(300)->total, 2)]);
+        $upgrade = $upgrade->fresh();
+        $this->assertSame([[], __('client.invoices.upgrade_before_renewal'), ['renewed_on']], [$this->payable(), $upgrade->closingReason(), array_keys($upgrade->linkNotices())]);
+        $this->assertSame([$this->upgrade(15)->id], $this->payable());
+    }
+
+    /** The provider confirms it once the upgrade is closed: staff read it in the history, and the service keeps its product. */
+    public function test_staff_check_the_payment_of_an_upgrade_closed_by_a_renewal(): void
+    {
+        $upgrade = $this->upgrade(15);
+        $renewal = $this->renewal();
+        SavedPaymentService::recordTaken($upgrade, 'mollie', 'tr_1');
+        $this->pay($renewal);
+
+        $this->assertFalse($upgrade->fresh()->fill(['paymethod' => 'mollie', 'external_id' => 'tr_1'])->complete());
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertSame([Invoice::STATUS_CANCELLED, $this->products[10]->id, true], [$upgrade->fresh()->status, $this->service->fresh()->product_id, SavedPaymentService::waitsForStaff($upgrade->fresh())]);
     }
 
     private function withoutCycle(Invoice $invoice): Invoice
