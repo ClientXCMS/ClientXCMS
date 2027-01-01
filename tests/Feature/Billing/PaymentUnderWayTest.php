@@ -163,15 +163,44 @@ class PaymentUnderWayTest extends TestCase
         $this->assertSame(1, $invoice->logs()->where('status', $log)->count());
     }
 
-    public function test_the_end_of_a_former_payment_leaves_the_last_one_under_way(): void
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_the_end_of_a_former_payment_leaves_the_last_one_under_way(bool $taken): void
     {
         $this->createGateway('mollie');
         $invoice = $this->createInvoice(['external_id' => 'tr_last']);
-        SavedPaymentService::recordTaken($invoice, 'mollie', 'tr_last');
+        $taken ? SavedPaymentService::recordTaken($invoice, 'mollie', 'tr_last') : InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'mollie']);
 
         $this->mollieTells($invoice, 'expired');
 
         $this->assertSame([true, 'tr_last'], [$invoice->fresh()->isBeingPaid(), $invoice->fresh()->external_id]);
+    }
+
+    /** Its history tells it once, and only while the invoice can be paid. */
+    #[TestWith([false, 1])]
+    #[TestWith([true, 0])]
+    public function test_a_page_the_provider_ends_is_no_longer_waited_for(bool $closed, int $told): void
+    {
+        $this->createGateway('mollie');
+        $invoice = $this->createInvoice(['external_id' => 'tr_proof']);
+        InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'mollie']);
+        $closed && $invoice->cancel();
+
+        $this->mollieTells($invoice, 'failed');
+
+        $this->assertSame([$closed, $told], [$invoice->isBeingPaid(), $invoice->logs()->where('status', InvoiceLog::FAILED_INVOICE)->count()]);
+    }
+
+    /** The customer opens the page again, then leaves it: the bank still has their first answer. */
+    public function test_a_page_left_later_leaves_the_debit_under_way(): void
+    {
+        $invoice = $this->createInvoice();
+        SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+        InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+
+        $invoice->recordPaymentLeft('stripe');
+
+        $this->assertTrue($invoice->isBeingPaid());
     }
 
     /** Staff read and mark this failure: it names no payment. */
@@ -206,7 +235,7 @@ class PaymentUnderWayTest extends TestCase
     }
 
     /** A payment is recorded, and an invoice closed, by whoever holds that invoice: each one reads what the other stored. */
-    #[TestWith(['payment taken', 'for update'])]
+    #[TestWith(['payment taken', 'free'])]
     #[TestWith(['closed for its service', 'lock in share mode'])]
     #[TestWith(['closed unless paid', 'lock in share mode'])]
     public function test_a_payment_taken_and_a_closing_wait_for_each_other(string $change, string $read): void
@@ -230,7 +259,7 @@ class PaymentUnderWayTest extends TestCase
 
         $before = array_slice($steps, 0, (int) array_search('written', $steps, true));
         $this->assertSame('invoices for update', $before[0]);
-        $this->assertContains($read === 'for update' ? 'invoice_logs free' : 'invoice_logs '.$read, $before);
+        $this->assertSame(['invoice_logs '.$read], array_values(array_unique(preg_grep('/^invoice_logs/', $before))));
     }
 
     #[TestWith(['cancel', true, Invoice::STATUS_PENDING])]
