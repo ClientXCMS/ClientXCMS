@@ -168,6 +168,20 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertPaidWith('pi_1');
     }
 
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_nothing_is_charged_while_stripe_does_not_tell_where_the_first_payment_stands(bool $answered): void
+    {
+        [$this->stripe->status, $this->stripe->answers] = ['processing', $answered];
+        $this->charge(new StripeType);
+        [$this->stripe->answers, $this->stripe->readable] = [true, false];
+        $this->travel(2)->hours();
+
+        $notice = $this->charge(new StripeType)->notice();
+
+        $this->assertSame([1, Invoice::STATUS_PENDING, ['error', 'Too many requests']], [count($this->stripe->charges), $this->invoice->fresh()->status, $notice]);
+    }
+
     #[TestWith(['invoice_uuid', 'another-invoice'])]
     #[TestWith(['attempt', '1'])]
     public function test_the_payment_of_another_request_does_not_settle_the_invoice(string $key, string $value): void

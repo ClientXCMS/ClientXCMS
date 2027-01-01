@@ -34,6 +34,7 @@ use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
+use Stripe\ErrorObject;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\CardException;
 use Stripe\Exception\InvalidRequestException;
@@ -444,7 +445,7 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
     /** Null for what this Stripe account does not know, after a change of key for instance. */
     private function known(\Closure $read): mixed
     {
-        return rescue($read, fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
+        return rescue($read, fn ($e) => $e instanceof InvalidRequestException && $e->getStripeCode() === ErrorObject::CODE_RESOURCE_MISSING ? null : throw $e, false);
     }
 
     /** In minor units. The status of a payment stays the same once the shop gave it back. */
