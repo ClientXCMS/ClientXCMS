@@ -350,7 +350,7 @@ class InvoiceService
             ServiceService::closeInvoicesReplacedBy($service, $invoice);
 
             return $invoice;
-        });
+        }, Invoice::SETTLEMENT_ATTEMPTS);
         event(new InvoiceCreated($invoice));
 
         return $invoice;

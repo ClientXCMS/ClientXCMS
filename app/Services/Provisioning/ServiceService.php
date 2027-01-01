@@ -144,7 +144,7 @@ class ServiceService
             self::closeInvoicesReplacedBy($service, $invoice);
 
             return $invoice;
-        });
+        }, Invoice::SETTLEMENT_ATTEMPTS);
     }
 
     /**
@@ -326,7 +326,7 @@ class ServiceService
                     ->each(fn (Invoice $invoice) => $invoice->closeForPeriodPaidOn($paid, $service));
                 // The price of an upgrade counts the days left before this payment.
                 self::unpaidUpgrades($service, $paid->id)->each(fn (Invoice $invoice) => $invoice->closeRenewedOn($paid, $service));
-            });
+            }, Invoice::SETTLEMENT_ATTEMPTS);
         } catch (\Throwable $e) {
             report($e);
         }

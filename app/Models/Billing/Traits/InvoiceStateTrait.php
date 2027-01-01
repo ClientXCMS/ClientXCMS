@@ -30,6 +30,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\PaymentTransaction;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
@@ -70,7 +71,8 @@ trait InvoiceStateTrait
     public function holdingServices(\Closure $change): mixed
     {
         // Read before the transaction, which must only see what is stored once it holds its locks.
-        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
+        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'))
+            ->merge($this->items()->where('type', 'renewal')->pluck('related_id'))->merge(Upgrade::where('invoice_id', $this->id)->pluck('service_id'));
 
         return DB::transaction(function () use ($services, $change) {
             Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');

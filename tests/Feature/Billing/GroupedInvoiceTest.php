@@ -373,6 +373,28 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame($change === 'deleted' ? 1 : 0, $grouped->logs()->where('status', InvoiceLog::DELIVERY_REFUSED)->count());
     }
 
+    /** Whatever changes the invoice holds every service that it bills, so that a payment made for one of them waits. */
+    public function test_a_service_billed_by_its_line_only_is_held_with_the_invoice(): void
+    {
+        $upgraded = $this->serviceOf($this->small);
+        $upgrade = Upgrade::create(['service_id' => $upgraded->id, 'old_product_id' => $this->small->id, 'new_product_id' => $this->big->id, 'customer_id' => $this->customer->id]);
+        $grouped = $this->grouped('proforma');
+        $upgrade->update(['invoice_id' => $grouped->id]);
+        ServiceRenewals::where('invoice_id', $grouped->id)->delete();
+        Service::where('invoice_id', $grouped->id)->update(['invoice_id' => null]);
+        $held = [];
+        DB::listen(function ($query) use (&$held) {
+            if (str_contains($query->sql, 'from `services`') && str_contains($query->sql, 'for update')) {
+                preg_match('/in \(([\d, ]+)\)/', $query->sql, $ids);
+                $held[] = array_map('intval', explode(', ', $ids[1] ?? ''));
+            }
+        });
+
+        $grouped->holdingServices(fn () => null);
+
+        $this->assertSame([[$this->moved->id, $this->kept->id, $upgraded->id]], $held);
+    }
+
     /** The customer changes their mind: the period is due again where it was billed. */
     public function test_a_cancellation_undone_leaves_the_invoice_as_it_was(): void
     {
