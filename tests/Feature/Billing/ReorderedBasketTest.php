@@ -73,6 +73,7 @@ class ReorderedBasketTest extends TestCase
 
         $this->assertTrue($first->is($again));
         $this->assertSame([1, Invoice::STATUS_PENDING, []], [Invoice::count(), $again->status, $again->linkNotices()]);
+        $this->assertArrayNotHasKey('replaces', $again->billing_snapshot);
     }
 
     /** Its options tell it apart by what the customer chose, not by when they were read. */
