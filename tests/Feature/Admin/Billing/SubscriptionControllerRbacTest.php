@@ -47,6 +47,9 @@ class SubscriptionControllerRbacTest extends TestCase
             [],
             ['admin.manage_invoices']
         );
-        $this->assertNotEquals(403, $response->status(), 'Admin with MANAGE_INVOICES must not be blocked');
+        $response->assertRedirect(route('admin.subscriptions.index'));
+        $this->assertSoftDeleted($sub);
+        $this->assertSame('cancelled', $sub->fresh()->state);
+        $this->assertNotNull($sub->fresh()->cancelled_at);
     }
 }

@@ -115,7 +115,7 @@ class Subscription extends Model
 
     public function logs()
     {
-        return $this->hasMany(SubscriptionLog::class)->withTrashed();
+        return $this->hasMany(SubscriptionLog::class);
     }
 
     public function isActive()
