@@ -80,7 +80,9 @@ class SubscriptionController extends AbstractCrudController
     public function destroy(Subscription $subscription)
     {
         $this->checkPermission('delete');
-        $subscription->logs()->delete();
+        if ($subscription->isActive()) {
+            $subscription->cancel();
+        }
         $subscription->delete();
 
         return $this->deleteRedirect($subscription);

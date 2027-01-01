@@ -64,7 +64,7 @@ class FreeTrialInvoiceItem implements InvoiceItemInterface
             if ($result->success) {
                 $delivered[] = $service->id;
             } else {
-                throw new \Exception("Service {$service->id} delivery failed Error : ".$service->delivery_errors);
+                throw new \Exception("Service {$service->id} delivery failed Error : ".($result->message ?: $service->delivery_errors));
             }
         }
 

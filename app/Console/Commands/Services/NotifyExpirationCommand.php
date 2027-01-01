@@ -71,7 +71,7 @@ class NotifyExpirationCommand extends Command
         $services = Service::getSubscriptionCanBeRenew();
         foreach ($services as $service) {
             $subscription = $service->subscription;
-            if (! $subscription) {
+            if (! $subscription || $subscription->trashed()) {
                 continue;
             }
             if ($subscription->state !== 'active') {
@@ -97,7 +97,7 @@ class NotifyExpirationCommand extends Command
                 $service->attachMetadata('renewal_tries', $service->getMetadata('renewal_tries', 0) + 1);
                 $service->attachMetadata('renewal_last_try', now()->format('Y-m-d H:i:s'));
                 if ($service->getMetadata('renewal_tries', 0) >= setting('max_subscription_tries') && setting('max_subscription_tries') > 0) {
-                    $service->getSubscription()->cancel();
+                    $subscription->cancel();
                     $this->error('Subscription '.$service->id.' has been marked as cancelled due to renewal error.');
                 }
                 logger()->error($e->getMessage());

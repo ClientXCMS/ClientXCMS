@@ -12,6 +12,7 @@ use App\Models\Provisioning\ConfigOptionService;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Pricing;
+use App\Services\Billing\InvoiceService;
 use App\Services\Store\RecurringService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -152,6 +153,25 @@ class FreeTrialDeliveryTest extends TestCase
 
         $this->assertSame([$status, Service::STATUS_ACTIVE], Service::orderBy('id')->pluck('status')->all());
         $this->assertSame([1, 2], Service::orderBy('id')->pluck('delivery_attempts')->all());
+        $this->assertNotNull($line->fresh()->delivered_at);
+    }
+
+    public function test_a_trial_met_during_its_delivery_is_taken_again_by_the_next_run(): void
+    {
+        $line = $this->paidFreeTrialLine();
+        [$service] = InvoiceService::createServicesFromInvoiceItem($line->invoice, $line);
+        $lock = Cache::lock('service-delivery:'.$service->id, 60);
+        $this->assertTrue($lock->get());
+
+        $answer = rescue(fn () => $line->fresh()->tryDeliver(), fn (\Throwable $e) => $e->getMessage(), false);
+
+        $this->assertStringContainsString(__('provisioning.admin.services.renewals.refused.in_progress'), $answer);
+        $this->assertSame([Service::STATUS_PENDING, 0, null], array_values($service->fresh()->only('status', 'delivery_attempts', 'delivery_errors')));
+
+        $lock->release();
+        $this->artisan('invoices:delivery')->assertSuccessful();
+
+        $this->assertSame(Service::STATUS_ACTIVE, $service->fresh()->status);
         $this->assertNotNull($line->fresh()->delivered_at);
     }
 

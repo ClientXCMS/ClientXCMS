@@ -144,6 +144,7 @@ class RefusedServerRenewalTest extends TestCase
 
         $this->assertSame([], $this->driver->renewed);
         $this->assertSame(['monthly'], $this->service->fresh()->refusedServerRenewal()['billings']);
+        $this->assertNull($this->service->renewingBilling, 'the next change of the end date is told to the server');
     }
 
     public function test_a_refusal_never_counts_as_a_failed_subscription_payment(): void

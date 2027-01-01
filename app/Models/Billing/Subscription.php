@@ -115,7 +115,7 @@ class Subscription extends Model
 
     public function logs()
     {
-        return $this->hasMany(SubscriptionLog::class)->withTrashed();
+        return $this->hasMany(SubscriptionLog::class);
     }
 
     public function isActive()
@@ -129,8 +129,13 @@ class Subscription extends Model
             $service->update(['cancelled_at' => null]);
 
             if ($service->subscription) {
+                if (! $service->subscription->isActive()) {
+                    $service->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
+                }
                 $service->subscription->payment_method_id = $paymentMethodId;
                 $service->subscription->state = 'active';
+                $service->subscription->cancelled_at = null;
+                $service->subscription->deleted_at = null;
                 $service->subscription->save();
 
                 return $service->subscription;

@@ -24,12 +24,14 @@ use App\DTO\Store\UpgradeDTO;
 use App\Exceptions\ExternalApiException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\CancellationReason;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SavedPaymentService;
+use App\Services\Store\RecurringService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -240,8 +242,34 @@ class ServiceService
         }
 
         $existingBilling = $existingItem->data['billing'] ?? null;
+        $bills = $existingBilling === null ? self::isRecordedFor($renewal, $service, $requestedBilling) : $existingBilling === $requestedBilling;
 
-        return $existingBilling === $requestedBilling ? $invoice : null;
+        return $bills ? $invoice : null;
+    }
+
+    /** The cycle that a renewal line is billed for: the one it names, else the one of its recorded period. */
+    public static function billedCycle(InvoiceItem $line, Service $service): string
+    {
+        if (isset($line->data['billing'])) {
+            return $line->data['billing'];
+        }
+        // The row of an invoice that failed or was replaced is deleted, and still tells what that invoice bills.
+        $renewal = ServiceRenewals::withTrashed()->where('invoice_id', $line->invoice_id)->where('service_id', $service->id)->latest('id')->first();
+        $cycles = array_diff(app(RecurringService::class)->getRecurringTypes(), ['onetime']);
+
+        return collect($cycles)->first(fn (string $cycle) => self::isRecordedFor($renewal, $service, $cycle)) ?? $service->billing;
+    }
+
+    /** A renewal line that names no cycle bills the one its recorded dates tell. The recorded end is two cycles away, not one. */
+    private static function isRecordedFor(?ServiceRenewals $renewal, Service $service, string $billing): bool
+    {
+        // Two equal dates are written by InvoiceService only: an extension may record an end one cycle away.
+        if (! $renewal?->end_date || ! $renewal->next_billing_on?->equalTo($renewal->end_date)) {
+            return false;
+        }
+        $recurring = app(RecurringService::class);
+
+        return $renewal->end_date->equalTo($recurring->addFrom($recurring->addFrom($service->expires_at->copy(), $billing), $billing));
     }
 
     /**

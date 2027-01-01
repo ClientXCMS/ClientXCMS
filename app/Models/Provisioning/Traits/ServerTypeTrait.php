@@ -32,10 +32,16 @@ use App\Exceptions\ExternalApiException;
 use App\Exceptions\ProductConfigNotFoundException;
 use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Metadata;
 use App\Models\Store\Product;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 trait ServerTypeTrait
 {
@@ -46,6 +52,27 @@ trait ServerTypeTrait
 
     public function deliver()
     {
+        // A cache that cannot lock still delivers.
+        $lock = Cache::getStore() instanceof LockProvider ? Cache::lock('service-delivery:'.$this->id, 300) : null;
+        $result = $lock === null ? $this->deliverOnce() : $lock->get(fn () => $this->deliverOnce());
+        if ($result === false) {
+            return new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.renewals.refused.in_progress'));
+        }
+        if ($result->success && $this->status === self::STATUS_ACTIVE) {
+            $this->followTransferredDomain();
+        }
+
+        return $result;
+    }
+
+    private function deliverOnce(): ServiceStateChangeDTO
+    {
+        if ((int) static::withTrashed()->whereKey($this->id)->value('delivery_attempts') !== (int) $this->getOriginal('delivery_attempts')) {
+            // Another request delivered it, or tried to, since this service was loaded.
+            $this->refresh();
+
+            return new ServiceStateChangeDTO($this, in_array($this->status, [self::STATUS_ACTIVE, self::STATUS_SUSPENDED], true), (string) $this->delivery_errors);
+        }
         $success = false;
         $message = '';
         try {
@@ -82,9 +109,6 @@ trait ServerTypeTrait
             event(new ServiceDeliveryFailed($this, $result));
         }
         $this->save();
-        if ($success && $this->status === self::STATUS_ACTIVE) {
-            $this->followTransferredDomain();
-        }
 
         return new ServiceStateChangeDTO($this, $success, $message);
 
@@ -102,43 +126,84 @@ trait ServerTypeTrait
 
     public function renew(?string $billing = null)
     {
-        $billing = $billing ?? $this->billing;
+        $this->applyRenewal($billing ?? $this->billing);
+    }
+
+    /** One payment, one period: a line already delivered is left as it is. True when this call renewed the service. */
+    public function renewForLine(InvoiceItem $line): bool
+    {
+        $renewed = $line->fresh()?->delivered_at === null && $this->applyRenewal(ServiceService::billedCycle($line, $this), $line);
+        $line->refresh();
+
+        return $renewed;
+    }
+
+    /** The server is called before and after the transaction, never inside: no lock waits for its answer. */
+    private function applyRenewal(string $billing, ?InvoiceItem $line = null): bool
+    {
         // Settled first, while the counter still designates the renewal that the server refused.
         if ($this->refusedServerRenewal() !== null) {
             $this->retryServerRenewal();
         }
+        // Before the renewal is stored: if it is interrupted, the next delivery reopens the service again, which changes nothing there.
+        $serverAnswers = true;
+        if ($this->canBeUnsuspendedByRenewal() && app(RecurringService::class)->addFrom($this->expires_at, $billing) > now()) {
+            $serverAnswers = $this->unsuspend()->success;
+            $this->save();
+        }
         // While set, onRenew() is called here only, not by ServiceObserver.
         $this->renewingBilling = $billing;
         try {
-            $this->renewals++;
-            $this->invoice_id = null;
-            $this->last_expires_at = $this->expires_at;
-            $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
-            if ($this->expires_at > now() && $this->canBeUnsuspendedByRenewal()) {
-                $this->unsuspend();
+            // Without a line, the copy of the caller is not read again: a second attempt would start from a date already moved.
+            $awaited = DB::transaction(fn () => $this->storeRenewal($billing, $line), $line === null ? 1 : Invoice::SETTLEMENT_ATTEMPTS);
+            if ($awaited !== null) {
+                $this->announceRenewal($billing, $serverAnswers);
+                $awaited->delete();
+            }
+
+            return $awaited !== null;
+        } finally {
+            $this->renewingBilling = null;
+        }
+    }
+
+    /** Null when the line was delivered meanwhile: nothing is written then. */
+    private function storeRenewal(string $billing, ?InvoiceItem $line): ?Metadata
+    {
+        if ($line !== null) {
+            // The service, then the rest: same lock order as the creation of a renewal.
+            static::whereKey($this->id)->lockForUpdate()->value('id');
+            if (! $line->recordRenewal()) {
+                return null;
+            }
+            $this->refresh();
+        }
+        $this->renewals++;
+        $this->invoice_id = null;
+        $this->last_expires_at = $this->expires_at;
+        $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
+        ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, auth('admin')->id(), null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
+        $this->save();
+
+        return $this->awaitServerRenewal($billing);
+    }
+
+    /** The renewal is stored: what fails from here is still owed to the server, and never renews the service again. An interruption leaves it awaited. */
+    private function announceRenewal(string $billing, bool $serverAnswers): void
+    {
+        try {
+            if ($serverAnswers) {
+                $this->reopenOnceRenewed();
             }
             $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
-            ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, auth('admin')->id(), null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
-            $this->save();
-
             event(new ServiceRenewed($this));
             $result = $this->renewOnServer($billing);
             if (! $result->success) {
                 $this->keepRefusedRenewal($billing, $result->message);
             }
-        } catch (ExternalApiException|\Exception $e) {
-            // Raised before the server was called: the renewal is applied here and still owed there.
-            $this->save();
-            $this->keepRefusedRenewal($billing, $e->getMessage());
-        } catch (\Error $e) {
-            // Raised again only while the renewal is not stored: the caller then retries it without renewing twice.
-            if (static::whereKey($this->id)->value('renewals') < $this->renewals) {
-                throw $e;
-            }
+        } catch (\Throwable $e) {
             report($e);
             $this->keepRefusedRenewal($billing, $e->getMessage());
-        } finally {
-            $this->renewingBilling = null;
         }
     }
 
@@ -285,7 +350,20 @@ trait ServerTypeTrait
             return $this->suspend($this->suspend_reason, false);
         }
 
-        return $this->suspend(self::SUSPEND_REASON_EXPIRED);
+        $result = $this->suspend(self::SUSPEND_REASON_EXPIRED);
+        $this->reopenOnceRenewed();
+
+        return $result;
+    }
+
+    /** A renewal and services:expire can run together: each one stores what it changes, then reads what the other stored. */
+    private function reopenOnceRenewed(): void
+    {
+        $this->refresh();
+        if ($this->status === self::STATUS_SUSPENDED && $this->isSuspendedForExpiry() && $this->expires_at?->isFuture()) {
+            $this->unsuspend();
+            $this->save();
+        }
     }
 
     public function unsuspend(): ServiceStateChangeDTO

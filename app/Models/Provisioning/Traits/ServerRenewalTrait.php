@@ -21,11 +21,13 @@ namespace App\Models\Provisioning\Traits;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Models\ActionLog;
+use App\Models\Metadata;
 use App\Services\Domain\DomainRegistrarManager;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -37,6 +39,9 @@ trait ServerRenewalTrait
     public const REFUSED_RENEWAL_KEY = 'server_renewal_refused';
 
     private const REFUSED_RENEWALS_CACHE = 'services_refused_renewals';
+
+    /** Billing cycle of a renewal stored here, until the server answers. */
+    private const AWAITED_RENEWAL_KEY = 'server_renewal_awaited';
 
     /** On the domain of a pack: months of the pack paid since the last year ordered from the registrar, absent when unknown. */
     public const REGISTRAR_MONTHS_KEY = 'registrar_paid_months';
@@ -343,6 +348,22 @@ trait ServerRenewalTrait
     {
         // RecurringService counts half a month for a week, which would make a year of 24 weeks.
         return $billing === 'weekly' ? round(12 / 52, 4) : app(RecurringService::class)->get($billing)['months'];
+    }
+
+    private function awaitServerRenewal(string $billing): Metadata
+    {
+        return $this->metadata()->create(['key' => self::AWAITED_RENEWAL_KEY, 'value' => $billing]);
+    }
+
+    /** Past half an hour, the process that called the server is gone: its renewal is due like a refused one. */
+    public static function keepUnansweredRenewals(): void
+    {
+        Metadata::where('model_type', self::class)->where('key', self::AWAITED_RENEWAL_KEY)->where('created_at', '<=', now()->subMinutes(30))->get()
+            ->each(fn (Metadata $awaited) => DB::transaction(function () use ($awaited) {
+                if (Metadata::whereKey($awaited->id)->delete() === 1) {
+                    static::find($awaited->model_id)?->keepRefusedRenewal($awaited->value, __('provisioning.admin.services.renewals.refused.unanswered'));
+                }
+            }));
     }
 
     private function keepRefusedRenewal(string $billing, string $message): void

@@ -20,8 +20,6 @@
 namespace App\Listeners\Core;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
-use App\Models\Provisioning\ServiceRenewals;
-use App\Services\Provisioning\ServiceService;
 
 class RenewServiceListerner
 {
@@ -30,23 +28,16 @@ class RenewServiceListerner
         $invoice = $event->invoice;
         foreach ($invoice->items as $item) {
             if ($item->type == 'renewal' && $item->delivered_at == null) {
-                if ($item->isForEndedService()) {
-                    $item->logRefusedDelivery($item->related_id);
+                try {
+                    if ($item->isForEndedService()) {
+                        $item->logRefusedDelivery($item->related_id);
 
-                    continue;
-                }
-                $service = $item->relatedType();
-                if ($service) {
-                    $service->renew($item->data['billing'] ?? null);
-                }
-                $item->delivered_at = now();
-                $item->save();
-                ServiceRenewals::where('invoice_id', $invoice->id)->update([
-                    'renewed_at' => now(),
-                    'status' => ServiceRenewals::STATUS_PAID,
-                ]);
-                if ($service) {
-                    ServiceService::closeInvoicesOfPaidPeriod($service, $invoice);
+                        continue;
+                    }
+                    $item->tryDeliver();
+                } catch (\Throwable $e) {
+                    // The payment is settled: invoices:delivery takes this line again, the next ones and the other listeners go on.
+                    report($e);
                 }
             }
         }
