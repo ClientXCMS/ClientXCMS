@@ -202,16 +202,24 @@ class SavedPaymentService
         return $invoice->metadata()->where('key', self::ATTEMPT.$gateway)->value('value');
     }
 
-    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff. */
-    public static function attempt(Invoice $invoice, string $gateway, bool $expires = true): string
+    /** The gateway account that an attempt was made with, null for one written by an earlier version. */
+    public static function accountOfAttempt(string $attempt): ?string
+    {
+        return explode('-', $attempt, 2)[1] ?? null;
+    }
+
+    /** The key of a charge: kept until the gateway answers or forgets it, and only for the account that it was first sent to. */
+    public static function attempt(Invoice $invoice, string $gateway, bool $expires = true, ?string $account = null): string
     {
         if (self::refusesNewCharge($invoice) || $invoice->items->contains->isOutdated()) {
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);
         if ($attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
-            $attempt = (string) now()->getTimestampMs();
+            $attempt = now()->getTimestampMs().($account === null ? '' : '-'.$account);
             $invoice->attachMetadata(self::ATTEMPT.$gateway, $attempt);
+        } elseif ($account !== self::accountOfAttempt($attempt)) {
+            throw new WrongPaymentException(__('store.checkout.payment_in_progress'));
         }
 
         return $attempt;

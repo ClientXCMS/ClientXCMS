@@ -46,8 +46,7 @@ class SubscriptionRenewalTest extends TestCase
 
     private function dueToday(Subscription $subscription): Subscription
     {
-        // The task reads the day of the database.
-        $subscription->update(['billing_day' => DB::scalar('select day(curdate())')]);
+        $subscription->update(['billing_day' => now()->day]);
 
         return $subscription;
     }
@@ -56,6 +55,23 @@ class SubscriptionRenewalTest extends TestCase
     private function charged(): array
     {
         return array_column(ScriptedGatewayType::$charges, 1);
+    }
+
+    public function test_a_subscription_is_collected_on_its_billing_day_as_the_application_reads_it(): void
+    {
+        $this->travelTo('2027-02-02 00:30:00');
+        [$due, $other] = [$this->subscription(), $this->subscription()];
+        $other->update(['billing_day' => 1]);
+
+        try {
+            DB::statement("SET time_zone = '+00:00', timestamp = ".now()->timestamp);
+            $this->assertSame('2027-02-01', DB::scalar('SELECT CURDATE()'));
+            $this->artisan('services:notify-expiration')->assertSuccessful();
+        } finally {
+            DB::statement('SET time_zone = DEFAULT, timestamp = DEFAULT');
+        }
+
+        $this->assertSame([$due->service->invoice_id], $this->charged());
     }
 
     public function test_staff_remove_a_subscription_and_its_service_is_no_longer_renewed(): void

@@ -14,7 +14,6 @@ use App\Services\Store\GatewayService;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\Events\NotificationSending;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
@@ -111,7 +110,7 @@ class ServiceTaskIsolationTest extends TestCase
     {
         $invoice = Invoice::factory()->create(['customer_id' => $this->customer->id, 'status' => Invoice::STATUS_PENDING, 'currency' => 'USD']);
         $service = $this->service(['billing' => 'monthly', 'expires_at' => now()->addDays(3), 'invoice_id' => $invoice->id]);
-        Subscription::create(['customer_id' => $this->customer->id, 'service_id' => $service->id, 'state' => 'active', 'payment_method_id' => 'scripted_'.$this->customer->id, 'billing_day' => DB::scalar('select day(curdate())')]);
+        Subscription::create(['customer_id' => $this->customer->id, 'service_id' => $service->id, 'state' => 'active', 'payment_method_id' => 'scripted_'.$this->customer->id, 'billing_day' => now()->day]);
 
         return $invoice;
     }

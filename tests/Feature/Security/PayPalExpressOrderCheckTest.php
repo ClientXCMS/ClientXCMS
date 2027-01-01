@@ -48,6 +48,8 @@ namespace Tests\Feature\Security {
     use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Mail\Invoice\SubscriptionFailedEmail;
+    use App\Models\Account\Customer;
+    use App\Models\Account\CustomerAccountAccess;
     use App\Models\Admin\Permission;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
@@ -326,6 +328,32 @@ namespace Tests\Feature\Security {
 
             $this->assertSame([false, ['error', __('store.checkout.wrong_payment')]], [$result->success, $result->notice()]);
             $this->assertSame('CAPTURE-1', $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->context['external_id']);
+        }
+
+        public function test_a_sub_user_pays_the_invoice_of_the_owner_with_their_own_account(): void
+        {
+            [$subUser, $invoice] = $this->invoiceOfASavedAccount();
+            $owner = Customer::factory()->create();
+            Invoice::whereKey($invoice->id)->update(['customer_id' => $owner->id]);
+            CustomerAccountAccess::create(['owner_customer_id' => $owner->id, 'sub_customer_id' => $subUser->id, 'permissions' => ['invoice.show', 'invoice.pay'], 'all_services' => true]);
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $this->payWithTheSavedAccount($subUser, $invoice)->assertSessionHas('success');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'VAULT-1', 1], [$invoice->fresh()->status, $invoice->fresh()->payment_method_id, $this->charges()]);
+        }
+
+        public function test_the_saved_account_of_a_closed_account_is_not_charged(): void
+        {
+            [, $invoice] = $this->pendingInvoice();
+            $closed = Customer::factory()->create();
+            $closed->delete();
+            $closed->attachMetadata('paypal_vault_id', 'VAULT-1');
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $message = rescue(fn () => SavedPaymentService::charge($invoice, new PayPalExpressCheckoutType, new PaymentMethodSourceDTO('VAULT-1', 'paypal', '', '', '', $closed->id, PayPalExpressCheckoutType::UUID))->message, fn (\Throwable $e) => $e->getMessage(), false);
+
+            $this->assertSame([__('store.checkout.wrong_payment'), 0, Invoice::STATUS_PENDING], [$message, $this->charges(), $invoice->fresh()->status]);
         }
 
         private function reopenedInvoiceOfASavedAccount(): array
