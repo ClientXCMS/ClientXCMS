@@ -424,6 +424,15 @@ class InvoiceItem extends Model
         return true;
     }
 
+    /** Called first in the transaction that creates the services of this line. The ids stored once no other delivery of the line is creating them. */
+    public function holdServices(): ?string
+    {
+        static::whereKey($this->id)->lockForUpdate()->value('id');
+        $this->updateMetadataCache();
+
+        return $this->getMetadata('services');
+    }
+
     /** A paid line that is not delivered is written once in the history of its invoice, for staff to act on. */
     public function logRefusedDelivery(int $serviceId): void
     {

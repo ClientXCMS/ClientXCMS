@@ -126,8 +126,19 @@ class InvoiceService
 
     public static function createServicesFromInvoiceItem(Invoice $invoice, InvoiceItem $item): array
     {
+        // Read before the transaction, which must only see what is stored once it holds the line.
+        $known = $item->getMetadata('services');
+
         // All the services of a line or none: a delivery that fails is tried again without leaving a service behind.
-        return DB::transaction(fn () => self::servicesFromInvoiceItem($invoice, $item));
+        return DB::transaction(function () use ($invoice, $item, $known) {
+            $stored = $item->holdServices();
+            if ($stored !== null && $stored !== $known) {
+                // Another delivery of this line created them meanwhile.
+                return Service::whereKey(explode(',', $stored))->orderBy('id')->get()->all();
+            }
+
+            return self::servicesFromInvoiceItem($invoice, $item);
+        });
     }
 
     private static function servicesFromInvoiceItem(Invoice $invoice, InvoiceItem $item): array
