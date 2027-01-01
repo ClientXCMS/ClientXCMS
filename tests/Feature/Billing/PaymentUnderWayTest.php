@@ -254,6 +254,18 @@ class PaymentUnderWayTest extends TestCase
         $this->assertSame([null, 'pi_2'], $invoice->logs()->where('status', InvoiceLog::FAILED_INVOICE)->orderBy('id')->get()->pluck('context.external_id')->all());
     }
 
+    /** Closed meanwhile, an invoice waits for no payment: staff read of this one once it is confirmed. */
+    public function test_a_debit_accepted_on_a_closed_invoice_is_not_waited_for(): void
+    {
+        $this->createGateway('mollie');
+        $invoice = $this->onPaymentPage();
+        $invoice->cancel();
+
+        $this->mollieTells($invoice, 'pending');
+
+        $this->assertFalse($invoice->logs()->where('context->external_id', 'tr_proof')->exists());
+    }
+
     /** An extension asks it before it changes what the customer owes. A payment that staff check is no longer on its way. */
     public function test_an_extension_knows_that_a_payment_is_on_its_way(): void
     {

@@ -260,6 +260,33 @@ class ReorderedBasketTest extends TestCase
         $this->assertEqualsWithDelta(5, (float) $this->order()->total, 0.001);
     }
 
+    /** Staff noted on the next order a payment made elsewhere. */
+    public function test_an_order_partly_settled_another_way_stays_open(): void
+    {
+        $first = $this->order();
+        InvoiceLog::log($first, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->add($this->other);
+        $second = $this->order();
+        Invoice::whereKey($second->id)->update(['balance' => 2]);
+
+        $first->fresh()->complete();
+
+        $this->assertSame([Invoice::STATUS_PENDING, 2.0], [$second->fresh()->status, (float) $second->fresh()->balance]);
+    }
+
+    /** The code is changed in another tab as the order is made: only the one that was checked applies. */
+    public function test_an_order_applies_the_code_it_checked(): void
+    {
+        [$checked, $changed] = array_map(fn (string $code) => $this->createCoupon(['code' => $code, 'is_global' => true, 'applied_month' => -1], ['monthly' => 20]), ['CHECKED', 'CHANGED']);
+        $this->basket->update(['coupon_id' => $checked->id]);
+        $read = Basket::find($this->basket->id);
+        $this->basket->update(['coupon_id' => $changed->id]);
+
+        $order = InvoiceService::createInvoiceFromBasket($read, Gateway::where('uuid', 'balance')->first());
+
+        $this->assertSame([10.0, null], [(float) $order->total, $this->basket->fresh()->coupon_id]);
+    }
+
     /** The next order is recorded while the first one is being paid: it is seen once the basket is free. */
     public function test_an_order_recorded_during_the_payment_of_the_first_one_is_closed(): void
     {
