@@ -102,6 +102,9 @@ trait InvoiceReplacementTrait
         if (! $this->canPay()) {
             return $this->notPayableMessage();
         }
+        if (($taken = $this->paymentTakenMessage()) !== null) {
+            return $taken;
+        }
 
         return $due->outdatedService() === null ? null : __('client.invoices.outdated');
     }
@@ -230,6 +233,16 @@ trait InvoiceReplacementTrait
     public function hasPaymentTaken(bool $held = false): bool
     {
         return SavedPaymentService::isAwaited($this, held: $held) || SavedPaymentService::waitsForStaff($this, $held);
+    }
+
+    /** What the customer reads while a payment taken for this invoice waits for its provider or for staff. */
+    public function paymentTakenMessage(): ?string
+    {
+        return match (true) {
+            SavedPaymentService::waitsForStaff($this) => __('store.checkout.payment_to_check'),
+            SavedPaymentService::isAwaited($this) => __('store.checkout.payment_in_progress'),
+            default => null,
+        };
     }
 
     /** @return array<int, string> the gateways whose page is open: a customer can open several, and the last line of each one tells */

@@ -269,7 +269,7 @@ trait InvoiceStateTrait
         $settled = false;
         $paid = DB::transaction(function () use ($amount, &$settled) {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
-            if (! $stored?->canPay() || ! $stored->canPayWithBalance()) {
+            if (! $stored?->canPay() || ! $stored->canPayWithBalance() || $stored->hasPaymentTaken(held: true)) {
                 return false;
             }
             // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.

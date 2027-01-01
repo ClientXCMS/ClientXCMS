@@ -373,6 +373,66 @@ class PaymentUnderWayTest extends TestCase
         $this->assertNull($service->fresh()->getMetadata('renewal_tries'));
     }
 
+    /** Whatever the customer opens next, the payment already taken is the only one. */
+    #[TestWith(['page', 'taken'])]
+    #[TestWith(['page of the same gateway', 'taken'])]
+    #[TestWith(['page', 'checked by staff'])]
+    #[TestWith(['balance page', 'taken'])]
+    #[TestWith(['balance', 'taken'])]
+    #[TestWith(['balance', 'checked by staff'])]
+    #[TestWith(['renew button', 'taken'])]
+    #[TestWith(['cycle asked for', 'taken'])]
+    #[TestWith(['client API page', 'taken'])]
+    #[TestWith(['client API balance', 'taken'])]
+    public function test_a_customer_pays_once_while_a_payment_is_confirmed(string $asked, string $payment): void
+    {
+        $this->withoutVite();
+        Setting::updateSettings(['allow_add_balance_to_invoices' => true]);
+        array_map($this->createGateway(...), ['stripe', 'mollie', 'balance']);
+        GatewayService::forgotAvailable();
+        $service = $this->service(24);
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly');
+        $service->customer->update(['balance' => 100]);
+        $payment === 'checked by staff' ? $invoice->recordMismatchedPayment('pi_1', 1, 'USD', 'stripe') : SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+        $reason = __($payment === 'checked by staff' ? 'store.checkout.payment_to_check' : 'store.checkout.payment_in_progress');
+        str_starts_with($asked, 'client API') ? $this->withToken($service->customer->createToken('api', ['client-api'])->plainTextToken) : $this->actingAs($service->customer);
+
+        $answer = match ($asked) {
+            'page' => $this->get(route('front.invoices.pay', [$invoice, 'mollie'])),
+            'page of the same gateway' => $this->get(route('front.invoices.pay', [$invoice, 'stripe'])),
+            'balance page' => $this->get(route('front.invoices.pay', [$invoice, 'balance'])),
+            'balance' => $this->post(route('front.invoices.balance', $invoice), ['amount' => 24]),
+            'renew button' => $this->get(route('front.services.renew', [$service, 'mollie'])),
+            'cycle asked for' => $this->post(route('front.services.billing', $service), ['billing' => 'monthly', 'gateway' => 'mollie', 'pay' => 1]),
+            'client API page' => $this->postJson('/api/client/invoices/'.$invoice->uuid.'/pay/mollie'),
+            'client API balance' => $this->postJson('/api/client/invoices/'.$invoice->uuid.'/balance', ['amount' => 24]),
+        };
+
+        str_starts_with($asked, 'client API') ? $answer->assertStatus(400)->assertJson(['error' => $reason]) : $answer->assertRedirect()->assertSessionHas('error', $reason);
+        $this->assertSame([100.0, Invoice::STATUS_PENDING, 0], [(float) $service->customer->fresh()->balance, $invoice->fresh()->status, $invoice->logs()->where('status', InvoiceLog::PAY_INVOICE)->count()]);
+        $this->assertTrue($invoice->fresh()->complete(allowClosed: true));
+    }
+
+    /** The bank can answer between the click and the debit of the balance. */
+    public function test_the_balance_is_kept_when_a_payment_is_taken_at_the_same_time(): void
+    {
+        $service = $this->service(24);
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly');
+        $service->customer->update(['balance' => 100]);
+        $invoice = $invoice->fresh();
+        $taken = false;
+        DB::listen(function ($query) use (&$taken, $invoice) {
+            if (! $taken && preg_match('/^select .* from `invoice_logs`/', $query->sql)) {
+                $taken = true;
+                SavedPaymentService::recordTaken(Invoice::find($invoice->id), 'stripe', 'pi_1');
+            }
+        });
+
+        $this->assertFalse($invoice->addBalance(24));
+
+        $this->assertSame([true, 100.0], [$taken, (float) $service->customer->fresh()->balance]);
+    }
+
     /** Only a customer chooses to pay an upgrade: the automatic payment does not take the place of the debit they accepted. */
     public function test_the_automatic_payment_never_charges_an_upgrade_again(): void
     {
