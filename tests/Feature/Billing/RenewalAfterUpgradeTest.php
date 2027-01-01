@@ -121,6 +121,39 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->assertEquals(Carbon::parse('2026-05-01 00:00:00'), $this->service->fresh()->expires_at);
     }
 
+    /** A line can lose the name of its cycle: the period recorded with its invoice still tells it. */
+    public function test_an_upgrade_bills_the_cycle_recorded_with_the_renewal(): void
+    {
+        $renewal = $this->withoutCycle($this->renewal('quarterly'));
+
+        $upgrade = $this->upgrade(15);
+
+        $this->assertSame([['quarterly', 45.0], [$upgrade->id]], [[$upgrade->items->firstWhere('type', 'renewal')->billing(), $this->amount($upgrade, 'renewal')], $this->payable()]);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $renewal->fresh()->status);
+    }
+
+    #[TestWith([15, 45.0])]
+    #[TestWith([10, null])]
+    public function test_a_renewal_is_billed_again_for_its_recorded_cycle_when_its_price_changed(int $price, ?float $total): void
+    {
+        $upgrade = InvoiceService::createInvoiceFromUpgrade($this->service->fresh(), $price === 10 ? $this->sameAs($this->products[10]) : $this->products[$price]);
+        $before = $this->withoutCycle($this->renewal('quarterly'));
+
+        $this->pay($upgrade);
+
+        $after = $this->service->fresh()->invoice;
+        $this->assertSame([[$after->id], $total === null], [$this->payable(), $after->is($before)]);
+        $this->assertEqualsWithDelta($total ?? 30, (float) $after->total, 0.001);
+    }
+
+    public function test_the_scheduled_renewal_keeps_the_upgrade_that_bills_its_recorded_cycle(): void
+    {
+        $this->service->update(['billing' => 'quarterly', 'expires_at' => now()->addDays(2)]);
+        $upgrade = $this->withoutCycle($this->upgrade(15));
+
+        $this->assertTrue($upgrade->is(ServiceService::createScheduledRenewalInvoice($this->service->fresh())));
+    }
+
     /** The renewal stays due apart, so that its period is not on two invoices. */
     #[TestWith(['being paid'])]
     #[TestWith(['partly settled by staff'])]
@@ -284,6 +317,21 @@ class RenewalAfterUpgradeTest extends TestCase
         $this->assertSame($staysOpen ? null : __('client.invoices.upgrade_before_renewal'), $upgrade->fresh()->closingReason());
         $this->assertSame($staysOpen ? [] : ['renewed_on'], array_keys($upgrade->fresh()->linkNotices()));
         $this->assertSame([2.69, 205.56], [round((float) $upgrade->total, 2), $staysOpen ? 205.56 : round((float) $this->upgrade(300)->total, 2)]);
+    }
+
+    private function withoutCycle(Invoice $invoice): Invoice
+    {
+        $invoice->items()->where('type', 'renewal')->update(['data' => '[]']);
+
+        return $invoice->fresh();
+    }
+
+    private function sameAs(Product $product): Product
+    {
+        $same = $this->createProductModel('active', 10, $product->pricing()->first()->only('weekly', 'monthly', 'quarterly', 'annually'));
+        PricingService::forgot();
+
+        return $same;
     }
 
     private function amount(Invoice $invoice, string $type): float

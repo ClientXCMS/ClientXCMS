@@ -250,7 +250,7 @@ class ServiceService
             return null;
         }
         if ($unpaid->isNotEmpty() && $unpaid->every->canBeReplaced()) {
-            $cycle = $unpaid->last()->items()->where($renewal)->latest('id')->first()->billing();
+            $cycle = self::billedCycle($unpaid->last()->items()->where($renewal)->latest('id')->first(), $service);
             $price = $product->getPriceByCurrency($service->currency, $cycle);
             if ($price->recurring === $cycle && $price->currency === $service->currency) {
                 return $cycle;
@@ -275,7 +275,7 @@ class ServiceService
                 $closed = self::unpaidInvoices($service, $upgrade->invoice_id, $renewal)
                     ->filter(function (Invoice $invoice) use ($service, $renewal, &$billing) {
                         $line = $invoice->items()->where($renewal)->latest('id')->first();
-                        $billing = $line->billing();
+                        $billing = self::billedCycle($line, $service);
 
                         return ! $invoice->isBeingPaid() && InvoiceService::isRenewalPriceOutdated($service, $line) && $invoice->closeFor($service);
                     });
@@ -341,7 +341,7 @@ class ServiceService
             $service->refresh();
             $upgrade = self::unpaidUpgradesWithRenewal($service)
                 ->filter(fn (Invoice $invoice) => $invoice->status === Invoice::STATUS_PENDING || SavedPaymentService::waitsForStaff($invoice))
-                ->first(fn (Invoice $invoice) => ($invoice->items->where('related_id', $service->id)->firstWhere('type', 'renewal')->data['billing'] ?? null) === $service->billing);
+                ->first(fn (Invoice $invoice) => self::billedCycle($invoice->items->where('related_id', $service->id)->firstWhere('type', 'renewal'), $service) === $service->billing);
 
             return $upgrade ?? self::createRenewalInvoice($service, $service->billing);
         });

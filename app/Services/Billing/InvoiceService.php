@@ -548,7 +548,7 @@ class InvoiceService
         $customer = $line->invoice->customer;
 
         return TaxesService::withCustomer($customer, function () use ($service, $line, $customer) {
-            $price = self::renewalPrice($service, $line->billing());
+            $price = self::renewalPrice($service, ServiceService::billedCycle($line, $service));
 
             return round($price - $line->unit_price_ht, 2) != 0
                 || round(TaxesService::getPriceWithVat($price, null, $customer, $service->serviceNature()) - $line->unit_price_ttc, 2) != 0;
