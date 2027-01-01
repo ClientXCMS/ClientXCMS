@@ -171,9 +171,11 @@ class Subscription extends Model
             throw new \Exception('No service found for subscription '.$this->id);
         }
 
-        $waiting = ServiceService::renewalWaitingForStaff($service);
-        $invoice = $waiting ?? $service->invoice;
-        if ($waiting) {
+        $taken = ServiceService::renewalWithPaymentTaken($service);
+        $invoice = $taken ?? $service->invoice;
+        // Nothing new is charged while staff check a payment, nor ever for an upgrade: only a customer chooses to pay it.
+        $waiting = $taken && (SavedPaymentService::waitsForStaff($taken) || $taken->items()->where('type', 'upgrade')->exists()) ? $taken : null;
+        if ($taken) {
             // Its payment can still settle it, and no other invoice bills the same period meanwhile.
         } elseif ($invoice && $invoice->status === 'pending') {
             // An upgrade is paid only by a customer who chose to.

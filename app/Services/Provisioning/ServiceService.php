@@ -172,6 +172,13 @@ class ServiceService
             ->first(fn (Invoice $invoice) => SavedPaymentService::waitsForStaff($invoice));
     }
 
+    /** The invoice of the next period of this service while a payment was taken for it, one that staff check first: whatever the cycle asked for, nothing else bills that period until its provider or staff answer. */
+    public static function renewalWithPaymentTaken(Service $service): ?Invoice
+    {
+        return self::renewalWaitingForStaff($service)
+            ?? self::unpaidInvoices($service, null, fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id))->first->hasPaymentTaken();
+    }
+
     /**
      * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too, unless they are being paid.
      *
@@ -233,12 +240,15 @@ class ServiceService
 
     /**
      * The cycle of the next period an upgrade bills too, null when it bills none: the one still to pay, which it replaces, or the one of a service about to end.
-     * A period that stays due on its own invoice, as it is being paid there, is not billed twice.
+     * A period whose payment was already taken on its own invoice is not billed twice.
      */
     public static function cycleBilledWithUpgrade(Service $service, Product $product): ?string
     {
         $renewal = fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id);
         $unpaid = $service->canRenew() ? self::unpaidInvoices($service, null, $renewal) : new Collection;
+        if ($unpaid->contains->hasPaymentTaken()) {
+            return null;
+        }
         if ($unpaid->isNotEmpty() && $unpaid->every->canBeReplaced()) {
             $cycle = $unpaid->last()->items()->where($renewal)->latest('id')->first()->billing();
             $price = $product->getPriceByCurrency($service->currency, $cycle);
@@ -276,6 +286,11 @@ class ServiceService
         } catch (\Throwable $e) {
             report($e);
         }
+    }
+
+    public static function hasUpgradeWithPaymentTaken(Service $service): bool
+    {
+        return self::unpaidUpgrades($service, null)->contains->hasPaymentTaken();
     }
 
     /** @return Collection<int, Invoice> */
@@ -334,12 +349,16 @@ class ServiceService
 
     /**
      * Locate an open pending invoice we can safely reuse for the requested
-     * billing cycle, or a failed one whose payment staff have to check. Returns null if there is nothing pending, or if the
+     * billing cycle, or the one whose payment was taken, whatever its cycle. Returns null if there is nothing pending, or if the
      * pending invoice targets a different billing cycle (caller is expected
      * to cancel it before issuing a new one).
      */
     private static function findReusablePendingInvoice(Service $service, string $requestedBilling): ?Invoice
     {
+        $taken = self::renewalWithPaymentTaken($service)?->refresh();
+        if ($taken?->canPay()) {
+            return $taken;
+        }
         $renewal = ServiceRenewals::query()
             ->where('service_id', $service->id)
             ->where('status', ServiceRenewals::STATUS_PENDING)
@@ -347,14 +366,12 @@ class ServiceService
             ->lockForUpdate()
             ->orderByDesc('id')
             ->first();
-
-        $id = $renewal !== null ? $renewal->invoice_id : self::renewalWaitingForStaff($service)?->id;
-        if ($id === null) {
+        if ($renewal === null) {
             return null;
         }
 
         /** @var Invoice|null $invoice */
-        $invoice = Invoice::query()->whereKey($id)->lockForUpdate()->first();
+        $invoice = Invoice::query()->whereKey($renewal->invoice_id)->lockForUpdate()->first();
         if ($invoice === null || ! $invoice->canPay()) {
             return null;
         }

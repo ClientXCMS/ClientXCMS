@@ -352,10 +352,10 @@ class InvoiceService
         return $invoice;
     }
 
-    /** The price of an upgrade starts from the product of the service, which a paid upgrade is about to change. */
+    /** The price of an upgrade starts from the product of the service, which an upgrade paid, or whose payment was taken, is about to change. */
     public static function refuseAnotherUpgradeOf(Service $service): void
     {
-        if ($service->awaitedUpgrade() !== null) {
+        if ($service->awaitedUpgrade() !== null || ServiceService::hasUpgradeWithPaymentTaken($service)) {
             throw new WrongPaymentException(__('client.alerts.service_upgrade_awaited'));
         }
     }

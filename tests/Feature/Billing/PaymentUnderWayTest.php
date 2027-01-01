@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Exceptions\WrongPaymentException;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
@@ -258,6 +259,33 @@ class PaymentUnderWayTest extends TestCase
         $this->performAdminAction('POST', route('admin.services.renew', $service), ['billing' => 'monthly', 'invoice_id' => 'none'])->assertSessionHas('error', __('provisioning.admin.services.renewals.being_paid'));
 
         $this->assertSame([Invoice::STATUS_PENDING, $invoice->id, 1], [$invoice->fresh()->status, $service->fresh()->invoice_id, $service->serviceRenewals()->count()]);
+    }
+
+    /** Its period is billed there, whatever is asked for meanwhile. */
+    #[TestWith(['renewal', 'monthly', 'taken'])]
+    #[TestWith(['renewal', 'quarterly', 'taken'])]
+    #[TestWith(['renewal', 'quarterly', 'taken after a refusal'])]
+    #[TestWith(['renewal', 'quarterly', 'checked by staff'])]
+    #[TestWith(['upgrade', 'monthly', 'taken'])]
+    public function test_a_period_whose_payment_was_taken_is_not_billed_again(string $bills, string $asked, string $payment): void
+    {
+        $service = $this->service(10, 2);
+        $invoice = $bills === 'renewal' ? ServiceService::createRenewalInvoice($service, 'monthly') : InvoiceService::createInvoiceFromUpgrade($service, $this->product(30));
+        $payment === 'taken after a refusal' && $invoice->fresh()->fail();
+        $payment === 'checked by staff' ? $invoice->recordMismatchedPayment('pi_1', 1, 'USD', 'stripe') : SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+
+        $again = ServiceService::createRenewalInvoice($service->fresh(), $asked);
+
+        $this->assertSame([$invoice->id, 1], [$again->id, Invoice::count()]);
+        $this->assertSame($invoice->id, $service->fresh()->invoice_id);
+    }
+
+    public function test_an_upgrade_whose_payment_was_taken_is_not_asked_for_twice(): void
+    {
+        $service = $this->service(10, 20);
+        SavedPaymentService::recordTaken(InvoiceService::createInvoiceFromUpgrade($service, $this->product(30)), 'stripe', 'pi_1');
+
+        $this->assertThrows(fn () => InvoiceService::createInvoiceFromUpgrade($service->fresh(), $this->product(50)), WrongPaymentException::class, __('client.alerts.service_upgrade_awaited'));
     }
 
     private function product(int $price): Product
