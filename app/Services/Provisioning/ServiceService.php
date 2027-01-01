@@ -247,7 +247,7 @@ class ServiceService
         return $bills ? $invoice : null;
     }
 
-    /** The cycle to deliver for a renewal line: the one it was billed for, else the one of its service when nothing recorded tells it. */
+    /** The cycle that a renewal line is billed for: the one it names, else the one of its recorded period. */
     public static function billedCycle(InvoiceItem $line, Service $service): string
     {
         if (isset($line->data['billing'])) {

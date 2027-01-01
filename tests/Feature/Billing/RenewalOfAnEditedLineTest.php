@@ -41,7 +41,7 @@ class RenewalOfAnEditedLineTest extends TestCase
         $this->customer->markEmailAsVerified();
     }
 
-    /** @param  bool  $withoutItsCycle  as the form left the line before it kept the cycle */
+    /** @param  bool  $withoutItsCycle  a line that names no cycle */
     #[TestWith(['proforma', 'monthly', false])]
     #[TestWith(['invoice', 'monthly', false])]
     #[TestWith(['proforma', 'monthly', true])]
@@ -127,7 +127,7 @@ class RenewalOfAnEditedLineTest extends TestCase
         $services->each(fn (array $expected) => $this->assertSame($expected[1], $this->renewed($expected[0])));
     }
 
-    /** Nothing recorded tells the period of the line any more. */
+    /** A line without a recorded period is delivered for the cycle of its service. */
     #[TestWith([true])]
     #[TestWith([false])]
     public function test_a_line_whose_period_is_not_recorded_follows_the_cycle_of_its_service(bool $recorded): void
