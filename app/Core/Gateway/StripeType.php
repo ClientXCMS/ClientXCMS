@@ -456,7 +456,7 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
 
     private function charge(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): PaymentIntent
     {
-        $customerId = $this->getCustomerStripe(Customer::findOrFail($sourceDTO->customerId))->id;
+        $customerId = $this->getCustomerStripe($sourceDTO->customer())->id;
         $attempt = SavedPaymentService::attempt($invoice, self::UUID, account: $customerId);
         try {
             return $this->stripe->paymentIntents->create([

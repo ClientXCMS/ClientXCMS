@@ -288,7 +288,7 @@ class MollieType extends AbstractGatewayType implements SettlesWithPaymentToChec
     {
         $this->initMollie();
 
-        $mollieCustomerId = Customer::findOrFail($sourceDTO->customerId)->getMetadata('mollie_customer_id');
+        $mollieCustomerId = $sourceDTO->customer()->getMetadata('mollie_customer_id');
         if (! $mollieCustomerId) {
             return new GatewayPayInvoiceResultDTO(false, 'Customer has no Mollie ID', $invoice, $sourceDTO);
         }

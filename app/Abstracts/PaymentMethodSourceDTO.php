@@ -19,6 +19,7 @@
 
 namespace App\Abstracts;
 
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 
 class PaymentMethodSourceDTO
@@ -49,6 +50,12 @@ class PaymentMethodSourceDTO
         $this->customerId = $customerId;
         $this->gateway_uuid = $gateway_uuid;
         $this->email = $email;
+    }
+
+    /** The customer who saved it: nothing is charged once their account is closed. */
+    public function customer(): Customer
+    {
+        return Customer::find($this->customerId) ?? throw new WrongPaymentException(__('store.checkout.wrong_payment'));
     }
 
     public function isDefault(?Customer $customer = null): bool

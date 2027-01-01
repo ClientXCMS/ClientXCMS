@@ -773,8 +773,9 @@ class SavedCardChargedOnceTest extends TestCase
         $subUser->delete();
         $subUser->attachMetadata('mollie_customer_id', 'cst_2');
 
-        rescue(fn () => $this->chargeCardOf($subUser, new $gateway), report: false);
+        $message = rescue(fn () => $this->chargeCardOf($subUser, new $gateway)->message, fn (\Throwable $e) => $e->getMessage(), false);
 
+        $this->assertSame(__('store.checkout.wrong_payment'), $message);
         $this->assertSame([[], []], [$this->payers(), $this->stripe->customers]);
         $this->assertSame(Invoice::STATUS_PENDING, $this->invoice->fresh()->status);
     }
