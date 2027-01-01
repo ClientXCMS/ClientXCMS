@@ -20,6 +20,9 @@ class MollieAccountStub implements MollieHttpAdapterInterface
 
     public bool $readable = true;
 
+    /** False once the shop uses another Mollie account. */
+    public bool $known = true;
+
     public ?\Closure $onCharge = null;
 
     public bool $answers = true;
@@ -31,6 +34,7 @@ class MollieAccountStub implements MollieHttpAdapterInterface
             throw new ApiException('Mollie does not answer', 503);
         }
         if ($httpMethod !== 'POST' && $id === 'payments') {
+            $this->known || throw new ApiException('No customer exists', 404);
             $customer = basename(dirname((string) parse_url($url, PHP_URL_PATH)));
             $payments = array_filter($this->payments, fn (array $payment) => ($payment['customerId'] ?? $customer) === $customer);
 

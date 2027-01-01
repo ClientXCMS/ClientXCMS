@@ -288,14 +288,13 @@ class MollieType extends AbstractGatewayType implements SettlesWithPaymentToChec
     {
         $this->initMollie();
 
-        $payer = SavedPaymentService::payer($invoice, $sourceDTO->customerId);
-        $mollieCustomerId = $payer->getMetadata('mollie_customer_id');
+        $mollieCustomerId = SavedPaymentService::payer($invoice, $sourceDTO->customerId)->getMetadata('mollie_customer_id');
         if (! $mollieCustomerId) {
             return new GatewayPayInvoiceResultDTO(false, 'Customer has no Mollie ID', $invoice, $sourceDTO);
         }
 
         try {
-            $payment = $this->debitToFollow($invoice) ?? $this->debit($invoice, $payer, [
+            $payment = $this->debitToFollow($invoice) ?? $this->debit($invoice, [
                 'amount' => [
                     'currency' => strtoupper($invoice->currency),
                     'value' => number_format($invoice->total, 2, '.', ''),
@@ -367,7 +366,7 @@ class MollieType extends AbstractGatewayType implements SettlesWithPaymentToChec
         $payment = null;
         // Asked last: the payment that its history names is an earlier one.
         $attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID);
-        if ($attempt && $customerId = SavedPaymentService::payerOfAttempt($invoice, $attempt)?->getMetadata('mollie_customer_id')) {
+        if ($attempt && $customerId = SavedPaymentService::accountOfAttempt($attempt) ?? $invoice->customer->getMetadata('mollie_customer_id')) {
             $payment = $this->known(fn () => collect(Mollie::api()->customerPayments->listForId($customerId, null, 250))
                 ->first(fn (Payment $payment) => ($payment->metadata->invoice_uuid ?? null) === $invoice->uuid && ($payment->metadata->attempt ?? null) === $attempt));
         }
@@ -392,9 +391,9 @@ class MollieType extends AbstractGatewayType implements SettlesWithPaymentToChec
         return rescue($read, fn ($e) => $e->getCode() === 404 ? null : throw $e, false);
     }
 
-    private function debit(Invoice $invoice, Customer $payer, array $parameters): Payment
+    private function debit(Invoice $invoice, array $parameters): Payment
     {
-        $attempt = SavedPaymentService::attempt($invoice, self::UUID, payer: $payer);
+        $attempt = SavedPaymentService::attempt($invoice, self::UUID, account: $parameters['customerId']);
         $parameters['metadata']['attempt'] = $attempt;
         try {
             return Mollie::api()->setIdempotencyKey('invoice-'.$invoice->uuid.'-'.$attempt)->payments->create($parameters);

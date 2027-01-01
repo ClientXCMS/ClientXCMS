@@ -11,6 +11,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
+use App\Services\Account\AccountDeletionService;
 use App\Services\Billing\SavedPaymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Sleep;
@@ -733,7 +734,7 @@ class SavedCardChargedOnceTest extends TestCase
 
     private function atTheGateway(Customer $customer, string $gateway): string
     {
-        return $gateway === MollieType::class ? $customer->getMetadata('mollie_customer_id') : StripeAccountStub::customerOf('email:"'.$customer->email.'"');
+        return $gateway === MollieType::class ? $customer->getMetadata('mollie_customer_id') : StripeAccountStub::customerOf($customer->email);
     }
 
     #[TestWith([StripeType::class, 'pi_1'])]
@@ -792,25 +793,104 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([$this->atTheGateway($subUser, $gateway)], $this->payers());
     }
 
-    /** Nothing is left to read at the gateway for that payer: only the key of their request still counts. */
-    #[TestWith([MollieType::class, false])]
-    #[TestWith([MollieType::class, true])]
-    #[TestWith([StripeType::class, true])]
-    public function test_the_owner_pays_once_the_request_of_a_payer_without_an_account_at_the_gateway_expired(string $gateway, bool $deleted): void
+    /** @return array<string, array> */
+    public static function changesOfAccount(): array
+    {
+        $close = fn (Customer $customer) => app(AccountDeletionService::class)->delete($customer);
+        $move = fn (Customer $customer) => $customer->update(['email' => 'moved@example.com']);
+
+        return [
+            'stripe, sub-user closes' => [StripeType::class, 'pi_1', false, $close],
+            'stripe, sub-user moves' => [StripeType::class, 'pi_1', false, $move],
+            'stripe, owner moves' => [StripeType::class, 'pi_1', true, $move],
+            'mollie, sub-user closes' => [MollieType::class, 'tr_1', false, $close],
+            'mollie, sub-user moves' => [MollieType::class, 'tr_1', false, $move],
+        ];
+    }
+
+    /** The attempt names the account that was charged, whatever becomes of its customer here. */
+    #[DataProvider('changesOfAccount')]
+    public function test_a_payment_whose_answer_was_lost_is_found_after_its_payer_changed_their_account(string $gateway, string $payment, bool $ownerFirst, \Closure $change): void
     {
         $this->mollie->status = 'paid';
-        $subUser = $this->subUser();
-        $this->stripe->reachable = $this->mollie->reachable = false;
-        $this->chargeCardOf($subUser, new $gateway);
-        $this->stripe->reachable = $this->mollie->reachable = true;
-        $deleted ? $subUser->forceDelete() : $subUser->detachMetadata('mollie_customer_id');
+        $first = $ownerFirst ? $this->invoice->customer : $this->subUser();
+        $account = $this->atTheGateway($first, $gateway);
+        $this->stripe->answers = $this->mollie->answers = false;
+        $this->chargeCardOf($first, new $gateway);
+        $this->stripe->answers = $this->mollie->answers = true;
+        $accounts = $this->stripe->customers;
+        $change($first->fresh());
+        $this->travel(2)->hours();
 
-        $this->assertSame(['error', __('store.checkout.payment_in_progress')], $this->charge(new $gateway)->notice());
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertPaidWith($payment);
+        $this->assertSame([$account], $this->payers());
+        $this->assertSame($accounts, $this->stripe->customers);
+    }
+
+    #[TestWith([StripeType::class])]
+    #[TestWith([MollieType::class])]
+    public function test_an_attempt_made_with_the_previous_account_of_the_shop_does_not_hold_back_a_charge(string $gateway): void
+    {
+        $this->mollie->status = 'paid';
+        $this->stripe->answers = $this->mollie->answers = false;
+        $this->charge(new $gateway);
+        $this->stripe->answers = $this->mollie->answers = true;
+        [$this->stripe->customers, $this->stripe->intents, $this->mollie->payments, $this->mollie->known] = [[], [], [], false];
+        $this->travel(2)->hours();
+
+        $this->assertTrue($this->charge(new $gateway)->success);
+
+        $this->assertSame([1, Invoice::STATUS_PAID], [$this->payments(), $this->invoice->fresh()->status]);
+    }
+
+    /** Written by an earlier version, without an account: only the owner could pay then. */
+    private function forgetTheAccountOfTheAttempt(string $gateway): void
+    {
+        $uuid = (new $gateway)->uuid();
+        $time = (string) (int) SavedPaymentService::unansweredAttempt($this->invoice, $uuid);
+        $this->invoice->attachMetadata('saved_payment_attempt_'.$uuid, $time);
+        $earlier = fn (array $payment) => array_replace_recursive($payment, ['metadata' => ['attempt' => $time]]);
+        $this->stripe->intents = array_map($earlier, $this->stripe->intents);
+        $this->mollie->payments = array_map($earlier, $this->mollie->payments);
+    }
+
+    #[TestWith([StripeType::class, 'pi_1'])]
+    #[TestWith([MollieType::class, 'tr_1'])]
+    public function test_an_attempt_without_an_account_is_looked_for_with_the_owner(string $gateway, string $payment): void
+    {
+        $this->mollie->status = 'paid';
+        $this->stripe->answers = $this->mollie->answers = false;
+        $this->charge(new $gateway);
+        $this->stripe->answers = $this->mollie->answers = true;
+        $this->forgetTheAccountOfTheAttempt($gateway);
+        $this->travel(2)->hours();
+
+        $this->assertTrue($this->chargeCardOf($this->subUser(), new $gateway)->success);
+
+        $this->assertPaidWith($payment);
+        $this->assertSame([$this->atTheGateway($this->invoice->customer, $gateway)], $this->payers());
+    }
+
+    #[TestWith([StripeType::class])]
+    #[TestWith([MollieType::class])]
+    public function test_the_key_of_an_attempt_without_an_account_is_left_to_expire(string $gateway): void
+    {
+        $this->mollie->status = 'paid';
+        $this->stripe->reachable = $this->mollie->reachable = false;
+        $this->charge(new $gateway);
+        $this->stripe->reachable = $this->mollie->reachable = true;
+        $this->forgetTheAccountOfTheAttempt($gateway);
+        $subUser = $this->subUser();
+
+        $this->assertSame(__('store.checkout.payment_in_progress'), $this->chargeCardOf($subUser, new $gateway)->message);
         $this->assertSame([], $this->payers());
 
-        $this->travel(120)->minutes();
-        $this->assertTrue($this->charge(new $gateway)->success);
-        $this->assertSame([$this->atTheGateway($this->invoice->customer, $gateway)], $this->payers());
+        $this->invoice->customer->detachMetadata('mollie_customer_id');
+        $this->travel(2)->hours();
+        $this->assertTrue($this->chargeCardOf($subUser, new $gateway)->success);
+        $this->assertSame([$this->atTheGateway($subUser, $gateway)], $this->payers());
     }
 
     public function test_a_payment_made_on_the_page_of_mollie_settles_the_reopened_invoice(): void

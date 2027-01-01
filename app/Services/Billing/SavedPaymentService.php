@@ -148,25 +148,23 @@ class SavedPaymentService
         return ($customer === (int) $invoice->customer_id ? null : Customer::withTrashed()->find($customer)) ?? $invoice->customer;
     }
 
-    /** The customer of the charge that a gateway did not answer: its payment is kept with theirs. Null once they are deleted for good. */
-    public static function payerOfAttempt(Invoice $invoice, string $attempt): ?Customer
+    /** The account at the gateway that an unanswered charge was asked to, null when an earlier version wrote the attempt. */
+    public static function accountOfAttempt(string $attempt): ?string
     {
-        $payer = explode('-', $attempt)[1] ?? null;
-
-        return $payer === null ? $invoice->customer : Customer::withTrashed()->find((int) $payer);
+        return explode('-', $attempt, 2)[1] ?? null;
     }
 
-    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff, nor with the key of another payer: the attempt names the one who is not the customer of the invoice. */
-    public static function attempt(Invoice $invoice, string $gateway, bool $expires = true, ?Customer $payer = null): string
+    /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff, nor with the key of another account. */
+    public static function attempt(Invoice $invoice, string $gateway, bool $expires = true, ?string $account = null): string
     {
         if (self::refusesNewCharge($invoice)) {
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);
         if ($attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
-            $attempt = now()->getTimestampMs().($payer === null || $payer->is($invoice->customer) ? '' : '-'.$payer->id);
+            $attempt = now()->getTimestampMs().($account === null ? '' : '-'.$account);
             $invoice->attachMetadata(self::ATTEMPT.$gateway, $attempt);
-        } elseif ($payer?->isNot(self::payerOfAttempt($invoice, $attempt))) {
+        } elseif ($account !== self::accountOfAttempt($attempt)) {
             throw new WrongPaymentException(__('store.checkout.payment_in_progress'));
         }
 

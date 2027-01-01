@@ -422,16 +422,14 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
     {
         $intent = null;
         // Asked last: the payment that its history names is an earlier one.
-        $attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID);
-        if ($attempt && $payer = SavedPaymentService::payerOfAttempt($invoice, $attempt)) {
-            $customerId = $this->getCustomerStripe($payer)->id;
+        if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
+            $customerId = SavedPaymentService::accountOfAttempt($attempt) ?? $this->getCustomerStripe($invoice->customer)->id;
             $since = intdiv((int) $attempt, 1000) - 60;
-            $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100, 'expand' => ['data.latest_charge']])->data)
+            $intent = collect($this->known(fn () => $this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100, 'expand' => ['data.latest_charge']])->data))
                 ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
         }
         if ($intent === null && $payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
-            // Unknown to this Stripe account, after a change of key for instance.
-            $intent = rescue(fn () => $this->stripe->paymentIntents->retrieve($payment, ['expand' => ['latest_charge']]), fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
+            $intent = $this->known(fn () => $this->stripe->paymentIntents->retrieve($payment, ['expand' => ['latest_charge']]));
         }
 
         if ($intent && ($invoice->alreadyCounted(self::UUID, $intent->id) || $this->refunded($intent) >= $intent->amount)) {
@@ -443,6 +441,12 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
         return $intent && in_array($intent->status, ['processing', 'succeeded'], true) ? $intent : null;
     }
 
+    /** Null for what this Stripe account does not know, after a change of key for instance. */
+    private function known(\Closure $read): mixed
+    {
+        return rescue($read, fn ($e) => $e instanceof InvalidRequestException ? null : throw $e, false);
+    }
+
     /** In minor units. The status of a payment stays the same once the shop gave it back. */
     private function refunded(PaymentIntent $intent): int
     {
@@ -451,9 +455,8 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
 
     private function charge(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): PaymentIntent
     {
-        $payer = SavedPaymentService::payer($invoice, $sourceDTO->customerId);
-        $customerId = $this->getCustomerStripe($payer)->id;
-        $attempt = SavedPaymentService::attempt($invoice, self::UUID, payer: $payer);
+        $customerId = $this->getCustomerStripe(SavedPaymentService::payer($invoice, $sourceDTO->customerId))->id;
+        $attempt = SavedPaymentService::attempt($invoice, self::UUID, account: $customerId);
         try {
             return $this->stripe->paymentIntents->create([
                 'amount' => $invoice->amountInMinorUnits(),
