@@ -343,6 +343,19 @@ namespace Tests\Feature\Security {
             $this->assertSame([Invoice::STATUS_PAID, 'VAULT-1', 1], [$invoice->fresh()->status, $invoice->fresh()->payment_method_id, $this->charges()]);
         }
 
+        public function test_the_saved_account_of_a_closed_account_is_not_charged(): void
+        {
+            [, $invoice] = $this->pendingInvoice();
+            $closed = Customer::factory()->create();
+            $closed->delete();
+            $closed->attachMetadata('paypal_vault_id', 'VAULT-1');
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $message = rescue(fn () => SavedPaymentService::charge($invoice, new PayPalExpressCheckoutType, new PaymentMethodSourceDTO('VAULT-1', 'paypal', '', '', '', $closed->id, PayPalExpressCheckoutType::UUID))->message, fn (\Throwable $e) => $e->getMessage(), false);
+
+            $this->assertSame([__('store.checkout.wrong_payment'), 0, Invoice::STATUS_PENDING], [$message, $this->charges(), $invoice->fresh()->status]);
+        }
+
         private function reopenedInvoiceOfASavedAccount(): array
         {
             [$customer, $invoice] = $this->invoiceOfASavedAccount();
