@@ -39,6 +39,8 @@ use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
+use Illuminate\Contracts\Cache\LockProvider;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 trait ServerTypeTrait
@@ -50,6 +52,27 @@ trait ServerTypeTrait
 
     public function deliver()
     {
+        // A cache that cannot lock still delivers.
+        $lock = Cache::getStore() instanceof LockProvider ? Cache::lock('service-delivery:'.$this->id, 300) : null;
+        $result = $lock === null ? $this->deliverOnce() : $lock->get(fn () => $this->deliverOnce());
+        if ($result === false) {
+            return new ServiceStateChangeDTO($this, false, __('provisioning.admin.services.renewals.refused.in_progress'));
+        }
+        if ($result->success && $this->status === self::STATUS_ACTIVE) {
+            $this->followTransferredDomain();
+        }
+
+        return $result;
+    }
+
+    private function deliverOnce(): ServiceStateChangeDTO
+    {
+        if ((int) static::withTrashed()->whereKey($this->id)->value('delivery_attempts') !== (int) $this->getOriginal('delivery_attempts')) {
+            // Another request delivered it, or tried to, since this service was loaded.
+            $this->refresh();
+
+            return new ServiceStateChangeDTO($this, in_array($this->status, [self::STATUS_ACTIVE, self::STATUS_SUSPENDED], true), (string) $this->delivery_errors);
+        }
         $success = false;
         $message = '';
         try {
@@ -86,9 +109,6 @@ trait ServerTypeTrait
             event(new ServiceDeliveryFailed($this, $result));
         }
         $this->save();
-        if ($success && $this->status === self::STATUS_ACTIVE) {
-            $this->followTransferredDomain();
-        }
 
         return new ServiceStateChangeDTO($this, $success, $message);
 
