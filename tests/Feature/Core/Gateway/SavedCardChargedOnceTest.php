@@ -788,7 +788,7 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([$this->atTheGateway($first, $gateway)], $this->payers());
     }
 
-    /** The gateway may still be working on the first request, which only its own key can send again. */
+    /** The gateway may still be working on the first request. */
     #[TestWith([StripeType::class])]
     #[TestWith([MollieType::class])]
     public function test_someone_else_pays_once_the_first_request_can_no_longer_be_taken(string $gateway): void
