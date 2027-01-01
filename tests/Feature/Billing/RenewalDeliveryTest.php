@@ -370,6 +370,50 @@ class RenewalDeliveryTest extends TestCase
         return ['exception' => [new \RuntimeException('The table is full')], 'error' => [new \TypeError('renewal type error')]];
     }
 
+    /** Periods renewed by an earlier version can still be waiting. */
+    public function test_a_period_renewed_earlier_and_left_waiting_is_settled_when_the_next_invoice_is_created(): void
+    {
+        $invoice = $this->renewedAndLeftWaiting($this->service);
+
+        $next = rescue(fn () => ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly'), fn (\Throwable $e) => $e::class, false);
+
+        $this->assertInstanceOf(Invoice::class, $next);
+        $periods = $this->service->serviceRenewals()->orderBy('id')->get();
+        $this->assertSame([[$invoice->id, ServiceRenewals::STATUS_PAID], [$next->id, ServiceRenewals::STATUS_PENDING]], $periods->map(fn ($period) => [$period->invoice_id, $period->status])->all());
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+    }
+
+    public function test_only_the_renewed_periods_of_the_billed_service_are_settled(): void
+    {
+        $other = $this->renewableService();
+        $this->renewedAndLeftWaiting($other);
+        ServiceService::createRenewalInvoice($this->service, 'monthly');
+
+        ServiceRenewals::settleRenewedFor($this->service);
+
+        $this->assertSame([ServiceRenewals::STATUS_PENDING, ServiceRenewals::STATUS_PENDING], ServiceRenewals::pluck('status')->all());
+    }
+
+    public function test_a_period_closed_since_it_was_read_is_not_settled(): void
+    {
+        $this->renewedAndLeftWaiting($this->service);
+        $closed = $this->beforeOnce('/^update `service_renewals` set `status`/', fn () => $this->service->serviceRenewals()->update(['status' => ServiceRenewals::STATUS_CANCELLED]));
+
+        ServiceRenewals::settleRenewedFor($this->service);
+
+        $this->assertTrue($closed->done);
+        $this->assertSame(ServiceRenewals::STATUS_CANCELLED, $this->service->serviceRenewals()->sole()->status);
+    }
+
+    private function renewedAndLeftWaiting(Service $service): Invoice
+    {
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly');
+        $this->deliverAfterPayment($invoice);
+        $service->serviceRenewals()->update(['status' => ServiceRenewals::STATUS_PENDING]);
+
+        return $invoice;
+    }
+
     private function renewableService(): Service
     {
         $service = $this->createServiceModel($this->service->customer_id ?? $this->createCustomerModel()->id);

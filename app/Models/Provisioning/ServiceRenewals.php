@@ -22,6 +22,7 @@ namespace App\Models\Provisioning;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use Database\Factories\Provisioning\ServiceRenewalFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -145,6 +146,21 @@ class ServiceRenewals extends Model
         self::withTrashed()->where('invoice_id', $line->invoice_id)->where('service_id', $line->related_id)->whereNull('renewed_at')
             ->orderByRaw('deleted_at is not null')->latest('id')->first()
             ?->forceFill(['renewed_at' => now(), 'status' => self::STATUS_PAID, 'deleted_at' => null])->save();
+    }
+
+    /** Periods renewed by a version that left them waiting: they no longer block the next renewal invoice. */
+    public static function settleRenewedFor(Service $service): void
+    {
+        self::updateFound(fn (Builder $query) => $query->where('service_id', $service->id)->where('status', self::STATUS_PENDING)->whereNotNull('renewed_at'), ['status' => self::STATUS_PAID]);
+    }
+
+    /**
+     * By their id: a search by service or by invoice has no index, and an update would hold the renewals of every service.
+     * With the same conditions again: a subscription bills a service without holding it, and a row may change once it was read.
+     */
+    private static function updateFound(\Closure $which, array $values): int
+    {
+        return self::whereKey(self::query()->tap($which)->pluck('id'))->tap($which)->update($values);
     }
 
     public function service()
