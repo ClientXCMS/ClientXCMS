@@ -409,6 +409,25 @@ class InvoiceItem extends Model
         return false;
     }
 
+    /** True for an unpaid line that nobody owes any more: its service ended, or its period was paid on another invoice since. */
+    public function isOutdated(): bool
+    {
+        if ($this->delivered_at !== null || ! in_array($this->type, ['renewal', 'upgrade'], true)) {
+            return false;
+        }
+        $renewal = $this->type === 'renewal';
+        $service = Service::find($renewal ? $this->related_id : Upgrade::whereKey($this->related_id)->value('service_id'));
+
+        return $this->isForEndedService() || $service !== null && ($renewal && $this->isLeftByCancellationOf($service)
+            || ServiceRenewals::where('service_id', $service->id)->where('invoice_id', '!=', $this->invoice_id)->where('renewed_at', '>', $this->created_at)->exists());
+    }
+
+    /** A service cancelled for the end of its period leaves the invoice that renewed it. A renewal asked for afterwards links it to its own. */
+    private function isLeftByCancellationOf(Service $service): bool
+    {
+        return $service->cancelled_at !== null && $service->invoice_id !== $this->invoice_id && ! $this->invoice->items->contains('type', 'upgrade');
+    }
+
     /** Called in the transaction that extends the service. False when this line was delivered since it was read. */
     public function recordRenewal(): bool
     {

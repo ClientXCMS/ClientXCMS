@@ -25,6 +25,7 @@ use App\Contracts\Notifications\ProvidesMailData;
 use App\Core\Gateway\BalanceType;
 use App\Core\Gateway\NoneGatewayType;
 use App\DTO\Admin\Invoice\AddProductToInvoiceDTO;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Mail\Invoice\InvoiceCreatedEmail;
@@ -409,6 +410,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     public function pay(Gateway $gateway, Request $request)
     {
+        if (($refusal = $this->refusePayment()) !== null) {
+            throw new PaymentRefusedException($refusal);
+        }
         if ($this->total == 0) {
             if ($gateway->uuid != 'none') {
                 $gateway = Gateway::where('uuid', 'none')->first();

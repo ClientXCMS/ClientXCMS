@@ -6,6 +6,7 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\Contracts\Store\GatewayTypeInterface;
 use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
@@ -48,6 +49,9 @@ class SavedPaymentService
                 }
                 if (self::isTakenElsewhere($invoice, $gateway)) {
                     return self::inProgress($invoice, $source);
+                }
+                if (! $invoice->hasPaymentTaken() && ($refusal = $invoice->refusePayment()) !== null) {
+                    throw new PaymentRefusedException($refusal);
                 }
 
                 return self::pay($invoice, $gateway, $source);
@@ -201,7 +205,7 @@ class SavedPaymentService
     /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff. */
     public static function attempt(Invoice $invoice, string $gateway, bool $expires = true): string
     {
-        if (self::refusesNewCharge($invoice)) {
+        if (self::refusesNewCharge($invoice) || $invoice->items->contains->isOutdated()) {
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);

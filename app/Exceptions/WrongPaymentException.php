@@ -25,4 +25,10 @@ class WrongPaymentException extends \Exception
     {
         parent::__construct($message, $code, $previous);
     }
+
+    /** The message itself can hold the answer of a payment provider. */
+    public function customerMessage(): string
+    {
+        return __('store.checkout.wrong_payment');
+    }
 }

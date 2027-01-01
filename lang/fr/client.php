@@ -15,6 +15,7 @@ return [
     'pay_with_balance' => 'Payer une partie de la facture avec le solde',
     'pay' => 'Payer la facture',
     'invoice_not_payable' => 'Cette facture ne peut pas être payée',
+    'outdated' => 'Cette facture ne correspond plus à votre service, renouvelé ou résilié depuis : elle ne peut pas être payée telle quelle. Contactez-nous pour la mettre à jour.',
     'period_already_paid' => 'Cette facture est annulée : la période de votre service est déjà payée sur une autre facture.',
     'period_already_paid_upgrade' => 'Cette facture est annulée : la période de votre service est déjà payée sur une autre facture. Pour améliorer votre service, faites une nouvelle demande depuis sa page.',
     'replaced' => 'Cette facture est annulée : une facture plus récente la remplace.',

@@ -44,15 +44,15 @@ trait InvoiceReplacementTrait
     }
 
     /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays as it is: it is paid, a payment was taken for it, or a part of it was paid another way. */
-    public function closeFor(Service $service, bool $evenOnceTaken = false): bool
+    public function closeFor(Service $service, bool $evenOnceTaken = false, bool $evenOnPage = false): bool
     {
-        return $this->holdingServices(function () use ($service, $evenOnceTaken) {
+        return $this->holdingServices(function () use ($service, $evenOnceTaken, $evenOnPage) {
             $this->refreshLocked();
             if (! $this->canPay() || $this->isSettledAnotherWay() || (! $evenOnceTaken && $this->hasPaymentTaken(held: true))) {
                 return false;
             }
             if ($this->billsMoreThan($service)) {
-                return app(ServiceWithdrawal::class)->withdraw($this, $service);
+                return app(ServiceWithdrawal::class)->withdraw($this, $service, $evenOnPage);
             }
             $this->cancel();
 
@@ -67,12 +67,43 @@ trait InvoiceReplacementTrait
         $this->setRawAttributes($stored->getAttributes(), true)->unsetRelation('items');
     }
 
-    /** Nothing bills this service any more: closes this invoice while it waits for a payment, or takes only this service off it when it bills others. */
+    /** Nothing bills this service any more: closes this invoice while it waits for a payment, or takes only this service off it when it bills others. One that must not change stays due for these, and upToDate() takes the service off it later. */
     public function cancelUnlessPaidFor(Service $service): void
     {
-        if ($this->cancelsWith($service) || ! $this->closeFor($service)) {
+        if ($this->cancelsWith($service)) {
             $this->cancelUnlessPaid();
+        } elseif (! $this->closeFor($service)) {
+            Service::withTrashed()->whereKey($service->id)->where('invoice_id', $this->id)->update(['invoice_id' => null]);
         }
+    }
+
+    /** The invoice to pay: this one, or the one that bills what is still due when a line of this one is outdated. A page left open holds this back, unless another payment starts now. */
+    public function upToDate(bool $payingNow = false): Invoice
+    {
+        $invoice = $this;
+        while ($invoice->canPay() && ($payingNow || ! $invoice->isBeingPaid()) && ($service = $invoice->outdatedService()) !== null && $invoice->closeFor($service, evenOnPage: true)) {
+            $invoice = $invoice->linkedInvoices(self::REPLACED_BY)->last() ?? $invoice;
+        }
+
+        return $invoice;
+    }
+
+    private function outdatedService(): ?Service
+    {
+        $line = $this->items->first(fn (InvoiceItem $item) => $item->isOutdated());
+
+        return $line === null ? null : Service::withTrashed()->find($line->type === 'renewal' ? $line->related_id : Upgrade::whereKey($line->related_id)->value('service_id'));
+    }
+
+    /** To call before any payment of the customer starts. What to tell them when it is refused, null when it can go on. */
+    public function refusePayment(): ?string
+    {
+        $due = $this->upToDate(payingNow: true);
+        if (! $this->canPay()) {
+            return $this->notPayableMessage();
+        }
+
+        return $due->outdatedService() === null ? null : __('client.invoices.outdated');
     }
 
     /** False when it waits for the payment of something else than this service too. */

@@ -263,6 +263,9 @@ trait InvoiceStateTrait
     /** Takes the amount from the balance of the customer. The stored invoice decides, locked until the debit and what it pays are written together. */
     public function addBalance(float $amount): bool
     {
+        if ($this->refusePayment() !== null) {
+            return false;
+        }
         $settled = false;
         $paid = DB::transaction(function () use ($amount, &$settled) {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();

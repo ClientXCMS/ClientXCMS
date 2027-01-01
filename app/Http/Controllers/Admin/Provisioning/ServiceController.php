@@ -416,6 +416,9 @@ class ServiceController extends AbstractCrudController
             if ($service->invoice->canPay() && $service->invoice->hasPaymentTaken()) {
                 return back()->with('error', __('provisioning.admin.services.renewals.being_paid'));
             }
+            if (! $service->invoice->cancelsWith($service) && ! $service->invoice->closeFor($service)) {
+                return back()->with('error', __('provisioning.admin.services.renewals.kept'));
+            }
             ServiceRenewals::where('invoice_id', $service->invoice_id)->where('service_id', $service->id)->delete();
             $service->invoice->cancelUnlessPaidFor($service);
             $service->invoice_id = null;

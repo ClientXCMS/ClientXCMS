@@ -195,6 +195,11 @@ class Subscription extends Model
             $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
         }
 
+        if (! $taken) {
+            $invoice = $invoice->upToDate(payingNow: true);
+            $service->setRelation('invoice', $invoice);
+        }
+
         $source = $invoice->customer->getSourceById($this->payment_method_id);
         if (! $source) {
             throw new \Exception('No payment source found for service '.$service->id.' and source '.$this->payment_method_id);

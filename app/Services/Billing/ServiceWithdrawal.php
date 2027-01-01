@@ -33,12 +33,12 @@ use Illuminate\Support\Facades\DB;
 class ServiceWithdrawal
 {
     /** False when the invoice stays as it is: it is being paid, or a part of it is delivered. */
-    public function withdraw(Invoice $invoice, Service $service): bool
+    public function withdraw(Invoice $invoice, Service $service, bool $evenOnPage = false): bool
     {
-        return DB::transaction(function () use ($invoice, $service) {
+        return DB::transaction(function () use ($invoice, $service, $evenOnPage) {
             $invoice->refreshLocked();
             $lines = $this->linesOf($invoice, $service);
-            if ($lines->isEmpty() || ! $invoice->canPay() || $invoice->isBeingPaid() || $invoice->items->contains(fn (InvoiceItem $line) => $line->delivered_at !== null)) {
+            if ($lines->isEmpty() || ! $invoice->canPay() || ($evenOnPage ? $invoice->hasPaymentTaken() : $invoice->isBeingPaid()) || $invoice->items->contains(fn (InvoiceItem $line) => $line->delivered_at !== null)) {
                 return false;
             }
             $this->replace($invoice, $service, $lines);

@@ -78,6 +78,7 @@ class InvoiceController extends Controller
     {
         abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.show'), 404);
 
+        $invoice->upToDate();
         $customer = $invoice->customer;
         $address = $invoice->billing_address;
         $fiscalParties = $invoice->fiscalPartiesForPdf();
@@ -116,7 +117,7 @@ class InvoiceController extends Controller
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
 
-            return redirect()->route('front.invoices.show', $invoice)->with('error', __('store.checkout.wrong_payment'));
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $e->customerMessage());
         }
     }
 
@@ -144,8 +145,8 @@ class InvoiceController extends Controller
         if (! $invoice->canPayWithBalance()) {
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
         }
-        if (! $invoice->canPay()) {
-            return redirect()->route('front.invoices.show', $invoice)->with('error', $invoice->notPayableMessage());
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $refusal);
         }
         $amount = (float) $validated['amount'];
         $userBalance = (float) $invoice->customer->balance;

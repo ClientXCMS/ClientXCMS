@@ -213,12 +213,12 @@ class ServiceController extends Controller
         $gateway = \App\Models\Billing\Gateway::getAvailable()->where('uuid', $gateway)->first();
         abort_if(! $gateway, 404);
         try {
-            $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+            $invoice = ServiceService::createRenewalInvoice($service, $service->billing)->upToDate(payingNow: true);
 
             return $invoice->pay($gateway, $request);
         } catch (WrongPaymentException $e) {
             logger()->error($e->getMessage());
-            $message = __('store.checkout.wrong_payment');
+            $message = $e->customerMessage();
             if (auth('admin')->check()) {
                 $message .= ' Debug admin : '.$e->getMessage();
             }
@@ -285,13 +285,13 @@ class ServiceController extends Controller
         $service->save();
         if ($request->has('pay')) {
             try {
-                $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+                $invoice = ServiceService::createRenewalInvoice($service, $service->billing)->upToDate(payingNow: true);
                 $gateway = $gateways->where('uuid', $request->get('gateway'))->first();
 
                 return $invoice->pay($gateway, $request);
             } catch (WrongPaymentException $e) {
                 logger()->error($e->getMessage());
-                $message = __('store.checkout.wrong_payment');
+                $message = $e->customerMessage();
                 if (auth('admin')->check()) {
                     $message .= ' Debug admin : '.$e->getMessage();
                 }

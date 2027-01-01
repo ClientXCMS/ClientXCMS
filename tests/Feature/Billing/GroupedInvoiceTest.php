@@ -12,11 +12,13 @@ use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
+use App\Models\Billing\Subscription;
 use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
@@ -26,7 +28,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
 use Tests\TestCase;
 
 /** An invoice bills several services: when one of them is billed elsewhere, the customer owes the same for the others. */
@@ -233,18 +237,177 @@ class GroupedInvoiceTest extends TestCase
         $grouped = $this->grouped($billingMode);
         $service = $this->moved->fresh();
 
-        match ($end) {
-            'cancelled' => $service->cancel('No longer needed', now(), true),
-            'expired' => $service->expire(true),
-            'deleted' => $service->delete(),
-            'renewal removed by staff' => $this->performAdminAction('POST', route('admin.services.renew', $service))->assertSessionHas('success'),
-        };
+        $end === 'renewal removed by staff' ? $this->performAdminAction('POST', route('admin.services.renew', $service))->assertSessionHas('success') : $this->end($service, $end);
 
         $rest = $this->restOf($grouped);
         $this->assertAmounts($rest, 31.72, 5.08, 36.80);
         $this->assertSame($rest->id, $this->kept->fresh()->invoice_id);
         $this->assertSame([$this->kept->id], ServiceRenewals::where('invoice_id', $rest->id)->where('status', ServiceRenewals::STATUS_PENDING)->pluck('service_id')->all());
         $this->assertNull(Service::withTrashed()->find($service->id)->invoice_id);
+    }
+
+    /** What the invoice bills besides the service that ends stays due there, until that service can be taken off it. */
+    #[TestWith(['page opened', 'cancelled'])]
+    #[TestWith(['page opened', 'cancelled at its end'])]
+    #[TestWith(['page opened', 'expired'])]
+    #[TestWith(['page opened', 'deleted'])]
+    #[TestWith(['settled another way', 'cancelled'])]
+    #[TestWith(['delivered', 'cancelled'])]
+    public function test_an_invoice_that_must_not_change_outlives_one_of_its_services(string $state, string $end): void
+    {
+        $grouped = $this->grouped('invoice');
+        match ($state) {
+            'page opened' => $this->openPage($grouped),
+            'settled another way' => $grouped->fresh()->update(['balance' => 2]),
+            'delivered' => $grouped->items->where('type', 'renewal')->last()->update(['delivered_at' => now()]),
+        };
+        $expected = $grouped->fresh()->only('status', 'total', 'balance');
+
+        $this->end($this->moved, $end);
+
+        $this->assertSame([$expected, [$grouped->id]], [$grouped->fresh()->only('status', 'total', 'balance'), $this->payable()]);
+        $this->assertSame([null, $grouped->id], [Service::withTrashed()->find($this->moved->id)->invoice_id, $this->kept->fresh()->invoice_id]);
+    }
+
+    public function test_staff_read_that_a_renewal_stays_on_an_invoice_that_must_not_change(): void
+    {
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+
+        $this->performAdminAction('POST', route('admin.services.renew', $this->moved))->assertSessionHas('error', __('provisioning.admin.services.renewals.kept'));
+
+        $this->assertSame([[$grouped->id], $grouped->id], [$this->payable(), $this->moved->fresh()->invoice_id]);
+        $this->assertSame(2, ServiceRenewals::where('invoice_id', $grouped->id)->where('status', ServiceRenewals::STATUS_PENDING)->count());
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function paymentsThatStart(): array
+    {
+        $cases = [];
+        foreach (['cancelled', 'cancelled at its end', 'deleted', 'paid on another invoice'] as $change) {
+            $cases["read once its page expired, $change"] = ['read', $change];
+            foreach (['page', 'balance', 'balance page', 'saved method', 'client API page', 'client API balance'] as $payment) {
+                $cases["$payment, $change"] = [$payment, $change];
+            }
+        }
+
+        return $cases;
+    }
+
+    /** The customer reads the amount of what is still due before anything is paid. */
+    #[DataProvider('paymentsThatStart')]
+    public function test_what_is_no_longer_due_leaves_the_invoice_before_a_payment(string $payment, string $change): void
+    {
+        $this->acceptSavedMethods();
+        Setting::updateSettings(['allow_add_balance_to_invoices' => true]);
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+        $change === 'paid on another invoice' ? $this->payApart($this->moved) : $this->end($this->moved, $change);
+        $this->assertSame([$grouped->id], $this->payable());
+        $balance = (float) $this->customer->fresh()->balance;
+
+        str_starts_with($payment, 'client API') || $this->actingAs($this->customer->fresh());
+        $payment === 'read' && $this->travel(25)->hours();
+        match ($payment) {
+            'read' => $this->get(route('front.invoices.show', $grouped))->assertOk()->assertSee(__('client.invoices.replaced')),
+            'page' => $this->get(route('front.invoices.pay', [$grouped, RecordingSourcesGatewayType::UUID]))->assertRedirect(route('front.invoices.show', $grouped))->assertSessionHas('error', __('client.invoices.replaced')),
+            'balance' => $this->post(route('front.invoices.balance', $grouped), ['amount' => 46.40])->assertSessionHas('error', __('client.invoices.replaced')),
+            'balance page' => $this->get(route('front.invoices.pay', [$grouped, 'balance']))->assertSessionHas('error', __('client.invoices.replaced')),
+            'saved method' => $this->post(route('front.payment-methods.pay', $grouped), ['paymentmethod' => 'src_'.$this->customer->id])->assertSessionHas('error', __('client.invoices.replaced')),
+            'client API page' => $this->apiAsCustomer()->postJson('/api/client/invoices/'.$grouped->uuid.'/pay/balance')->assertStatus(400)->assertJson(['error' => __('client.invoices.replaced')]),
+            'client API balance' => $this->apiAsCustomer()->postJson('/api/client/invoices/'.$grouped->uuid.'/balance', ['amount' => 46.40])->assertStatus(400)->assertJson(['error' => __('client.invoices.replaced')]),
+        };
+        while (ob_get_level() > 1) {
+            ob_end_clean();
+        }
+
+        $this->assertAmounts($this->restOf($grouped), 31.72, 5.08, 36.80);
+        $this->assertSame([[], $balance], [RecordingSourcesGatewayType::$debits, (float) $this->customer->fresh()->balance]);
+    }
+
+    /** The subscription of a service pays what this service owes, and nothing of a period that is already paid. */
+    #[TestWith([2])]
+    #[TestWith([26])]
+    public function test_the_automatic_payment_leaves_out_a_period_paid_on_another_invoice(int $hours): void
+    {
+        $this->acceptSavedMethods();
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+        $this->payApart($this->moved);
+        $this->travel($hours)->hours();
+
+        $result = Subscription::createOrUpdateForService($this->kept->fresh(), 'src_'.$this->customer->id)->tryRenew();
+
+        $rest = $this->restOf($grouped);
+        $this->assertSame([[$rest->id => 36.80], $rest->id], [RecordingSourcesGatewayType::$debits, $result->invoice->id]);
+    }
+
+    public function test_the_renew_button_pays_what_is_still_due(): void
+    {
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+        $this->payApart($this->moved);
+
+        $this->actingAs($this->customer->fresh())->get(route('front.services.renew', [$this->kept, 'balance']));
+
+        $rest = Invoice::where('customer_id', $this->customer->id)->latest('id')->first();
+        $this->assertSame([Invoice::STATUS_CANCELLED, 'balance'], [$grouped->fresh()->status, $rest->paymethod]);
+        $this->assertAmounts($rest, 31.72, 5.08, 36.80);
+    }
+
+    /** The page opened before the change still settles the whole invoice: what it gives is known. */
+    #[TestWith(['deleted'])]
+    #[TestWith(['paid on another invoice'])]
+    public function test_a_page_opened_before_the_change_settles_the_whole_invoice(string $change): void
+    {
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+        $change === 'paid on another invoice' ? $this->payApart($this->moved) : $this->end($this->moved, $change);
+        $before = Service::withTrashed()->find($this->moved->id)->expires_at;
+
+        $this->assertTrue($grouped->fresh()->complete());
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertEquals([$this->kept->expires_at->copy()->addMonth(), $change === 'deleted' ? $before : $before->copy()->addMonth()], [$this->kept->fresh()->expires_at, Service::withTrashed()->find($this->moved->id)->expires_at]);
+        $this->assertSame($change === 'deleted' ? 1 : 0, $grouped->logs()->where('status', InvoiceLog::DELIVERY_REFUSED)->count());
+    }
+
+    /** The customer changes their mind: the period is due again where it was billed. */
+    public function test_a_cancellation_undone_leaves_the_invoice_as_it_was(): void
+    {
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+        $this->end($this->moved, 'cancelled at its end');
+        $this->moved->fresh()->uncancel();
+        $this->travel(25)->hours();
+
+        $this->assertNull($grouped->fresh()->refusePayment());
+
+        $this->assertSame([$grouped->id], $this->payable());
+        $this->assertSame($grouped->id, ServiceService::createRenewalInvoice($this->moved->fresh(), 'monthly')->id);
+    }
+
+    /** Asked for after the cancellation at the end of the period, a renewal is due. */
+    public function test_a_renewal_asked_for_after_a_cancellation_is_due(): void
+    {
+        $this->moved->cancel('No longer needed', $this->moved->expires_at, false);
+        $renewal = ServiceService::createRenewalInvoice($this->moved->fresh(), 'monthly');
+        $this->assertNull($renewal->refusePayment());
+        $renewal->fail();
+
+        $this->assertNull($renewal->fresh()->refusePayment());
+    }
+
+    /** A part of it is delivered already: the team decides what becomes of the rest. */
+    public function test_an_invoice_that_cannot_be_split_is_not_paid_with_what_is_no_longer_due(): void
+    {
+        $grouped = $this->grouped('invoice');
+        $grouped->items->where('type', 'renewal')->last()->update(['delivered_at' => now()]);
+        $this->end($this->moved, 'deleted');
+
+        $this->assertSame([__('client.invoices.outdated'), false], [$grouped->fresh()->refusePayment(), $grouped->fresh()->addBalance(46.40)]);
+
+        $this->assertSame([$grouped->id], $this->payable());
     }
 
     #[TestWith(['proforma'])]
@@ -326,6 +489,45 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame([$this->kept->id], $rest->items->where('type', 'renewal')->pluck('related_id')->values()->all());
         $this->assertSame([$upgrades[0]->id, $upgrades[1]->id, $rest->id], (array) $announced);
         $this->assertSame($billingMode === 'invoice', $rest->isElectronicallyLocked());
+    }
+
+    private function openPage(Invoice $invoice): void
+    {
+        InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+    }
+
+    private function end(Service $service, string $end): void
+    {
+        $service = $service->fresh();
+        match ($end) {
+            'cancelled' => $service->cancel('No longer needed', now(), true),
+            'cancelled at its end' => $service->cancel('No longer needed', $service->expires_at, false),
+            'expired' => $service->expire(true),
+            'deleted' => $service->delete(),
+        };
+    }
+
+    /** The customer asks for three months at once, and pays them. */
+    private function payApart(Service $service): void
+    {
+        $this->travel(1)->minutes();
+        $apart = ServiceService::createRenewalInvoice($service->fresh(), 'quarterly');
+        $this->assertTrue($apart->fresh()->addBalance((float) $apart->total));
+        $this->artisan('invoices:delivery')->run();
+        $this->assertEquals($service->expires_at->copy()->addMonths(3), $service->fresh()->expires_at);
+    }
+
+    private function acceptSavedMethods(): void
+    {
+        app(PaymentTypeService::class)->add(RecordingSourcesGatewayType::UUID, RecordingSourcesGatewayType::class);
+        Gateway::updateOrCreate(['uuid' => RecordingSourcesGatewayType::UUID], ['name' => 'Recording', 'status' => 'active', 'minimal_amount' => 0]);
+        GatewayService::forgotAvailable();
+        RecordingSourcesGatewayType::$debits = [];
+    }
+
+    private function apiAsCustomer(): static
+    {
+        return $this->withToken($this->customer->createToken('api', ['client-api'])->plainTextToken);
     }
 
     private function extensionThatBills(bool $waivesOnceClosed): void
