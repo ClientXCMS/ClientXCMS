@@ -148,10 +148,12 @@ class SavedPaymentService
         return ($customer === (int) $invoice->customer_id ? null : Customer::withTrashed()->find($customer)) ?? $invoice->customer;
     }
 
-    /** The customer of the charge that a gateway did not answer: its payment is kept with theirs. */
-    public static function payerOfAttempt(Invoice $invoice, string $attempt): Customer
+    /** The customer of the charge that a gateway did not answer: its payment is kept with theirs. Null once they are deleted for good. */
+    public static function payerOfAttempt(Invoice $invoice, string $attempt): ?Customer
     {
-        return self::payer($invoice, (int) (explode('-', $attempt)[1] ?? $invoice->customer_id));
+        $payer = explode('-', $attempt)[1] ?? null;
+
+        return $payer === null ? $invoice->customer : Customer::withTrashed()->find((int) $payer);
     }
 
     /** The key of a charge changes once the gateway answered: until then, the same key cannot charge twice. It expires with the memory of the gateway, unless that one tells of a key that it already took. No charge starts while a payment waits for staff, nor with the key of another payer: the attempt names the one who is not the customer of the invoice. */

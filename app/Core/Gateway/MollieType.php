@@ -366,8 +366,8 @@ class MollieType extends AbstractGatewayType implements SettlesWithPaymentToChec
     {
         $payment = null;
         // Asked last: the payment that its history names is an earlier one.
-        if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
-            $customerId = SavedPaymentService::payerOfAttempt($invoice, $attempt)->getMetadata('mollie_customer_id');
+        $attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID);
+        if ($attempt && $customerId = SavedPaymentService::payerOfAttempt($invoice, $attempt)?->getMetadata('mollie_customer_id')) {
             $payment = $this->known(fn () => collect(Mollie::api()->customerPayments->listForId($customerId, null, 250))
                 ->first(fn (Payment $payment) => ($payment->metadata->invoice_uuid ?? null) === $invoice->uuid && ($payment->metadata->attempt ?? null) === $attempt));
         }

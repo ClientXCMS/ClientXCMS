@@ -792,6 +792,27 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([$this->atTheGateway($subUser, $gateway)], $this->payers());
     }
 
+    /** Nothing is left to read at the gateway for that payer: only the key of their request still counts. */
+    #[TestWith([MollieType::class, false])]
+    #[TestWith([MollieType::class, true])]
+    #[TestWith([StripeType::class, true])]
+    public function test_the_owner_pays_once_the_request_of_a_payer_without_an_account_at_the_gateway_expired(string $gateway, bool $deleted): void
+    {
+        $this->mollie->status = 'paid';
+        $subUser = $this->subUser();
+        $this->stripe->reachable = $this->mollie->reachable = false;
+        $this->chargeCardOf($subUser, new $gateway);
+        $this->stripe->reachable = $this->mollie->reachable = true;
+        $deleted ? $subUser->forceDelete() : $subUser->detachMetadata('mollie_customer_id');
+
+        $this->assertSame(['error', __('store.checkout.payment_in_progress')], $this->charge(new $gateway)->notice());
+        $this->assertSame([], $this->payers());
+
+        $this->travel(120)->minutes();
+        $this->assertTrue($this->charge(new $gateway)->success);
+        $this->assertSame([$this->atTheGateway($this->invoice->customer, $gateway)], $this->payers());
+    }
+
     public function test_a_payment_made_on_the_page_of_mollie_settles_the_reopened_invoice(): void
     {
         $this->mollie->payments['page'] = ['resource' => 'payment', 'id' => 'tr_1', 'status' => 'paid', 'paidAt' => now()->toIso8601String(), 'sequenceType' => 'oneoff', 'amount' => ['currency' => 'EUR', 'value' => '100.00']];

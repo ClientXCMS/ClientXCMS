@@ -422,8 +422,9 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
     {
         $intent = null;
         // Asked last: the payment that its history names is an earlier one.
-        if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
-            $customerId = $this->getCustomerStripe(SavedPaymentService::payerOfAttempt($invoice, $attempt))->id;
+        $attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID);
+        if ($attempt && $payer = SavedPaymentService::payerOfAttempt($invoice, $attempt)) {
+            $customerId = $this->getCustomerStripe($payer)->id;
             $since = intdiv((int) $attempt, 1000) - 60;
             $intent = collect($this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100, 'expand' => ['data.latest_charge']])->data)
                 ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
