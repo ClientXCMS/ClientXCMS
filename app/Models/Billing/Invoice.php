@@ -395,7 +395,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
             return $this->forceFill([
                 'pdf_sha256' => null,
-                'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this) + ['replaces' => $this->replacementMention()],
+                'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this) + array_filter(['replaces' => $this->replacementMention()]),
                 'issued_at' => now(),
             ])->saveQuietly();
         });
