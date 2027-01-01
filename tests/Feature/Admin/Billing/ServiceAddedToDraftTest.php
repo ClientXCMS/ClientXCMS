@@ -9,11 +9,13 @@ use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Provisioning\ServiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /** The renewal of a service that staff add to an invoice takes the place of the one that waits for a payment. */
@@ -46,6 +48,22 @@ class ServiceAddedToDraftTest extends TestCase
 
         $this->assertSame(Invoice::STATUS_CANCELLED, $previous->fresh()->status);
         $this->assertDraftHoldsTheService();
+    }
+
+    /** Its next period waits for the bank, or for staff, on another invoice: it is not billed here as well. */
+    #[TestWith(['debit accepted'])]
+    #[TestWith(['debit accepted after a refusal'])]
+    #[TestWith(['checked by staff'])]
+    public function test_a_service_whose_next_period_is_being_paid_is_not_added(string $payment): void
+    {
+        $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $payment === 'debit accepted after a refusal' && $previous->fail();
+        $payment === 'checked by staff' ? $previous->recordMismatchedPayment('pi_1', 1, 'USD', 'stripe') : SavedPaymentService::recordTaken($previous, 'stripe', 'pi_1');
+
+        $this->addService()->assertSessionHas('error', __('admin.invoices.draft.period_being_paid', ['invoice' => $previous->identifier()]));
+
+        $this->assertSame([true, 0, 0.0], [$previous->fresh()->canPay(), $this->draft->items()->count(), (float) $this->draft->fresh()->total]);
+        $this->assertNotSame($this->draft->id, $this->service->fresh()->invoice_id);
     }
 
     public function test_a_previous_paid_invoice_stays_paid_and_the_draft_open(): void

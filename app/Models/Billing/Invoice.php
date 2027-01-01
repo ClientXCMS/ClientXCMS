@@ -283,6 +283,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         DB::transaction(function () use ($service, $nature) {
             Service::whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
+            if ($taken = ServiceService::renewalWithPaymentTaken($service)) {
+                throw new WrongPaymentException(__('admin.invoices.draft.period_being_paid', ['invoice' => $taken->identifier()]));
+            }
             $previous = Invoice::whereKey($service->invoice_id)->whereKeyNot($this->id)->lockForUpdate()->first();
             if ($previous?->canPay() && $previous->closeFor($service)) {
                 $previous->markReplacedBy($this);
