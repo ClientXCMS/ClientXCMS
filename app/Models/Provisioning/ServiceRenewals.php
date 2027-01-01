@@ -172,7 +172,7 @@ class ServiceRenewals extends Model
     }
 
     /**
-     * By their id: a search by service or by invoice has no index, and an update would hold the renewals of every service.
+     * By their id: an update that searches by service or by invoice also holds the gaps of that index, where other services add renewals.
      * With the same conditions again: the delivery of a payment does not hold the service, and may write a row once it was read.
      */
     private static function updateFound(\Closure $which, array $values): int
