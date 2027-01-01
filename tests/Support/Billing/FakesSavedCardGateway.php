@@ -11,7 +11,7 @@ use App\Models\Billing\Invoice;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Store\GatewayService;
 
-// Gateway double: every customer owns one saved card "card_<id>", each charge records the card owner id in $charged; a Throwable failure is raised, a string failure declines the charge.
+// Gateway double: every customer owns one saved card "card_<id>", each charge settles the invoice and records the card owner id in $charged; a Throwable failure is raised, a string failure declines the charge.
 trait FakesSavedCardGateway
 {
     protected array $charged = [];
@@ -36,6 +36,7 @@ trait FakesSavedCardGateway
                 return new GatewayPayInvoiceResultDTO(false, $failure, $invoice, $source);
             }
             $this->charged[] = $source->customerId;
+            $invoice->complete();
 
             return new GatewayPayInvoiceResultDTO(true, 'succeeded', $invoice, $source);
         });

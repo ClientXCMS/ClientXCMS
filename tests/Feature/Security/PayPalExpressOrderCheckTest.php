@@ -48,6 +48,8 @@ namespace Tests\Feature\Security {
     use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Gateway\PayPalExpressCheckoutType;
     use App\Mail\Invoice\SubscriptionFailedEmail;
+    use App\Models\Account\Customer;
+    use App\Models\Account\CustomerAccountAccess;
     use App\Models\Admin\Permission;
     use App\Models\Billing\Gateway;
     use App\Models\Billing\Invoice;
@@ -326,6 +328,19 @@ namespace Tests\Feature\Security {
 
             $this->assertSame([false, ['error', __('store.checkout.wrong_payment')]], [$result->success, $result->notice()]);
             $this->assertSame('CAPTURE-1', $invoice->logs()->where('status', InvoiceLog::PAYMENT_NOT_APPLIED)->sole()->context['external_id']);
+        }
+
+        public function test_a_sub_user_pays_the_invoice_of_the_owner_with_their_own_account(): void
+        {
+            [$subUser, $invoice] = $this->invoiceOfASavedAccount();
+            $owner = Customer::factory()->create();
+            Invoice::whereKey($invoice->id)->update(['customer_id' => $owner->id]);
+            CustomerAccountAccess::create(['owner_customer_id' => $owner->id, 'sub_customer_id' => $subUser->id, 'permissions' => ['invoice.show', 'invoice.pay'], 'all_services' => true]);
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $this->payWithTheSavedAccount($subUser, $invoice)->assertSessionHas('success');
+
+            $this->assertSame([Invoice::STATUS_PAID, 'VAULT-1', 1], [$invoice->fresh()->status, $invoice->fresh()->payment_method_id, $this->charges()]);
         }
 
         private function reopenedInvoiceOfASavedAccount(): array

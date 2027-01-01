@@ -128,8 +128,8 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
 
         $source = $request->get('paymentmethod', '');
         try {
-            $source = $invoice->customer->getSourceById($source);
-            $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
+            $customer = auth('web')->user();
+            $result = $customer->payInvoiceWithPaymentMethod($invoice, $customer->getSourceById($source));
 
             return back()->with(...$result->notice());
         } catch (\Exception $e) {
