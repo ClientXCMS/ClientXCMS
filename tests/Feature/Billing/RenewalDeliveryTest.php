@@ -5,6 +5,7 @@ namespace Tests\Feature\Billing;
 use App\DTO\Provisioning\ServiceStateChangeDTO;
 use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Events\Core\Service\ServiceRenewed;
+use App\Events\Core\Service\ServiceUnsuspended;
 use App\Mail\Invoice\InvoicePaidEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
@@ -49,6 +50,8 @@ class RenewalDeliveryTest extends TestCase
 
             public ?\Throwable $unsuspendFailure = null;
 
+            public ?\Closure $whileSuspending = null;
+
             public function onRenew(Service $service): ServiceStateChangeDTO
             {
                 $this->calls[] = ['renew', DB::transactionLevel()];
@@ -64,6 +67,14 @@ class RenewalDeliveryTest extends TestCase
                 }
 
                 return parent::unsuspendAccount($service);
+            }
+
+            public function suspendAccount(Service $service): ServiceStateChangeDTO
+            {
+                $this->calls[] = ['suspend', DB::transactionLevel()];
+                $this->whileSuspending?->__invoke();
+
+                return parent::suspendAccount($service);
             }
         };
         app('extension')->addProductType(new RecordingProductType($this->server));
@@ -258,6 +269,46 @@ class RenewalDeliveryTest extends TestCase
         $this->assertRenewedOnce($invoice);
         $this->assertSame(Service::STATUS_SUSPENDED, $this->service->fresh()->status);
         $this->assertSame('Server down', $this->service->fresh()->delivery_errors);
+        $this->assertSame(['unsuspend', 'renew'], array_column($this->server->calls, 0), 'a server that is down is asked once');
+    }
+
+    public function test_a_renewed_service_is_open_when_the_expiry_task_runs_during_its_delivery(): void
+    {
+        $invoice = $this->renewalOfAnOverdueService();
+        $during = $this->onceReopened(fn () => $this->artisan('services:expire'));
+
+        $this->deliverAfterPayment($invoice);
+
+        $this->assertTrue($during->done);
+        $this->assertOpenUntil('2027-04-08');
+        $this->assertSame(['unsuspend', 'suspend', 'unsuspend', 'renew'], array_column($this->server->calls, 0));
+    }
+
+    /** The server can answer the expiry task once the payment is delivered. */
+    public function test_a_service_renewed_while_the_expiry_task_suspends_it_is_open(): void
+    {
+        $invoice = $this->renewalOfAnOverdueService();
+        $this->service->forceFill(['status' => Service::STATUS_ACTIVE, 'suspended_at' => null, 'suspend_reason' => null])->saveQuietly();
+        $this->markAsPaid($invoice);
+        $this->server->whileSuspending = fn () => $this->lineOf($invoice)->tryDeliver();
+
+        $this->artisan('services:expire');
+
+        $this->assertOpenUntil('2027-04-08');
+        $this->assertSame('unsuspend', last($this->server->calls)[0], 'the server opens the account last');
+    }
+
+    public function test_a_service_suspended_by_the_team_during_its_renewal_stays_suspended(): void
+    {
+        $invoice = $this->renewalOfAnOverdueService();
+        $during = $this->onceReopened(fn (Service $service) => $service->suspend('Abuse'));
+
+        $this->deliverAfterPayment($invoice);
+
+        $this->assertTrue($during->done);
+        $service = $this->service->fresh();
+        $this->assertSame(['2027-04-08', Service::STATUS_SUSPENDED, 'Abuse'], [$service->expires_at->toDateString(), $service->status, $service->suspend_reason]);
+        $this->assertSame(['unsuspend', 'suspend', 'renew'], array_column($this->server->calls, 0));
     }
 
     /** The same copy can be delivered again: it does not take itself for delivered. */
@@ -403,6 +454,36 @@ class RenewalDeliveryTest extends TestCase
 
         $this->assertTrue($closed->done);
         $this->assertSame(ServiceRenewals::STATUS_CANCELLED, $this->service->serviceRenewals()->sole()->status);
+    }
+
+    private function renewalOfAnOverdueService(): Invoice
+    {
+        $this->service->forceFill(['expires_at' => '2027-03-08 12:00:00', 'status' => Service::STATUS_SUSPENDED, 'suspended_at' => now(), 'suspend_reason' => Service::SUSPEND_REASON_EXPIRED])->saveQuietly();
+
+        return ServiceService::createRenewalInvoice($this->service, 'monthly');
+    }
+
+    /** What another process does as soon as the delivery has reopened the service. */
+    private function onceReopened(\Closure $callback): object
+    {
+        $state = (object) ['done' => false];
+        Event::listen(ServiceUnsuspended::class, function (ServiceUnsuspended $event) use ($callback, $state) {
+            if (! $state->done) {
+                $state->done = true;
+                $callback($event->service->fresh());
+            }
+        });
+
+        return $state;
+    }
+
+    private function assertOpenUntil(string $end): void
+    {
+        $service = $this->service->fresh();
+        $this->assertSame([$end, 1], [$service->expires_at->toDateString(), (int) $service->renewals]);
+        $this->assertSame([Service::STATUS_ACTIVE, null, null], [$service->status, $service->suspended_at?->toDateString(), $service->suspend_reason]);
+        $this->artisan('services:expire');
+        $this->assertSame(Service::STATUS_ACTIVE, $this->service->fresh()->status);
     }
 
     private function renewedAndLeftWaiting(Service $service): Invoice

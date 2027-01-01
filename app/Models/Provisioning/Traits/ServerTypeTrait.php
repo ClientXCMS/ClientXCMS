@@ -125,8 +125,9 @@ trait ServerTypeTrait
             $this->retryServerRenewal();
         }
         // Before the renewal is stored: if it is interrupted, the next delivery reopens the service again, which changes nothing there.
+        $serverAnswers = true;
         if ($this->canBeUnsuspendedByRenewal() && app(RecurringService::class)->addFrom($this->expires_at, $billing) > now()) {
-            $this->unsuspend();
+            $serverAnswers = $this->unsuspend()->success;
             $this->save();
         }
         // While set, onRenew() is called here only, not by ServiceObserver.
@@ -134,7 +135,7 @@ trait ServerTypeTrait
         try {
             // Without a line, the copy of the caller is not read again: a second attempt would start from a date already moved.
             if (DB::transaction(fn () => $this->storeRenewal($billing, $line), $line === null ? 1 : Invoice::SETTLEMENT_ATTEMPTS)) {
-                $this->announceRenewal($billing);
+                $this->announceRenewal($billing, $serverAnswers);
             }
         } finally {
             $this->renewingBilling = null;
@@ -163,9 +164,12 @@ trait ServerTypeTrait
     }
 
     /** The renewal is stored: what fails from here is still owed to the server, and never renews the service again. */
-    private function announceRenewal(string $billing): void
+    private function announceRenewal(string $billing, bool $serverAnswers): void
     {
         try {
+            if ($serverAnswers) {
+                $this->reopenOnceRenewed();
+            }
             $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
             event(new ServiceRenewed($this));
             $result = $this->renewOnServer($billing);
@@ -321,7 +325,20 @@ trait ServerTypeTrait
             return $this->suspend($this->suspend_reason, false);
         }
 
-        return $this->suspend(self::SUSPEND_REASON_EXPIRED);
+        $result = $this->suspend(self::SUSPEND_REASON_EXPIRED);
+        $this->reopenOnceRenewed();
+
+        return $result;
+    }
+
+    /** A renewal and services:expire can run together: each one stores what it changes, then reads what the other stored. */
+    private function reopenOnceRenewed(): void
+    {
+        $this->refresh();
+        if ($this->status === self::STATUS_SUSPENDED && $this->isSuspendedForExpiry() && $this->expires_at?->isFuture()) {
+            $this->unsuspend();
+            $this->save();
+        }
     }
 
     public function unsuspend(): ServiceStateChangeDTO
