@@ -261,6 +261,24 @@ class ReorderedBasketTest extends TestCase
         $this->assertEqualsWithDelta(5, (float) $this->order()->total, 0.001);
     }
 
+    /** The next order is recorded while the first one is being paid: it is seen once the basket is free. */
+    public function test_an_order_recorded_during_the_payment_of_the_first_one_is_closed(): void
+    {
+        $first = $this->order();
+        $second = null;
+        DB::listen(function ($query) use ($first, &$second) {
+            if ($second === null && str_contains($query->sql, '`baskets`') && str_ends_with($query->sql, 'for update')) {
+                $second = Invoice::factory()->create(['customer_id' => $this->customer->id, 'status' => Invoice::STATUS_PENDING]);
+                $second->attachMetadata('basket', $this->basket->id);
+                $second->attachMetadata('basket_rows', $first->getMetadata('basket_rows'));
+            }
+        });
+
+        $first->fresh()->complete();
+
+        $this->assertSame([Invoice::STATUS_PAID, Invoice::STATUS_CANCELLED], [$first->fresh()->status, $second?->fresh()->status]);
+    }
+
     /** The bank confirms the debit days later: until then, its products are not ordered a second time. */
     #[TestWith(['proforma'])]
     #[TestWith(['invoice'])]

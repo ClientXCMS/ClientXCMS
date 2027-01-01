@@ -119,12 +119,16 @@ trait InvoiceReplacementTrait
             return;
         }
         try {
-            $ids = static::where('customer_id', $this->customer_id)->whereKeyNot($this->id)
-                ->whereHas('metadata', fn ($metadata) => $metadata->where('key', 'basket')->where('value', $this->getMetadata('basket')))->pluck('id');
-            DB::transaction(fn () => static::whereKey($ids)->orderBy('id')->lockForUpdate()->get()
-                ->filter(fn (Invoice $other) => $other->canPay() && ! $other->isSettledAnotherWay() && ! $other->hasPaymentTaken(held: true)
-                    && ($other->id < $this->id || $this->bills($other->basketRows())))
-                ->each->closeOrderReplacedBy($this));
+            DB::transaction(function () {
+                // An order holds its basket until it is stored: the one made at the same time is read too.
+                Basket::whereKey($this->getMetadata('basket'))->lockForUpdate()->first();
+                $ids = static::where('customer_id', $this->customer_id)->whereKeyNot($this->id)
+                    ->whereHas('metadata', fn ($metadata) => $metadata->where('key', 'basket')->where('value', $this->getMetadata('basket')))->pluck('id');
+                static::whereKey($ids)->orderBy('id')->lockForUpdate()->get()
+                    ->filter(fn (Invoice $other) => $other->canPay() && ! $other->isSettledAnotherWay() && ! $other->hasPaymentTaken(held: true)
+                        && ($other->id < $this->id || $this->bills($other->basketRows())))
+                    ->each->closeOrderReplacedBy($this);
+            });
         } catch (\Throwable $e) {
             report($e);
         }
