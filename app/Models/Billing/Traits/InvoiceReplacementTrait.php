@@ -218,7 +218,7 @@ trait InvoiceReplacementTrait
         return array_intersect($this->basketRows(), $rows) !== [];
     }
 
-    /** True while the payment of an order that bills a part of this basket was taken: the same products would be ordered twice. */
+    /** True while the payment of an order that bills a part of this basket was taken: nothing else orders them meanwhile. */
     public static function isPaymentTakenFor(Basket $basket): bool
     {
         $rows = $basket->rows->modelKeys();

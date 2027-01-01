@@ -300,7 +300,7 @@ class ReorderedBasketTest extends TestCase
         $this->assertSame([Invoice::STATUS_PENDING, 10.0], [$first->fresh()->status, (float) $first->fresh()->total]);
     }
 
-    /** The customer pays the first order after all: the next one, still to pay, would bill its product again. */
+    /** The customer pays the first order after all: the next one, still to pay, gives way to it. */
     public function test_an_order_whose_payment_is_taken_closes_the_next_one(): void
     {
         $first = $this->order();

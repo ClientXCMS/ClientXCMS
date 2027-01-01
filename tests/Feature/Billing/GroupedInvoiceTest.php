@@ -503,7 +503,6 @@ class GroupedInvoiceTest extends TestCase
         }
     }
 
-    /** An issued invoice takes no line any more: the renewal asked for is not recorded, and the first invoice stays due. */
     /** An extension waives what it billed as the invoice closes, like a late fee: it is not asked for again. */
     #[TestWith(['waived with it', 36.80])]
     #[TestWith(['still due', 42.80])]
@@ -530,6 +529,7 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame([[$upgrade->id], ['replaced_by']], [$this->payable(), array_keys($renewal->fresh()->linkNotices())]);
     }
 
+    /** An issued invoice takes no line any more: the renewal asked for is not recorded, and the first invoice stays due. */
     public function test_a_change_that_is_not_recorded_announces_no_invoice(): void
     {
         $grouped = $this->grouped('invoice');
