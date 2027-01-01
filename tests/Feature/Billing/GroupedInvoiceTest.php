@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Contracts\Billing\InvoiceItemInterface;
+use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCreated;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
@@ -267,6 +269,32 @@ class GroupedInvoiceTest extends TestCase
     }
 
     /** An issued invoice takes no line any more: the renewal asked for is not recorded, and the first invoice stays due. */
+    /** An extension waives what it billed as the invoice closes, like a late fee: it is not asked for again. */
+    #[TestWith(['waived with it', 36.80])]
+    #[TestWith(['still due', 42.80])]
+    #[TestWith(['extension removed', 42.80])]
+    public function test_the_rest_of_the_invoice_leaves_out_a_line_waived_with_it(string $fee, float $total): void
+    {
+        $fee === 'extension removed' || $this->extensionThatBills($fee === 'waived with it');
+        $grouped = $this->grouped('proforma', fn (Invoice $draft) => $this->line($draft, ['type' => 'fee', 'related_id' => 0, 'unit_price_ht' => 5]));
+
+        $rest = $this->restOf($grouped, $this->upgrade($this->moved));
+
+        $this->assertSame($fee === 'waived with it' ? 0 : 1, $rest->items->where('type', 'fee')->count());
+        $this->assertEqualsWithDelta($total, (float) $rest->total, 0.001);
+    }
+
+    public function test_an_invoice_whose_other_lines_are_waived_leaves_nothing_due(): void
+    {
+        $this->extensionThatBills(true);
+        $renewal = ServiceService::createRenewalInvoice($this->moved, 'monthly');
+        $this->line($renewal, ['type' => 'fee', 'related_id' => 0, 'unit_price_ht' => 5]);
+
+        $upgrade = $this->upgrade($this->moved);
+
+        $this->assertSame([[$upgrade->id], ['replaced_by']], [$this->payable(), array_keys($renewal->fresh()->linkNotices())]);
+    }
+
     public function test_a_change_that_is_not_recorded_announces_no_invoice(): void
     {
         $grouped = $this->grouped('invoice');
@@ -298,6 +326,44 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame([$this->kept->id], $rest->items->where('type', 'renewal')->pluck('related_id')->values()->all());
         $this->assertSame([$upgrades[0]->id, $upgrades[1]->id, $rest->id], (array) $announced);
         $this->assertSame($billingMode === 'invoice', $rest->isElectronicallyLocked());
+    }
+
+    private function extensionThatBills(bool $waivesOnceClosed): void
+    {
+        $fee = new class
+        {
+            public bool $waived = false;
+
+            public function isWaived(): bool
+            {
+                return $this->waived;
+            }
+        };
+        app('extension')->addInvoiceItem(new class($fee) implements InvoiceItemInterface
+        {
+            public function __construct(private object $fee) {}
+
+            public function uuid(): string
+            {
+                return 'fee';
+            }
+
+            public function type(): string
+            {
+                return 'fee';
+            }
+
+            public function relatedType(InvoiceItem $item): object
+            {
+                return $this->fee;
+            }
+
+            public function tryDeliver(InvoiceItem $item): bool
+            {
+                return true;
+            }
+        });
+        $waivesOnceClosed && Event::listen(InvoiceCancelled::class, fn () => $fee->waived = true);
     }
 
     /** @return \ArrayObject<int, int> the invoices announced from now on */
