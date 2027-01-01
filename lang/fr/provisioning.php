@@ -422,6 +422,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
         'btn2' => 'Émettre la facture',
         'remove' => 'Retirer la facture',
         'removed' => 'La facture a été retirée avec succès',
+        'being_paid' => 'Un paiement de cette facture attend sa confirmation ou une vérification de votre équipe : elle reste ouverte jusque-là.',
         'fromexistinginvoice' => 'Ajouter sur une facture existante en attente',
         'included_in_pack' => 'Ce service est compris dans un pack. Renouvelez le pack : ses services suivent sa date de fin.',
         'refused' => [

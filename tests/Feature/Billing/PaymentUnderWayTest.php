@@ -5,6 +5,8 @@ namespace Tests\Feature\Billing;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
+use App\Models\Provisioning\Service;
+use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SavedPaymentService;
 use App\Services\Provisioning\ServiceService;
@@ -194,6 +196,84 @@ class PaymentUnderWayTest extends TestCase
 
         $this->assertSame([false, Invoice::STATUS_FAILED], [$invoice->fresh()->isBeingPaid(), $invoice->fresh()->status]);
         $this->assertSame([null, 'pi_2'], $invoice->logs()->where('status', InvoiceLog::FAILED_INVOICE)->orderBy('id')->get()->pluck('context.external_id')->all());
+    }
+
+    #[TestWith(['cancel', true, Invoice::STATUS_PENDING])]
+    #[TestWith(['delete', true, Invoice::STATUS_PENDING])]
+    #[TestWith(['cancel', false, Invoice::STATUS_CANCELLED])]
+    #[TestWith(['delete', false, null])]
+    public function test_the_purge_keeps_an_invoice_whose_payment_was_taken(string $purge, bool $taken, ?string $status): void
+    {
+        Setting::updateSettings(['remove_pending_invoice' => 3, 'remove_pending_invoice_type' => $purge, 'billing_mode' => 'proforma']);
+        $invoice = $this->createInvoice();
+        $this->travel(4)->days();
+        $taken && SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+
+        $this->artisan('clientxcms:invoice-delete')->assertSuccessful();
+
+        $this->assertSame($status, Invoice::find($invoice->id)?->status);
+    }
+
+    /** One of its two services ends before the bank confirms the debit: the other one is renewed. */
+    #[TestWith(['expired'])]
+    #[TestWith(['deleted'])]
+    public function test_the_end_of_a_service_keeps_an_invoice_whose_payment_was_taken(string $end): void
+    {
+        Setting::updateSettings(['remove_pending_invoice_type' => 'delete', 'billing_mode' => 'proforma']);
+        [$ended, $other] = [$this->service(10), $this->service(30)];
+        $other->update(['customer_id' => $ended->customer_id]);
+        $invoice = ServiceService::createRenewalInvoice($ended->fresh(), 'monthly');
+        $invoice->addService($other->fresh());
+        SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+
+        $end === 'expired' ? $ended->fresh()->expire(true) : $ended->fresh()->delete();
+
+        $this->assertSame([Invoice::STATUS_PENDING, 40.0], [$invoice->fresh()->status, (float) $invoice->fresh()->total]);
+        $invoice->fresh()->complete();
+        $this->artisan('invoices:delivery')->run();
+        $this->assertEquals($other->expires_at->addMonth(), $other->fresh()->expires_at);
+    }
+
+    /** Both were paid: each one gives its period. */
+    public function test_a_renewal_whose_payment_was_taken_stays_due_when_its_period_is_paid_on_another_invoice(): void
+    {
+        $service = $this->service(10, 2);
+        $upgrade = InvoiceService::createInvoiceFromUpgrade($service, $this->product(30));
+        InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'paypal']);
+        $renewal = ServiceService::createRenewalInvoice($service->fresh(), 'monthly');
+        SavedPaymentService::recordTaken($renewal, 'stripe', 'pi_1');
+
+        $upgrade->fresh()->complete();
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertSame([Invoice::STATUS_PAID, Invoice::STATUS_PENDING], [$upgrade->fresh()->status, $renewal->fresh()->status]);
+    }
+
+    public function test_staff_cannot_take_a_renewal_off_an_invoice_whose_payment_was_taken(): void
+    {
+        $service = $this->service(10);
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly');
+        SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+
+        $this->performAdminAction('POST', route('admin.services.renew', $service), ['billing' => 'monthly', 'invoice_id' => 'none'])->assertSessionHas('error', __('provisioning.admin.services.renewals.being_paid'));
+
+        $this->assertSame([Invoice::STATUS_PENDING, $invoice->id, 1], [$invoice->fresh()->status, $service->fresh()->invoice_id, $service->serviceRenewals()->count()]);
+    }
+
+    private function product(int $price): Product
+    {
+        $product = $this->createProductModel('active', 10, ['monthly' => $price, 'quarterly' => $price * 3]);
+        PricingService::forgot();
+
+        return $product;
+    }
+
+    private function service(int $price, int $daysLeft = 6): Service
+    {
+        $service = $this->createServiceModel($this->createCustomerModel()->id, prices: []);
+        $service->update(['billing' => 'monthly', 'product_id' => $this->product($price)->id, 'expires_at' => now()->addDays($daysLeft)->startOfMinute()]);
+
+        return $service->fresh();
     }
 
     private function onPaymentPage(): Invoice

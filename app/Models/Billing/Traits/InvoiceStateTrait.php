@@ -108,12 +108,12 @@ trait InvoiceStateTrait
         event(new InvoiceCancelled($this));
     }
 
-    /** Closes this invoice while it waits for a payment, leaves a paid one as it is: the stored state decides, as a payment can be confirmed meanwhile. */
+    /** Closes this invoice while it waits for a payment, leaves it as it is once a payment was taken for it: the stored state decides, as a payment can be confirmed meanwhile. */
     public function cancelUnlessPaid(): void
     {
         $this->holdingServices(function () {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
-            if ($stored?->isDraft() || $stored?->canPay()) {
+            if ($stored?->isDraft() || ($stored?->canPay() && ! $stored->hasPaymentTaken())) {
                 $stored->cancel();
             }
         });
@@ -170,10 +170,10 @@ trait InvoiceStateTrait
             ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value), 2);
     }
 
-    /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */
+    /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed, nor waiting for a payment already taken. */
     public function isDisposable(): bool
     {
-        return ! $this->hasFinalNumber() && ($this->isDraft() || $this->canPay());
+        return ! $this->hasFinalNumber() && ($this->isDraft() || ($this->canPay() && ! $this->hasPaymentTaken()));
     }
 
     /** The number of an issued invoice never changes, whatever the billing mode has become. */

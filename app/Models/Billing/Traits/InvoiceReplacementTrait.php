@@ -43,12 +43,12 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays as it is: it is paid, or a part of it was paid another way. */
-    public function closeFor(Service $service): bool
+    /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays as it is: it is paid, a payment was taken for it, or a part of it was paid another way. */
+    public function closeFor(Service $service, bool $evenOnceTaken = false): bool
     {
-        return $this->holdingServices(function () use ($service) {
+        return $this->holdingServices(function () use ($service, $evenOnceTaken) {
             $this->refreshLocked();
-            if (! $this->canPay() || $this->isSettledAnotherWay()) {
+            if (! $this->canPay() || $this->isSettledAnotherWay() || (! $evenOnceTaken && $this->hasPaymentTaken())) {
                 return false;
             }
             if ($this->billsMoreThan($service)) {
@@ -143,10 +143,10 @@ trait InvoiceReplacementTrait
         return $this->getMetadata('basket_fingerprint') === $basket->fingerprint();
     }
 
-    /** Closes this unpaid upgrade, as another one changed the product its price was worked out from. */
+    /** Closes this unpaid upgrade, as another one changed the product its price was worked out from. A payment already taken would give the former product back: staff are told of it once it is confirmed. */
     public function closeOutdatedBy(Upgrade $upgrade, Service $service): void
     {
-        if ($this->closeFor($service)) {
+        if ($this->closeFor($service, evenOnceTaken: true)) {
             $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
             if ($upgrade->invoice !== null) {
                 $this->markReplacedBy($upgrade->invoice);
@@ -157,7 +157,7 @@ trait InvoiceReplacementTrait
     /** Closes this unpaid upgrade, as the service was renewed since: its price counts the days left before. Only a payment already taken keeps it open. */
     public function closeRenewedOn(Invoice $paid, Service $service): void
     {
-        if (! $this->hasPaymentTaken() && $this->closeFor($service)) {
+        if ($this->closeFor($service)) {
             $this->addLink(self::RENEWED_ON, $paid);
         }
     }

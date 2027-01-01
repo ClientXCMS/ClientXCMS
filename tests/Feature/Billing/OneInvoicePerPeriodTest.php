@@ -14,6 +14,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
@@ -342,7 +343,8 @@ class OneInvoicePerPeriodTest extends TestCase
 
     #[TestWith([true])]
     #[TestWith([false])]
-    public function test_an_upgrade_paid_while_another_one_waits_closes_it(bool $firstPaid): void
+    #[TestWith([false, true])]
+    public function test_an_upgrade_paid_while_another_one_waits_closes_it(bool $firstPaid, bool $firstTaken = false): void
     {
         $this->service->update(['expires_at' => now()->addDays(20)->startOfMinute()]);
         $first = $this->upgrade($this->medium);
@@ -350,6 +352,7 @@ class OneInvoicePerPeriodTest extends TestCase
         $second = $this->upgrade($this->big);
         $this->assertSame([$first->id, $second->id], $this->payable());
         [$paid, $other] = $firstPaid ? [$first, $second] : [$second, $first];
+        $firstTaken && SavedPaymentService::recordTaken($first, 'stripe', 'pi_1');
 
         $paid->fresh()->complete();
 
