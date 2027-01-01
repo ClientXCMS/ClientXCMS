@@ -3,7 +3,9 @@
 namespace Tests\Feature\Billing;
 
 use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Events\Core\Invoice\InvoiceCompleted;
 use App\Events\Core\Service\ServiceRenewed;
+use App\Mail\Invoice\InvoicePaidEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
@@ -14,6 +16,7 @@ use App\Services\Provisioning\ServiceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -322,6 +325,49 @@ class RenewalDeliveryTest extends TestCase
 
         $this->assertRenewedOnce($invoice);
         $this->assertSame(['monthly'], $this->service->fresh()->refusedServerRenewal()['billings']);
+    }
+
+    /** The payment is settled: one line that waits for its delivery holds back neither the other lines nor the customer. */
+    #[DataProvider('failures')]
+    public function test_a_payment_goes_on_when_one_of_its_lines_cannot_be_delivered_yet(\Throwable $failure): void
+    {
+        Exceptions::fake();
+        $second = $this->renewableService();
+        $invoice = Invoice::factory()->create(['customer_id' => $second->customer_id, 'status' => Invoice::STATUS_DRAFT, 'currency' => 'USD']);
+        foreach ([$this->service, $second] as $service) {
+            ServiceService::createRenewalInvoice($service, 'monthly', InvoiceService::APPEND_SERVICE, $invoice->id);
+        }
+        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PENDING]);
+        $next = 0;
+        Event::listen(InvoiceCompleted::class, function () use (&$next) {
+            $next++;
+        });
+        $this->beforeOnce('/^update `service_renewals`/', fn () => throw $failure);
+
+        $paid = rescue(fn () => $invoice->fresh()->complete(), fn (\Throwable $e) => $e->getMessage(), false);
+
+        $this->assertTrue($paid, 'the payment is accepted');
+        $this->assertNull($this->lineOf($invoice)->delivered_at);
+        $this->assertSame('2027-04-10', $this->service->fresh()->expires_at->toDateString());
+        $this->assertSame('2027-05-10', $second->fresh()->expires_at->toDateString(), 'the next line is delivered');
+        Notification::assertSentToTimes($second->customer, InvoicePaidEmail::class, 1);
+        $this->assertSame(1, $next, 'the other listeners of the payment run');
+        Exceptions::assertReported($failure::class);
+        Exceptions::assertReportedCount(1);
+
+        $this->deliverLater();
+        $this->deliverLater();
+
+        foreach ([$this->service, $second] as $service) {
+            $this->assertSame(['2027-05-10', 1], [$service->fresh()->expires_at->toDateString(), (int) $service->fresh()->renewals]);
+        }
+        $this->assertNotNull($this->lineOf($invoice)->delivered_at);
+        $this->assertSame(ServiceRenewals::STATUS_PAID, $this->periodOf($invoice)->status);
+    }
+
+    public static function failures(): array
+    {
+        return ['exception' => [new \RuntimeException('The table is full')], 'error' => [new \TypeError('renewal type error')]];
     }
 
     private function renewableService(): Service

@@ -28,12 +28,17 @@ class RenewServiceListerner
         $invoice = $event->invoice;
         foreach ($invoice->items as $item) {
             if ($item->type == 'renewal' && $item->delivered_at == null) {
-                if ($item->isForEndedService()) {
-                    $item->logRefusedDelivery($item->related_id);
+                try {
+                    if ($item->isForEndedService()) {
+                        $item->logRefusedDelivery($item->related_id);
 
-                    continue;
+                        continue;
+                    }
+                    $item->tryDeliver();
+                } catch (\Throwable $e) {
+                    // The payment is settled: invoices:delivery takes this line again, the next ones and the other listeners go on.
+                    report($e);
                 }
-                $item->tryDeliver();
             }
         }
     }
