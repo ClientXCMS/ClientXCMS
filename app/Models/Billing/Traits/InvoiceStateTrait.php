@@ -388,7 +388,7 @@ trait InvoiceStateTrait
         $rows = $this->getMetadata('basket_rows');
         if ($paid && $rows !== null) {
             $basket->takeOut(explode(',', $rows), $clearBasket);
-        } elseif ($clearBasket && (int) $basket->getMetadata('invoice') === $this->id) {
+        } elseif ($clearBasket && (int) ($basket->getMetadata('invoice') ?? $this->id) === $this->id) {
             $basket->clear(true);
         }
     }
