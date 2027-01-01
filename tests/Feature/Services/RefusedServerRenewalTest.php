@@ -4,10 +4,12 @@ namespace Tests\Feature\Services;
 
 use App\Abstracts\AbstractServerType;
 use App\Events\Core\Service\ServiceRenewed;
+use App\Models\Account\Customer;
 use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Fixtures\RecordingProductType;
@@ -103,6 +105,7 @@ class RefusedServerRenewalTest extends TestCase
         $this->assertCount(1, $this->driver->renewed);
 
         $this->assertTrue($this->service->fresh()->retryServerRenewal()->success);
+        $this->assertNull($this->service->fresh()->getMetadata(Service::REGISTRAR_ORDER_KEY));
         $this->assertFalse($outdated->retryServerRenewal()->success);
         $this->assertCount(2, $this->driver->renewed);
     }
@@ -141,6 +144,7 @@ class RefusedServerRenewalTest extends TestCase
 
         $this->assertSame([], $this->driver->renewed);
         $this->assertSame(['monthly'], $this->service->fresh()->refusedServerRenewal()['billings']);
+        $this->assertNull($this->service->renewingBilling, 'the next change of the end date is told to the server');
     }
 
     public function test_a_refusal_never_counts_as_a_failed_subscription_payment(): void
@@ -173,6 +177,17 @@ class RefusedServerRenewalTest extends TestCase
         $type = new class extends AbstractServerType {};
 
         $this->assertTrue($type->onRenew($this->service)->success);
+    }
+
+    public function test_only_the_services_with_a_refused_renewal_are_counted(): void
+    {
+        $renewed = $this->createServiceModel($this->service->customer_id);
+        $renewed->attachMetadata('note', 'kept');
+        DB::table('metadata')->insert(['model_type' => Customer::class, 'model_id' => $renewed->id, 'key' => Service::REFUSED_RENEWAL_KEY, 'value' => '{}']);
+        $this->driver->renewRefusal = 'Quota reached';
+        $this->service->renew('quarterly');
+
+        $this->assertSame([$this->service->id], Service::withRefusedServerRenewal()->pluck('id')->all());
     }
 
     public function test_a_retry_needs_the_delivery_permission_and_a_service_in_use(): void

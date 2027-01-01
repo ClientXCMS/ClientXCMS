@@ -80,7 +80,7 @@ class Metadata extends Model
         Service::class => [
             'vmid', 'vpsid', 'node', 'type', 'config', 'used_config', 'linked_servers', 'user_id', 'webspace_id', 'reseller_id', 'login', 'username', 'domain',
             'datastore_id', 'reselling_service_id', 'proxmox_reinstall', 'proxmox_need_reboot', 'proxmox_need_resize_disk', 'proxmox_backup_storage',
-            'proxmox_reserved_addresses', 'proxmox_vmid_since', 'database_withdrawn_rights', 'openprovider_renewal_attempt', 'reselling_product', 'registrar_paid_months',
+            'proxmox_reserved_addresses', 'proxmox_vmid_since', 'database_withdrawn_rights', 'openprovider_renewal_attempt', 'reselling_product', 'registrar_paid_months', 'registrar_last_order',
         ],
         Server::class => [
             'proxmox_url', 'virtualizor_cloud_url', 'network', 'storage_local', 'searchdomain', 'nameserver', 'proxmox_backup_storage',
@@ -95,7 +95,7 @@ class Metadata extends Model
     // Same rule for the keys that end with a server or an order.
     private const RESERVED_PREFIXES = [
         Customer::class => 'plesk_account_',
-        Invoice::class => 'binance_order_',
+        Invoice::class => ['binance_order_', 'saved_payment_attempt_'],
     ];
 
     protected $fillable = [

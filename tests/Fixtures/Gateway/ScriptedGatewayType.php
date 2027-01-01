@@ -22,11 +22,18 @@ class ScriptedGatewayType extends AbstractGatewayType
 
     public static ?\Closure $onCharge = null;
 
+    public static ?\Closure $onReturn = null;
+
     protected string $uuid = self::UUID;
 
     public function createPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto) {}
 
-    public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto) {}
+    public function processPayment(Invoice $invoice, Gateway $gateway, Request $request, GatewayUriDTO $dto)
+    {
+        self::$onReturn && (self::$onReturn)($invoice);
+
+        return redirect()->route('front.invoices.show', $invoice);
+    }
 
     public function getSources(Customer $customer): array
     {

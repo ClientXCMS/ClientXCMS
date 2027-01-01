@@ -22,6 +22,7 @@ namespace App\Http\Controllers\Admin\Billing;
 use App\DTO\Admin\MassActionDTO;
 use App\DTO\Store\ProductDataDTO;
 use App\Events\Core\Invoice\InvoiceCreated;
+use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Http\Controllers\Admin\AbstractCrudController;
 use App\Http\Requests\Billing\ExportInvoiceRequest;
@@ -33,6 +34,7 @@ use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Coupon;
 use App\Models\Store\Product;
@@ -151,6 +153,9 @@ class InvoiceController extends AbstractCrudController
             }),
             new MassActionDTO('fail', __('admin.invoices.mass.fail'), function (Invoice $invoice) {
                 $invoice->fail();
+                if ($invoice->status !== Invoice::STATUS_FAILED) {
+                    throw new \RuntimeException($invoice->paidStaysPaidMessage(Invoice::STATUS_FAILED));
+                }
             }),
         ];
     }
@@ -187,7 +192,11 @@ class InvoiceController extends AbstractCrudController
         $relatedId = $validatedData['related_id'];
         if ($related == 'service') {
             $service = Service::find($relatedId);
-            $invoice->addService($service, ServiceNature::chosen($validatedData));
+            try {
+                $invoice->addService($service, ServiceNature::chosen($validatedData));
+            } catch (WrongPaymentException $e) {
+                return back()->with('error', $e->getMessage());
+            }
         } elseif ($related == 'product') {
             $product = Product::find($relatedId);
             if ($product->productType()->data($product) != null) {
@@ -253,11 +262,15 @@ class InvoiceController extends AbstractCrudController
         ];
 
         $product = null;
+        // What the form does not ask stays on the line: the period of a renewal, the end date of an option.
+        $kept = $invoiceItem->data ?? [];
         if ($invoiceItem->relatedType() instanceof Product) {
             $product = $invoiceItem->relatedType();
             $productType = $product->productType();
             if ($productType->data($product) !== null) {
-                $rules = array_merge($rules, $productType->data($product)->validate());
+                $productRules = $productType->data($product)->validate();
+                $rules = array_merge($rules, $productRules);
+                $kept = array_diff_key($kept, $productRules);
             }
             $configOptions = $product->configoptions()->orderBy('sort_order')->get();
             foreach ($configOptions as $configOption) {
@@ -266,6 +279,9 @@ class InvoiceController extends AbstractCrudController
         }
 
         $validatedData = Validator::make(OrderForm::input($request, $invoiceItem->data ?? []), $rules)->validate();
+        if (($validatedData['billing'] ?? null) === null) {
+            unset($validatedData['billing']);
+        }
         $nature = ServiceNature::chosen($validatedData);
         unset($validatedData[ServiceNature::KEY]);
 
@@ -279,10 +295,12 @@ class InvoiceController extends AbstractCrudController
             if (array_key_exists('error', $data)) {
                 return back()->with('error', $data['error']);
             }
-            $data['options'] = $this->processConfigOptions($product, $validatedData['options'] ?? []);
-            $validatedData['data'] = $data;
+            if (array_key_exists('options', $validatedData)) {
+                $data['options'] = $this->processConfigOptions($product, $validatedData['options']);
+            }
+            $validatedData['data'] = $data + $kept;
         } else {
-            $validatedData['data'] = [];
+            $validatedData['data'] = $kept;
         }
 
         if (array_key_exists('billing', $validatedData)) {
@@ -315,8 +333,8 @@ class InvoiceController extends AbstractCrudController
     public function show(Invoice $invoice)
     {
         $this->checkPermission('show');
-        $invoice->load(['logs' => function ($query) {
-            $query->with(['staff', 'customer'])->latest();
+        $invoice->load(['settlements', 'logs' => function ($query) {
+            $query->with(['staff', 'customer'])->latest()->chaperone('invoice');
         }]);
         $params['item'] = $invoice;
         $params['invoice'] = $invoice;
@@ -376,7 +394,9 @@ class InvoiceController extends AbstractCrudController
     public function update(UpdateInvoiceRequest $request, Invoice $invoice)
     {
         $this->checkPermission('update');
-        $request->update($invoice);
+        if (! $request->update($invoice)) {
+            return back()->with('error', __('admin.invoices.changed_meanwhile'));
+        }
 
         return $this->updateRedirect($invoice);
     }
@@ -438,7 +458,7 @@ class InvoiceController extends AbstractCrudController
 
     public function export(ExportInvoiceRequest $request): \Symfony\Component\HttpFoundation\BinaryFileResponse|\Illuminate\Http\RedirectResponse
     {
-        $this->checkPermission('export');
+        $this->checkPermission(Permission::EXPORT_INVOICES);
 
         return $request->export();
     }
@@ -454,16 +474,20 @@ class InvoiceController extends AbstractCrudController
         try {
             $source = $invoice->customer->getSourceById($source);
             $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
-            if ($result->success) {
-                $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
 
-                return back()->with('success', __('admin.invoices.paidsuccess'));
-            } else {
-                return back()->with('error', $result->message);
-            }
+            return back()->with(...$result->notice());
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
         }
+    }
+
+    public function checkPayment(Invoice $invoice, InvoiceLog $invoiceLog)
+    {
+        $this->checkPermission('update');
+        abort_unless((int) $invoiceLog->invoice_id === (int) $invoice->id && in_array($invoiceLog->status, InvoiceLog::PAYMENTS_TO_CHECK, true), 404);
+        $invoiceLog->markAsChecked(auth('admin')->user());
+
+        return back()->with('success', __('admin.invoices.show.logs.checked'));
     }
 
     public function validateInvoice(Invoice $invoice)

@@ -23,6 +23,8 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Admin;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @property int $id
@@ -72,9 +74,13 @@ class InvoiceLog extends Model
 
     const PAYMENT_MISMATCH = 'payment_mismatch';
 
+    const PAYMENT_NOT_APPLIED = 'payment_not_applied';
+
     const FAILED_INVOICE = 'failed_invoice';
 
     const PENDING_INVOICE = 'pending_invoice';
+
+    const PAYMENT_LEFT = 'payment_left';
 
     const ADD_LINE = 'add_line';
 
@@ -85,6 +91,17 @@ class InvoiceLog extends Model
     const UPDATE_BALANCE = 'update_balance';
 
     const DELIVERY_REFUSED = 'delivery_refused';
+
+    const PAYMENTS_TO_CHECK = [self::PAYMENT_MISMATCH, self::PAYMENT_NOT_APPLIED];
+
+    private const PAYMENTS_TO_CHECK_CACHE = 'invoices_payments_to_check';
+
+    private const UNCHECKED_PAYMENTS_CACHE = 'invoices_unchecked_payments';
+
+    private const LINES_BY_READ = 50000;
+
+    // A line can be stored after one that has a higher number.
+    private const LINES_READ_AGAIN = 500;
 
     protected $fillable = [
         'invoice_id',
@@ -113,14 +130,75 @@ class InvoiceLog extends Model
         return $this->belongsTo(Customer::class);
     }
 
+    /** @return array{count: int, invoice: int|null} the invoices with a payment that no staff member checked, and the one that waits the longest */
+    public static function paymentsToCheck(): array
+    {
+        return Cache::remember(self::PAYMENTS_TO_CHECK_CACHE, 300, function () {
+            // Read apart: MariaDB turns an "exists" into a read of every invoice.
+            $invoice = fn ($query) => $query->withTrashed()->select('id', 'status', 'paymethod', 'external_id')->with('settlements');
+            $invoices = static::whereKey(self::uncheckedPayments())->with(['invoice' => $invoice])->orderBy('id')->get()
+                ->filter(fn (self $payment) => $payment->invoice !== null && $payment->isPaymentToCheck())->pluck('invoice_id')->unique();
+
+            return ['count' => $invoices->count(), 'invoice' => $invoices->first()];
+        });
+    }
+
+    /**
+     * The status has no index: the history is read once a day by ranges of its primary key, and only the lines written since in between.
+     *
+     * @return array<int, int>
+     */
+    private static function uncheckedPayments(): array
+    {
+        $last = (int) static::withTrashed()->max('id');
+        [$read, $lines, $fullReadAt] = Cache::get(self::UNCHECKED_PAYMENTS_CACHE, [0, [], 0]);
+        if ($read > $last || $fullReadAt <= now()->subDay()->timestamp) {
+            [$read, $lines, $fullReadAt] = [0, [], now()->timestamp];
+        }
+        $unchecked = fn () => static::whereIn('status', self::PAYMENTS_TO_CHECK)->whereNull('context->checked_at');
+        $lines = $unchecked()->whereKey($lines)->pluck('id')->all();
+        for ($from = max(0, $read - self::LINES_READ_AGAIN); $from < $last; $from += self::LINES_BY_READ) {
+            array_push($lines, ...$unchecked()->where('id', '>', $from)->where('id', '<=', $from + self::LINES_BY_READ)->pluck('id'));
+        }
+        $lines = array_values(array_unique($lines));
+        Cache::forever(self::UNCHECKED_PAYMENTS_CACHE, [$last, $lines, $fullReadAt]);
+
+        return $lines;
+    }
+
+    public static function forgetPaymentsToCheck(): void
+    {
+        Cache::forget(self::PAYMENTS_TO_CHECK_CACHE);
+    }
+
+    /** Neither checked by staff, nor used by the invoice that it settled afterwards. */
+    public function isPaymentToCheck(): bool
+    {
+        return in_array($this->status, self::PAYMENTS_TO_CHECK, true) && ! isset($this->context['checked_at'])
+            && ! $this->invoice?->wasSettledBy($this->context['gateway'] ?? null, $this->context['external_id'] ?? null);
+    }
+
+    public function markAsChecked(Admin $staff): void
+    {
+        if ($this->isPaymentToCheck()) {
+            $this->update(['context' => $this->context + ['checked_at' => now()->format('d/m/Y H:i'), 'checked_by' => $staff->username]]);
+            self::forgetPaymentsToCheck();
+        }
+    }
+
     public static function log(Invoice $invoice, string $status, array $context = []): self
     {
-        return self::create([
+        $log = self::create([
             'invoice_id' => $invoice->id,
             'status' => $status,
             'context' => $context,
             'customer_id' => auth('web')->id(),
             'staff_id' => auth('admin')->id(),
         ]);
+        if ($status === self::PAID_INVOICE) {
+            DB::afterCommit(fn () => self::forgetPaymentsToCheck());
+        }
+
+        return $log;
     }
 }

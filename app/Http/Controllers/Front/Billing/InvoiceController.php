@@ -25,6 +25,7 @@ use App\Http\Requests\Billing\ClientInvoiceExportRequest;
 use App\Models\Billing\Invoice;
 use App\Services\Billing\InvoiceFilterService;
 use App\Services\Billing\InvoiceStatisticsService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\InvoiceExporterService;
 use App\Services\Store\GatewayService;
 use Illuminate\Http\Request;
@@ -86,6 +87,9 @@ class InvoiceController extends Controller
         }
         if ($invoice->isClosedForPeriodPaidElsewhere() && ! session()->has('error')) {
             session()->now('warning', $invoice->notPayableMessage());
+        }
+        if ($invoice->canPay() && session('error') !== __('store.checkout.payment_to_check') && SavedPaymentService::waitsForStaff($invoice)) {
+            session()->now('warning', __('store.checkout.payment_to_check'));
         }
 
         return view('front.billing.invoices.show', compact('invoice', 'address', 'fiscalParties', 'customer', 'gateways'));

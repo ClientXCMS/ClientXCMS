@@ -33,6 +33,16 @@ class InvoiceSequenceServiceTest extends TestCase
         $this->assertNotSame($may, $jun);
     }
 
+    public function test_a_counter_that_exists_is_only_locked_to_be_moved(): void
+    {
+        InvoiceSequenceService::nextNumber('2026-05');
+        DB::enableQueryLog();
+
+        $this->assertStringEndsWith('-0002', InvoiceSequenceService::nextNumber('2026-05'));
+
+        $this->assertEmpty(preg_grep('/^insert/', array_column(DB::getQueryLog(), 'query')));
+    }
+
     public function test_bootstrap_continues_from_existing_legacy_invoices(): void
     {
         // Simulate a v2.15 installation that has 7 invoices already

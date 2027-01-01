@@ -60,6 +60,7 @@
                                     @endforeach
                                 </dl>
                             @endif
+                            @include('admin/core/invoices/tabs/check-payment')
                         </td>
                     </tr>
                 @endforeach
@@ -98,6 +99,7 @@
                         </ul>
                     @endif
                 </div>
+                @include('admin/core/invoices/tabs/check-payment')
             </div>
         @endforeach
     </div>

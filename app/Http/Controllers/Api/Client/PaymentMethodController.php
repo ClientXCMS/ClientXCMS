@@ -253,10 +253,11 @@ class PaymentMethodController extends Controller
 
         try {
             $gateway->paymentType()->removeSource($paymentMethod);
+            $notice = $customer->movePaymentsFrom($paymentMethod);
             Cache::forget('payment_methods_'.$customer->id);
 
             return response()->json([
-                'message' => __('client.payment-methods.deleted'),
+                'message' => $notice,
             ]);
         } catch (ValidationException $e) {
             throw $e;

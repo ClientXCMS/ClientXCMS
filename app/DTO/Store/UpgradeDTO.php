@@ -45,7 +45,8 @@ class UpgradeDTO
 
     public static function mustForceRenewal(Service $service)
     {
-        if ($service->expires_at == null) {
+        // The next period of a service included in a pack is billed by the pack.
+        if ($service->expires_at == null || $service->isIncludedInPack()) {
             return false;
         }
         // si le service est en essai gratuit, on force le renouvellement du service suivant pour ajouter 1 mois

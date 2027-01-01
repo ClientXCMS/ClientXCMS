@@ -126,8 +126,19 @@ class InvoiceService
 
     public static function createServicesFromInvoiceItem(Invoice $invoice, InvoiceItem $item): array
     {
+        // Read before the transaction, which must only see what is stored once it holds the line.
+        $known = $item->getMetadata('services');
+
         // All the services of a line or none: a delivery that fails is tried again without leaving a service behind.
-        return DB::transaction(fn () => self::servicesFromInvoiceItem($invoice, $item));
+        return DB::transaction(function () use ($invoice, $item, $known) {
+            $stored = $item->holdServices();
+            if ($stored !== null && $stored !== $known) {
+                // Another delivery of this line created them meanwhile.
+                return Service::whereKey(explode(',', $stored))->orderBy('id')->get()->all();
+            }
+
+            return self::servicesFromInvoiceItem($invoice, $item);
+        });
     }
 
     private static function servicesFromInvoiceItem(Invoice $invoice, InvoiceItem $item): array
@@ -186,7 +197,21 @@ class InvoiceService
         }
         $servicesIds = [];
         $services = [];
-        for ($i = 0; $i < $item->quantity; $i++) {
+        // A line paid again after its invoice was closed keeps its services: only those that have ended are replaced.
+        $known = $item->getMetadata('services');
+        $kept = $known === null ? collect() : Service::whereKey(explode(',', $known))->where('customer_id', $invoice->customer_id)->orderBy('id')->get()->reject->isTerminated();
+        foreach ($kept as $service) {
+            if ($service->isPending()) {
+                $service->update(['expires_at' => $expiresAt, 'trial_ends_at' => $trial_ends_at]);
+                // Closing the invoice removed the period of the first payment.
+                if ($service->serviceRenewals()->where('status', ServiceRenewals::STATUS_PENDING)->doesntExist()) {
+                    self::recordFirstPeriod($service, $invoice, $expiresAt, $next);
+                }
+            }
+            $servicesIds[] = $service->id;
+            $services[] = $service;
+        }
+        for ($i = $kept->count(); $i < $item->quantity; $i++) {
             $service = Service::create([
                 'customer_id' => $invoice->customer_id,
                 'type' => $product->productType()->uuid(),
@@ -236,22 +261,27 @@ class InvoiceService
             }
             $servicesIds[] = $service->id;
             $services[] = $service;
-            ServiceRenewals::insert([
-                'service_id' => $service->id,
-                'invoice_id' => $invoice->id,
-                'start_date' => Carbon::now(),
-                'end_date' => $expiresAt,
-                'first_period' => true,
-                'next_billing_on' => $next,
-                'created_at' => Carbon::now(),
-                'period' => 1,
-                'status' => ServiceRenewals::STATUS_PENDING,
-            ]);
+            self::recordFirstPeriod($service, $invoice, $expiresAt, $next);
         }
 
         $item->attachMetadata('services', implode(',', $servicesIds));
 
         return $services;
+    }
+
+    private static function recordFirstPeriod(Service $service, Invoice $invoice, ?\DateTimeInterface $end, ?\DateTimeInterface $next): void
+    {
+        ServiceRenewals::insert([
+            'service_id' => $service->id,
+            'invoice_id' => $invoice->id,
+            'start_date' => Carbon::now(),
+            'end_date' => $end,
+            'first_period' => true,
+            'next_billing_on' => $next,
+            'created_at' => Carbon::now(),
+            'period' => 1,
+            'status' => ServiceRenewals::STATUS_PENDING,
+        ]);
     }
 
     /**
@@ -389,6 +419,9 @@ class InvoiceService
         if ($invoice->isElectronicallyLocked()) {
             throw new \LogicException('An issued invoice is immutable; create a credit note instead.');
         }
+        if ($service->isIncludedInPack()) {
+            throw new WrongPaymentException(__('provisioning.admin.services.renewals.included_in_pack'));
+        }
         // Only an upgrade gives its own price: the period it bills stays optional until it is paid.
         $status = $price === null ? ServiceRenewals::STATUS_PENDING : ServiceRenewals::STATUS_WITH_UPGRADE;
         // The renewal line and its row go together: without the row, the total of the invoice is never computed.
@@ -439,6 +472,7 @@ class InvoiceService
                 self::createConfigOptionItem($configoption, $item, $billing ?? $service->billing, $service->currency);
             }
         }
+        ServiceRenewals::settleRenewedFor($service);
         ServiceRenewals::insert([
             'service_id' => $service->id,
             'invoice_id' => $invoice->id,

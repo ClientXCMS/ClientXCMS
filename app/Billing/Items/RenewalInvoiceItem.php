@@ -34,11 +34,9 @@ class RenewalInvoiceItem implements InvoiceItemInterface
             $item->logRefusedDelivery($service->id);
             throw new \Exception(__('provisioning.admin.services.delivery.terminated', ['id' => $service->id]));
         }
-        $service->renew($item->data['billing'] ?? null);
-        $item->delivered_at = now();
-        $item->save();
-        \App\Models\Provisioning\ServiceRenewals::where('invoice_id', $item->invoice_id)->update(['renewed_at' => now()]);
-        ServiceService::closeInvoicesOfPaidPeriod($service, $item->invoice);
+        if ($service->renewForLine($item)) {
+            ServiceService::closeInvoicesOfPaidPeriod($service, $item->invoice);
+        }
 
         return true;
     }

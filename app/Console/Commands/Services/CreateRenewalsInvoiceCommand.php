@@ -45,6 +45,7 @@ class CreateRenewalsInvoiceCommand extends Command
     public function handle(): int
     {
         $successful = true;
+        rescue(fn () => Service::keepUnansweredRenewals());
         $services = Service::getShouldCreateInvoice();
         $this->info('Running services:renewals at '.now()->format('Y-m-d H:i:s'));
         foreach ($services as $service) {

@@ -54,7 +54,7 @@ class MassActionDTO
                 call_user_func_array($this->callback, [$model, $this->response]);
                 $success[$model->id] = 'Success';
             } catch (\Exception $e) {
-                $errors[$model->Id] = $e->getMessage();
+                $errors[$model->id] = $e->getMessage();
             }
         }
 

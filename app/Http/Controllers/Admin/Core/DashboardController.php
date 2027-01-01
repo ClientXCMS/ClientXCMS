@@ -27,7 +27,9 @@ use App\DTO\Admin\Dashboard\IntelligentSearchDTO;
 use App\Models\Admin\Permission;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Helpdesk\SupportTicket;
+use App\Models\Provisioning\Service;
 use App\Services\Core\QueueHealthService;
 use App\Services\Core\ScheduledTasksHealthService;
 use Carbon\Carbon;
@@ -146,6 +148,26 @@ class DashboardController
         }
         if ($tickets_assigned) {
             $heathcheck['blue'][] = __('admin.dashboard.assigned_tickets', ['tickets' => $tickets_assigned]);
+        }
+        if (staff_has_permission(Permission::SHOW_SERVICES) && ($refusedRenewals = Service::countRefusedServerRenewals()) > 0) {
+            $heathcheck['red'][] = [
+                'text' => __('admin.dashboard.renewals_refused', ['count' => $refusedRenewals]),
+                'link' => __('admin.dashboard.renewals_refused_link'),
+                'url' => route('admin.services.index').'?filter[renewal_refused]=refused',
+            ];
+        }
+        if (staff_has_permission(Permission::SHOW_INVOICES) && ($payments = InvoiceLog::paymentsToCheck())['count'] > 0) {
+            $oldest = Invoice::withTrashed()->find($payments['invoice']);
+            if ($oldest === null) {
+                // Deleted since the count was kept.
+                InvoiceLog::forgetPaymentsToCheck();
+            } else {
+                $heathcheck['red'][] = [
+                    'text' => __('admin.dashboard.payments_to_check', ['count' => $payments['count']]),
+                    'link' => __('admin.dashboard.payments_to_check_link'),
+                    'url' => route('admin.invoices.show', $oldest),
+                ];
+            }
         }
         if (staff_has_permission(Permission::SHOW_LOGS)) {
             $scheduledTasksHealth = app(ScheduledTasksHealthService::class);

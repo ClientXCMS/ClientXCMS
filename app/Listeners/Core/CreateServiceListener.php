@@ -20,6 +20,7 @@
 namespace App\Listeners\Core;
 
 use App\Events\Core\Invoice\InvoiceCompleted;
+use App\Models\Provisioning\Service;
 use App\Services\Billing\InvoiceService;
 
 class CreateServiceListener
@@ -34,8 +35,6 @@ class CreateServiceListener
 
     /**
      * Handle the event.
-     *
-     * @throws \Exception
      */
     public function handle(InvoiceCompleted $event): void
     {
@@ -44,8 +43,22 @@ class CreateServiceListener
             if ($item->cancelled_at !== null) {
                 continue;
             }
-            if ($item->type == 'service') {
-                InvoiceService::createServicesFromInvoiceItem($invoice, $item);
+            try {
+                if ($item->type == 'service' && $item->delivered_at !== null) {
+                    // Paid again after its delivery: nothing is created, and the team is told when the service has ended since.
+                    $ended = Service::withTrashed()->whereKey(explode(',', (string) $item->getMetadata('services')))->get()->first->isTerminated();
+                    if ($ended) {
+                        $item->logRefusedDelivery($ended->id);
+                    }
+
+                    continue;
+                }
+                if ($item->type == 'service') {
+                    InvoiceService::createServicesFromInvoiceItem($invoice, $item);
+                }
+            } catch (\Throwable $e) {
+                // The payment is settled: invoices:delivery takes this line again, the next ones and the other listeners go on.
+                report($e);
             }
         }
     }

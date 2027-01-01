@@ -32,11 +32,25 @@ class GatewayPayInvoiceResultDTO
 
     public PaymentMethodSourceDTO $sourceDTO;
 
-    public function __construct(bool $success, string $message, Invoice $invoice, PaymentMethodSourceDTO $sourceDTO)
+    /** True when the gateway took the payment and has yet to confirm it: the invoice is still to pay. */
+    public bool $pending;
+
+    public function __construct(bool $success, string $message, Invoice $invoice, PaymentMethodSourceDTO $sourceDTO, bool $pending = false)
     {
         $this->success = $success;
         $this->message = $message;
         $this->invoice = $invoice;
         $this->sourceDTO = $sourceDTO;
+        $this->pending = $pending;
+    }
+
+    /** @return array{0: string, 1: string} the level and the text of what the payer reads */
+    public function notice(): array
+    {
+        if (! $this->success) {
+            return ['error', $this->message];
+        }
+
+        return $this->pending ? ['warning', $this->message] : ['success', __('admin.invoices.paidsuccess')];
     }
 }

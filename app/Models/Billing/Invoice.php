@@ -35,6 +35,7 @@ use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Theme\ThemeManager;
@@ -42,8 +43,10 @@ use Barryvdh\DomPDF\PDF;
 use Database\Factories\Core\InvoiceFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -174,6 +177,9 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     // Written in the history of the customer, read again to give the balance back.
     const INSTALMENT_REASON = 'Invoice payment for ';
+
+    /** Payments written at the same time can wait for each other: the database then gives up one of them, to be written again. */
+    const SETTLEMENT_ATTEMPTS = 10;
 
     const FILTERS = [
         'all' => 'all',
@@ -338,6 +344,12 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return $this->hasMany(InvoiceLog::class);
     }
 
+    /** The lines of the history that name the payments which settled this invoice. */
+    public function settlements(): HasMany
+    {
+        return $this->logs()->where('status', InvoiceLog::PAID_INVOICE);
+    }
+
     public function electronicDocuments()
     {
         return $this->morphMany(ElectronicDocument::class, 'documentable');
@@ -374,10 +386,29 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         if ($gateway->minimal_amount > $this->total) {
             throw new WrongPaymentException(__('store.checkout.minimal_amount', ['amount' => $gateway->minimal_amount]));
         }
-        InvoiceLog::log($this, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway->uuid]);
+        $attempt = InvoiceLog::log($this, InvoiceLog::PAY_INVOICE, ['gateway' => $gateway->uuid]);
         $this->update(['paymethod' => $gateway->uuid]);
+        $previous = $this->external_id;
+        $response = $gateway->createPayment($this, $request);
+        // The page can still be paid once the invoice names another gateway.
+        if ($this->external_id !== $previous) {
+            $attempt->update(['context' => $attempt->context + ['external_id' => $this->external_id]]);
+        }
 
-        return $gateway->createPayment($this, $request);
+        return $response;
+    }
+
+    /** The references of the last pages opened with this gateway, whose payment did not settle the invoice. */
+    public function openedPayments(string $gateway): Collection
+    {
+        $references = $this->logs()->where('status', InvoiceLog::PAY_INVOICE)->where('context->gateway', $gateway)->whereNotNull('context->external_id')
+            ->latest('id')->limit(5)->get()->pluck('context.external_id');
+        // A page opened before its history kept the reference.
+        if ($this->paymethod === $gateway && $this->paid_at === null) {
+            $references->push($this->external_id);
+        }
+
+        return $references->filter()->unique()->reject(fn (string $reference) => $this->wasSettledBy($gateway, $reference))->values();
     }
 
     public function identifier()
@@ -391,6 +422,47 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             $this->status == self::STATUS_FAILED;
     }
 
+    /** False for the page of a gateway that the customer left for another one. */
+    public function waitsFor(?string $gateway, ?string $payment): bool
+    {
+        return $this->canPay() && $this->paymethod === $gateway && $this->external_id === $payment;
+    }
+
+    /** True for a payment that already settled this invoice: it counts once, even when staff reopen the invoice. */
+    public function wasSettledBy(?string $gateway, ?string $payment): bool
+    {
+        if (blank($payment)) {
+            return false;
+        }
+        $settlements = $this->relationLoaded('settlements') ? $this->settlements : $this->settlements()->get();
+        if ($settlements->isNotEmpty()) {
+            return $settlements->contains(fn (InvoiceLog $log) => ($log->context['gateway'] ?? null) === $gateway && ($log->context['external_id'] ?? null) === $payment);
+        }
+
+        // Paid before its history named the payment.
+        return in_array($this->status, [self::STATUS_PAID, self::STATUS_REFUNDED], true)
+            && $this->external_id === $payment && $this->paymethod === $gateway;
+    }
+
+    /** True for a payment that no longer settles anything: it settled this invoice, or staff dealt with it. */
+    public function alreadyCounted(?string $gateway, ?string $payment): bool
+    {
+        return $this->wasSettledBy($gateway, $payment) || (filled($payment) && SavedPaymentService::wasChecked($this, $payment));
+    }
+
+    /** The customer left the page of a gateway without paying: written once for each time they opened it. */
+    public function recordPaymentLeft(string $gateway): void
+    {
+        if (! $this->canPay()) {
+            return;
+        }
+        $last = $this->logs()->whereIn('status', [InvoiceLog::PAY_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])
+            ->where('context->gateway', $gateway)->latest('id')->value('status');
+        if ($last !== InvoiceLog::PAYMENT_LEFT) {
+            InvoiceLog::log($this, InvoiceLog::PAYMENT_LEFT, ['gateway' => $gateway]);
+        }
+    }
+
     public function amountInMinorUnits(): int
     {
         return (int) round((float) $this->total * 100);
@@ -402,15 +474,35 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             && strcasecmp($currency, (string) $this->currency) === 0;
     }
 
-    public function recordMismatchedPayment(string $payment, ?float $amount, ?string $currency): void
+    public function recordMismatchedPayment(mixed $payment, mixed $amount, mixed $currency, ?string $gateway = null): void
     {
-        $context = ['gateway' => $this->paymethod, 'external_id' => $payment, 'amount' => $amount === null ? null : number_format($amount, 2, '.', ''), 'currency' => strtoupper((string) $currency)];
-        logger()->warning('Payment does not settle the invoice', ['invoice_id' => $this->id] + $context);
-        // The payer can open the return address again, even twice at once.
-        DB::transaction(function () use ($payment, $context) {
-            static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
-            if ($this->logs()->where('status', InvoiceLog::PAYMENT_MISMATCH)->where('context->external_id', $payment)->doesntExist()) {
-                InvoiceLog::log($this, InvoiceLog::PAYMENT_MISMATCH, $context);
+        $this->recordPaymentToCheck(InvoiceLog::PAYMENT_MISMATCH, 'Payment does not settle the invoice', $payment, $amount, $currency, $gateway);
+    }
+
+    /** A payment that a gateway confirmed while the invoice is paid, closed or waits for another gateway. */
+    public function recordUnappliedPayment(mixed $payment, mixed $amount, mixed $currency, ?string $gateway = null): void
+    {
+        $this->recordPaymentToCheck(InvoiceLog::PAYMENT_NOT_APPLIED, 'Payment not applied to the invoice', $payment, $amount, $currency, $gateway);
+    }
+
+    private function recordPaymentToCheck(string $status, string $message, mixed $payment, mixed $amount, mixed $currency, ?string $gateway): void
+    {
+        $context = [
+            'gateway' => $gateway ?? $this->paymethod,
+            'external_id' => is_scalar($payment) ? substr(preg_replace('/[^\x21-\x7E]/', '', (string) $payment), 0, 255) : '',
+            'amount' => is_numeric($amount) ? number_format((float) $amount, 2, '.', '') : null,
+            'currency' => is_string($currency) && preg_match('/^[a-z]{3}$/iD', $currency) ? strtoupper($currency) : '',
+        ];
+        // The payer can open the return address again, and a gateway can send its notification again, even twice at once.
+        DB::transaction(function () use ($status, $message, $context) {
+            $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->first();
+            if ($stored?->wasSettledBy($context['gateway'], $context['external_id'])) {
+                return;
+            }
+            logger()->warning($message, ['invoice_id' => $this->id] + $context);
+            if ($this->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->where('context->external_id', $context['external_id'])->doesntExist()) {
+                InvoiceLog::log($this, $status, $context);
+                InvoiceLog::forgetPaymentsToCheck();
             }
         });
     }
@@ -692,22 +784,23 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         return \App\Services\Billing\InvoiceSequenceService::nextNumber($date, $creation);
     }
 
-    public static function updateInvoicePrefix(string $new): void
-    {
-        $all = Invoice::withTrashed()->where('invoice_number', 'like', setting('billing_invoice_prefix', 'CTX').'%')->get();
-        foreach ($all as $invoice) {
-            $invoice->update(['invoice_number' => str_replace(setting('billing_invoice_prefix', 'CTX'), $new, $invoice->invoice_number)]);
-        }
-    }
+    /** @deprecated Does nothing: an invoice keeps its number, a new prefix applies to the next ones. Kept for the extensions that call it. */
+    public static function updateInvoicePrefix(string $new): void {}
 
     public function resolveRouteBinding($value, $field = null)
     {
         $model = $this->where('uuid', $value)->first();
-        if (! $model) {
+        if (! $model && ctype_digit((string) $value)) {
             $model = $this->where('id', $value)->first();
         }
 
         return $model ?? abort(404);
+    }
+
+    /** For the routes that open a deleted invoice. */
+    public function resolveSoftDeletableRouteBinding($value, $field = null)
+    {
+        return $this->withTrashed()->where('uuid', $value)->first() ?? $this->resolveRouteBinding($value, $field);
     }
 
     public function getRouteKeyName()
@@ -724,38 +817,6 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
     public function acceptsInstalments(): bool
     {
         return ! $this->isElectronicallyLocked();
-    }
-
-    public function addBalance(float $amount): bool
-    {
-        // invoices.balance keeps 2 decimals: the customer and the invoice move by the same whole cents.
-        $amount = round($amount, 2);
-        if ($amount < 0.01 || ! $this->canPay() || ! $this->canPayWithBalance()) {
-            return false;
-        }
-        // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
-        $remaining = round((float) $this->total, 2);
-        $amount = min($amount, $remaining);
-        if ($amount < $remaining && ! $this->acceptsInstalments()) {
-            return false;
-        }
-
-        if ($amount <= 0 || ! $this->customer->tryDeductBalance($amount, self::INSTALMENT_REASON.$this->id)) {
-            return false;
-        }
-
-        if ($amount >= $remaining) {
-            $this->update(['paymethod' => 'balance']);
-            $this->complete();
-
-            return true;
-        }
-
-        $this->balance = round((float) $this->balance + $amount, 2);
-        $this->save();
-        $this->recalculate();
-
-        return true;
     }
 
     public function getBillingAddressAttribute(): array

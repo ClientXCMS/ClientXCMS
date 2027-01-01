@@ -687,7 +687,10 @@
                                     {{ __('provisioning.admin.services.upgrade.makeupgrade') }}
                                 </h3>
                                 <div class="flex flex-col">
-                                    @include('/admin/shared/select', ['name' => 'product_id', 'label' => __('provisioning.admin.upgrade_services.new_product'), 'options' => $upgrade_products, 'value' => old('product_id')])
+                                    @include('/admin/shared/select', ['name' => 'product_id', 'label' => __('provisioning.admin.upgrade_services.new_product'), 'options' => $upgrade_products, 'value' => old('product_id'), 'attributes' => $item->isIncludedInPack() ? ['aria-describedby' => 'upgrade-included-in-pack'] : []])
+                                    @if ($item->isIncludedInPack())
+                                        <p id="upgrade-included-in-pack" class="text-sm text-gray-600 dark:text-gray-400 mt-2">{{ __('provisioning.admin.services.upgrade.included_in_pack') }}</p>
+                                    @endif
                                 </div>
                                 <div>
                                     @include('/admin/shared/select', ['name' => 'type', 'label' => __('provisioning.admin.services.upgrade.upgrade_type'), 'options' => __('provisioning.admin.services.upgrade.upgrade_types'), 'value' => old('type')])

@@ -21,6 +21,7 @@ namespace App\Core\Gateway;
 
 use App\Abstracts\AbstractGatewayType;
 use App\Abstracts\PaymentMethodSourceDTO;
+use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\DTO\Core\Gateway\GatewayUriDTO;
 use App\Exceptions\WrongPaymentException;
@@ -29,16 +30,20 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use Illuminate\Http\Request;
+use Stripe\ErrorObject;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\CardException;
 use Stripe\Exception\InvalidRequestException;
 use Stripe\Exception\SignatureVerificationException;
+use Stripe\PaymentIntent;
 use Stripe\Stripe;
 use Stripe\StripeClient;
 
-class StripeType extends AbstractGatewayType
+class StripeType extends AbstractGatewayType implements SettlesWithPaymentToCheck
 {
     const UUID = 'stripe';
 
@@ -88,6 +93,8 @@ class StripeType extends AbstractGatewayType
                 'mode' => 'payment',
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
+                    'shop' => (string) config('app.url'),
                     'user_id' => $invoice->customer->id,
                 ],
                 'success_url' => $dto->returnUri,
@@ -124,16 +131,29 @@ class StripeType extends AbstractGatewayType
 
                 $object = $event->data->object;
                 $id = $object->metadata->invoice_id ?? 0;
-                $invoice = Invoice::find($id);
+                $invoice = Invoice::withTrashed()->find($id);
                 if ($invoice == null) {
                     return response()->json(['error' => 'Invoice not found'], 400);
+                }
+                if (! $this->wasCreatedFor($invoice, $object)) {
+                    // The address of the shop may have changed while the customer paid: staff decide.
+                    if (($object->metadata->invoice_uuid ?? null) === $invoice->uuid && $object->payment_status === 'paid') {
+                        $invoice->recordUnappliedPayment($object->payment_intent ?? $object->id, (int) $object->amount_total / 100, $object->currency, self::UUID);
+                    }
+                    logger()->warning('Stripe checkout session of another invoice', ['invoice_id' => $invoice->id, 'session' => $object->id]);
+
+                    return response()->json(['success' => false, 'message' => 'Checkout of another invoice']);
                 }
                 // Webhook idempotency: Stripe retries delivery on 5xx and on
                 // network drops. Combined with the atomic state transition in
                 // Invoice::complete(), an early return here also avoids the
                 // wasteful PaymentIntent API call on every replay.
-                if ($invoice->status === Invoice::STATUS_PAID) {
-                    return response()->json(['success' => 'Invoice already paid']);
+                if ($invoice->status === Invoice::STATUS_PAID || $invoice->trashed()) {
+                    if ($object->payment_status === 'paid') {
+                        $invoice->recordUnappliedPayment($object->payment_intent ?? $object->id, (int) $object->amount_total / 100, $object->currency, self::UUID);
+                    }
+
+                    return response()->json(['success' => $invoice->trashed() ? 'Invoice deleted' : 'Invoice already paid']);
                 }
                 if ($event->type === 'checkout.session.async_payment_failed') {
                     if ($invoice->status !== Invoice::STATUS_PENDING) {
@@ -147,20 +167,39 @@ class StripeType extends AbstractGatewayType
                 }
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation. A lower amount_total means that an included tax was taken off.
                 if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency) || (int) $object->amount_total < (int) $object->amount_subtotal) {
-                    logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type, 'amount_total' => $object->amount_total, 'payment_intent' => $object->payment_intent]);
+                    if ($object->payment_status === 'paid') {
+                        $invoice->recordMismatchedPayment($object->payment_intent ?? $object->id, (int) $object->amount_total / 100, $object->currency, self::UUID);
+                    } else {
+                        logger()->warning('Stripe checkout session does not settle the invoice', ['invoice_id' => $invoice->id, 'event' => $event->type, 'amount_total' => $object->amount_total, 'payment_intent' => $object->payment_intent]);
+                    }
 
                     return response()->json(['success' => false, 'message' => 'Invoice left pending']);
                 }
                 $intent = \Stripe\PaymentIntent::retrieve($object->payment_intent);
 
-                $invoice->update(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);
-                $invoice->complete();
+                if ($invoice->canPay()) {
+                    $invoice->fill(['paymethod' => self::UUID, 'external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
+                } else {
+                    $invoice->recordUnappliedPayment($intent->id, (int) $object->amount_total / 100, $object->currency, self::UUID);
+                }
 
                 return response()->json(['success' => 'Invoice paid', 'fees' => $intent->application_fee_amount / 100]);
             }
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
+    }
+
+    private function wasCreatedFor(Invoice $invoice, object $session): bool
+    {
+        $metadata = $session->metadata;
+        if (($metadata->invoice_uuid ?? null) === $invoice->uuid && ($metadata->shop ?? null) === (string) config('app.url')) {
+            return true;
+        }
+
+        // A checkout opened before the update names its customer and its return address only.
+        return (string) ($metadata->user_id ?? '') === (string) $invoice->customer_id
+            && $this->isAddressOfShop($session->success_url ?? null, 'gateways.return', ['gateway' => self::UUID, 'invoice' => $invoice]);
     }
 
     public static function hasWebhookSecret(): bool
@@ -356,12 +395,71 @@ class StripeType extends AbstractGatewayType
     {
         try {
             $this->initStripe();
-            $customerId = $this->getCustomerStripe($invoice->customer)->id;
-        } catch (WrongPaymentException $e) {
+            $intent = $this->intentToFollow($invoice) ?? $this->charge($invoice, $sourceDTO);
+        } catch (\Exception $e) {
             return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
         }
+        if ($intent->status === 'processing') {
+            $result = SavedPaymentService::inProgress($invoice, $sourceDTO, $intent->id);
+        } elseif ($intent->status === 'succeeded' && ($this->refunded($intent) > 0 || ! $invoice->matchesPayment((int) $intent->amount, (string) $intent->currency))) {
+            $invoice->recordMismatchedPayment($intent->id, ($intent->amount - $this->refunded($intent)) / 100, $intent->currency, self::UUID);
+            $result = new GatewayPayInvoiceResultDTO(false, __('store.checkout.wrong_payment'), $invoice, $sourceDTO);
+        } else {
+            [$paid, $message] = [false, $intent->status];
+            if ($intent->status === 'succeeded') {
+                $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
+                $paid = $invoice->fill(['paymethod' => self::UUID, 'external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100])->complete();
+                $message = $paid ? $message : __('store.checkout.wrong_payment');
+            }
+            $result = new GatewayPayInvoiceResultDTO($paid, $message, $invoice, $sourceDTO);
+        }
+        SavedPaymentService::answered($invoice, self::UUID);
+
+        return $result;
+    }
+
+    /** What Stripe took for this invoice without settling it: a payment in progress, or one whose answer was lost. */
+    private function intentToFollow(Invoice $invoice): ?PaymentIntent
+    {
+        $intent = null;
+        // Asked last: the payment that its history names is an earlier one.
+        if ($attempt = SavedPaymentService::unansweredAttempt($invoice, self::UUID)) {
+            $customerId = SavedPaymentService::accountOfAttempt($attempt) ?? $this->getCustomerStripe($invoice->customer)->id;
+            $since = intdiv((int) $attempt, 1000) - 60;
+            $intent = collect($this->known(fn () => $this->stripe->paymentIntents->all(['customer' => $customerId, 'created' => ['gte' => $since], 'limit' => 100, 'expand' => ['data.latest_charge']])->data))
+                ->first(fn (PaymentIntent $intent) => ($intent->metadata->invoice_uuid ?? null) === $invoice->uuid && ($intent->metadata->attempt ?? null) === $attempt);
+        }
+        if ($intent === null && $payment = SavedPaymentService::paymentToFollow($invoice, self::UUID)) {
+            $intent = $this->known(fn () => $this->stripe->paymentIntents->retrieve($payment, ['expand' => ['latest_charge']]));
+        }
+
+        if ($intent && ($invoice->alreadyCounted(self::UUID, $intent->id) || $this->refunded($intent) >= $intent->amount)) {
+            SavedPaymentService::answered($invoice, self::UUID);
+
+            return null;
+        }
+
+        return $intent && in_array($intent->status, ['processing', 'succeeded'], true) ? $intent : null;
+    }
+
+    /** Null for what this Stripe account does not know, after a change of key for instance. */
+    private function known(\Closure $read): mixed
+    {
+        return rescue($read, fn ($e) => $e instanceof InvalidRequestException && $e->getStripeCode() === ErrorObject::CODE_RESOURCE_MISSING ? null : throw $e, false);
+    }
+
+    /** In minor units. The status of a payment stays the same once the shop gave it back. */
+    private function refunded(PaymentIntent $intent): int
+    {
+        return (int) ($intent->latest_charge->amount_refunded ?? 0);
+    }
+
+    private function charge(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): PaymentIntent
+    {
+        $customerId = $this->getCustomerStripe($sourceDTO->customer())->id;
+        $attempt = SavedPaymentService::attempt($invoice, self::UUID, account: $customerId);
         try {
-            $intent = $this->stripe->paymentIntents->create([
+            return $this->stripe->paymentIntents->create([
                 'amount' => $invoice->amountInMinorUnits(),
                 'currency' => $invoice->currency,
                 'customer' => $customerId,
@@ -371,19 +469,15 @@ class StripeType extends AbstractGatewayType
                 'confirm' => true,
                 'metadata' => [
                     'invoice_id' => $invoice->id,
+                    'invoice_uuid' => $invoice->uuid,
                     'user_id' => $invoice->customer->id,
+                    'attempt' => $attempt,
                 ],
-            ]);
-        } catch (\Exception $e) {
-            return new GatewayPayInvoiceResultDTO(false, $e->getMessage(), $invoice, $sourceDTO);
+            ], ['idempotency_key' => 'invoice-'.$invoice->uuid.'-'.$attempt]);
+        } catch (CardException|InvalidRequestException $e) {
+            SavedPaymentService::answered($invoice, self::UUID);
+            throw $e;
         }
-        if ($intent->status == 'succeeded') {
-            $invoice->update(['external_id' => $intent->id, 'fees' => $intent->application_fee_amount / 100]);
-            $invoice->attachMetadata('used_payment_method', $sourceDTO->id);
-            $invoice->complete();
-        }
-
-        return new GatewayPayInvoiceResultDTO($intent->status == 'succeeded', $intent->status, $invoice, $sourceDTO);
     }
 
     public function getPaymentDetailsUrl(Invoice $invoice): ?string

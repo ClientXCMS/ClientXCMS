@@ -32,6 +32,7 @@ use App\Models\Store\Product;
 use App\Services\Account\AccountEditService;
 use App\Services\Billing\FiscalProfileService;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Domain\DomainPricingService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\ProductConfigurationPricingService;
@@ -214,7 +215,8 @@ class BasketController extends \App\Http\Controllers\Controller
     {
         $row = BasketRow::findByProductOnSession($product);
         $row->quantity = request()->has('plus') ? $row->quantity + 1 : $row->quantity - 1;
-        if ($row->quantity < 1 || $row->quantity > $product->stock || $product->isNotValid(true) || $row->quantity > 100) {
+        $tooMany = $row->quantity > 100 || ($product->stock != Product::UNLIMITED_STOCK && $row->quantity > $product->stock);
+        if ($row->quantity < 1 || $tooMany || $product->isNotValid(true)) {
             $row->delete();
 
             return redirect()->route('front.store.basket.show')->with('success', __('store.basket.removed'));
@@ -279,11 +281,9 @@ class BasketController extends \App\Http\Controllers\Controller
                 $source = auth('web')->user()->getSourceById($request->paymentmethod);
                 $result = auth('web')->user()->payInvoiceWithPaymentMethod($invoice, $source);
                 if (! $result->success) {
-                    return redirect()->route('front.store.basket.checkout')->with('error', __('client.alerts.invoice_payment_failed'));
+                    return redirect()->route('front.store.basket.checkout')->with('error', SavedPaymentService::waitsForStaff($invoice) ? $result->message : __('client.alerts.invoice_payment_failed'));
                 } else {
-                    $invoice->update(['payment_method_id' => $source->id, 'paymethod' => $source->gateway_uuid]);
-
-                    return redirect()->route('front.invoices.show', $invoice)->with('success', __('admin.invoices.paidsuccess'));
+                    return redirect()->route('front.invoices.show', $invoice)->with(...$result->notice());
                 }
             }
 

@@ -113,29 +113,25 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
             return back()->with('error', __('client.payment-methods.errors.not_found'));
         }
         $gateway->paymentType()->removeSource($source);
+        $notice = $customer->movePaymentsFrom($source);
         try {
             Cache::delete('payment_methods_'.$customer->id);
         } catch (InvalidArgumentException $e) {
         }
 
-        return back()->with('success', __('client.payment-methods.deleted'));
+        return back()->with('success', $notice);
     }
 
     public function pay(Request $request, Invoice $invoice)
     {
         abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
 
-        $source = $request->get('paymentmethod', '');
+        $source = $request->input('paymentmethod');
         try {
-            $source = $invoice->customer->getSourceById($source);
-            $result = $invoice->customer->payInvoiceWithPaymentMethod($invoice, $source);
-            if ($result->success) {
-                $result->invoice->update(['paymethod' => $source->gateway_uuid, 'payment_method_id' => $source->id]);
+            $customer = auth('web')->user();
+            $result = $customer->payInvoiceWithPaymentMethod($invoice, $customer->getSourceById(is_string($source) ? $source : ''));
 
-                return back()->with('success', __('admin.invoices.paidsuccess'));
-            } else {
-                return back()->with('error', $result->message);
-            }
+            return back()->with(...$result->notice());
         } catch (\Exception $e) {
             return back()->with('error', $e->getMessage());
         }

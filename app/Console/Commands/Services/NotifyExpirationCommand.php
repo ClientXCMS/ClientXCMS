@@ -19,6 +19,7 @@
 
 namespace App\Console\Commands\Services;
 
+use App\Models\Billing\Invoice;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
 
@@ -70,14 +71,19 @@ class NotifyExpirationCommand extends Command
         $services = Service::getSubscriptionCanBeRenew();
         foreach ($services as $service) {
             $subscription = $service->subscription;
-            if (! $subscription) {
+            if (! $subscription || $subscription->trashed()) {
                 continue;
             }
             if ($subscription->state !== 'active') {
                 continue;
             }
             try {
-                $subscription->tryRenew();
+                $result = $subscription->tryRenew();
+                if (! $result->success && $result->invoice->fresh()?->status !== Invoice::STATUS_PAID) {
+                    $this->info('Service '.$service->id.' will be renewed once staff have checked the payment of its invoice.');
+
+                    continue;
+                }
                 $this->info('Service '.$service->id.' has been renewed by subscription.');
                 $service->detachMetadata('renewal_error');
                 $service->detachMetadata('renewal_tries');
@@ -91,7 +97,7 @@ class NotifyExpirationCommand extends Command
                 $service->attachMetadata('renewal_tries', $service->getMetadata('renewal_tries', 0) + 1);
                 $service->attachMetadata('renewal_last_try', now()->format('Y-m-d H:i:s'));
                 if ($service->getMetadata('renewal_tries', 0) >= setting('max_subscription_tries') && setting('max_subscription_tries') > 0) {
-                    $service->getSubscription()->cancel();
+                    $subscription->cancel();
                     $this->error('Subscription '.$service->id.' has been marked as cancelled due to renewal error.');
                 }
                 logger()->error($e->getMessage());

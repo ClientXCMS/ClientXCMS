@@ -15,6 +15,7 @@ use App\Models\Store\Product;
 use App\Services\Domain\DomainRegistrarManager;
 use App\Services\Store\RecurringService;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Arr;
 
 class DomainServerType extends AbstractServerType implements ServerTypeInterface
 {
@@ -126,11 +127,19 @@ class DomainServerType extends AbstractServerType implements ServerTypeInterface
         $service->renewingBilling = null;
         $months = app(RecurringService::class)->get($billing)['months'] ?? 12;
         $years = max(1, (int) ceil($months / 12));
-        $result = $registrar->renew($service, $years);
+        // Taken away during the call: an end date found afterwards is the one that the registrar stored.
+        $known = Arr::only($service->data ?? [], 'expires_at');
+        $service->data = Arr::except($service->data ?? [], 'expires_at');
+        $result = null;
+        try {
+            $result = $registrar->renew($service, $years);
+        } finally {
+            $local = $result?->success ? ['expires_at' => optional($service->expires_at)->toDateString()] : $known;
+            if (! isset($service->data['expires_at'])) {
+                $service->data = array_merge($service->data ?? [], $local);
+            }
+        }
         if ($result->success) {
-            $data = $service->data ?? [];
-            $data['expires_at'] = optional($service->expires_at)->toDateString();
-            $service->data = $data;
             $service->save();
         }
 

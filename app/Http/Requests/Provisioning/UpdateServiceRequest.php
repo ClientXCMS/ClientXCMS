@@ -44,7 +44,7 @@ class UpdateServiceRequest extends FormRequest
             'customer_id' => ['required', 'integer', Rule::exists('customers', 'id')],
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', 'string', 'max:255', Rule::in($types)],
-            'status' => ['required', 'string', 'max:255', Rule::in($states)],
+            'status' => ['required', 'string', 'max:255', Rule::in($states), Rule::when($this->route('service')->isPending(), [Rule::notIn([Service::STATUS_SUSPENDED])])],
             'billing' => ['required', 'string', 'max:255', Rule::in($billing)],
             'server_id' => ['nullable', 'integer', Rule::exists('servers', 'id')],
             'expires_at' => ['nullable', 'date'],
@@ -64,6 +64,11 @@ class UpdateServiceRequest extends FormRequest
             'resync' => ['nullable'],
         ], $this->pricingRules(! $this->has('resync')));
 
+    }
+
+    public function messages(): array
+    {
+        return ['status.not_in' => __('provisioning.admin.services.suspend.pending', ['id' => $this->route('service')->id])];
     }
 
     protected function prepareForValidation()

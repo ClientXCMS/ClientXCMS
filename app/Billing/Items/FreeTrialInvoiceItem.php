@@ -54,7 +54,8 @@ class FreeTrialInvoiceItem implements InvoiceItemInterface
                 }
                 throw new \Exception("Service {$serviceId} not found for invoice item {$item->id}");
             }
-            if ($service->status == 'active') {
+            // A service in use or suspended has already been delivered.
+            if (in_array($service->status, [Service::STATUS_ACTIVE, Service::STATUS_SUSPENDED], true)) {
                 $delivered[] = $service->id;
 
                 continue;
@@ -63,7 +64,7 @@ class FreeTrialInvoiceItem implements InvoiceItemInterface
             if ($result->success) {
                 $delivered[] = $service->id;
             } else {
-                throw new \Exception("Service {$service->id} delivery failed Error : ".$service->delivery_errors);
+                throw new \Exception("Service {$service->id} delivery failed Error : ".($result->message ?: $service->delivery_errors));
             }
         }
 

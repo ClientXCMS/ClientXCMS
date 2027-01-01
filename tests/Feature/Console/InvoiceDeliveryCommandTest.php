@@ -8,6 +8,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Provisioning\Service;
 use Illuminate\Console\Command;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -150,6 +151,19 @@ class InvoiceDeliveryCommandTest extends TestCase
         $this->assertSame(0, (int) $service->fresh()->renewals);
         $this->assertNull($line->fresh()->delivered_at, 'a renewal that was not applied stays to be delivered');
         $this->assertSame(Command::FAILURE, $exit);
+    }
+
+    /** A run that was stopped frees the task after 30 minutes at most. */
+    public function test_the_task_runs_once_at_a_time(): void
+    {
+        $task = collect(app(Schedule::class)->events())->firstWhere('description', 'invoices:delivery');
+        $this->assertTrue($task->filtersPass(app()));
+
+        $task->mutex->create($task);
+
+        $this->assertFalse($task->filtersPass(app()));
+        $this->assertSame(30, $task->expiresAt);
+        $task->mutex->forget($task);
     }
 
     // An error that ends the run is returned as its class name, so the test fails on an assertion.

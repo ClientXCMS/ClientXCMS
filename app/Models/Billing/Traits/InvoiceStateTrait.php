@@ -28,31 +28,81 @@ use App\Models\Account\Customer;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
+use App\Models\Billing\PaymentTransaction;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
 use App\Services\Billing\InvoiceSequenceService;
-use App\Services\Billing\InvoiceService;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 
 trait InvoiceStateTrait
 {
+    /** The line that this instance wrote in the history when it settled the invoice. */
+    protected ?InvoiceLog $settlement = null;
+
     public function cancel(bool $clearBasket = true)
     {
-        $wasIssued = $this->issued_at !== null;
-        if ($this->status === self::STATUS_CANCELLED) {
-            return;
+        if ($this->status !== self::STATUS_CANCELLED) {
+            $this->cancelWithBalance(null, $clearBasket);
         }
-        DB::transaction(function () {
-            $this->returnInstalments();
-            $this->status = self::STATUS_CANCELLED;
-            $this->save();
+    }
+
+    /** For the team, who can set in the same form the balance that the cancellation gives back. False when the invoice was paid, refunded or cancelled since this copy was read: nothing is written then. */
+    public function cancelWithBalance(?float $balance, bool $clearBasket = true): bool
+    {
+        $cancelled = $this->holdingServices(function () use ($balance) {
+            if (! $this->closeAsCancelled($balance)) {
+                return false;
+            }
+            // Here, as a renewal that waits for the service links it to its own invoice next.
+            $this->clearServiceAssociation();
+
+            return true;
         });
+        $cancelled ? $this->afterCancellation($clearBasket) : $this->refresh();
+
+        return $cancelled;
+    }
+
+    /** Runs in a transaction that holds the services of this invoice. The creation of a renewal takes the service, then its invoice: whatever closes the invoice takes them in the same order, so that one waits for the other. */
+    public function holdingServices(\Closure $change): mixed
+    {
+        // Read before the transaction, which must only see what is stored once it holds its locks.
+        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
+
+        return DB::transaction(function () use ($services, $change) {
+            Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');
+
+            return $change();
+        });
+    }
+
+    private function closeAsCancelled(?float $balance): bool
+    {
+        $stored = static::withTrashed()->whereKey($this->id)->lockForUpdate()->value('status');
+        // A payment confirmed or refunded since this copy was read is kept, and a closed invoice is not closed twice.
+        if ($stored === self::STATUS_CANCELLED || ($stored !== $this->status && in_array($stored, [self::STATUS_PAID, self::STATUS_REFUNDED], true))) {
+            return false;
+        }
+        if ($balance !== null) {
+            $this->update(['balance' => $balance]);
+        }
+        $this->returnInstalments();
+        $this->status = self::STATUS_CANCELLED;
+        $this->save();
+
+        return true;
+    }
+
+    private function afterCancellation(bool $clearBasket): void
+    {
         $this->items->map(function (InvoiceItem $item) {
             $item->cancel();
         });
-        $this->clearServiceAssociation();
         $this->clearBasket($clearBasket);
-        if (! $wasIssued) {
+        if ($this->issued_at === null) {
             $this->generatePdf(true);
         }
         event(new InvoiceCancelled($this));
@@ -61,10 +111,22 @@ trait InvoiceStateTrait
     /** Closes this invoice while it waits for a payment, leaves a paid one as it is: the stored state decides, as a payment can be confirmed meanwhile. */
     public function cancelUnlessPaid(): void
     {
-        DB::transaction(function () {
+        $this->holdingServices(function () {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
             if ($stored?->isDraft() || $stored?->canPay()) {
                 $stored->cancel();
+            }
+        });
+        $this->refresh();
+    }
+
+    /** Same rule for a payment that did not go through, unless the invoice already waits for another one. */
+    public function failUnlessPaid(): void
+    {
+        $this->holdingServices(function () {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored?->waitsFor($this->paymethod, $this->external_id)) {
+                $stored->fail();
             }
         });
         $this->refresh();
@@ -154,49 +216,80 @@ trait InvoiceStateTrait
     /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */
     public function isDisposable(): bool
     {
-        return ! $this->isElectronicallyLocked()
-            && ($this->isDraft() || $this->canPay())
-            && (blank($this->invoice_number) || InvoiceSequenceService::isProforma((string) $this->invoice_number));
+        return ! $this->hasFinalNumber() && ($this->isDraft() || $this->canPay());
     }
 
-    public function complete(bool $clearBasket = true, bool $allowClosed = false)
+    /** The number of an issued invoice never changes, whatever the billing mode has become. */
+    private function hasFinalNumber(): bool
     {
-        $wasIssued = $this->issued_at !== null;
-        if ($this->status === self::STATUS_PAID) {
-            return;
-        }
-        if (! $allowClosed && ! $this->canPay()) {
-            $this->logIgnoredPayment();
+        return $this->isElectronicallyLocked()
+            || (filled($this->invoice_number) && ! InvoiceSequenceService::isProforma((string) $this->invoice_number));
+    }
 
-            return;
-        }
+    /** A gateway fills paymethod, payment_method_id, external_id and fees before the call: they are stored only when its payment settles the invoice. True once this payment settled it, now or before, false when another one did. */
+    public function complete(bool $clearBasket = true, bool $allowClosed = false): bool
+    {
+        $payment = Arr::only($this->getDirty(), ['paymethod', 'payment_method_id', 'external_id', 'fees']);
+        if ($this->status !== self::STATUS_PAID && ($allowClosed || $this->canPay()) && $this->settle($payment, $allowClosed)) {
+            $this->afterSettlement($clearBasket);
 
-        // Atomic conditional UPDATE: only the caller that flips the row runs the side effects, and a payment never reopens a closed invoice.
-        $paidAt = now();
-        $newInvoiceNumber = $this->invoice_number;
-        if (InvoiceService::getBillingType() == InvoiceService::PRO_FORMA) {
-            $date = $this->created_at->format('Y-m');
-            $newInvoiceNumber = Invoice::generateInvoiceNumber($date, false);
+            return true;
         }
-        $query = static::where('id', $this->id);
-        if ($allowClosed) {
-            $query->where('status', '!=', self::STATUS_PAID);
-        } else {
-            $query->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED]);
+        $stored = static::find($this->id);
+        // Without the reference of a payment, a paid invoice is only completed again.
+        $settled = $stored?->status === self::STATUS_PAID && ($allowClosed || blank($this->external_id) || $stored->wasSettledBy($this->paymethod, $this->external_id));
+        if (! $settled && ! $allowClosed) {
+            $this->recordUnappliedPayment($this->external_id, $this->total, $this->currency);
         }
-        $affected = $query->update([
-            'status' => self::STATUS_PAID,
-            'paid_at' => $paidAt,
-            'invoice_number' => $newInvoiceNumber,
-        ]);
-        if ($affected === 0) {
-            if (! $allowClosed && static::whereKey($this->id)->value('status') !== self::STATUS_PAID) {
-                $this->logIgnoredPayment();
+        $this->fill(Arr::only($this->getOriginal(), array_keys($payment)));
+
+        return $settled;
+    }
+
+    /** Marks the stored invoice as paid, for one caller only: a payment never reopens a closed invoice. */
+    private function settle(array $payment, bool $allowClosed = false): bool
+    {
+        return DB::transaction(function () use ($payment, $allowClosed) {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if ($stored === null) {
+                return false;
             }
+            $declared = $payment + $stored->only('paymethod', 'external_id');
+            $settles = $allowClosed
+                ? $stored->status !== self::STATUS_PAID
+                : $stored->canPay() && ! $stored->alreadyCounted($declared['paymethod'], $declared['external_id']);
+            if (! $settles) {
+                return false;
+            }
+            // Staff who mark an invoice as paid name no payment: the one of a gateway can still come.
+            $this->settlement = $stored->storePayment($payment, $allowClosed ? [] : ['gateway' => $declared['paymethod'], 'external_id' => $declared['external_id']]);
 
-            return;
+            return true;
+        }, self::SETTLEMENT_ATTEMPTS);
+    }
+
+    /** Only for an invoice that the caller locked and found payable. */
+    private function storePayment(array $payment, array $settledBy): InvoiceLog
+    {
+        $number = $this->hasFinalNumber() ? $this->invoice_number : Invoice::generateInvoiceNumber($this->created_at->format('Y-m'), false);
+        static::whereKey($this->id)->update($payment + ['status' => self::STATUS_PAID, 'paid_at' => now(), 'invoice_number' => $number]);
+
+        return InvoiceLog::log($this, InvoiceLog::PAID_INVOICE, $settledBy);
+    }
+
+    /** A gateway can name its payment on the invoice that it just settled: its history names it too. */
+    public function nameSettlement(): void
+    {
+        $context = $this->settlement?->context ?? [];
+        if (isset($context['gateway']) && blank($context['external_id'] ?? null)) {
+            $this->settlement->update(['context' => ['external_id' => $this->external_id] + $context]);
         }
+    }
+
+    private function afterSettlement(bool $clearBasket = true): void
+    {
         $this->refresh();
+        $wasIssued = $this->issued_at !== null;
         $this->items->map(function (InvoiceItem $item) {
             $item->uncancel();
         });
@@ -207,6 +300,44 @@ trait InvoiceStateTrait
             $this->generatePdf(true);
         }
         event(new InvoiceCompleted($this));
+    }
+
+    /** Takes the amount from the balance of the customer. The stored invoice decides, locked until the debit and what it pays are written together. */
+    public function addBalance(float $amount): bool
+    {
+        $settled = false;
+        $paid = DB::transaction(function () use ($amount, &$settled) {
+            $stored = static::whereKey($this->id)->lockForUpdate()->first();
+            if (! $stored?->canPay() || ! $stored->canPayWithBalance()) {
+                return false;
+            }
+            // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
+            $remaining = round((float) $stored->total, 2);
+            // invoices.balance keeps 2 decimals: the customer and the invoice move by the same whole cents.
+            $amount = min(round($amount, 2), $remaining);
+            $settled = $amount >= $remaining;
+            if (! $settled && ! $stored->acceptsInstalments()) {
+                return false;
+            }
+            if ($amount < 0.01 || ! $this->customer->tryDeductBalance($amount, self::INSTALMENT_REASON.$this->id)) {
+                return false;
+            }
+            if ($settled) {
+                $stored->storePayment(['paymethod' => 'balance'], ['gateway' => 'balance', 'external_id' => $stored->external_id]);
+            } else {
+                $stored->balance = round((float) $stored->balance + $amount, 2);
+                $stored->recalculate();
+            }
+
+            return true;
+        }, self::SETTLEMENT_ATTEMPTS);
+        if ($paid && $settled) {
+            $this->afterSettlement();
+        } elseif ($paid) {
+            $this->refresh();
+        }
+
+        return $paid;
     }
 
     public function refund(bool $clearBasket = true)
@@ -228,28 +359,58 @@ trait InvoiceStateTrait
         event(new InvoiceRefunded($this));
     }
 
+    /** True for good once the customer paid it, even if it was closed since: it is not asked again. */
+    public function wasPaid(): bool
+    {
+        return $this->status === self::STATUS_PAID
+            || ($this->paid_at !== null && in_array($this->status, [self::STATUS_CANCELLED, self::STATUS_REFUNDED], true) && $this->paymentDateIsReal());
+    }
+
+    /** The import of the v1 dates the payment of every invoice, paid or not, like its creation: then only another trace of the payment counts. */
+    private function paymentDateIsReal(): bool
+    {
+        return $this->paid_at->ne($this->created_at)
+            || PaymentTransaction::where('invoice_id', $this->id)->where('type', 'payment')->exists()
+            || $this->logs()->where('context->previous_status', self::STATUS_PAID)->exists()
+            || $this->creditNotes()->withTrashed()->exists()
+            || $this->items()->where(fn ($line) => $line->whereNotNull('delivered_at')->orWhereNotNull('refunded_at'))->exists();
+    }
+
+    /** What the team reads when it asks for a state that an invoice paid once does not take. */
+    public function paidStaysPaidMessage(string $state): string
+    {
+        return __($this->status === self::STATUS_PAID ? 'admin.invoices.paid_stays_paid' : 'admin.invoices.closed_after_payment', ['state' => self::getStatuses()[$state]]);
+    }
+
     public function fail(bool $clearBasket = true)
     {
         $wasIssued = $this->issued_at !== null;
         if ($this->status === self::STATUS_FAILED) {
             return;
         }
-        $this->status = self::STATUS_FAILED;
-        $this->save();
+        $failed = $this->holdingServices(function () {
+            // Locked: a payment confirmed at the same time is either seen here or waits for the end of the change.
+            if (static::withTrashed()->whereKey($this->id)->lockForUpdate()->first()?->wasPaid()) {
+                return false;
+            }
+            $this->status = self::STATUS_FAILED;
+            $this->save();
+            // Before a payment that waits for the invoice, which gives its lines back.
+            $this->items->each(fn (InvoiceItem $item) => $item->cancel());
 
-        $this->items->map(function (InvoiceItem $item) {
-            $item->cancel();
+            return true;
         });
+        if (! $failed) {
+            $this->refresh();
+
+            return;
+        }
+
         $this->clearBasket($clearBasket);
         if (! $wasIssued) {
             $this->generatePdf(true);
         }
         event(new InvoiceFailed($this));
-    }
-
-    private function logIgnoredPayment(): void
-    {
-        logger()->warning('Payment ignored on a closed invoice', ['invoice_id' => $this->id]);
     }
 
     private function clearBasket(bool $clearBasket = true)
