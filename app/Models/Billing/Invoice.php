@@ -33,6 +33,7 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Traits\InvoiceReplacementTrait;
 use App\Models\Billing\Traits\InvoiceStateTrait;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
@@ -287,9 +288,11 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             if ($taken = ServiceService::renewalWithPaymentTaken($service)) {
                 throw new WrongPaymentException(__('admin.invoices.draft.period_being_paid', ['invoice' => $taken->identifier()]));
             }
-            $previous = Invoice::whereKey($service->invoice_id)->whereKeyNot($this->id)->lockForUpdate()->first();
-            if ($previous?->canPay() && $previous->stopBilling($service)) {
-                $previous->markReplacedBy($this);
+            $pending = ServiceRenewals::where('service_id', $service->id)->where('status', ServiceRenewals::STATUS_PENDING);
+            $previous = Invoice::whereKey([$service->invoice_id, $pending->clone()->value('invoice_id')])->whereKeyNot($this->id)->orderBy('id')->lockForUpdate()->get();
+            $previous->filter(fn (Invoice $invoice) => $invoice->canPay() && $invoice->stopBilling($service))->each->markReplacedBy($this);
+            if (($kept = $pending->first()) !== null) {
+                throw new WrongPaymentException(__('admin.invoices.draft.period_kept', ['invoice' => Invoice::find($kept->invoice_id)?->identifier()]));
             }
             InvoiceService::appendServiceOnExistingInvoice($service, $this);
             if ($nature !== null) {

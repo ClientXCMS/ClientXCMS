@@ -6,6 +6,7 @@ use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Services\Billing\InvoiceService;
@@ -112,6 +113,39 @@ class ServiceAddedToDraftTest extends TestCase
 
         $this->assertSame([Invoice::STATUS_CANCELLED, 0.0], [$previous->fresh()->status, (float) $previous->fresh()->balance]);
         $this->assertEqualsWithDelta(100, (float) $this->customer->fresh()->balance, 0.001);
+        $this->assertDraftHoldsTheService();
+    }
+
+    /** What bills the period already, and must not change for now, is named to staff. */
+    #[TestWith(['page open'])]
+    #[TestWith(['partly settled'])]
+    #[TestWith(['this draft'])]
+    public function test_staff_read_why_a_service_is_not_added(string $case): void
+    {
+        $previous = $case === 'this draft' ? $this->draft : ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $case === 'this draft' && $previous->addService($this->service->fresh());
+        if ($case === 'page open') {
+            $previous->addService($this->createServiceModel($this->customer->id, prices: ['monthly' => 10])->refresh());
+            InvoiceLog::log($previous, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        }
+        $case === 'partly settled' && Invoice::whereKey($previous->id)->update(['balance' => 2]);
+        $lines = $this->draft->items()->count();
+
+        $this->addService()->assertSessionHas('error', __('admin.invoices.draft.period_kept', ['invoice' => $previous->identifier()]));
+
+        $this->assertSame([$previous->id, $lines], [$this->service->fresh()->invoice_id, $this->draft->items()->count()]);
+        $this->assertSame($case === 'this draft' ? Invoice::STATUS_DRAFT : Invoice::STATUS_PENDING, $previous->fresh()->status);
+    }
+
+    /** The service was cancelled, then kept, while a payment page held its invoice: that invoice still bills its period. */
+    public function test_a_service_taken_off_its_invoice_is_added_once_the_page_is_closed(): void
+    {
+        $previous = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->service->fresh()->update(['invoice_id' => null]);
+
+        $this->addService()->assertSessionHas('success');
+
+        $this->assertSame(Invoice::STATUS_CANCELLED, $previous->fresh()->status);
         $this->assertDraftHoldsTheService();
     }
 

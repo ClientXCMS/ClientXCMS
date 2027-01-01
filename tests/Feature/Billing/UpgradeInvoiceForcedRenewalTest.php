@@ -772,7 +772,7 @@ class UpgradeInvoiceForcedRenewalTest extends TestCase
         $draft = InvoiceService::createFreshInvoice($this->customer->id, 'USD', 'staff');
 
         // The first period of the service still holds the pending place.
-        $this->assertThrows(fn () => $draft->addService($service), \Illuminate\Database\QueryException::class);
+        $this->assertThrows(fn () => $draft->addService($service), \App\Exceptions\WrongPaymentException::class);
 
         $this->assertSame(0, $draft->items()->count());
     }

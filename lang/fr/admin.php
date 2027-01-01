@@ -525,6 +525,7 @@ return [
       'unitsetupfees' => 'Frais d\'installation unitaire',
       'itemadded' => 'L\'article a été ajouté avec succès',
       'period_being_paid' => 'Rien n\'a été ajouté : la prochaine période de ce service est déjà sur la facture :invoice, dont un paiement attend sa confirmation ou une vérification de votre équipe.',
+      'period_kept' => 'Rien n\'a été ajouté : une période de ce service attend déjà sur la facture :invoice, qui ne peut pas être remplacée pour l\'instant. Le client y a ouvert une page de paiement dans les dernières 24 heures, ou une partie est déjà réglée ou livrée.',
       'edit' => 'Modifier l\'article',
       'validated' => 'La facture a été validée avec succès',
       'validatebtn' => 'Valider la facture',
