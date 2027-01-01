@@ -109,17 +109,17 @@ trait ServerTypeTrait
         $this->applyRenewal($billing ?? $this->billing);
     }
 
-    /** One payment, one period: a line already delivered is left as it is. */
-    public function renewForLine(InvoiceItem $line): void
+    /** One payment, one period: a line already delivered is left as it is. True when this call renewed the service. */
+    public function renewForLine(InvoiceItem $line): bool
     {
-        if ($line->fresh()?->delivered_at === null) {
-            $this->applyRenewal(ServiceService::billedCycle($line, $this), $line);
-        }
+        $renewed = $line->fresh()?->delivered_at === null && $this->applyRenewal(ServiceService::billedCycle($line, $this), $line);
         $line->refresh();
+
+        return $renewed;
     }
 
     /** The server is called before and after the transaction, never inside: no lock waits for its answer. */
-    private function applyRenewal(string $billing, ?InvoiceItem $line = null): void
+    private function applyRenewal(string $billing, ?InvoiceItem $line = null): bool
     {
         // Settled first, while the counter still designates the renewal that the server refused.
         if ($this->refusedServerRenewal() !== null) {
@@ -140,6 +140,8 @@ trait ServerTypeTrait
                 $this->announceRenewal($billing, $serverAnswers);
                 $awaited->delete();
             }
+
+            return $awaited !== null;
         } finally {
             $this->renewingBilling = null;
         }

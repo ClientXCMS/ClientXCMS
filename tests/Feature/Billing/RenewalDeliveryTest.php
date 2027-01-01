@@ -204,6 +204,20 @@ class RenewalDeliveryTest extends TestCase
         $this->assertSame($calls, $this->server->calls, 'the server is not called again');
     }
 
+    public function test_a_line_already_delivered_leaves_the_next_renewal_invoice_open(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->deliverAfterPayment($invoice);
+        $next = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
+
+        $this->performAdminAction('POST', route('admin.invoices.deliver', ['invoice' => $invoice, 'invoiceItem' => $this->lineOf($invoice)]))
+            ->assertSessionHas('success', __('admin.invoices.deliveredsuccess'));
+
+        $this->assertSame(Invoice::STATUS_PENDING, $next->fresh()->status);
+        $this->assertSame(ServiceRenewals::STATUS_PENDING, $this->periodOf($next)?->status);
+        $this->assertRenewedOnce($invoice, $next);
+    }
+
     /** The line is checked again once it is held: another delivery can end while this one waits. */
     public function test_a_line_delivered_while_this_delivery_waits_does_not_renew_again(): void
     {
@@ -550,12 +564,12 @@ class RenewalDeliveryTest extends TestCase
         return $service->fresh();
     }
 
-    private function assertRenewedOnce(Invoice $invoice): void
+    private function assertRenewedOnce(Invoice $invoice, ?Invoice $next = null): void
     {
         $service = $this->service->fresh();
         $this->assertSame('2027-05-10', $service->expires_at->toDateString(), 'one payment gives one period');
         $this->assertSame(1, (int) $service->renewals);
-        $this->assertNull($service->invoice_id);
+        $this->assertSame($next?->id, $service->invoice_id);
         $this->assertNotNull($this->lineOf($invoice)->delivered_at);
         $period = $this->periodOf($invoice);
         $this->assertNotNull($period?->renewed_at, 'the history of the service shows the period');
