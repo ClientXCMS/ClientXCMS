@@ -30,6 +30,7 @@ use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SavedPaymentService;
+use App\Services\Store\RecurringService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -240,8 +241,17 @@ class ServiceService
         }
 
         $existingBilling = $existingItem->data['billing'] ?? null;
+        $bills = $existingBilling === null ? self::isRecordedFor($renewal, $service, $requestedBilling) : $existingBilling === $requestedBilling;
 
-        return $existingBilling === $requestedBilling ? $invoice : null;
+        return $bills ? $invoice : null;
+    }
+
+    /** A renewal line that names no cycle bills the one its recorded dates tell. The recorded end is two cycles away, not one. */
+    private static function isRecordedFor(?ServiceRenewals $renewal, Service $service, string $billing): bool
+    {
+        $recurring = app(RecurringService::class);
+
+        return $renewal?->end_date?->equalTo($recurring->addFrom($recurring->addFrom($service->expires_at->copy(), $billing), $billing)) ?? false;
     }
 
     /**
