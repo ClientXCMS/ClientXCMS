@@ -177,6 +177,25 @@ class PaymentUnderWayTest extends TestCase
         $this->assertSame([false, true], [SavedPaymentService::isAwaited($invoice, 'pi_1'), SavedPaymentService::isAwaited($invoice, 'tr_1')]);
     }
 
+    /** Refused once, the invoice fails; the next debit can be refused too. */
+    public function test_a_debit_refused_on_a_failed_invoice_is_no_longer_waited_for(): void
+    {
+        $this->createGateway('stripe');
+        $invoice = $this->onPaymentPage();
+        $session = fn (string $payment) => ['payment_status' => 'unpaid', 'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_intent' => $payment, 'metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]];
+        $this->postStripeEvent($session('pi_1'), 'checkout.session.async_payment_failed')->assertOk();
+        InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->postStripeEvent($session('pi_2'))->assertOk();
+        $this->assertTrue($invoice->fresh()->isBeingPaid());
+
+        foreach (range(1, 2) as $ignored) {
+            $this->postStripeEvent($session('pi_2'), 'checkout.session.async_payment_failed')->assertOk();
+        }
+
+        $this->assertSame([false, Invoice::STATUS_FAILED], [$invoice->fresh()->isBeingPaid(), $invoice->fresh()->status]);
+        $this->assertSame([null, 'pi_2'], $invoice->logs()->where('status', InvoiceLog::FAILED_INVOICE)->orderBy('id')->get()->pluck('context.external_id')->all());
+    }
+
     private function onPaymentPage(): Invoice
     {
         $invoice = $this->createInvoice();

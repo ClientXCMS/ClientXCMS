@@ -156,7 +156,7 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
                     return response()->json(['success' => $invoice->trashed() ? 'Invoice deleted' : 'Invoice already paid']);
                 }
                 if ($event->type === 'checkout.session.async_payment_failed') {
-                    if ($invoice->status !== Invoice::STATUS_PENDING) {
+                    if (! $invoice->canPay()) {
                         logger()->warning('Stripe async payment failure ignored on a closed invoice', ['invoice_id' => $invoice->id]);
 
                         return response()->json(['success' => false, 'message' => 'Invoice not pending']);
