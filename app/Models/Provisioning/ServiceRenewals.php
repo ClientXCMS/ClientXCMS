@@ -20,6 +20,7 @@
 namespace App\Models\Provisioning;
 
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
 use Database\Factories\Provisioning\ServiceRenewalFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -135,6 +136,15 @@ class ServiceRenewals extends Model
         }
 
         return $rows->count();
+    }
+
+    /** The history shows the period paid by this line, even when its row was closed by another renewal asked before the delivery. */
+    public static function markRenewed(InvoiceItem $line): void
+    {
+        // Written by its id: a search by invoice has no index, and would hold the renewals of every service.
+        self::withTrashed()->where('invoice_id', $line->invoice_id)->where('service_id', $line->related_id)->whereNull('renewed_at')
+            ->orderByRaw('deleted_at is not null')->latest('id')->first()
+            ?->forceFill(['renewed_at' => now(), 'status' => self::STATUS_PAID, 'deleted_at' => null])->save();
     }
 
     public function service()

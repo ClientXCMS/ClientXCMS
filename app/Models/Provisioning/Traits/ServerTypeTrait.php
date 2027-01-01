@@ -32,10 +32,12 @@ use App\Exceptions\ExternalApiException;
 use App\Exceptions\ProductConfigNotFoundException;
 use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
+use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Store\Product;
 use App\Services\Store\RecurringService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 trait ServerTypeTrait
 {
@@ -102,43 +104,76 @@ trait ServerTypeTrait
 
     public function renew(?string $billing = null)
     {
-        $billing = $billing ?? $this->billing;
+        $this->applyRenewal($billing ?? $this->billing);
+    }
+
+    /** One payment, one period: a line already delivered is left as it is. */
+    public function renewForLine(InvoiceItem $line): void
+    {
+        if ($line->fresh()?->delivered_at === null) {
+            $this->applyRenewal($line->data['billing'] ?? $this->billing, $line);
+        }
+        $line->refresh();
+    }
+
+    /** The server is called before and after the transaction, never inside: no lock waits for its answer. */
+    private function applyRenewal(string $billing, ?InvoiceItem $line = null): void
+    {
         // Settled first, while the counter still designates the renewal that the server refused.
         if ($this->refusedServerRenewal() !== null) {
             $this->retryServerRenewal();
         }
+        // Before the renewal is stored: if it is interrupted, the next delivery reopens the service again, which changes nothing there.
+        if ($this->canBeUnsuspendedByRenewal() && app(RecurringService::class)->addFrom($this->expires_at, $billing) > now()) {
+            $this->unsuspend();
+            $this->save();
+        }
         // While set, onRenew() is called here only, not by ServiceObserver.
         $this->renewingBilling = $billing;
         try {
-            $this->renewals++;
-            $this->invoice_id = null;
-            $this->last_expires_at = $this->expires_at;
-            $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
-            if ($this->expires_at > now() && $this->canBeUnsuspendedByRenewal()) {
-                $this->unsuspend();
+            // Without a line, the copy of the caller is not read again: a second attempt would start from a date already moved.
+            if (DB::transaction(fn () => $this->storeRenewal($billing, $line), $line === null ? 1 : Invoice::SETTLEMENT_ATTEMPTS)) {
+                $this->announceRenewal($billing);
             }
-            $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
-            ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, auth('admin')->id(), null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
-            $this->save();
+        } finally {
+            $this->renewingBilling = null;
+        }
+    }
 
+    /** False when the line was delivered meanwhile: nothing is written then. */
+    private function storeRenewal(string $billing, ?InvoiceItem $line): bool
+    {
+        if ($line !== null) {
+            // The service, then the rest: same lock order as the creation of a renewal.
+            static::whereKey($this->id)->lockForUpdate()->value('id');
+            if (! $line->recordRenewal()) {
+                return false;
+            }
+            $this->refresh();
+        }
+        $this->renewals++;
+        $this->invoice_id = null;
+        $this->last_expires_at = $this->expires_at;
+        $this->expires_at = app(RecurringService::class)->addFrom($this->expires_at, $billing);
+        ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, auth('admin')->id(), null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
+        $this->save();
+
+        return true;
+    }
+
+    /** The renewal is stored: what fails from here is still owed to the server, and never renews the service again. */
+    private function announceRenewal(string $billing): void
+    {
+        try {
+            $this->detachMetadatas(['renewal_error', 'renewal_tries', 'renewal_last_try']);
             event(new ServiceRenewed($this));
             $result = $this->renewOnServer($billing);
             if (! $result->success) {
                 $this->keepRefusedRenewal($billing, $result->message);
             }
-        } catch (ExternalApiException|\Exception $e) {
-            // Raised before the server was called: the renewal is applied here and still owed there.
-            $this->save();
-            $this->keepRefusedRenewal($billing, $e->getMessage());
-        } catch (\Error $e) {
-            // Raised again only while the renewal is not stored: the caller then retries it without renewing twice.
-            if (static::whereKey($this->id)->value('renewals') < $this->renewals) {
-                throw $e;
-            }
+        } catch (\Throwable $e) {
             report($e);
             $this->keepRefusedRenewal($billing, $e->getMessage());
-        } finally {
-            $this->renewingBilling = null;
         }
     }
 

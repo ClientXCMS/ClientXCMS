@@ -25,6 +25,7 @@ use App\Addons\Giftcard\Models\Giftcard;
 use App\Casts\JsonToObject;
 use App\Contracts\Store\ProductTypeInterface;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\HidesSecretData;
@@ -406,6 +407,21 @@ class InvoiceItem extends Model
         }
 
         return false;
+    }
+
+    /** Called in the transaction that extends the service. False when this line was delivered since it was read. */
+    public function recordRenewal(): bool
+    {
+        // On a copy: this one must not look delivered if the transaction fails.
+        $line = static::whereKey($this->id)->whereNull('delivered_at')->lockForUpdate()->first();
+        if ($line === null) {
+            return false;
+        }
+        $line->delivered_at = now();
+        $line->save();
+        ServiceRenewals::markRenewed($line);
+
+        return true;
     }
 
     /** A paid line that is not delivered is written once in the history of its invoice, for staff to act on. */

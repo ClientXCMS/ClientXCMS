@@ -1,0 +1,394 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\DTO\Provisioning\ServiceStateChangeDTO;
+use App\Events\Core\Service\ServiceRenewed;
+use App\Models\ActionLog;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceItem;
+use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
+use App\Services\Billing\InvoiceService;
+use App\Services\Provisioning\ServiceService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Fixtures\RecordingProductType;
+use Tests\Fixtures\RecordingServerType;
+use Tests\TestCase;
+
+/** One payment renews a service for one period, and its history shows that period as paid. */
+class RenewalDeliveryTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private RecordingServerType $server;
+
+    private Service $service;
+
+    /** @var list<string> start and end of the period that each event announces */
+    private array $announced = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('local');
+        Notification::fake();
+        $this->travelTo('2027-03-10 12:00:00');
+        $this->server = new class extends RecordingServerType
+        {
+            /** @var list<array{string, int}> */
+            public array $calls = [];
+
+            public ?\Throwable $unsuspendFailure = null;
+
+            public function onRenew(Service $service): ServiceStateChangeDTO
+            {
+                $this->calls[] = ['renew', DB::transactionLevel()];
+
+                return parent::onRenew($service);
+            }
+
+            public function unsuspendAccount(Service $service): ServiceStateChangeDTO
+            {
+                $this->calls[] = ['unsuspend', DB::transactionLevel()];
+                if ($this->unsuspendFailure !== null) {
+                    throw $this->unsuspendFailure;
+                }
+
+                return parent::unsuspendAccount($service);
+            }
+        };
+        app('extension')->addProductType(new RecordingProductType($this->server));
+        Event::listen(ServiceRenewed::class, function (ServiceRenewed $event) {
+            $this->announced[] = $event->service->last_expires_at->toDateString().' '.$event->service->expires_at->toDateString();
+        });
+        $this->service = $this->renewableService();
+    }
+
+    #[DataProvider('interruptions')]
+    public function test_a_delivery_that_is_interrupted_writes_nothing_and_is_done_once_by_the_next_run(string $statement, bool $atPayment): void
+    {
+        $option = $this->service->configoptions()->create(['config_option_id' => $this->createOptionModel()->id, 'key' => 'key', 'value' => 'a', 'quantity' => 1, 'expires_at' => $this->service->expires_at]);
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        if (! $atPayment) {
+            $this->markAsPaid($invoice);
+        }
+        $interrupted = $this->interruptOnce($statement);
+
+        $atPayment ? rescue(fn () => $invoice->fresh()->complete(), report: false) : $this->deliverLater();
+
+        $this->assertTrue($interrupted->done, 'the delivery met the interruption');
+        $this->assertSame(Invoice::STATUS_PAID, $invoice->fresh()->status);
+        $stored = $this->service->fresh();
+        $this->assertSame('2027-04-10', $stored->expires_at->toDateString(), 'the service is not extended by a delivery that failed');
+        $this->assertSame(0, (int) $stored->renewals);
+        $this->assertSame($invoice->id, $stored->invoice_id);
+        $this->assertSame('2027-04-10', $option->fresh()->expires_at->toDateString());
+        $this->assertNull($this->lineOf($invoice)->delivered_at);
+        $this->assertNull($this->periodOf($invoice)->renewed_at);
+        $this->assertSame([], $this->server->renewed, 'the server is told of a renewal once it is stored');
+        $this->assertSame(0, ActionLog::where('action', ActionLog::SERVICE_RENEWED)->count());
+
+        $this->deliverLater();
+        $this->deliverLater();
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame('2027-05-10', $option->fresh()->expires_at->toDateString());
+    }
+
+    public static function interruptions(): array
+    {
+        $cases = [];
+        foreach ([
+            'new end date' => '/^update `services` set .*`expires_at` = /',
+            'end date of an option' => '/^update `config_options_services`/',
+            'history of the service' => '/^insert into `action_logs`.*service_renewed/',
+            'delivered line' => '/^update `invoice_items` set `delivered_at`/',
+            'paid period' => '/^update `service_renewals`/',
+        ] as $step => $statement) {
+            $cases[$step.', at the payment'] = [$statement, true];
+            $cases[$step.', by the scheduled task'] = [$statement, false];
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('deliveries')]
+    public function test_a_paid_period_is_shown_as_paid_and_leaves_room_for_the_next_one(bool $atPayment): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+
+        $atPayment ? $invoice->fresh()->complete() : $this->deliverAfterPayment($invoice);
+
+        $this->assertRenewedOnce($invoice);
+        $next = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
+        $this->assertNotSame($invoice->id, $next->id);
+        $this->assertSame(ServiceRenewals::STATUS_PENDING, $this->periodOf($next)->status);
+    }
+
+    public static function deliveries(): array
+    {
+        return ['at the payment' => [true], 'by the scheduled task' => [false]];
+    }
+
+    /** Another renewal asked between the payment and the delivery closes the periods that were waiting. */
+    public function test_a_period_paid_is_shown_even_when_another_renewal_was_asked_before_its_delivery(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->markAsPaid($invoice);
+        $other = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
+        $this->assertNotSame($invoice->id, $other->id);
+
+        $this->deliverLater();
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame(Invoice::STATUS_CANCELLED, $other->fresh()->status);
+        $this->assertNull($this->periodOf($other)?->renewed_at);
+    }
+
+    public function test_each_service_of_an_invoice_has_its_own_paid_period(): void
+    {
+        $second = $this->renewableService();
+        $invoice = Invoice::factory()->create(['customer_id' => $second->customer_id, 'status' => Invoice::STATUS_DRAFT, 'currency' => 'USD']);
+        foreach ([$this->service, $second] as $service) {
+            ServiceService::createRenewalInvoice($service, 'monthly', InvoiceService::APPEND_SERVICE, $invoice->id);
+        }
+        $this->markAsPaid($invoice);
+
+        $this->lineOf($invoice)->tryDeliver();
+
+        $this->assertNotNull($this->periodOf($invoice)->renewed_at);
+        $waiting = $second->serviceRenewals()->sole();
+        $this->assertNull($waiting->renewed_at, 'the period of a service that is not delivered yet is not shown as paid');
+        $this->assertSame(ServiceRenewals::STATUS_PENDING, $waiting->status);
+    }
+
+    /** The scheduled task and a member of the team can hold a copy of the line read before another delivery. */
+    public function test_a_line_delivered_since_it_was_read_does_not_renew_again(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->markAsPaid($invoice);
+        $outdated = $this->lineOf($invoice);
+        $line = $this->lineOf($invoice);
+
+        $this->assertTrue($line->tryDeliver());
+        $this->assertNotNull($line->delivered_at, 'the line that was delivered knows it');
+        $calls = $this->server->calls;
+        $this->assertTrue($outdated->tryDeliver());
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame($calls, $this->server->calls, 'the server is not called again');
+    }
+
+    /** The line is checked again once it is held: another delivery can end while this one waits. */
+    public function test_a_line_delivered_while_this_delivery_waits_does_not_renew_again(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->markAsPaid($invoice);
+        $line = $this->lineOf($invoice);
+        $meanwhile = $this->beforeOnce('/^select `id` from `services` where .* limit 1 for update /', fn () => $this->lineOf($invoice)->tryDeliver());
+
+        $this->assertTrue($line->tryDeliver());
+
+        $this->assertTrue($meanwhile->done);
+        $this->assertRenewedOnce($invoice);
+    }
+
+    public function test_two_periods_paid_on_two_invoices_are_both_added(): void
+    {
+        $first = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->markAsPaid($first);
+        $second = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
+        $this->markAsPaid($second);
+        $line = $this->lineOf($first);
+        $meanwhile = $this->beforeOnce('/^select `id` from `services` where .* limit 1 for update /', fn () => $this->lineOf($second)->tryDeliver());
+
+        $line->tryDeliver();
+
+        $this->assertTrue($meanwhile->done);
+        $this->assertSame('2027-06-10', $this->service->fresh()->expires_at->toDateString());
+        $this->assertSame(2, (int) $this->service->fresh()->renewals);
+    }
+
+    public function test_the_server_is_called_outside_the_transaction_of_the_renewal(): void
+    {
+        $this->service->forceFill(['status' => Service::STATUS_SUSPENDED, 'suspended_at' => now(), 'suspend_reason' => Service::SUSPEND_REASON_EXPIRED])->saveQuietly();
+        $outside = DB::transactionLevel();
+
+        $this->deliverAfterPayment(ServiceService::createRenewalInvoice($this->service, 'monthly'));
+
+        $this->assertSame([['unsuspend', $outside], ['renew', $outside]], $this->server->calls);
+        $this->assertSame(Service::STATUS_ACTIVE, $this->service->fresh()->status);
+        $this->assertNull($this->service->fresh()->suspended_at);
+    }
+
+    /** Paid but still closed would be lost for the customer: the whole delivery is left to the next run. */
+    public function test_a_service_whose_reopening_raises_an_error_is_renewed_and_reopened_by_the_next_run(): void
+    {
+        $this->service->forceFill(['status' => Service::STATUS_SUSPENDED, 'suspended_at' => now(), 'suspend_reason' => Service::SUSPEND_REASON_EXPIRED])->saveQuietly();
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->server->unsuspendFailure = new \TypeError('server type error');
+        $this->deliverAfterPayment($invoice);
+        $this->assertSame(0, (int) $this->service->fresh()->renewals);
+        $this->assertNull($this->lineOf($invoice)->delivered_at);
+        $this->server->unsuspendFailure = null;
+
+        $this->deliverLater();
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame(Service::STATUS_ACTIVE, $this->service->fresh()->status);
+    }
+
+    public function test_a_reopening_that_fails_is_told_to_the_team_and_the_paid_period_is_kept(): void
+    {
+        $this->service->forceFill(['status' => Service::STATUS_SUSPENDED, 'suspended_at' => now(), 'suspend_reason' => Service::SUSPEND_REASON_EXPIRED])->saveQuietly();
+        $this->server->unsuspendFailure = new \RuntimeException('Server down');
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+
+        $this->deliverAfterPayment($invoice);
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame(Service::STATUS_SUSPENDED, $this->service->fresh()->status);
+        $this->assertSame('Server down', $this->service->fresh()->delivery_errors);
+    }
+
+    /** The same copy can be delivered again: it does not take itself for delivered. */
+    public function test_a_line_whose_delivery_failed_still_waits_for_it(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->markAsPaid($invoice);
+        $line = $this->lineOf($invoice);
+        $this->interruptOnce('/^update `service_renewals`/');
+
+        $this->assertSame('The table is full', rescue(fn () => $line->tryDeliver(), fn (\Throwable $e) => $e->getMessage(), false));
+        $this->assertNull($line->delivered_at);
+        $this->assertTrue($line->tryDeliver());
+
+        $this->assertRenewedOnce($invoice);
+    }
+
+    public function test_two_periods_sold_on_one_invoice_are_both_shown(): void
+    {
+        $invoice = Invoice::factory()->create(['customer_id' => $this->service->customer_id, 'status' => Invoice::STATUS_DRAFT, 'currency' => 'USD']);
+        foreach ([1, 2] as $period) {
+            ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly', InvoiceService::APPEND_SERVICE, $invoice->id);
+        }
+
+        $this->deliverAfterPayment($invoice);
+
+        $this->assertSame('2027-06-10', $this->service->fresh()->expires_at->toDateString());
+        $this->assertSame([ServiceRenewals::STATUS_PAID, ServiceRenewals::STATUS_PAID], $this->service->serviceRenewals()->whereNotNull('renewed_at')->pluck('status')->all());
+    }
+
+    /** A line taken off a draft then added again leaves the row of its first period behind. */
+    public function test_one_payment_shows_one_period_when_an_older_one_was_closed_on_the_same_invoice(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $closed = $this->periodOf($invoice)->replicate(['pending_lock_key'])->fill(['status' => ServiceRenewals::STATUS_CANCELLED]);
+        $closed->save();
+        $closed->delete();
+
+        $this->deliverAfterPayment($invoice);
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame(1, $this->service->serviceRenewals()->count());
+        $this->assertNull(ServiceRenewals::withTrashed()->find($closed->id)->renewed_at);
+    }
+
+    /** The end date is reached first by the payment: an overdue period that stays overdue does not reopen the service. */
+    public function test_a_service_still_overdue_after_its_renewal_stays_suspended(): void
+    {
+        $this->service->forceFill(['expires_at' => '2027-01-10 12:00:00', 'status' => Service::STATUS_SUSPENDED, 'suspended_at' => now(), 'suspend_reason' => Service::SUSPEND_REASON_EXPIRED])->saveQuietly();
+
+        $this->deliverAfterPayment(ServiceService::createRenewalInvoice($this->service, 'monthly'));
+
+        $this->assertSame('2027-02-10', $this->service->fresh()->expires_at->toDateString());
+        $this->assertSame(Service::STATUS_SUSPENDED, $this->service->fresh()->status);
+        $this->assertSame(['renew'], array_column($this->server->calls, 0));
+    }
+
+    public function test_a_renewal_refused_by_the_server_stays_delivered_and_due_there(): void
+    {
+        $this->server->renewRefusal = new \RuntimeException('Server down');
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+
+        $this->deliverAfterPayment($invoice);
+        $this->deliverLater();
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame(['monthly'], $this->service->fresh()->refusedServerRenewal()['billings']);
+    }
+
+    private function renewableService(): Service
+    {
+        $service = $this->createServiceModel($this->service->customer_id ?? $this->createCustomerModel()->id);
+        $service->forceFill(['type' => RecordingServerType::UUID, 'billing' => 'monthly', 'expires_at' => '2027-04-10 12:00:00'])->saveQuietly();
+
+        return $service->fresh();
+    }
+
+    private function assertRenewedOnce(Invoice $invoice): void
+    {
+        $service = $this->service->fresh();
+        $this->assertSame('2027-05-10', $service->expires_at->toDateString(), 'one payment gives one period');
+        $this->assertSame(1, (int) $service->renewals);
+        $this->assertNull($service->invoice_id);
+        $this->assertNotNull($this->lineOf($invoice)->delivered_at);
+        $period = $this->periodOf($invoice);
+        $this->assertNotNull($period?->renewed_at, 'the history of the service shows the period');
+        $this->assertSame(ServiceRenewals::STATUS_PAID, $period->status);
+        $this->assertCount(1, $this->server->renewed, 'the server is told of the renewal once');
+        $this->assertSame(['2027-04-10 2027-05-10'], $this->announced);
+        $this->assertSame(1, ActionLog::where('action', ActionLog::SERVICE_RENEWED)->count());
+    }
+
+    private function lineOf(Invoice $invoice): InvoiceItem
+    {
+        return InvoiceItem::where('invoice_id', $invoice->id)->where('type', 'renewal')->where('related_id', $this->service->id)->sole();
+    }
+
+    private function periodOf(Invoice $invoice): ?ServiceRenewals
+    {
+        return ServiceRenewals::where('invoice_id', $invoice->id)->where('service_id', $this->service->id)->first();
+    }
+
+    private function markAsPaid(Invoice $invoice): void
+    {
+        Invoice::whereKey($invoice->id)->update(['status' => Invoice::STATUS_PAID, 'paid_at' => now()]);
+    }
+
+    private function deliverAfterPayment(Invoice $invoice): void
+    {
+        $this->markAsPaid($invoice);
+        $this->deliverLater();
+    }
+
+    private function deliverLater(): void
+    {
+        $this->travel(3)->minutes();
+        $this->artisan('invoices:delivery');
+    }
+
+    private function interruptOnce(string $statement): object
+    {
+        return $this->beforeOnce($statement, fn () => throw new \RuntimeException('The table is full'));
+    }
+
+    private function beforeOnce(string $statement, \Closure $callback): object
+    {
+        $state = (object) ['done' => false];
+        DB::connection()->beforeExecuting(function (string $query, array $bindings) use ($statement, $callback, $state) {
+            if (! $state->done && preg_match($statement, $query.' '.json_encode($bindings))) {
+                $state->done = true;
+                $callback();
+            }
+        });
+
+        return $state;
+    }
+}
