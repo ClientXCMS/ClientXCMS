@@ -431,6 +431,7 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->select('services.*')
             ->leftJoin('subscriptions', 'services.id', '=', 'subscriptions.service_id')
             ->whereNotNull('subscriptions.id')
+            ->whereNull('subscriptions.deleted_at')
             ->whereNull('subscriptions.cancelled_at')
             ->whereNotNull('invoice_id')
             ->where('subscriptions.state', 'active')

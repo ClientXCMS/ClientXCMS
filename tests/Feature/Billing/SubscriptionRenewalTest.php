@@ -1,0 +1,109 @@
+<?php
+
+namespace Tests\Feature\Billing;
+
+use App\Models\Admin\Setting;
+use App\Models\Billing\Invoice;
+use App\Models\Billing\Subscription;
+use App\Models\Billing\SubscriptionLog;
+use App\Models\Provisioning\Service;
+use App\Services\Core\PaymentTypeService;
+use App\Services\Store\GatewayService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Tests\Fixtures\Gateway\GatewayTestHelpers;
+use Tests\Fixtures\Gateway\ScriptedGatewayType;
+use Tests\TestCase;
+
+/** A service is renewed by its subscription while it has one, once for each period. */
+class SubscriptionRenewalTest extends TestCase
+{
+    use GatewayTestHelpers;
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Notification::fake();
+        app(PaymentTypeService::class)->add(ScriptedGatewayType::UUID, ScriptedGatewayType::class);
+        $this->createGateway(ScriptedGatewayType::UUID);
+        GatewayService::forgotAvailable();
+        [ScriptedGatewayType::$charges, ScriptedGatewayType::$answer, ScriptedGatewayType::$onCharge] = [[], 'paid', null];
+    }
+
+    private function subscription(): Subscription
+    {
+        $invoice = $this->createInvoice([], $this->createCustomerModel());
+        $service = $this->createServiceModel($invoice->customer_id);
+        $service->update(['invoice_id' => $invoice->id, 'expires_at' => now()->addDays(3)]);
+        $subscription = Subscription::createOrUpdateForService($service, 'scripted_'.$service->customer_id);
+
+        return $this->dueToday($subscription);
+    }
+
+    private function dueToday(Subscription $subscription): Subscription
+    {
+        // The task reads the day of the database.
+        $subscription->update(['billing_day' => DB::scalar('select day(curdate())')]);
+
+        return $subscription;
+    }
+
+    /** @return int[] the invoices charged */
+    private function charged(): array
+    {
+        return array_column(ScriptedGatewayType::$charges, 1);
+    }
+
+    public function test_staff_remove_a_subscription_and_its_service_is_no_longer_renewed(): void
+    {
+        $subscription = $this->subscription();
+        $invoice = $subscription->service->invoice;
+        SubscriptionLog::insert(['subscription_id' => $subscription->id, 'invoice_id' => $invoice->id, 'paid_at' => now(), 'start_date' => now(), 'amount' => 12]);
+
+        $this->performAdminAction('DELETE', route('admin.subscriptions.destroy', $subscription), [], ['admin.manage_invoices'])
+            ->assertRedirect(route('admin.subscriptions.index'))
+            ->assertSessionHas('success');
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+
+        $this->assertSoftDeleted($subscription);
+        $this->assertSame([], $this->charged());
+        $this->assertSame(Invoice::STATUS_PENDING, $invoice->fresh()->status);
+        $this->assertSame([12.0], Subscription::withTrashed()->find($subscription->id)->logs->pluck('amount')->map(fn ($amount) => (float) $amount)->all());
+    }
+
+    /** Whatever removed it: only the button of the staff also cancels it. */
+    public function test_a_removed_subscription_still_marked_as_active_is_not_selected(): void
+    {
+        $subscription = $this->subscription();
+        $this->assertSame([$subscription->service_id], Service::getSubscriptionCanBeRenew()->pluck('id')->all());
+
+        $subscription->delete();
+
+        $this->assertSame([], Service::getSubscriptionCanBeRenew()->pluck('id')->all());
+    }
+
+    public function test_a_subscription_removed_while_the_task_runs_is_not_charged_at_its_turn(): void
+    {
+        [$first, $second] = [$this->subscription(), $this->subscription()];
+        ScriptedGatewayType::$onCharge = fn () => $second->delete();
+
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+
+        $this->assertSame([$first->service->invoice_id], $this->charged());
+    }
+
+    public function test_the_last_refused_try_creates_no_other_subscription_when_its_own_is_gone(): void
+    {
+        Setting::updateSettings(['max_subscription_tries' => 1], null, false);
+        $subscription = $this->subscription();
+        ScriptedGatewayType::$answer = 'refused';
+        ScriptedGatewayType::$onCharge = fn () => Subscription::find($subscription->id)->forceDelete();
+
+        $this->artisan('services:notify-expiration')->assertFailed();
+
+        $this->assertSame([$subscription->service->invoice_id], $this->charged());
+        $this->assertSame(0, Subscription::withTrashed()->count());
+    }
+}
