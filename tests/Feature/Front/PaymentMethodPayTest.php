@@ -49,7 +49,7 @@ class PaymentMethodPayTest extends TestCase
         ]);
     }
 
-    private function payAs(Customer $customer, string $method)
+    private function payAs(Customer $customer, mixed $method)
     {
         return $this->actingAs($customer)->post(route('front.payment-methods.pay', $this->invoice), ['paymentmethod' => $method]);
     }
@@ -89,6 +89,16 @@ class PaymentMethodPayTest extends TestCase
 
         $this->assertSame([], $this->charged);
         $this->assertSame([Invoice::STATUS_PENDING, 'paypal_method', null], array_values($this->invoice->fresh()->only('status', 'paymethod', 'payment_method_id')));
+    }
+
+    #[TestWith([null])]
+    #[TestWith([''])]
+    #[TestWith([['default']])]
+    public function test_a_request_that_names_no_method_is_told_so(mixed $method): void
+    {
+        $this->payAs($this->owner, $method)->assertSessionHas('error', __('store.checkout.payment_method_not_found'));
+
+        $this->assertSame([[], Invoice::STATUS_PENDING], [$this->charged, $this->invoice->fresh()->status]);
     }
 
     /** The next renewals are still paid by the owner. */

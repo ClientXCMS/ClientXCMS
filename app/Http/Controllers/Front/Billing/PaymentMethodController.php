@@ -126,10 +126,10 @@ class PaymentMethodController extends \App\Http\Controllers\Controller
     {
         abort_if(! auth()->user()->hasInvoicePermission($invoice, 'invoice.pay'), 404);
 
-        $source = $request->get('paymentmethod', '');
+        $source = $request->input('paymentmethod');
         try {
             $customer = auth('web')->user();
-            $result = $customer->payInvoiceWithPaymentMethod($invoice, $customer->getSourceById($source));
+            $result = $customer->payInvoiceWithPaymentMethod($invoice, $customer->getSourceById(is_string($source) ? $source : ''));
 
             return back()->with(...$result->notice());
         } catch (\Exception $e) {
