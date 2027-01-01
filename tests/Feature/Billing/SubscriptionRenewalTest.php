@@ -128,4 +128,33 @@ class SubscriptionRenewalTest extends TestCase
         $this->artisan('services:notify-expiration')->assertSuccessful();
         $this->assertSame([$service->invoice_id], $this->charged());
     }
+
+    #[TestWith(['deleted'])]
+    #[TestWith(['cancelled'])]
+    public function test_the_end_of_a_service_ends_its_subscription(string $end): void
+    {
+        $subscription = $this->subscription();
+        $service = $subscription->service;
+
+        if ($end === 'deleted') {
+            $this->performAdminAction('POST', route('admin.services.mass_action'), ['action' => 'delete', 'ids' => (string) $service->id])->assertSessionHas('error', '');
+            $this->assertSoftDeleted($service);
+        } else {
+            rescue(fn () => $service->update(['status' => Service::STATUS_CANCELLED]), report: false);
+            $this->assertSame(Service::STATUS_CANCELLED, $service->fresh()->status);
+        }
+
+        $this->assertSame('cancelled', $subscription->fresh()->state);
+        $this->assertNotNull($subscription->fresh()->cancelled_at);
+    }
+
+    public function test_the_end_of_a_service_keeps_the_date_of_a_subscription_cancelled_before(): void
+    {
+        $subscription = $this->subscription();
+        $subscription->forceFill(['state' => 'cancelled', 'cancelled_at' => '2026-01-02 03:04:05'])->save();
+
+        $subscription->service->delete();
+
+        $this->assertSame('2026-01-02 03:04:05', $subscription->fresh()->cancelled_at->toDateTimeString());
+    }
 }
