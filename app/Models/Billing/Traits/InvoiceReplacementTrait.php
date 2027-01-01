@@ -112,17 +112,18 @@ trait InvoiceReplacementTrait
         $this->markReplacedBy($order);
     }
 
-    /** Once an order is paid, those the same basket gave before it are no longer due, even when a payment was under way. Never throws, so that a delivery goes on. */
-    private function closeFormerOrders(): void
+    /** Once the payment of an order is taken, those the same basket gave before it are no longer due, nor the next ones that bill a part of it again. Those whose payment was taken too stay open. Never throws, so that a delivery goes on. */
+    public function closeOtherOrders(): void
     {
         if ($this->getMetadata('basket') === null) {
             return;
         }
         try {
-            $ids = static::where('customer_id', $this->customer_id)->where('id', '<', $this->id)
+            $ids = static::where('customer_id', $this->customer_id)->whereKeyNot($this->id)
                 ->whereHas('metadata', fn ($metadata) => $metadata->where('key', 'basket')->where('value', $this->getMetadata('basket')))->pluck('id');
             DB::transaction(fn () => static::whereKey($ids)->orderBy('id')->lockForUpdate()->get()
-                ->filter(fn (Invoice $former) => $former->canPay() && ! $former->isSettledAnotherWay())
+                ->filter(fn (Invoice $other) => $other->canPay() && ! $other->isSettledAnotherWay() && ! $other->hasPaymentTaken()
+                    && ($other->id < $this->id || $this->bills($other->basketRows())))
                 ->each->closeOrderReplacedBy($this));
         } catch (\Throwable $e) {
             report($e);
@@ -135,6 +136,28 @@ trait InvoiceReplacementTrait
         $this->attachMetadata('basket', $basket->id);
         $this->attachMetadata('basket_rows', $basket->rows->pluck('id')->implode(','));
         $this->attachMetadata('basket_fingerprint', $basket->fingerprint());
+    }
+
+    /** @return array<int, string> the rows of the basket that this order bills */
+    private function basketRows(): array
+    {
+        return array_filter(explode(',', (string) $this->getMetadata('basket_rows')));
+    }
+
+    /** True when this order was made from one of these rows of its basket. */
+    private function bills(array $rows): bool
+    {
+        return array_intersect($this->basketRows(), $rows) !== [];
+    }
+
+    /** True while the payment of an order that bills a part of this basket was taken: the same products would be ordered twice. */
+    public static function isPaymentTakenFor(Basket $basket): bool
+    {
+        $rows = $basket->rows->modelKeys();
+
+        return static::where('customer_id', $basket->user_id)->whereIn('status', [self::STATUS_PENDING, self::STATUS_FAILED])
+            ->whereHas('metadata', fn ($metadata) => $metadata->where('key', 'basket')->where('value', (string) $basket->id))->get()
+            ->contains(fn (Invoice $order) => ($order->basketRows() === [] || $order->bills($rows)) && $order->hasPaymentTaken());
     }
 
     /** False for an invoice made before its basket was kept with it. */

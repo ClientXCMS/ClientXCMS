@@ -116,6 +116,7 @@ class SavedPaymentService
     {
         if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->doesntExist()) {
             InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $gateway, 'external_id' => $payment]);
+            $invoice->closeOtherOrders();
         }
     }
 

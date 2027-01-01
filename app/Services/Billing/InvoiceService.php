@@ -94,6 +94,9 @@ class InvoiceService
     {
         $currency = $basket->items->first()->currency;
         $previous = $basket->invoice();
+        if (Invoice::isPaymentTakenFor($basket)) {
+            throw new WrongPaymentException(__('store.basket.payment_under_way'));
+        }
         // A closed or paid invoice stays as it is: this is another order.
         if ($previous?->canPay()) {
             $issued = $previous->isElectronicallyLocked();
@@ -108,7 +111,8 @@ class InvoiceService
 
                 return [$previous, false];
             }
-            if (! $issued) {
+            // The one being paid keeps its lines, and the order is another invoice.
+            if (! $issued && ! $previous->isBeingPaid()) {
                 if ($previous->external_id !== null) {
                     logger()->info('The rebuilt invoice no longer waits for this payment', ['invoice_id' => $previous->id, 'payment' => $previous->external_id]);
                 }

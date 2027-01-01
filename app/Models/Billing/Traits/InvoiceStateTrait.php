@@ -252,7 +252,7 @@ trait InvoiceStateTrait
         });
 
         $this->clearBasket($clearBasket);
-        $this->closeFormerOrders();
+        $this->closeOtherOrders();
         $this->issue();
         if (! $wasIssued) {
             $this->generatePdf(true);

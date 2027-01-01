@@ -4,6 +4,7 @@ namespace Tests\Feature\Billing;
 
 use App\Events\Core\Invoice\InvoiceCreated;
 use App\Events\Core\Invoice\InvoiceIssued;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\ConfigOption;
@@ -14,6 +15,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
 use App\Services\Store\TaxesService;
@@ -241,6 +243,74 @@ class ReorderedBasketTest extends TestCase
 
         $this->assertSame([Invoice::STATUS_CANCELLED, ['replaced_by']], [$first->fresh()->status, array_keys($first->fresh()->linkNotices())]);
         $this->assertNotNull($this->basket->fresh()->completed_at);
+    }
+
+    /** The first order is paid on a page left open: the new one bills its product too. */
+    public function test_a_product_paid_on_the_first_order_is_no_longer_due_on_the_next(): void
+    {
+        $first = $this->order();
+        InvoiceLog::log($first, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->add($this->other);
+        $second = $this->order();
+
+        $first->fresh()->complete();
+
+        $this->assertSame([Invoice::STATUS_PAID, Invoice::STATUS_CANCELLED], [$first->fresh()->status, $second->fresh()->status]);
+        $this->assertSame(['replaced_by'], array_keys($second->fresh()->linkNotices()));
+        $this->assertSame([[$this->other->id], null], [$this->basket->rows()->pluck('product_id')->all(), $this->basket->fresh()->completed_at]);
+        $this->assertEqualsWithDelta(5, (float) $this->order()->total, 0.001);
+    }
+
+    /** The bank confirms the debit days later: until then, its products are not ordered a second time. */
+    #[TestWith(['proforma'])]
+    #[TestWith(['invoice'])]
+    public function test_a_product_whose_payment_was_taken_is_ordered_once(string $billingMode): void
+    {
+        Setting::updateSettings(['billing_mode' => $billingMode]);
+        $first = $this->order();
+        SavedPaymentService::recordTaken($first, 'stripe', 'pi_1');
+        $ordered = $this->basket->rows()->sole();
+
+        $this->actingAs($this->customer->fresh(), 'web')->post(route('front.store.basket.checkout'), $this->checkoutData())->assertSessionHas('error', __('store.basket.payment_under_way'));
+        $this->add($this->other);
+        $this->assertThrows(fn () => $this->order(), WrongPaymentException::class, __('store.basket.payment_under_way'));
+        $this->assertSame([1, 10.0], [Invoice::count(), (float) $first->fresh()->total]);
+
+        $ordered->delete();
+        $second = $this->order();
+        $this->assertSame([false, 5.0], [$first->is($second), (float) $second->total]);
+        $second->complete();
+        $this->assertSame([Invoice::STATUS_PENDING, 10.0], [$first->fresh()->status, (float) $first->fresh()->total]);
+    }
+
+    /** The customer pays the first order after all: the next one, still to pay, would bill its product again. */
+    public function test_an_order_whose_payment_is_taken_closes_the_next_one(): void
+    {
+        $first = $this->order();
+        InvoiceLog::log($first, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->add($this->other);
+        $second = $this->order();
+
+        SavedPaymentService::recordTaken($first, 'stripe', 'pi_1');
+
+        $this->assertSame([Invoice::STATUS_PENDING, Invoice::STATUS_CANCELLED], [$first->fresh()->status, $second->fresh()->status]);
+        $this->assertSame(2, $this->basket->rows()->count());
+        $this->assertThrows(fn () => $this->order(), WrongPaymentException::class, __('store.basket.payment_under_way'));
+    }
+
+    /** Not issued yet, an invoice can change: not while the customer is on its payment page. */
+    public function test_an_order_not_issued_keeps_its_lines_while_it_is_being_paid(): void
+    {
+        Setting::updateSettings(['billing_mode' => 'proforma']);
+        $first = $this->order();
+        InvoiceLog::log($first, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
+        $this->add($this->other);
+
+        $second = $this->order();
+
+        $this->assertSame([false, 10.0, 15.0], [$first->is($second), (float) $first->fresh()->total, (float) $second->total]);
+        $second->complete();
+        $this->assertSame(Invoice::STATUS_CANCELLED, $first->fresh()->status);
     }
 
     /** Only the orders of the customer who paid are looked for, and only those of the same basket. */
