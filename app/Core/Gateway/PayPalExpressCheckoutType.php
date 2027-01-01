@@ -329,7 +329,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType implements SettlesWi
 
     public function payInvoice(Invoice $invoice, PaymentMethodSourceDTO $sourceDTO): GatewayPayInvoiceResultDTO
     {
-        if (! SavedPaymentService::payer($invoice, $sourceDTO->customerId)->getMetadata('paypal_vault_id')) {
+        if (! Customer::findOrFail($sourceDTO->customerId)->getMetadata('paypal_vault_id')) {
             throw new WrongPaymentException('The customer does not have a PayPal vault_id.');
         }
         $capture = $this->captureToFollow($invoice) ?? $this->charge($invoice, $sourceDTO);

@@ -751,6 +751,20 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame('card_of_'.$subUser->id, $this->invoice->fresh()->payment_method_id);
     }
 
+    #[TestWith([StripeType::class])]
+    #[TestWith([MollieType::class])]
+    public function test_the_card_of_a_closed_account_is_not_charged(string $gateway): void
+    {
+        $subUser = $this->subUser();
+        $subUser->delete();
+        $subUser->attachMetadata('mollie_customer_id', 'cst_2');
+
+        rescue(fn () => $this->chargeCardOf($subUser, new $gateway), report: false);
+
+        $this->assertSame([[], []], [$this->payers(), $this->stripe->customers]);
+        $this->assertSame(Invoice::STATUS_PENDING, $this->invoice->fresh()->status);
+    }
+
     /** Each one pays from their own account at the gateway: the first payment is looked for where it was made. */
     #[TestWith([StripeType::class, 'pi_1', true, 0])]
     #[TestWith([StripeType::class, 'pi_1', true, 48])]

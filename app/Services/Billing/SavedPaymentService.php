@@ -7,7 +7,6 @@ use App\Contracts\Store\GatewayTypeInterface;
 use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\Exceptions\WrongPaymentException;
-use App\Models\Account\Customer;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -140,12 +139,6 @@ class SavedPaymentService
     public static function unansweredAttempt(Invoice $invoice, string $gateway): ?string
     {
         return $invoice->metadata()->where('key', self::ATTEMPT.$gateway)->value('value');
-    }
-
-    /** The customer whose saved method pays: a sub-user can pay the invoice of the owner. */
-    public static function payer(Invoice $invoice, int $customer): Customer
-    {
-        return ($customer === (int) $invoice->customer_id ? null : Customer::withTrashed()->find($customer)) ?? $invoice->customer;
     }
 
     /** The account at the gateway that an unanswered charge was asked to, null when an earlier version wrote the attempt. */
