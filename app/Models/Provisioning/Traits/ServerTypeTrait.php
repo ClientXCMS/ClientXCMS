@@ -34,6 +34,7 @@ use App\Mail\Service\ServiceSuspendedEmail;
 use App\Models\ActionLog;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Metadata;
 use App\Models\Store\Product;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\RecurringService;
@@ -134,22 +135,24 @@ trait ServerTypeTrait
         $this->renewingBilling = $billing;
         try {
             // Without a line, the copy of the caller is not read again: a second attempt would start from a date already moved.
-            if (DB::transaction(fn () => $this->storeRenewal($billing, $line), $line === null ? 1 : Invoice::SETTLEMENT_ATTEMPTS)) {
+            $awaited = DB::transaction(fn () => $this->storeRenewal($billing, $line), $line === null ? 1 : Invoice::SETTLEMENT_ATTEMPTS);
+            if ($awaited !== null) {
                 $this->announceRenewal($billing, $serverAnswers);
+                $awaited->delete();
             }
         } finally {
             $this->renewingBilling = null;
         }
     }
 
-    /** False when the line was delivered meanwhile: nothing is written then. */
-    private function storeRenewal(string $billing, ?InvoiceItem $line): bool
+    /** Null when the line was delivered meanwhile: nothing is written then. */
+    private function storeRenewal(string $billing, ?InvoiceItem $line): ?Metadata
     {
         if ($line !== null) {
             // The service, then the rest: same lock order as the creation of a renewal.
             static::whereKey($this->id)->lockForUpdate()->value('id');
             if (! $line->recordRenewal()) {
-                return false;
+                return null;
             }
             $this->refresh();
         }
@@ -160,10 +163,10 @@ trait ServerTypeTrait
         ActionLog::log(ActionLog::SERVICE_RENEWED, get_class($this), $this->id, auth('admin')->id(), null, ['expires_at' => $this->expires_at, 'last_expires_at' => $this->last_expires_at]);
         $this->save();
 
-        return true;
+        return $this->awaitServerRenewal($billing);
     }
 
-    /** The renewal is stored: what fails from here is still owed to the server, and never renews the service again. */
+    /** The renewal is stored: what fails from here is still owed to the server, and never renews the service again. An interruption leaves it awaited. */
     private function announceRenewal(string $billing, bool $serverAnswers): void
     {
         try {

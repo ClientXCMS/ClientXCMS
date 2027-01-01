@@ -434,6 +434,7 @@ Merci de bien vouloir traiter ma demande d\'annulation.',
           'failed' => 'Le serveur a de nouveau refusé le renouvellement : :error',
           'none' => 'Aucun renouvellement à relancer pour ce service.',
           'in_progress' => 'Une relance est déjà en cours pour ce service.',
+          'unanswered' => 'L\'appel au serveur a été interrompu avant sa réponse. Vérifiez sur le serveur si le renouvellement y figure déjà avant de relancer.',
         ],
       ],
       'configoptions' => [

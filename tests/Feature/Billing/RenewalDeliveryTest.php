@@ -52,11 +52,16 @@ class RenewalDeliveryTest extends TestCase
 
             public ?\Closure $whileSuspending = null;
 
+            public ?\Closure $whileRenewing = null;
+
             public function onRenew(Service $service): ServiceStateChangeDTO
             {
                 $this->calls[] = ['renew', DB::transactionLevel()];
 
-                return parent::onRenew($service);
+                $result = parent::onRenew($service);
+                $this->whileRenewing?->__invoke();
+
+                return $result;
             }
 
             public function unsuspendAccount(Service $service): ServiceStateChangeDTO
@@ -375,7 +380,49 @@ class RenewalDeliveryTest extends TestCase
         $this->deliverLater();
 
         $this->assertRenewedOnce($invoice);
-        $this->assertSame(['monthly'], $this->service->fresh()->refusedServerRenewal()['billings']);
+        $this->runRenewalsTaskLater();
+        $kept = $this->service->fresh()->refusedServerRenewal();
+        $this->assertSame([['monthly'], 'Server down'], [$kept['billings'], $kept['message']]);
+    }
+
+    public function test_a_renewal_that_the_server_never_answered_is_shown_to_the_team_and_can_be_sent_again(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->markAsPaid($invoice);
+        $this->server->whileRenewing = fn () => \Fiber::suspend();
+        // Never resumed, like a process stopped during the call.
+        $delivery = new \Fiber(fn () => $this->lineOf($invoice)->tryDeliver());
+        $delivery->start();
+        $this->server->whileRenewing = null;
+
+        $this->artisan('services:renewals');
+        $this->assertNull($this->service->fresh()->refusedServerRenewal(), 'nothing is shown while the answer can still come');
+        $this->assertSame(0, Service::countRefusedServerRenewals());
+
+        $this->runRenewalsTaskLater();
+        $this->runRenewalsTaskLater();
+        $this->deliverLater();
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame(1, Service::countRefusedServerRenewals());
+        $kept = $this->service->fresh()->refusedServerRenewal();
+        $this->assertSame([['monthly'], __('provisioning.admin.services.renewals.refused.unanswered')], [$kept['billings'], $kept['message']]);
+
+        $this->performAdminAction('POST', route('admin.services.retry_renewal', $this->service))->assertSessionHas('success');
+        $this->assertSame([$this->server->renewed[0], $this->server->renewed[0]], $this->server->renewed, 'same billing cycle, same end date, same counter');
+        $this->runRenewalsTaskLater();
+        $this->assertNull($this->service->fresh()->refusedServerRenewal());
+    }
+
+    public function test_nothing_stays_due_at_a_server_that_answered(): void
+    {
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+        $this->deliverAfterPayment($invoice);
+
+        $this->runRenewalsTaskLater();
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertNull($this->service->fresh()->refusedServerRenewal());
     }
 
     /** The payment is settled: one line that waits for its delivery holds back neither the other lines nor the customer. */
@@ -543,6 +590,12 @@ class RenewalDeliveryTest extends TestCase
     {
         $this->travel(3)->minutes();
         $this->artisan('invoices:delivery');
+    }
+
+    private function runRenewalsTaskLater(): void
+    {
+        $this->travel(3)->hours();
+        $this->artisan('services:renewals');
     }
 
     private function interruptOnce(string $statement): object
