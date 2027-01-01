@@ -428,6 +428,21 @@ class RenewalDeliveryTest extends TestCase
         $this->assertNull($this->service->fresh()->refusedServerRenewal());
     }
 
+    /** The customer pays by hand the invoice that the subscription could not pay. */
+    public function test_a_paid_renewal_clears_the_refused_tries_of_the_subscription(): void
+    {
+        $keys = ['renewal_error', 'renewal_tries', 'renewal_last_try'];
+        foreach ($keys as $key) {
+            $this->service->attachMetadata($key, '2');
+        }
+        $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
+
+        $this->assertTrue($invoice->fresh()->complete());
+
+        $this->assertRenewedOnce($invoice);
+        $this->assertSame([], $this->service->metadata()->whereIn('key', $keys)->pluck('key')->all());
+    }
+
     public function test_nothing_stays_due_at_a_server_that_answered(): void
     {
         $invoice = ServiceService::createRenewalInvoice($this->service, 'monthly');
