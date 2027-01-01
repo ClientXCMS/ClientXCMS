@@ -316,6 +316,19 @@ class ReorderedBasketTest extends TestCase
         $this->assertThrows(fn () => $this->order(), WrongPaymentException::class, __('store.basket.payment_under_way'));
     }
 
+    /** A debit accepted on a closed order does not pay the next one, which stays due. */
+    public function test_a_payment_taken_on_a_closed_order_leaves_the_next_one_due(): void
+    {
+        $first = $this->order();
+        $this->add($this->other);
+        $second = $this->order();
+        $this->assertSame(Invoice::STATUS_CANCELLED, $first->fresh()->status);
+
+        SavedPaymentService::recordTaken($first->fresh(), 'stripe', 'pi_1');
+
+        $this->assertSame(Invoice::STATUS_PENDING, $second->fresh()->status);
+    }
+
     /** Not issued yet, an invoice can change: not while the customer is on its payment page. */
     public function test_an_order_not_issued_keeps_its_lines_while_it_is_being_paid(): void
     {

@@ -114,17 +114,17 @@ class SavedPaymentService
     /** Names a payment that the gateway took, on its page or from a saved method, and has yet to confirm. */
     public static function recordTaken(Invoice $invoice, string $gateway, string $payment): void
     {
-        $recorded = DB::transaction(function () use ($invoice, $gateway, $payment) {
+        $due = DB::transaction(function () use ($invoice, $gateway, $payment) {
             // Whatever closes the invoice holds it too: it either reads this payment or is already done.
-            Invoice::whereKey($invoice->id)->lockForUpdate()->first();
+            $stored = Invoice::whereKey($invoice->id)->lockForUpdate()->first();
             if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->exists()) {
                 return false;
             }
             InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $gateway, 'external_id' => $payment]);
 
-            return true;
+            return (bool) $stored?->canPay();
         });
-        if ($recorded) {
+        if ($due) {
             $invoice->closeOtherOrders();
         }
     }
