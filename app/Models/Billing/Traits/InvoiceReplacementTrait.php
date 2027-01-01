@@ -38,13 +38,13 @@ trait InvoiceReplacementTrait
     /** Closes this unpaid invoice, as the period of the service it bills was paid on another one. */
     public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
     {
-        if ($this->closeFor($service)) {
+        if ($this->stopBilling($service)) {
             $this->linkTo($paid, self::PERIOD_PAID_ON);
         }
     }
 
-    /** Closes this unpaid invoice: what it bills besides this service is due on a new one. False when it stays as it is: it is paid, a payment was taken for it, or a part of it was paid another way. */
-    public function closeFor(Service $service, bool $evenOnceTaken = false, bool $evenOnPage = false): bool
+    /** Stops billing this service here: this unpaid invoice closes, and what else it bills is due on a new one. False when it stays as it is: it is paid, a payment was taken for it, or a part of it was paid another way. */
+    public function stopBilling(Service $service, bool $evenOnceTaken = false, bool $evenOnPage = false): bool
     {
         return $this->holdingServices(function () use ($service, $evenOnceTaken, $evenOnPage) {
             $this->refreshLocked();
@@ -72,7 +72,7 @@ trait InvoiceReplacementTrait
     {
         if ($this->cancelsWith($service)) {
             $this->cancelUnlessPaid();
-        } elseif (! $this->closeFor($service)) {
+        } elseif (! $this->stopBilling($service)) {
             Service::withTrashed()->whereKey($service->id)->where('invoice_id', $this->id)->update(['invoice_id' => null]);
         }
     }
@@ -81,7 +81,7 @@ trait InvoiceReplacementTrait
     public function upToDate(bool $payingNow = false): Invoice
     {
         $invoice = $this;
-        while ($invoice->canPay() && ($payingNow || ! $invoice->isBeingPaid()) && ($service = $invoice->outdatedService()) !== null && $invoice->closeFor($service, evenOnPage: true)) {
+        while ($invoice->canPay() && ($payingNow || ! $invoice->isBeingPaid()) && ($service = $invoice->outdatedService()) !== null && $invoice->stopBilling($service, evenOnPage: true)) {
             $invoice = $invoice->linkedInvoices(self::REPLACED_BY)->last() ?? $invoice;
         }
 
@@ -118,7 +118,7 @@ trait InvoiceReplacementTrait
     /** Closes this unpaid invoice, as a newer one takes its place. It stays open while it is being paid: that payment would be lost. */
     public function closeReplacedBy(Invoice $invoice, Service $service): void
     {
-        if ($this->canBeReplaced() && $this->closeFor($service)) {
+        if ($this->canBeReplaced() && $this->stopBilling($service)) {
             $this->markReplacedBy($invoice);
         }
     }
@@ -207,7 +207,7 @@ trait InvoiceReplacementTrait
     /** Closes this unpaid upgrade, as another one changed the product its price was worked out from. A payment already taken would give the former product back: staff are told of it once it is confirmed. */
     public function closeOutdatedBy(Upgrade $upgrade, Service $service): void
     {
-        if ($this->closeFor($service, evenOnceTaken: true)) {
+        if ($this->stopBilling($service, evenOnceTaken: true)) {
             $this->attachMetadata(self::OUTDATED_BY, $upgrade->id);
             if ($upgrade->invoice !== null) {
                 $this->markReplacedBy($upgrade->invoice);
@@ -218,7 +218,7 @@ trait InvoiceReplacementTrait
     /** Closes this unpaid upgrade, as the service was renewed since: its price was worked out for the former period. Staff are told of a payment already taken once it is confirmed. */
     public function closeRenewedOn(Invoice $paid, Service $service): void
     {
-        if ($this->closeFor($service, evenOnceTaken: true)) {
+        if ($this->stopBilling($service, evenOnceTaken: true)) {
             $this->addLink(self::RENEWED_ON, $paid);
         }
     }
@@ -235,12 +235,18 @@ trait InvoiceReplacementTrait
         return SavedPaymentService::isAwaited($this, held: $held) || SavedPaymentService::waitsForStaff($this, $held);
     }
 
+    /** For extensions: true while a provider has yet to confirm the payment that it took, as in 2.18. */
+    public function hasPaymentInProgress(): bool
+    {
+        return SavedPaymentService::isAwaited($this);
+    }
+
     /** What the customer reads while a payment taken for this invoice waits for its provider or for staff. */
     public function paymentTakenMessage(): ?string
     {
         return match (true) {
             SavedPaymentService::waitsForStaff($this) => __('store.checkout.payment_to_check'),
-            SavedPaymentService::isAwaited($this) => __('store.checkout.payment_in_progress'),
+            $this->hasPaymentInProgress() => __('store.checkout.payment_in_progress'),
             default => null,
         };
     }

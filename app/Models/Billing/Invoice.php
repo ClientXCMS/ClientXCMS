@@ -288,7 +288,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 throw new WrongPaymentException(__('admin.invoices.draft.period_being_paid', ['invoice' => $taken->identifier()]));
             }
             $previous = Invoice::whereKey($service->invoice_id)->whereKeyNot($this->id)->lockForUpdate()->first();
-            if ($previous?->canPay() && $previous->closeFor($service)) {
+            if ($previous?->canPay() && $previous->stopBilling($service)) {
                 $previous->markReplacedBy($this);
             }
             InvoiceService::appendServiceOnExistingInvoice($service, $this);

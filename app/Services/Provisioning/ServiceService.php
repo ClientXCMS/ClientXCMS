@@ -190,7 +190,7 @@ class ServiceService
             // Same lock order as the creation of a renewal.
             Service::query()->whereKey($service->id)->lockForUpdate()->first();
 
-            return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => ! $invoice->isBeingPaid() && $invoice->closeFor($service))->values();
+            return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => ! $invoice->isBeingPaid() && $invoice->stopBilling($service))->values();
         });
     }
 
@@ -277,7 +277,7 @@ class ServiceService
                         $line = $invoice->items()->where($renewal)->latest('id')->first();
                         $billing = self::billedCycle($line, $service);
 
-                        return ! $invoice->isBeingPaid() && InvoiceService::isRenewalPriceOutdated($service, $line) && $invoice->closeFor($service);
+                        return ! $invoice->isBeingPaid() && InvoiceService::isRenewalPriceOutdated($service, $line) && $invoice->stopBilling($service);
                     });
                 if ($closed->isNotEmpty()) {
                     self::createRenewalInvoice($service, $billing, closed: $closed);
@@ -435,7 +435,7 @@ class ServiceService
 
         foreach ($renewals as $renewal) {
             $invoice = Invoice::find($renewal->invoice_id);
-            if ($invoice !== null && $invoice->canPay() && $invoice->closeFor($service)) {
+            if ($invoice !== null && $invoice->canPay() && $invoice->stopBilling($service)) {
                 $closed->push($invoice);
             }
             $renewal->status = ServiceRenewals::STATUS_CANCELLED;

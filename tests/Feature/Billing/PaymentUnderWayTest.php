@@ -234,6 +234,20 @@ class PaymentUnderWayTest extends TestCase
         $this->assertSame([null, 'pi_2'], $invoice->logs()->where('status', InvoiceLog::FAILED_INVOICE)->orderBy('id')->get()->pluck('context.external_id')->all());
     }
 
+    /** An extension asks it before it changes what the customer owes. A payment that staff check is no longer on its way. */
+    public function test_an_extension_knows_that_a_payment_is_on_its_way(): void
+    {
+        $invoice = $this->onPaymentPage();
+        $this->assertFalse($invoice->hasPaymentInProgress());
+
+        SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+        $this->assertTrue($invoice->hasPaymentInProgress());
+
+        InvoiceLog::log($invoice, InvoiceLog::FAILED_INVOICE, ['gateway' => 'stripe', 'external_id' => 'pi_1']);
+        $invoice->recordMismatchedPayment('pi_2', 1, 'USD', 'stripe');
+        $this->assertFalse($invoice->hasPaymentInProgress());
+    }
+
     /** A payment is recorded, and an invoice closed, by whoever holds that invoice: each one reads what the other stored. */
     #[TestWith(['payment taken', 'free'])]
     #[TestWith(['closed for its service', 'lock in share mode'])]
@@ -253,7 +267,7 @@ class PaymentUnderWayTest extends TestCase
 
         match ($change) {
             'payment taken' => SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1'),
-            'closed for its service' => $invoice->closeFor($service),
+            'closed for its service' => $invoice->stopBilling($service),
             'closed unless paid' => $invoice->cancelUnlessPaid(),
         };
 
