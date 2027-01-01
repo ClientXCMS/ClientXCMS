@@ -246,8 +246,8 @@ class OneInvoicePerPeriodTest extends TestCase
         $this->assertNotSame($upgrade->id, array_key_first($debits));
     }
 
-    /** What an issued invoice prints is final: it names the upgrade it replaces from the start. */
-    public function test_the_invoice_of_the_automatic_payment_prints_the_one_it_replaces(): void
+    /** What an issued invoice prints is final: the link to the one it replaces stays on the page. */
+    public function test_the_invoice_of_the_automatic_payment_links_to_the_one_it_replaces(): void
     {
         Setting::updateSettings(['billing_mode' => 'invoice']);
         $this->service->update(['expires_at' => now()->addDays(2)->startOfMinute()]);
@@ -258,7 +258,8 @@ class OneInvoicePerPeriodTest extends TestCase
         $renewal = Invoice::findOrFail(array_key_first($this->automaticPayment()));
 
         $this->assertSame(Invoice::STATUS_CANCELLED, $upgrade->fresh()->status);
-        $this->assertStringContainsString($upgrade->identifier(), (string) $renewal->fiscalPartiesForPdf()['buyer']['additional_details']);
+        $this->assertSame(['replaces'], array_keys($renewal->linkNotices()));
+        $this->assertStringNotContainsString($upgrade->identifier(), (string) $renewal->fiscalPartiesForPdf()['buyer']['additional_details']);
     }
 
     /** The price of the next upgrade starts from the product the paid one gives. */
