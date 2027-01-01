@@ -114,8 +114,17 @@ class SavedPaymentService
     /** Names a payment that the gateway took, on its page or from a saved method, and has yet to confirm. */
     public static function recordTaken(Invoice $invoice, string $gateway, string $payment): void
     {
-        if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->doesntExist()) {
+        $recorded = DB::transaction(function () use ($invoice, $gateway, $payment) {
+            // Whatever closes the invoice holds it too: it either reads this payment or is already done.
+            Invoice::whereKey($invoice->id)->lockForUpdate()->first();
+            if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->exists()) {
+                return false;
+            }
             InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $gateway, 'external_id' => $payment]);
+
+            return true;
+        });
+        if ($recorded) {
             $invoice->closeOtherOrders();
         }
     }
@@ -135,15 +144,15 @@ class SavedPaymentService
     }
 
     /** True while staff have to check a payment received for this invoice, by any gateway. */
-    public static function waitsForStaff(Invoice $invoice): bool
+    public static function waitsForStaff(Invoice $invoice, bool $held = false): bool
     {
-        return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
+        return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->when($held)->sharedLock()->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
     }
 
     /** True while a gateway has yet to confirm a payment that it took for this invoice: the one named here, or any of them. */
-    public static function isAwaited(Invoice $invoice, ?string $payment = null): bool
+    public static function isAwaited(Invoice $invoice, ?string $payment = null, bool $held = false): bool
     {
-        return self::awaited($invoice)->contains(fn (InvoiceLog $log) => in_array($payment, [null, $log->context['external_id']], true));
+        return self::awaited($invoice, $held)->contains(fn (InvoiceLog $log) => in_array($payment, [null, $log->context['external_id']], true));
     }
 
     /** The gateway asked now cannot tell what became of this payment: it would take another one. */
@@ -153,10 +162,10 @@ class SavedPaymentService
     }
 
     /** @return Collection<int, InvoiceLog> the payments that a gateway took for this invoice and has yet to confirm */
-    private static function awaited(Invoice $invoice): Collection
+    private static function awaited(Invoice $invoice, bool $held = false): Collection
     {
         $logs = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])
-            ->where('created_at', '>', now()->subDays(self::CONFIRMATION_DAYS))->get();
+            ->where('created_at', '>', now()->subDays(self::CONFIRMATION_DAYS))->when($held)->sharedLock()->get();
 
         return $logs->filter(fn (InvoiceLog $log) => $log->status === InvoiceLog::PENDING_INVOICE && filled($log->context['external_id'] ?? null)
             && ! $logs->contains(fn (InvoiceLog $end) => $end->id > $log->id && self::ends($end, $log))

@@ -16,6 +16,7 @@ use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -201,6 +202,34 @@ class PaymentUnderWayTest extends TestCase
 
         $this->assertSame([false, Invoice::STATUS_FAILED], [$invoice->fresh()->isBeingPaid(), $invoice->fresh()->status]);
         $this->assertSame([null, 'pi_2'], $invoice->logs()->where('status', InvoiceLog::FAILED_INVOICE)->orderBy('id')->get()->pluck('context.external_id')->all());
+    }
+
+    /** A payment is recorded, and an invoice closed, by whoever holds that invoice: each one reads what the other stored. */
+    #[TestWith(['payment taken', 'for update'])]
+    #[TestWith(['closed for its service', 'lock in share mode'])]
+    #[TestWith(['closed unless paid', 'lock in share mode'])]
+    public function test_a_payment_taken_and_a_closing_wait_for_each_other(string $change, string $read): void
+    {
+        $service = $this->service(10);
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly');
+        $steps = [];
+        DB::listen(function ($query) use (&$steps) {
+            if (preg_match('/^select .* from `(invoices|invoice_logs)` .*?(for update|lock in share mode)?$/', $query->sql, $read)) {
+                $steps[] = $read[1].' '.($read[2] ?? 'free');
+            } elseif (str_starts_with($query->sql, 'insert into `invoice_logs`')) {
+                $steps[] = 'written';
+            }
+        });
+
+        match ($change) {
+            'payment taken' => SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1'),
+            'closed for its service' => $invoice->closeFor($service),
+            'closed unless paid' => $invoice->cancelUnlessPaid(),
+        };
+
+        $before = array_slice($steps, 0, (int) array_search('written', $steps, true));
+        $this->assertSame('invoices for update', $before[0]);
+        $this->assertContains($read === 'for update' ? 'invoice_logs free' : 'invoice_logs '.$read, $before);
     }
 
     #[TestWith(['cancel', true, Invoice::STATUS_PENDING])]

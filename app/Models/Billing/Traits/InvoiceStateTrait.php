@@ -113,7 +113,7 @@ trait InvoiceStateTrait
     {
         $this->holdingServices(function () {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
-            if ($stored?->isDraft() || ($stored?->canPay() && ! $stored->hasPaymentTaken())) {
+            if ($stored?->isDraft() || ($stored?->canPay() && ! $stored->hasPaymentTaken(held: true))) {
                 $stored->cancel();
             }
         });

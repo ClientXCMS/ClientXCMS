@@ -48,7 +48,7 @@ trait InvoiceReplacementTrait
     {
         return $this->holdingServices(function () use ($service, $evenOnceTaken) {
             $this->refreshLocked();
-            if (! $this->canPay() || $this->isSettledAnotherWay() || (! $evenOnceTaken && $this->hasPaymentTaken())) {
+            if (! $this->canPay() || $this->isSettledAnotherWay() || (! $evenOnceTaken && $this->hasPaymentTaken(held: true))) {
                 return false;
             }
             if ($this->billsMoreThan($service)) {
@@ -122,7 +122,7 @@ trait InvoiceReplacementTrait
             $ids = static::where('customer_id', $this->customer_id)->whereKeyNot($this->id)
                 ->whereHas('metadata', fn ($metadata) => $metadata->where('key', 'basket')->where('value', $this->getMetadata('basket')))->pluck('id');
             DB::transaction(fn () => static::whereKey($ids)->orderBy('id')->lockForUpdate()->get()
-                ->filter(fn (Invoice $other) => $other->canPay() && ! $other->isSettledAnotherWay() && ! $other->hasPaymentTaken()
+                ->filter(fn (Invoice $other) => $other->canPay() && ! $other->isSettledAnotherWay() && ! $other->hasPaymentTaken(held: true)
                     && ($other->id < $this->id || $this->bills($other->basketRows())))
                 ->each->closeOrderReplacedBy($this));
         } catch (\Throwable $e) {
@@ -191,10 +191,10 @@ trait InvoiceReplacementTrait
         return $this->openPages() !== [] || $this->hasPaymentTaken();
     }
 
-    /** True once a payment was taken for this invoice and did not settle it: its provider has yet to confirm it, or staff check it. */
-    public function hasPaymentTaken(): bool
+    /** True once a payment was taken for this invoice and did not settle it: its provider has yet to confirm it, or staff check it. A caller that holds this invoice reads the payments stored until now, not the snapshot of its transaction. */
+    public function hasPaymentTaken(bool $held = false): bool
     {
-        return SavedPaymentService::isAwaited($this) || SavedPaymentService::waitsForStaff($this);
+        return SavedPaymentService::isAwaited($this, held: $held) || SavedPaymentService::waitsForStaff($this, $held);
     }
 
     /** @return array<int, string> the gateways whose page is open: a customer can open several, and the last line of each one tells */
