@@ -12,6 +12,7 @@ use App\Services\Store\GatewayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
 use Tests\TestCase;
@@ -105,5 +106,26 @@ class SubscriptionRenewalTest extends TestCase
 
         $this->assertSame([$subscription->service->invoice_id], $this->charged());
         $this->assertSame(0, Subscription::withTrashed()->count());
+    }
+
+    #[TestWith(['cancelled'])]
+    #[TestWith(['removed'])]
+    public function test_a_customer_enables_the_renewal_again_and_is_charged_once(string $ended): void
+    {
+        $subscription = $this->subscription();
+        $service = $subscription->service;
+        $subscription->cancel();
+        if ($ended === 'removed') {
+            $subscription->delete();
+        }
+
+        $this->actingAs($service->customer)->post(route('front.services.subscription', $service), ['paymentmethod' => $subscription->payment_method_id])
+            ->assertSessionHas('success');
+
+        $again = Subscription::withTrashed()->sole();
+        $this->assertSame([$subscription->id, 'active', null, null], [$again->id, $again->state, $again->cancelled_at, $again->deleted_at]);
+        $this->dueToday($again);
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+        $this->assertSame([$service->invoice_id], $this->charged());
     }
 }

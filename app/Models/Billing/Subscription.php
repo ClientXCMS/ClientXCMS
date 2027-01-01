@@ -131,6 +131,8 @@ class Subscription extends Model
             if ($service->subscription) {
                 $service->subscription->payment_method_id = $paymentMethodId;
                 $service->subscription->state = 'active';
+                $service->subscription->cancelled_at = null;
+                $service->subscription->deleted_at = null;
                 $service->subscription->save();
 
                 return $service->subscription;
