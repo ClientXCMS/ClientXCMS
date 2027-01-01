@@ -10,6 +10,7 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -44,6 +45,9 @@ class SavedPaymentService
                 }
                 if (! $gateway instanceof SettlesWithPaymentToCheck && self::refusesNewCharge($invoice)) {
                     return self::toCheck($invoice, $source);
+                }
+                if (self::isTakenElsewhere($invoice, $gateway)) {
+                    return self::inProgress($invoice, $source);
                 }
 
                 return self::pay($invoice, $gateway, $source);
@@ -138,11 +142,22 @@ class SavedPaymentService
     /** True while a gateway has yet to confirm a payment that it took for this invoice: the one named here, or any of them. */
     public static function isAwaited(Invoice $invoice, ?string $payment = null): bool
     {
+        return self::awaited($invoice)->contains(fn (InvoiceLog $log) => in_array($payment, [null, $log->context['external_id']], true));
+    }
+
+    /** The gateway asked now cannot tell what became of this payment: it would take another one. */
+    private static function isTakenElsewhere(Invoice $invoice, GatewayTypeInterface $gateway): bool
+    {
+        return self::awaited($invoice)->contains(fn (InvoiceLog $log) => ! $gateway instanceof SettlesWithPaymentToCheck || $log->context['gateway'] !== $gateway->uuid());
+    }
+
+    /** @return Collection<int, InvoiceLog> the payments that a gateway took for this invoice and has yet to confirm */
+    private static function awaited(Invoice $invoice): Collection
+    {
         $logs = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])
             ->where('created_at', '>', now()->subDays(self::CONFIRMATION_DAYS))->get();
 
-        return $logs->contains(fn (InvoiceLog $log) => $log->status === InvoiceLog::PENDING_INVOICE && filled($log->context['external_id'] ?? null)
-            && in_array($payment, [null, $log->context['external_id']], true)
+        return $logs->filter(fn (InvoiceLog $log) => $log->status === InvoiceLog::PENDING_INVOICE && filled($log->context['external_id'] ?? null)
             && ! $logs->contains(fn (InvoiceLog $end) => $end->id > $log->id && self::ends($end, $log))
             && ! $invoice->alreadyCounted($log->context['gateway'], $log->context['external_id']));
     }

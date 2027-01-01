@@ -734,6 +734,21 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertPaidWith('pi_1');
     }
 
+    /** The card of one provider is not charged while another one has yet to confirm the payment that it took. */
+    #[TestWith([StripeType::class, MollieType::class])]
+    #[TestWith([MollieType::class, StripeType::class])]
+    #[TestWith([StripeType::class, ScriptedGatewayType::class])]
+    public function test_a_payment_in_progress_holds_back_the_other_gateways(string $first, string $second): void
+    {
+        [$this->stripe->status, $this->mollie->status] = ['processing', 'open'];
+        $this->charge(new $first);
+
+        $this->assertSame(['warning', __('store.checkout.payment_in_progress')], $this->charge(new $second)->notice());
+
+        $this->assertSame([1, []], [$this->payments(), ScriptedGatewayType::$charges]);
+        $this->assertSame((new $first)->uuid(), $this->invoice->fresh()->paymethod);
+    }
+
     /** A debit started before its history named it is known by the reference of the invoice only. */
     #[TestWith(['recurring', 'open', 1])]
     #[TestWith(['oneoff', 'pending', 1])]

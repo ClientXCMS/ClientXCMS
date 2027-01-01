@@ -6,17 +6,21 @@ use App\Exceptions\WrongPaymentException;
 use App\Models\Admin\Setting;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
+use App\Models\Billing\Subscription;
 use App\Models\Provisioning\Service;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SavedPaymentService;
+use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
+use App\Services\Store\GatewayService;
 use App\Services\Store\PricingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
+use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
 use Tests\TestCase;
 
 /** An invoice stays as it is while a provider can still confirm its payment, and no longer. */
@@ -278,6 +282,28 @@ class PaymentUnderWayTest extends TestCase
 
         $this->assertSame([$invoice->id, 1], [$again->id, Invoice::count()]);
         $this->assertSame($invoice->id, $service->fresh()->invoice_id);
+    }
+
+    /** The card of the subscription is not charged for a period that the customer already paid. */
+    #[TestWith(['renewal'])]
+    #[TestWith(['upgrade'])]
+    public function test_the_automatic_payment_waits_for_the_payment_already_taken(string $bills): void
+    {
+        $service = $this->service(10, 2);
+        $invoice = $bills === 'renewal' ? ServiceService::createRenewalInvoice($service, 'monthly') : InvoiceService::createInvoiceFromUpgrade($service, $this->product(30));
+        SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+        app(PaymentTypeService::class)->add(RecordingSourcesGatewayType::UUID, RecordingSourcesGatewayType::class);
+        $this->createGateway(RecordingSourcesGatewayType::UUID);
+        GatewayService::forgotAvailable();
+        RecordingSourcesGatewayType::$debits = [];
+        $this->artisan('services:renewals')->run();
+        $this->assertSame($invoice->id, $service->fresh()->invoice_id);
+        Subscription::createOrUpdateForService($service->fresh(), 'src_'.$service->customer_id)->update(['billing_day' => now()->day]);
+
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+
+        $this->assertSame([[], 1, Invoice::STATUS_PENDING], [RecordingSourcesGatewayType::$debits, Invoice::count(), $invoice->fresh()->status]);
+        $this->assertNull($service->fresh()->getMetadata('renewal_tries'));
     }
 
     public function test_an_upgrade_whose_payment_was_taken_is_not_asked_for_twice(): void
