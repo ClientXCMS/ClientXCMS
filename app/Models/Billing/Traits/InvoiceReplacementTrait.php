@@ -21,6 +21,7 @@ namespace App\Models\Billing\Traits;
 
 use App\Core\Gateway\BalanceType;
 use App\Core\Gateway\NoneGatewayType;
+use App\Models\Billing\CustomItem;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
@@ -166,6 +167,35 @@ trait InvoiceReplacementTrait
         } catch (\Throwable $e) {
             report($e);
         }
+    }
+
+    /** Once this closed invoice is paid after all, those that took its place are no longer due when they bill nothing else. Never throws, so that a delivery goes on. */
+    public function closePaidReplacements(): void
+    {
+        rescue(function () {
+            for ($seen = [$this->id], $next = $this->linkedInvoices(self::REPLACED_BY); ($invoice = $next->whereNotIn('id', $seen)->first()) !== null; $seen[] = $invoice->id) {
+                $invoice->closeForLinesPaidOn($this);
+                $next = $next->merge($invoice->linkedInvoices(self::REPLACED_BY));
+            }
+        });
+    }
+
+    private function closeForLinesPaidOn(Invoice $paid): void
+    {
+        $this->holdingServices(function () use ($paid) {
+            $this->refreshLocked();
+            $others = $this->countedLines()->filter(fn (int $count, string $line) => $count > ($paid->countedLines()[$line] ?? 0));
+            if ($this->canPay() && ! $this->isSettledAnotherWay() && ! $this->hasPaymentTaken(held: true) && $others->isEmpty()) {
+                $this->cancel();
+                $this->linkTo($paid, self::PERIOD_PAID_ON);
+            }
+        });
+    }
+
+    /** @return Collection<string, int> how many times each line is billed here; a custom item is copied with its line */
+    private function countedLines(): Collection
+    {
+        return $this->items->toBase()->countBy(fn (InvoiceItem $line) => implode('|', [$line->type, $line->type === CustomItem::CUSTOM_ITEM ? '' : $line->related_id, $line->name, $line->quantity, (float) $line->unit_price_ht, (float) $line->unit_setup_ht]));
     }
 
     /** Keeps what this invoice was made from: the basket, its rows and what it showed. */

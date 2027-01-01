@@ -18,6 +18,7 @@ use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Services\Billing\InvoiceService;
+use App\Services\Billing\SavedPaymentService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
 use App\Services\Store\GatewayService;
@@ -408,6 +409,55 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame([__('client.invoices.outdated'), false], [$grouped->fresh()->refusePayment(), $grouped->fresh()->addBalance(46.40)]);
 
         $this->assertSame([$grouped->id], $this->payable());
+    }
+
+    /** A transfer can name the former invoice: staff mark that one as paid. */
+    #[TestWith(['proforma', 'once'])]
+    #[TestWith(['invoice', 'once'])]
+    #[TestWith(['proforma', 'twice'])]
+    #[TestWith(['proforma', 'with an upgrade'])]
+    public function test_what_replaced_an_invoice_is_not_due_once_staff_mark_it_as_paid(string $billingMode, string $replaced): void
+    {
+        $upgrade = Upgrade::create(['service_id' => $this->kept->id, 'old_product_id' => $this->kept->product_id, 'new_product_id' => $this->big->id, 'customer_id' => $this->customer->id]);
+        $grouped = $this->grouped($billingMode, function (Invoice $draft) use ($replaced, $upgrade) {
+            $replaced === 'with an upgrade' && $upgrade->update(['invoice_id' => $draft->id]) && $this->line($draft, ['type' => 'upgrade', 'related_id' => $upgrade->id, 'unit_price_ht' => 2]);
+        });
+        $this->assertTrue($grouped->fresh()->stopBilling($this->moved));
+        $rest = $this->restOf($grouped);
+        $replaced === 'twice' && $this->assertTrue($rest->stopBilling($this->kept));
+        $last = Invoice::findOrFail($this->payable()[0]);
+        $announced = $this->announced();
+
+        $grouped->fresh()->complete(false, allowClosed: true);
+        $this->artisan('invoices:delivery')->run();
+
+        $this->assertSame([[], []], [$this->payable(), $announced->getArrayCopy()]);
+        $this->assertSame(['period_paid_on', 'replaces'], array_keys($last->fresh()->linkNotices()));
+        foreach ([$this->moved, $this->kept] as $service) {
+            $this->assertEquals($service->expires_at->copy()->addMonth(), $service->fresh()->expires_at);
+        }
+        $this->assertSame($replaced === 'with an upgrade' ? $this->big->id : $this->kept->product_id, $this->kept->fresh()->product_id);
+    }
+
+    #[TestWith(['bills more'])]
+    #[TestWith(['bills a line twice'])]
+    #[TestWith(['payment taken'])]
+    #[TestWith(['partly settled'])]
+    public function test_what_replaced_an_invoice_stays_due_when_it_bills_more_or_is_being_paid(string $state): void
+    {
+        $grouped = $this->grouped('proforma');
+        $this->assertTrue($grouped->fresh()->stopBilling($this->moved));
+        $rest = $this->restOf($grouped);
+        match ($state) {
+            'bills more' => $this->line($rest, ['type' => 'custom_item', 'related_id' => CustomItem::create(['name' => 'More', 'description' => ''])->id, 'unit_price_ht' => 5]),
+            'bills a line twice' => $rest->items->firstWhere('type', 'custom_item')->replicate()->save(),
+            'payment taken' => SavedPaymentService::recordTaken($rest, 'stripe', 'pi_1'),
+            'partly settled' => Invoice::whereKey($rest->id)->update(['balance' => 2]),
+        };
+
+        $grouped->fresh()->closePaidReplacements();
+
+        $this->assertSame([$rest->id], $this->payable());
     }
 
     #[TestWith(['proforma'])]

@@ -253,6 +253,7 @@ trait InvoiceStateTrait
 
         $this->clearBasket($clearBasket);
         $this->closeOtherOrders();
+        $this->closePaidReplacements();
         $this->issue();
         if (! $wasIssued) {
             $this->generatePdf(true);
