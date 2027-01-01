@@ -5,6 +5,7 @@ namespace Tests\Feature\Billing;
 use App\Contracts\Billing\InvoiceItemInterface;
 use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCreated;
+use App\Exceptions\WrongPaymentException;
 use App\Models\Account\Customer;
 use App\Models\Admin\Setting;
 use App\Models\Billing\CustomItem;
@@ -343,17 +344,72 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame([[$rest->id => 36.80], $rest->id], [RecordingSourcesGatewayType::$debits, $result->invoice->id]);
     }
 
-    public function test_the_renew_button_pays_what_is_still_due(): void
+    #[TestWith(['same cycle'])]
+    #[TestWith(['cycle asked for'])]
+    public function test_the_renew_button_pays_what_is_still_due(string $asked): void
     {
         $grouped = $this->grouped('invoice');
         $this->openPage($grouped);
         $this->payApart($this->moved);
 
-        $this->actingAs($this->customer->fresh())->get(route('front.services.renew', [$this->kept, 'balance']));
+        $this->actingAs($this->customer->fresh());
+        $asked === 'same cycle' ? $this->get(route('front.services.renew', [$this->kept, 'balance'])) : $this->post(route('front.services.billing', $this->kept), ['billing' => 'monthly', 'gateway' => 'balance', 'pay' => 1]);
 
         $rest = Invoice::where('customer_id', $this->customer->id)->latest('id')->first();
-        $this->assertSame([Invoice::STATUS_CANCELLED, 'balance'], [$grouped->fresh()->status, $rest->paymethod]);
+        $this->assertSame([Invoice::STATUS_CANCELLED, 1], [$grouped->fresh()->status, $rest->logs()->where('status', InvoiceLog::PAY_INVOICE)->count()]);
         $this->assertAmounts($rest, 31.72, 5.08, 36.80);
+    }
+
+    /** What the customer pays on the page that is open stays what they read there. */
+    #[TestWith(['deleted'])]
+    #[TestWith(['paid on another invoice'])]
+    public function test_an_invoice_read_while_its_page_is_open_stays_as_it_is(string $change): void
+    {
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+        $change === 'deleted' ? $this->end($this->moved, $change) : $this->payApart($this->moved);
+
+        $this->assertTrue($grouped->fresh()->upToDate()->is($grouped));
+
+        $this->assertSame([$grouped->id], $this->payable());
+    }
+
+    /** A period paid before the invoice was made, or a line given already, says nothing of what it bills. */
+    #[TestWith(['renewed before'])]
+    #[TestWith(['line delivered'])]
+    #[TestWith(['upgrade asked for after a cancellation'])]
+    public function test_an_invoice_that_is_still_due_is_paid(string $case): void
+    {
+        $case === 'renewed before' && $this->payApart($this->moved);
+        $this->travel(1)->minutes();
+        if ($case === 'upgrade asked for after a cancellation') {
+            $this->end($this->moved, 'cancelled at its end');
+            $invoice = $this->upgrade($this->moved);
+            $this->assertSame(['renewal', 'upgrade'], $invoice->items->pluck('type')->all());
+            Service::whereKey($this->moved->id)->update(['invoice_id' => null]);
+        } else {
+            $invoice = $this->grouped('invoice');
+        }
+        if ($case === 'line delivered') {
+            $invoice->items()->where('type', 'renewal')->where('related_id', $this->moved->id)->update(['delivered_at' => now()]);
+            $this->payApart($this->moved);
+        }
+
+        $this->assertNull($invoice->fresh()->refusePayment());
+
+        $this->assertTrue($invoice->fresh()->canPay());
+    }
+
+    /** The saved method refused meanwhile is not asked again for a period that was paid. */
+    public function test_a_saved_method_is_not_asked_for_what_is_no_longer_due(): void
+    {
+        $grouped = $this->grouped('invoice');
+        $this->openPage($grouped);
+        $this->payApart($this->moved);
+        SavedPaymentService::recordTaken($grouped, 'stripe', 'pi_1');
+        $this->assertSame([$grouped->id], $this->payable());
+
+        $this->assertThrows(fn () => SavedPaymentService::attempt($grouped->fresh(), 'stripe'), WrongPaymentException::class);
     }
 
     /** The page opened before the change still settles the whole invoice: what it gives is known. */
@@ -465,6 +521,7 @@ class GroupedInvoiceTest extends TestCase
     #[TestWith(['bills a line twice'])]
     #[TestWith(['payment taken'])]
     #[TestWith(['partly settled'])]
+    #[TestWith(['paid'])]
     public function test_what_replaced_an_invoice_stays_due_when_it_bills_more_or_is_being_paid(string $state): void
     {
         $grouped = $this->grouped('proforma');
@@ -475,11 +532,12 @@ class GroupedInvoiceTest extends TestCase
             'bills a line twice' => $rest->items->firstWhere('type', 'custom_item')->replicate()->save(),
             'payment taken' => SavedPaymentService::recordTaken($rest, 'stripe', 'pi_1'),
             'partly settled' => Invoice::whereKey($rest->id)->update(['balance' => 2]),
+            'paid' => $rest->complete(),
         };
 
         $grouped->fresh()->closePaidReplacements();
 
-        $this->assertSame([$rest->id], $this->payable());
+        $this->assertSame($state === 'paid' ? Invoice::STATUS_PAID : Invoice::STATUS_PENDING, $rest->fresh()->status);
     }
 
     #[TestWith(['proforma'])]

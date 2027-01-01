@@ -424,6 +424,7 @@ class PaymentUnderWayTest extends TestCase
     #[TestWith(['page of the same gateway', 'taken'])]
     #[TestWith(['page', 'checked by staff'])]
     #[TestWith(['balance page', 'taken'])]
+    #[TestWith(['balance page opened before', 'taken'])]
     #[TestWith(['balance', 'taken'])]
     #[TestWith(['balance', 'checked by staff'])]
     #[TestWith(['renew button', 'taken'])]
@@ -447,6 +448,7 @@ class PaymentUnderWayTest extends TestCase
             'page' => $this->get(route('front.invoices.pay', [$invoice, 'mollie'])),
             'page of the same gateway' => $this->get(route('front.invoices.pay', [$invoice, 'stripe'])),
             'balance page' => $this->get(route('front.invoices.pay', [$invoice, 'balance'])),
+            'balance page opened before' => $this->get(route('gateways.return', [$invoice, 'balance'])),
             'balance' => $this->post(route('front.invoices.balance', $invoice), ['amount' => 24]),
             'renew button' => $this->get(route('front.services.renew', [$service, 'mollie'])),
             'cycle asked for' => $this->post(route('front.services.billing', $service), ['billing' => 'monthly', 'gateway' => 'mollie', 'pay' => 1]),
@@ -459,6 +461,23 @@ class PaymentUnderWayTest extends TestCase
         $this->assertTrue($invoice->fresh()->complete(allowClosed: true));
     }
 
+    #[TestWith(['taken'])]
+    #[TestWith(['checked by staff'])]
+    public function test_the_page_of_the_invoice_tells_that_its_payment_waits(string $payment): void
+    {
+        $this->withoutVite();
+        $service = $this->service(24);
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly');
+        $payment === 'taken' ? SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1') : $invoice->recordMismatchedPayment('pi_1', 1, 'USD', 'stripe');
+
+        $page = $this->actingAs($service->customer)->get(route('front.invoices.show', $invoice));
+        while (ob_get_level() > 1) {
+            ob_end_clean();
+        }
+
+        $page->assertOk()->assertSee(__($payment === 'taken' ? 'store.checkout.payment_in_progress' : 'store.checkout.payment_to_check'));
+    }
+
     /** The bank can answer between the click and the debit of the balance. */
     public function test_the_balance_is_kept_when_a_payment_is_taken_at_the_same_time(): void
     {
@@ -468,7 +487,7 @@ class PaymentUnderWayTest extends TestCase
         $invoice = $invoice->fresh();
         $taken = false;
         DB::listen(function ($query) use (&$taken, $invoice) {
-            if (! $taken && preg_match('/^select .* from `invoice_logs`/', $query->sql)) {
+            if (! $taken && preg_match('/^select .* from `invoices` .* for update$/', $query->sql)) {
                 $taken = true;
                 SavedPaymentService::recordTaken(Invoice::find($invoice->id), 'stripe', 'pi_1');
             }
