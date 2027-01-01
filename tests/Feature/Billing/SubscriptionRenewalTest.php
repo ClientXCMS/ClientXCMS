@@ -12,6 +12,7 @@ use App\Services\Store\GatewayService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\ScriptedGatewayType;
@@ -127,6 +128,46 @@ class SubscriptionRenewalTest extends TestCase
         $this->dueToday($again);
         $this->artisan('services:notify-expiration')->assertSuccessful();
         $this->assertSame([$service->invoice_id], $this->charged());
+    }
+
+    public function test_a_subscription_enabled_again_has_all_its_tries(): void
+    {
+        Setting::updateSettings(['max_subscription_tries' => 2], null, false);
+        $subscription = $this->subscription();
+        $service = $subscription->service;
+        ScriptedGatewayType::$answer = 'refused';
+        $this->assertSame([['active', 1], ['cancelled', 2]], [$this->refusedTry($subscription), $this->refusedTry($subscription)]);
+
+        $this->enable($subscription)->assertSessionHas('success');
+
+        $this->get(route('front.services.show', ['service' => $service->uuid]))->assertOk()->assertSessionMissing('error');
+        $this->assertSame([['active', 1], ['cancelled', 2]], [$this->refusedTry($subscription), $this->refusedTry($subscription)]);
+        $this->assertCount(4, $this->charged());
+    }
+
+    public function test_a_subscription_in_use_keeps_its_count_of_tries_when_its_payment_method_is_chosen_again(): void
+    {
+        $subscription = $this->subscription();
+        ScriptedGatewayType::$answer = 'refused';
+        $this->assertSame(['active', 1], $this->refusedTry($subscription));
+
+        $this->enable($subscription)->assertSessionHas('success');
+
+        $this->assertSame(['active', 2], $this->refusedTry($subscription));
+    }
+
+    private function enable(Subscription $subscription): TestResponse
+    {
+        return $this->actingAs($subscription->customer)->post(route('front.services.subscription', $subscription->service), ['paymentmethod' => $subscription->payment_method_id]);
+    }
+
+    /** @return array{string, int} the state of the subscription and its refused tries */
+    private function refusedTry(Subscription $subscription): array
+    {
+        $this->dueToday($subscription->fresh());
+        $this->artisan('services:notify-expiration')->assertFailed();
+
+        return [$subscription->fresh()->state, (int) Service::find($subscription->service_id)->getMetadata('renewal_tries')];
     }
 
     #[TestWith(['deleted'])]
