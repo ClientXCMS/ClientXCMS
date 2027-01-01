@@ -167,8 +167,8 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
 
                     return response()->json(['success' => 'Invoice failed']);
                 }
-                if ($event->type === 'checkout.session.completed' && $object->payment_status === 'unpaid' && $object->payment_intent) {
-                    // A debit accepted by the customer: its result comes days after the page is closed.
+                if ($event->type === 'checkout.session.completed' && $object->payment_status === 'unpaid' && $object->payment_intent && $this->isDebitAccepted($object->payment_intent)) {
+                    // Its result comes days after the page is closed.
                     SavedPaymentService::recordTaken($invoice, self::UUID, $object->payment_intent);
                 }
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation. A lower amount_total means that an included tax was taken off.
@@ -194,6 +194,12 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
+    }
+
+    /** A bank debit is processing once the customer accepts it. A voucher or a transfer still asks them to pay. Without an answer, it counts as accepted. */
+    private function isDebitAccepted(string $payment): bool
+    {
+        return rescue(fn () => PaymentIntent::retrieve($payment)->status, PaymentIntent::STATUS_PROCESSING) !== PaymentIntent::STATUS_REQUIRES_ACTION;
     }
 
     private function wasCreatedFor(Invoice $invoice, object $session): bool

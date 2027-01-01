@@ -78,7 +78,7 @@ trait GatewayTestHelpers
         ], $payload);
     }
 
-    protected function fakeStripePaymentIntent(int $amountReceived, string $id = 'pi_test_proof'): FakeStripeHttpClient
+    protected function fakeStripePaymentIntent(int $amountReceived, string $id = 'pi_test_proof', string $status = 'succeeded'): FakeStripeHttpClient
     {
         $client = new FakeStripeHttpClient([
             'id' => $id,
@@ -87,7 +87,7 @@ trait GatewayTestHelpers
             'amount_received' => $amountReceived,
             'application_fee_amount' => 0,
             'currency' => 'eur',
-            'status' => 'succeeded',
+            'status' => $status,
         ]);
         ApiRequestor::setHttpClient($client);
 

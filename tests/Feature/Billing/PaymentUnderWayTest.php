@@ -20,9 +20,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
+use Stripe\ApiRequestor;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
 use Tests\Fixtures\Gateway\SettlingSourcesGatewayType;
+use Tests\Fixtures\Gateway\StripeAccountStub;
 use Tests\TestCase;
 
 /** An invoice stays as it is while a provider can still confirm its payment, and no longer. */
@@ -93,6 +95,7 @@ class PaymentUnderWayTest extends TestCase
     {
         array_map($this->createGateway(...), ['stripe', 'mollie']);
         $invoice = $this->createInvoice(['external_id' => 'tr_proof']);
+        $this->fakeStripePaymentIntent(0, status: 'processing');
         $this->postStripeEvent(['payment_status' => 'unpaid', 'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_intent' => 'pi_test_proof', 'metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]])->assertOk();
 
         $this->mollieTells($invoice, 'expired');
@@ -131,9 +134,25 @@ class PaymentUnderWayTest extends TestCase
         $this->assertSame($expected, $invoice->isBeingPaid());
     }
 
+    /** A voucher is paid later, or never, like a transfer: until then, the customer can pay another way. */
+    #[TestWith(['requires_action', false])]
+    #[TestWith(['processing', true])]
+    #[TestWith(['no answer', true])]
+    public function test_only_a_payment_that_the_customer_made_is_waited_for(string $status, bool $taken): void
+    {
+        $this->createGateway('stripe');
+        $invoice = $this->onPaymentPage();
+        $status === 'no answer' ? ApiRequestor::setHttpClient(new StripeAccountStub) : $this->fakeStripePaymentIntent(0, status: $status);
+
+        $this->postStripeEvent(['payment_status' => 'unpaid', 'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_intent' => 'pi_test_proof', 'metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]])->assertOk();
+
+        $this->assertSame([$taken, Invoice::STATUS_PENDING], [$invoice->fresh()->hasPaymentTaken(), $invoice->fresh()->status]);
+    }
+
     public function test_a_debit_accepted_on_the_payment_page_outlives_it(): void
     {
         $this->createGateway('stripe');
+        $this->fakeStripePaymentIntent(0, status: 'processing');
         $invoice = $this->onPaymentPage();
         $session = ['payment_status' => 'unpaid', 'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_intent' => 'pi_test_proof', 'metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]];
 
@@ -219,6 +238,7 @@ class PaymentUnderWayTest extends TestCase
     public function test_a_debit_refused_on_a_failed_invoice_is_no_longer_waited_for(): void
     {
         $this->createGateway('stripe');
+        $this->fakeStripePaymentIntent(0, status: 'processing');
         $invoice = $this->onPaymentPage();
         $session = fn (string $payment) => ['payment_status' => 'unpaid', 'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_intent' => $payment, 'metadata' => ['invoice_id' => $invoice->id, 'invoice_uuid' => $invoice->uuid, 'shop' => config('app.url')]];
         $this->postStripeEvent($session('pi_1'), 'checkout.session.async_payment_failed')->assertOk();
