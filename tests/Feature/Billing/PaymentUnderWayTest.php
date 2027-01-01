@@ -22,6 +22,7 @@ use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
+use Tests\Fixtures\Gateway\SettlingSourcesGatewayType;
 use Tests\TestCase;
 
 /** An invoice stays as it is while a provider can still confirm its payment, and no longer. */
@@ -268,6 +269,19 @@ class PaymentUnderWayTest extends TestCase
         $this->assertEquals($other->expires_at->addMonth(), $other->fresh()->expires_at);
     }
 
+    /** Nothing else is billed there: the invoice still waits for the bank once the service is gone. */
+    public function test_the_deletion_of_a_service_keeps_its_invoice_whose_payment_was_taken(): void
+    {
+        Setting::updateSettings(['remove_pending_invoice_type' => 'delete', 'billing_mode' => 'proforma']);
+        $service = $this->service(10);
+        $invoice = ServiceService::createRenewalInvoice($service, 'monthly');
+        SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
+
+        $service->fresh()->delete();
+
+        $this->assertSame(Invoice::STATUS_PENDING, Invoice::find($invoice->id)?->status);
+    }
+
     /** Both were paid: each one gives its period. */
     public function test_a_renewal_whose_payment_was_taken_stays_due_when_its_period_is_paid_on_another_invoice(): void
     {
@@ -321,18 +335,35 @@ class PaymentUnderWayTest extends TestCase
         $service = $this->service(10, 2);
         $invoice = $bills === 'renewal' ? ServiceService::createRenewalInvoice($service, 'monthly') : InvoiceService::createInvoiceFromUpgrade($service, $this->product(30));
         SavedPaymentService::recordTaken($invoice, 'stripe', 'pi_1');
-        app(PaymentTypeService::class)->add(RecordingSourcesGatewayType::UUID, RecordingSourcesGatewayType::class);
-        $this->createGateway(RecordingSourcesGatewayType::UUID);
-        GatewayService::forgotAvailable();
-        RecordingSourcesGatewayType::$debits = [];
         $this->artisan('services:renewals')->run();
         $this->assertSame($invoice->id, $service->fresh()->invoice_id);
-        Subscription::createOrUpdateForService($service->fresh(), 'src_'.$service->customer_id)->update(['billing_day' => now()->day]);
 
-        $this->artisan('services:notify-expiration')->assertSuccessful();
+        $debits = $this->debitsOfTheAutomaticPayment($service, RecordingSourcesGatewayType::class);
 
-        $this->assertSame([[], 1, Invoice::STATUS_PENDING], [RecordingSourcesGatewayType::$debits, Invoice::count(), $invoice->fresh()->status]);
+        $this->assertSame([[], 1, Invoice::STATUS_PENDING], [$debits, Invoice::count(), $invoice->fresh()->status]);
         $this->assertNull($service->fresh()->getMetadata('renewal_tries'));
+    }
+
+    /** Only a customer chooses to pay an upgrade: the automatic payment does not take the place of the debit they accepted. */
+    public function test_the_automatic_payment_never_charges_an_upgrade_again(): void
+    {
+        $service = $this->service(10, 2);
+        $upgrade = InvoiceService::createInvoiceFromUpgrade($service, $this->product(30));
+        SavedPaymentService::recordTaken($upgrade, RecordingSourcesGatewayType::UUID, 'pay_1');
+        $service->fresh()->update(['invoice_id' => $upgrade->id]);
+
+        $this->assertSame([[], 1], [$this->debitsOfTheAutomaticPayment($service, SettlingSourcesGatewayType::class), Invoice::count()]);
+    }
+
+    /** The bank was asked for the next period already: the upgrade bills the days left only. */
+    public function test_an_upgrade_leaves_out_the_period_whose_payment_was_taken(): void
+    {
+        $service = $this->service(10, 2);
+        SavedPaymentService::recordTaken(ServiceService::createRenewalInvoice($service, 'monthly'), 'stripe', 'pi_1');
+
+        $upgrade = InvoiceService::createInvoiceFromUpgrade($service->fresh(), $this->product(30));
+
+        $this->assertSame(['upgrade'], $upgrade->items()->pluck('type')->all());
     }
 
     public function test_an_upgrade_whose_payment_was_taken_is_not_asked_for_twice(): void
@@ -341,6 +372,20 @@ class PaymentUnderWayTest extends TestCase
         SavedPaymentService::recordTaken(InvoiceService::createInvoiceFromUpgrade($service, $this->product(30)), 'stripe', 'pi_1');
 
         $this->assertThrows(fn () => InvoiceService::createInvoiceFromUpgrade($service->fresh(), $this->product(50)), WrongPaymentException::class, __('client.alerts.service_upgrade_awaited'));
+    }
+
+    /** @return array<int, float> */
+    private function debitsOfTheAutomaticPayment(Service $service, string $gateway): array
+    {
+        app(PaymentTypeService::class)->add($gateway::UUID, $gateway);
+        $this->createGateway($gateway::UUID);
+        GatewayService::forgotAvailable();
+        RecordingSourcesGatewayType::$debits = [];
+        Subscription::createOrUpdateForService($service->fresh(), 'src_'.$service->customer_id)->update(['billing_day' => now()->day]);
+
+        $this->artisan('services:notify-expiration')->assertSuccessful();
+
+        return RecordingSourcesGatewayType::$debits;
     }
 
     private function product(int $price): Product
