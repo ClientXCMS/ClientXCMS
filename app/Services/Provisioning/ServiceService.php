@@ -263,9 +263,13 @@ class ServiceService
     /** A renewal line that names no cycle bills the one its recorded dates tell. The recorded end is two cycles away, not one. */
     private static function isRecordedFor(?ServiceRenewals $renewal, Service $service, string $billing): bool
     {
+        // Two equal dates are written by InvoiceService only: an extension may record an end one cycle away.
+        if (! $renewal?->end_date || ! $renewal->next_billing_on?->equalTo($renewal->end_date)) {
+            return false;
+        }
         $recurring = app(RecurringService::class);
 
-        return $renewal?->end_date?->equalTo($recurring->addFrom($recurring->addFrom($service->expires_at->copy(), $billing), $billing)) ?? false;
+        return $renewal->end_date->equalTo($recurring->addFrom($recurring->addFrom($service->expires_at->copy(), $billing), $billing));
     }
 
     /**

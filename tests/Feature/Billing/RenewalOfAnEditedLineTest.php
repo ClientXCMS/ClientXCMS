@@ -141,6 +141,36 @@ class RenewalOfAnEditedLineTest extends TestCase
         $this->assertSame(['quarterly', 1, $end], $this->renewed($this->service));
     }
 
+    /** An extension records the end of a period one cycle away, without the next billing date: two quarters or a semester. */
+    public function test_a_period_recorded_by_an_extension_is_not_taken_for_a_shorter_cycle(): void
+    {
+        $invoice = $this->validatedInvoice('proforma', 'semiannually', true);
+        $end = $this->recordedByAnExtension(6);
+
+        $this->assertTrue($invoice->fresh()->complete());
+
+        $this->assertSame(['semiannually', 1, $end], $this->renewed($this->service));
+    }
+
+    public function test_a_shorter_cycle_is_not_renewed_with_the_invoice_of_a_period_recorded_by_an_extension(): void
+    {
+        $invoice = $this->validatedInvoice('proforma', 'semiannually', true);
+        $this->recordedByAnExtension(6);
+
+        $this->changeCycle('quarterly')->assertSessionMissing('error')->assertSessionHasNoErrors();
+
+        $this->assertSame(Invoice::STATUS_CANCELLED, $invoice->fresh()->status);
+        $this->assertSame([[$this->service->fresh()->invoice_id, (float) self::PRICES['quarterly']]], $this->payable());
+    }
+
+    private function recordedByAnExtension(int $months): string
+    {
+        $end = $this->service->fresh()->expires_at->addMonths($months);
+        $this->service->serviceRenewals()->sole()->update(['end_date' => $end, 'next_billing_on' => null]);
+
+        return $end->toDateTimeString();
+    }
+
     private function validatedInvoice(string $mode, string $billing, bool $withoutItsCycle): Invoice
     {
         Setting::updateSettings(['store_vat_enabled' => false, 'store_currency' => 'USD', 'billing_mode' => $mode]);
