@@ -30,6 +30,7 @@ return [
     'added' => 'Ce produit a été ajouté à votre panier',
     'quantity_changed' => 'La quantité a été modifiée',
     'already_ordered' => 'Vous avez déjà commandé un service :product',
+    'payment_under_way' => 'Votre panier contient des articles déjà commandés, dont le paiement est en cours de confirmation. Retirez-les pour commander le reste.',
     'validation_failed' => 'La validation du panier a échoué.',
   ],
   'checkout' => [

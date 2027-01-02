@@ -47,6 +47,7 @@ namespace Tests\Feature\Security {
 
     use App\Abstracts\PaymentMethodSourceDTO;
     use App\Core\Gateway\PayPalExpressCheckoutType;
+    use App\Exceptions\WrongPaymentException;
     use App\Mail\Invoice\SubscriptionFailedEmail;
     use App\Models\Account\Customer;
     use App\Models\Account\CustomerAccountAccess;
@@ -57,6 +58,7 @@ namespace Tests\Feature\Security {
     use App\Models\Billing\InvoiceLog;
     use App\Models\Billing\Subscription;
     use App\Models\Billing\SubscriptionLog;
+    use App\Models\Provisioning\Service;
     use App\Services\Billing\SavedPaymentService;
     use Illuminate\Foundation\Testing\RefreshDatabase;
     use Illuminate\Support\Facades\Log;
@@ -519,6 +521,28 @@ namespace Tests\Feature\Security {
             $this->assertLessThanOrEqual(38, strlen('capture-'.$reference));
             $this->assertSame($reference, PayPalApiStub::$bodies['POST /v2/checkout/orders']['purchase_units'][0]['invoice_id']);
             $this->assertSame([Invoice::STATUS_PAID, 'CAPTURE-1'], [$invoice->fresh()->status, $invoice->fresh()->external_id]);
+        }
+
+        /** The customer reads why nothing was charged, not a general error. */
+        public function test_a_charge_without_an_answer_is_told_as_in_progress_once_its_service_ended(): void
+        {
+            [$customer, $invoice] = $this->invoiceOfASavedAccount();
+            $service = $this->createServiceModel($customer->id);
+            $invoice->items()->create(['type' => 'renewal', 'related_id' => $service->id, 'name' => 'Renewal', 'description' => '', 'quantity' => 1, 'unit_price_ht' => 100, 'unit_price_ttc' => 100, 'unit_setup_ht' => 0, 'unit_setup_ttc' => 0]);
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error');
+            $this->travel(1)->minutes();
+            $service->forceFill(['status' => Service::STATUS_CANCELLED, 'cancelled_at' => now()])->saveQuietly();
+            $this->stubCharge('COMPLETED', '100.00');
+
+            $this->payWithTheSavedAccount($customer, $invoice)->assertSessionHas('error', __('store.checkout.payment_in_progress'));
+            try {
+                $customer->payInvoiceWithPaymentMethod($invoice->fresh(), $customer->fresh()->getSourceById('VAULT-1'));
+                $this->fail('Nothing refused the charge.');
+            } catch (WrongPaymentException $e) {
+                $this->assertSame(__('store.checkout.payment_in_progress'), $e->customerMessage());
+            }
+
+            $this->assertSame([1, Invoice::STATUS_PENDING], [$this->charges(), $invoice->fresh()->status]);
         }
 
         #[TestWith([true])]

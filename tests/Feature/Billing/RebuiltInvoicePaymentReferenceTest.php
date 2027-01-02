@@ -21,6 +21,7 @@ class RebuiltInvoicePaymentReferenceTest extends TestCase
         $gateway = $this->createGatewayModel();
         $invoice = InvoiceService::createInvoiceFromBasket($basket->fresh(), $gateway);
         $invoice->update(['external_id' => 'ORDER-1']);
+        $basket->rows()->update(['quantity' => 2]);
         Log::spy();
 
         $rebuilt = InvoiceService::createInvoiceFromBasket($basket->fresh(), $gateway);

@@ -58,9 +58,9 @@ class InvoiceDeleteCommand extends Command
         foreach ($invoices as $invoice) {
             try {
                 $invoice->holdingServices(function () use ($invoice, $statuses, $active) {
-                    // The invoice can be paid after the list was read.
+                    // The invoice can be paid after the list was read, or wait for a payment already taken.
                     $stored = Invoice::whereKey($invoice->id)->whereIn('status', $statuses)->lockForUpdate()->first();
-                    if ($stored === null) {
+                    if ($stored === null || ($stored->canPay() && $stored->hasPaymentTaken())) {
                         $this->info('Invoice #'.$invoice->id.' kept.');
                     } elseif ($active === 'delete') {
                         if ($stored->isElectronicallyLocked()) {

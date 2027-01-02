@@ -25,17 +25,21 @@ use App\Contracts\Notifications\ProvidesMailData;
 use App\Core\Gateway\BalanceType;
 use App\Core\Gateway\NoneGatewayType;
 use App\DTO\Admin\Invoice\AddProductToInvoiceDTO;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Mail\Invoice\InvoiceCreatedEmail;
 use App\Models\Account\Customer;
+use App\Models\Billing\Traits\InvoiceReplacementTrait;
 use App\Models\Billing\Traits\InvoiceStateTrait;
 use App\Models\Provisioning\Service;
+use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Product;
 use App\Models\Traits\HasMetadata;
 use App\Models\Traits\Loggable;
 use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SavedPaymentService;
+use App\Services\Provisioning\ServiceService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
 use App\Theme\ThemeManager;
@@ -158,7 +162,7 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterface
 {
-    use HasFactory, HasMetadata, InvoiceStateTrait, Loggable, softDeletes, SupportRelateItemTrait;
+    use HasFactory, HasMetadata, InvoiceReplacementTrait, InvoiceStateTrait, Loggable, softDeletes, SupportRelateItemTrait;
 
     const STATUS_PENDING = 'pending';
 
@@ -174,6 +178,20 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
 
     // Metadata: the invoice that paid the period this one billed too.
     const PERIOD_PAID_ON = 'period_paid_on';
+
+    // Metadata: the newer invoices that took the place of this one.
+    const REPLACED_BY = 'replaced_by';
+
+    // Metadata: the invoices that this one took the place of.
+    const REPLACES = 'replaces';
+
+    // Metadata: the renewal of the service paid since this upgrade was asked for.
+    const RENEWED_ON = 'renewed_on';
+
+    const LINKS = [self::REPLACED_BY, self::PERIOD_PAID_ON, self::RENEWED_ON, self::REPLACES];
+
+    // Metadata: the upgrade of the service that left the price of this one outdated.
+    const OUTDATED_BY = 'outdated_by';
 
     // Written in the history of the customer, read again to give the balance back.
     const INSTALMENT_REASON = 'Invoice payment for ';
@@ -267,9 +285,14 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
         DB::transaction(function () use ($service, $nature) {
             Service::whereKey($service->id)->lockForUpdate()->first();
             $service->refresh();
-            $previous = Invoice::whereKey($service->invoice_id)->whereKeyNot($this->id)->lockForUpdate()->first();
-            if ($previous?->canPay() && $previous->canCloseFor($service)) {
-                $previous->cancel();
+            if ($taken = ServiceService::renewalWithPaymentTaken($service)) {
+                throw new WrongPaymentException(__('admin.invoices.draft.period_being_paid', ['invoice' => $taken->identifier()]));
+            }
+            $pending = ServiceRenewals::where('service_id', $service->id)->where('status', ServiceRenewals::STATUS_PENDING);
+            $previous = Invoice::whereKey([$service->invoice_id, $pending->clone()->value('invoice_id')])->whereKeyNot($this->id)->orderBy('id')->lockForUpdate()->get();
+            $previous->filter(fn (Invoice $invoice) => $invoice->canPay() && $invoice->stopBilling($service))->each->markReplacedBy($this);
+            if (($kept = $pending->first()) !== null) {
+                throw new WrongPaymentException(__('admin.invoices.draft.period_kept', ['invoice' => Invoice::find($kept->invoice_id)?->identifier()]));
             }
             InvoiceService::appendServiceOnExistingInvoice($service, $this);
             if ($nature !== null) {
@@ -277,6 +300,7 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
                 $this->unsetRelation('items')->recalculate();
             }
             $service->update(['invoice_id' => $this->id]);
+            ServiceService::closeInvoicesReplacedBy($service, $this);
         });
     }
 
@@ -366,18 +390,32 @@ class Invoice extends Model implements ProvidesMailData, SupportRelateItemInterf
             return;
         }
 
-        // A file made before the issue shows the draft, not the invoice.
-        Storage::disk('local')->delete($this->getPdfPath());
-        $this->forceFill([
-            'pdf_sha256' => null,
-            'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this),
-            'issued_at' => now(),
-        ])->saveQuietly();
-        event(new \App\Events\Core\Invoice\InvoiceIssued($this->fresh(['customer', 'items'])));
+        $issued = DB::transaction(function () {
+            // Another request can have issued it since it was read: the first one alone announces it.
+            if (static::whereKey($this->id)->lockForUpdate()->value('issued_at') !== null) {
+                $this->refresh();
+
+                return false;
+            }
+            // A file made before the issue shows the draft, not the invoice.
+            Storage::disk('local')->delete($this->getPdfPath());
+
+            return $this->forceFill([
+                'pdf_sha256' => null,
+                'billing_snapshot' => app(\App\Services\Billing\FiscalProfileService::class)->snapshot($this),
+                'issued_at' => now(),
+            ])->saveQuietly();
+        });
+        if ($issued) {
+            event(new \App\Events\Core\Invoice\InvoiceIssued($this->fresh(['customer', 'items'])));
+        }
     }
 
     public function pay(Gateway $gateway, Request $request)
     {
+        if (($refusal = $this->refusePayment()) !== null) {
+            throw new PaymentRefusedException($refusal);
+        }
         if ($this->total == 0) {
             if ($gateway->uuid != 'none') {
                 $gateway = Gateway::where('uuid', 'none')->first();

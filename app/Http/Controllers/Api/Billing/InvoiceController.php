@@ -19,7 +19,6 @@
 
 namespace App\Http\Controllers\Api\Billing;
 
-use App\Events\Core\Invoice\InvoiceCreated;
 use App\Http\Controllers\Api\AbstractApiController;
 use App\Http\Requests\Billing\ExportInvoiceRequest;
 use App\Http\Requests\Billing\StoreInvoiceRequest;
@@ -345,9 +344,7 @@ class InvoiceController extends AbstractApiController
                 'message' => __('admin.invoices.draft.empty'),
             ], 400);
         }
-        $invoice->status = Invoice::STATUS_PENDING;
-        $invoice->save();
-        event(new InvoiceCreated($invoice));
+        InvoiceService::validateDraft($invoice);
 
         return response()->json([
             'message' => __('admin.invoices.draft.validated'),

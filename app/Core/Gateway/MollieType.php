@@ -29,6 +29,7 @@ use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
+use App\Models\Billing\InvoiceLog;
 use App\Services\Billing\SavedPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -118,14 +119,23 @@ class MollieType extends AbstractGatewayType implements SettlesWithPaymentToChec
             return response()->json(['error' => 'Invoice not found'], 404);
         }
 
+        if ($payment->isFailed() || $payment->isExpired() || $payment->isCanceled()) {
+            // A former page says nothing of the last one.
+            if ($invoice->external_id === $payment->id || SavedPaymentService::isAwaited($invoice, $payment->id)) {
+                $invoice->endPayment($payment->isFailed() ? InvoiceLog::FAILED_INVOICE : InvoiceLog::PAYMENT_LEFT, self::UUID, $payment->id);
+            }
+
+            return response()->json(['success' => false, 'message' => 'Payment '.$payment->status]);
+        }
+
         if ($payment->isPaid()) {
             return $this->settle($invoice, $payment)
                 ? response()->json(['success' => true, 'message' => 'Payment completed'])
                 : response()->json(['success' => false, 'message' => 'Invoice left pending']);
         }
 
-        if ($payment->isFailed() || $payment->isExpired() || $payment->isCanceled()) {
-            return response()->json(['success' => false, 'message' => 'Payment '.$payment->status]);
+        if ($payment->isPending() && $invoice->canPay()) {
+            SavedPaymentService::recordTaken($invoice, self::UUID, $payment->id);
         }
 
         return response()->json(['success' => true, 'message' => 'Payment status: '.$payment->status]);
@@ -381,8 +391,8 @@ class MollieType extends AbstractGatewayType implements SettlesWithPaymentToChec
             return null;
         }
 
-        // A page left open holds back nothing, until it is paid.
-        return $payment?->isPaid() || $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING && ($payment->isOpen() || $payment->isPending()) ? $payment : null;
+        // A page left open holds back nothing, until the customer pays on it.
+        return $payment?->isPaid() || $payment?->isPending() || $payment?->sequenceType === SequenceType::SEQUENCETYPE_RECURRING && $payment->isOpen() ? $payment : null;
     }
 
     /** Null for what this Mollie account does not know, after a change of key for instance. */

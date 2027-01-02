@@ -25,7 +25,6 @@ use App\Mail\Invoice\SubscriptionFailedEmail;
 use App\Models\Account\Customer;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
-use App\Services\Billing\InvoiceService;
 use App\Services\Billing\SavedPaymentService;
 use App\Services\Core\PaymentTypeService;
 use App\Services\Provisioning\ServiceService;
@@ -172,22 +171,33 @@ class Subscription extends Model
             throw new \Exception('No service found for subscription '.$this->id);
         }
 
-        $waiting = ServiceService::renewalWaitingForStaff($service);
-        $invoice = $waiting ?? $service->invoice;
-        if ($waiting) {
+        $taken = ServiceService::renewalWithPaymentTaken($service);
+        $invoice = $taken ?? $service->invoice;
+        // Nothing new is charged while staff check a payment, nor ever for an upgrade: only a customer chooses to pay it.
+        $waiting = $taken && (SavedPaymentService::waitsForStaff($taken) || $taken->items()->where('type', 'upgrade')->exists()) ? $taken : null;
+        if ($taken) {
             // Its payment can still settle it, and no other invoice bills the same period meanwhile.
         } elseif ($invoice && $invoice->status === 'pending') {
             // An upgrade is paid only by a customer who chose to.
-            if (ServiceService::cancelUpgradesWithRenewal($service)->contains($invoice)) {
-                $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+            $closed = ServiceService::cancelUpgradesWithRenewal($service);
+            if ($invoice->refresh()->status === Invoice::STATUS_PAID) {
+                throw new \Exception('Invoice '.$invoice->id.' of service '.$service->id.' has just been paid');
             }
+            if ($closed->contains($invoice) || $invoice->items()->where('type', 'upgrade')->exists()) {
+                $invoice = ServiceService::createRenewalInvoice($service, $service->billing, closed: $closed);
+            }
+            $closed->each->markReplacedBy($invoice);
         } else {
             // A draft or an invoice just paid still holds its period until the renewal is recorded: never bill it twice.
             if ($invoice && ServiceRenewals::where('invoice_id', $invoice->id)->where('service_id', $service->id)->whereNull('renewed_at')->exists()) {
                 throw new \Exception('The next period of service '.$service->id.' is already billed by invoice '.$invoice->id);
             }
-            $invoice = InvoiceService::createInvoiceFromService($service);
-            $service->update(['invoice_id' => $invoice->id]);
+            $invoice = ServiceService::createRenewalInvoice($service, $service->billing);
+        }
+
+        if (! $taken) {
+            $invoice = $invoice->upToDate(payingNow: true);
+            $service->setRelation('invoice', $invoice);
         }
 
         $source = $invoice->customer->getSourceById($this->payment_method_id);

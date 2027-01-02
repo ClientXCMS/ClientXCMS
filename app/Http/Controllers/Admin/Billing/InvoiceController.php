@@ -21,7 +21,6 @@ namespace App\Http\Controllers\Admin\Billing;
 
 use App\DTO\Admin\MassActionDTO;
 use App\DTO\Store\ProductDataDTO;
-use App\Events\Core\Invoice\InvoiceCreated;
 use App\Exceptions\WrongPaymentException;
 use App\Helpers\Countries;
 use App\Http\Controllers\Admin\AbstractCrudController;
@@ -344,6 +343,7 @@ class InvoiceController extends AbstractCrudController
         $params['gateways'] = $this->gateways();
         $params['countries'] = Countries::names();
         $params['logs'] = $invoice->logs;
+        $invoice->flashLinkNotices('admin.invoices.show');
         if ($invoice->isDraft()) {
             $params['products'] = $this->products($invoice);
             $params['coupons'] = $this->coupons();
@@ -499,9 +499,7 @@ class InvoiceController extends AbstractCrudController
         if ($invoice->items->count() == 0) {
             return back()->with('error', __('admin.invoices.draft.empty'));
         }
-        $invoice->status = Invoice::STATUS_PENDING;
-        $invoice->save();
-        event(new InvoiceCreated($invoice));
+        InvoiceService::validateDraft($invoice);
 
         return back()->with('success', __('admin.invoices.draft.validated'));
     }

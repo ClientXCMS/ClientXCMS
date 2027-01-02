@@ -932,12 +932,42 @@ class SavedCardChargedOnceTest extends TestCase
         $this->assertSame([1, 'tr_1'], [$this->payments(), $this->invoice->fresh()->external_id]);
     }
 
-    /** A debit started before its history named it is known by the reference of the invoice only. */
-    #[TestWith(['recurring', 1])]
-    #[TestWith(['oneoff', 2])]
-    public function test_a_page_left_open_does_not_hold_back_a_debit(string $sequence, int $payments): void
+    public function test_a_debit_accepted_on_the_page_of_stripe_is_followed(): void
     {
-        $this->mollie->payments['past'] = ['resource' => 'payment', 'id' => 'tr_1', 'status' => 'open', 'sequenceType' => $sequence];
+        $this->stripe->intents['page'] = ['id' => 'pi_1', 'object' => 'payment_intent', 'amount' => 10000, 'currency' => 'eur', 'status' => 'processing', 'application_fee_amount' => 0];
+        $this->createGateway('stripe');
+        $this->postStripeEvent(['payment_status' => 'unpaid', 'amount_subtotal' => 10000, 'amount_total' => 10000, 'currency' => 'eur', 'payment_intent' => 'pi_1', 'metadata' => ['invoice_id' => $this->invoice->id, 'invoice_uuid' => $this->invoice->uuid, 'shop' => config('app.url')]])->assertOk();
+
+        $this->assertSame(['warning', __('store.checkout.payment_in_progress')], $this->charge(new StripeType)->notice());
+        $this->stripe->setStatus('succeeded');
+        $this->assertTrue($this->charge(new StripeType)->success);
+
+        $this->assertSame([], $this->stripe->charges);
+        $this->assertPaidWith('pi_1');
+    }
+
+    /** The card of one provider is not charged while another one has yet to confirm the payment that it took. */
+    #[TestWith([StripeType::class, MollieType::class])]
+    #[TestWith([MollieType::class, StripeType::class])]
+    #[TestWith([StripeType::class, ScriptedGatewayType::class])]
+    public function test_a_payment_in_progress_holds_back_the_other_gateways(string $first, string $second): void
+    {
+        [$this->stripe->status, $this->mollie->status] = ['processing', 'open'];
+        $this->charge(new $first);
+
+        $this->assertSame(['warning', __('store.checkout.payment_in_progress')], $this->charge(new $second)->notice());
+
+        $this->assertSame([1, []], [$this->payments(), ScriptedGatewayType::$charges]);
+        $this->assertSame((new $first)->uuid(), $this->invoice->fresh()->paymethod);
+    }
+
+    /** A debit started before its history named it is known by the reference of the invoice only. */
+    #[TestWith(['recurring', 'open', 1])]
+    #[TestWith(['oneoff', 'pending', 1])]
+    #[TestWith(['oneoff', 'open', 2])]
+    public function test_a_page_left_open_does_not_hold_back_a_debit(string $sequence, string $status, int $payments): void
+    {
+        $this->mollie->payments['past'] = ['resource' => 'payment', 'id' => 'tr_1', 'status' => $status, 'sequenceType' => $sequence];
         $this->invoice->update(['external_id' => 'tr_1', 'paymethod' => 'mollie']);
 
         $this->assertSame('warning', $this->charge(new MollieType)->notice()[0]);

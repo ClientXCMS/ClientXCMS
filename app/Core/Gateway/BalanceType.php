@@ -59,6 +59,9 @@ class BalanceType extends AbstractGatewayType
         if (! $invoice->canPayWithBalance()) {
             return redirect()->route('front.invoices.show', $invoice)->with('error', __('client.invoices.balance.currency_mismatch'));
         }
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            return redirect()->route('front.invoices.show', $invoice)->with('error', $refusal);
+        }
         if (! $invoice->addBalance((float) $invoice->total)) {
             $invoice->failUnlessPaid();
         }

@@ -166,10 +166,11 @@ class EndedServiceInvoiceTest extends TestCase
         $this->assertSame($productId, $this->service->fresh()->product_id);
     }
 
-    /** A renewal and an upgrade, none of them linked to the service any more. */
+    /** A renewal being paid and an upgrade, none of them linked to the service any more. */
     private function unpaidInvoices(): array
     {
         $renewal = ServiceService::createRenewalInvoice($this->service->fresh(), 'monthly');
+        InvoiceLog::log($renewal, InvoiceLog::PAY_INVOICE, ['gateway' => 'bank_transfert']);
         $upgrade = InvoiceService::createInvoiceFromUpgrade($this->service->fresh(), $this->big);
         $this->service->fresh()->update(['invoice_id' => null]);
 

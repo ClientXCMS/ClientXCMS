@@ -4,11 +4,13 @@ namespace Tests\Feature\Security;
 
 use App\DTO\Store\UpgradeDTO;
 use App\Models\Provisioning\Service;
+use App\Models\Store\Coupon;
 use App\Services\Billing\InvoiceService;
 use App\Services\Store\PricingService;
 use App\Services\Store\TaxesService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -131,5 +133,67 @@ class UpgradeProrataTest extends TestCase
         $this->assertSame(1, $invoice->items()->where('type', 'renewal')->count());
         $this->assertEqualsWithDelta(0, (float) $invoice->items()->where('type', 'upgrade')->value('unit_price_ht'), 0.01);
         $this->assertEqualsWithDelta(20, (float) $invoice->subtotal, 0.01);
+    }
+
+    #[DataProvider('datedUpgrades')]
+    public function test_an_upgrade_is_charged_for_the_days_left(string $billing, int $old, int $new, string $now, string $expiresAt, float $line, ?float $renewal): void
+    {
+        $this->travelTo(Carbon::parse($now));
+        $service = $this->service($billing, $old, Carbon::parse($expiresAt));
+
+        $this->assertUpgradeBills($line, $renewal, $service, [$billing => $new]);
+    }
+
+    public static function datedUpgrades(): array
+    {
+        return [
+            '6 days of 31' => ['monthly', 10, 15, '2026-01-26 00:00:00', '2026-02-01 00:00:00', 0.97, null],
+            '3 days of 31, renewed at the new price' => ['monthly', 10, 15, '2026-01-28 00:00:00', '2026-01-31 10:00:00', 0.48, 15.0],
+            'half of a month of 30 days' => ['monthly', 10, 15, '2026-04-16 00:00:00', '2026-05-01 00:00:00', 2.5, null],
+            'whole month of 30 days' => ['monthly', 10, 15, '2026-04-01 00:00:00', '2026-05-01 00:00:00', 5.0, null],
+            'whole month of 31 days' => ['monthly', 10, 15, '2026-01-01 00:00:00', '2026-02-01 00:00:00', 5.0, null],
+            'whole year' => ['annually', 100, 150, '2026-01-01 00:00:00', '2027-01-01 00:00:00', 50.0, null],
+            'whole week' => ['weekly', 10, 15, '2026-01-05 00:00:00', '2026-01-12 00:00:00', 5.0, null],
+            'two months paid' => ['monthly', 10, 15, '2026-01-01 00:00:00', '2026-03-01 00:00:00', 9.83, null],
+            'cheaper product' => ['monthly', 15, 10, '2026-01-01 00:00:00', '2026-02-01 00:00:00', 0.0, null],
+        ];
+    }
+
+    #[DataProvider('discountedUpgrades')]
+    public function test_the_discount_kept_by_the_renewals_applies_to_an_upgrade(string $type, float $value, int $months, int $renewals, string $expiresAt, float $line, ?float $renewal): void
+    {
+        $this->travelTo(Carbon::parse('2026-01-01 00:00:00'));
+        $service = $this->service('monthly', 10, Carbon::parse($expiresAt));
+        $coupon = Coupon::factory()->create(['type' => $type, 'applied_month' => $months]);
+        $this->createPriceModel($coupon->id, 'USD', ['monthly' => $value], 'coupon');
+        $service->attachMetadata('coupon_id', $coupon->id);
+        $service->forceFill(['renewals' => $renewals])->save();
+
+        $this->assertUpgradeBills($line, $renewal, $service->fresh(), ['monthly' => 15]);
+    }
+
+    public static function discountedUpgrades(): array
+    {
+        [$unlimited, $soon, $later] = [Coupon::APPLIED_MONTH_UNLIMITED, '2026-01-03 00:00:00', '2026-01-17 00:00:00'];
+
+        return [
+            '20 percent, 16 days left' => [Coupon::TYPE_PERCENT, 20, $unlimited, 0, $later, 2.06, null],
+            '20 percent, renewed' => [Coupon::TYPE_PERCENT, 20, $unlimited, 0, $soon, 0.26, 12.0],
+            'fixed, 16 days left' => [Coupon::TYPE_FIXED, 2, $unlimited, 0, $later, 2.58, null],
+            'fixed, renewed' => [Coupon::TYPE_FIXED, 2, $unlimited, 0, $soon, 0.32, 13.0],
+            'used up, 16 days left' => [Coupon::TYPE_PERCENT, 20, 3, 3, $later, 2.58, null],
+            'whole price, billed in full as the renewals are' => [Coupon::TYPE_PERCENT, 100, $unlimited, 0, $soon, 0.32, 15.0],
+            'used up, renewed' => [Coupon::TYPE_PERCENT, 20, 3, 3, $soon, 0.32, 15.0],
+        ];
+    }
+
+    private function assertUpgradeBills(float $line, ?float $renewal, Service $service, array $prices): void
+    {
+        $invoice = InvoiceService::createInvoiceFromUpgrade($service, $this->createProductModel('active', 1, $prices))->fresh();
+
+        $amounts = fn (string $type) => $invoice->items->where('type', $type)->map(fn ($item) => (float) $item->unit_price_ht)->values()->all();
+        $this->assertSame([$line], $amounts('upgrade'));
+        $this->assertSame($renewal === null ? [] : [$renewal], $amounts('renewal'));
+        $this->assertEqualsWithDelta($line + $renewal, (float) $invoice->subtotal, 0.001);
     }
 }

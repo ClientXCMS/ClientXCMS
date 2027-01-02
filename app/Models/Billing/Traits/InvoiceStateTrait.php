@@ -30,6 +30,7 @@ use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
 use App\Models\Billing\InvoiceLog;
 use App\Models\Billing\PaymentTransaction;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
 use App\Models\Store\Basket\Basket;
@@ -70,13 +71,19 @@ trait InvoiceStateTrait
     public function holdingServices(\Closure $change): mixed
     {
         // Read before the transaction, which must only see what is stored once it holds its locks.
-        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'));
+        $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'))
+            ->merge($this->items()->where('type', 'renewal')->pluck('related_id'))->merge(Upgrade::where('invoice_id', $this->id)->pluck('service_id'));
+        [$attributes, $original, $tries] = [$this->getAttributes(), $this->getRawOriginal(), 0];
 
-        return DB::transaction(function () use ($services, $change) {
+        return DB::transaction(function () use ($services, $change, $attributes, $original, &$tries) {
+            if ($tries++ > 0) {
+                // Nothing of the former try is stored: this copy forgets it too.
+                $this->setRawAttributes($original, true)->setRawAttributes($attributes)->unsetRelation('items');
+            }
             Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');
 
             return $change();
-        });
+        }, self::SETTLEMENT_ATTEMPTS);
     }
 
     private function closeAsCancelled(?float $balance): bool
@@ -108,12 +115,12 @@ trait InvoiceStateTrait
         event(new InvoiceCancelled($this));
     }
 
-    /** Closes this invoice while it waits for a payment, leaves a paid one as it is: the stored state decides, as a payment can be confirmed meanwhile. */
+    /** Closes this invoice while it waits for a payment, leaves it as it is once a payment was taken for it: the stored state decides, as a payment can be confirmed meanwhile. */
     public function cancelUnlessPaid(): void
     {
         $this->holdingServices(function () {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
-            if ($stored?->isDraft() || $stored?->canPay()) {
+            if ($stored?->isDraft() || ($stored?->canPay() && ! $stored->hasPaymentTaken(held: true))) {
                 $stored->cancel();
             }
         });
@@ -130,34 +137,6 @@ trait InvoiceStateTrait
             }
         });
         $this->refresh();
-    }
-
-    /**
-     * Closes this unpaid invoice, as the period of the service it bills was paid on another one.
-     * It stays open when it bills anything else, or when a part of it was paid another way.
-     */
-    public function closeForPeriodPaidOn(Invoice $paid, Service $service): void
-    {
-        if (! $this->canCloseFor($service)) {
-            return;
-        }
-        $this->attachMetadata(self::PERIOD_PAID_ON, $paid->id);
-        $this->cancel();
-    }
-
-    /** False when it bills anything else than this service, or when a part of it was paid another way. */
-    private function canCloseFor(Service $service): bool
-    {
-        return ! $this->billsMoreThan($service) && $this->instalmentToReturn() >= (float) $this->balance;
-    }
-
-    private function billsMoreThan(Service $service): bool
-    {
-        return $this->items->whereNull('parent_id')->contains(fn (InvoiceItem $item) => match ($item->type) {
-            'renewal' => $item->related_id !== $service->id,
-            'upgrade' => $service->upgrades()->whereKey($item->related_id)->doesntExist(),
-            default => true,
-        });
     }
 
     /** Gives back, once, what the customer paid from the balance on this invoice that closes unpaid. A paid invoice is given back by a credit note. */
@@ -198,25 +177,10 @@ trait InvoiceStateTrait
             ->sum(fn ($entry) => (float) $entry->old_value - (float) $entry->new_value), 2);
     }
 
-    public function isClosedForPeriodPaidElsewhere(): bool
-    {
-        return $this->status === self::STATUS_CANCELLED && $this->getMetadata(self::PERIOD_PAID_ON) !== null;
-    }
-
-    /** What the customer reads when this invoice cannot be paid. */
-    public function notPayableMessage(): string
-    {
-        if (! $this->isClosedForPeriodPaidElsewhere()) {
-            return __('client.invoices.invoice_not_payable');
-        }
-
-        return __($this->items->contains('type', 'upgrade') ? 'client.invoices.period_already_paid_upgrade' : 'client.invoices.period_already_paid');
-    }
-
-    /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed. */
+    /** True for an invoice that may disappear: neither issued, nor numbered for good, nor closed, nor waiting for a payment already taken. */
     public function isDisposable(): bool
     {
-        return ! $this->hasFinalNumber() && ($this->isDraft() || $this->canPay());
+        return ! $this->hasFinalNumber() && ($this->isDraft() || ($this->canPay() && ! $this->hasPaymentTaken()));
     }
 
     /** The number of an issued invoice never changes, whatever the billing mode has become. */
@@ -295,6 +259,8 @@ trait InvoiceStateTrait
         });
 
         $this->clearBasket($clearBasket);
+        $this->closeOtherOrders();
+        $this->closePaidReplacements();
         $this->issue();
         if (! $wasIssued) {
             $this->generatePdf(true);
@@ -305,10 +271,13 @@ trait InvoiceStateTrait
     /** Takes the amount from the balance of the customer. The stored invoice decides, locked until the debit and what it pays are written together. */
     public function addBalance(float $amount): bool
     {
+        if ($this->refusePayment() !== null) {
+            return false;
+        }
         $settled = false;
         $paid = DB::transaction(function () use ($amount, &$settled) {
             $stored = static::whereKey($this->id)->lockForUpdate()->first();
-            if (! $stored?->canPay() || ! $stored->canPayWithBalance()) {
+            if (! $stored?->canPay() || ! $stored->canPayWithBalance() || $stored->hasPaymentTaken(held: true)) {
                 return false;
             }
             // recalculate() already takes the applied balance out of the total, so what is left to pay IS the total.
@@ -415,18 +384,23 @@ trait InvoiceStateTrait
 
     private function clearBasket(bool $clearBasket = true)
     {
-        if ($clearBasket) {
-            if ($this->getMetadata('basket') !== null) {
-                $basket = Basket::find($this->getMetadata('basket') ?? Basket::getBasket());
-                if ($basket->completed_at !== null) {
-                    return;
-                }
-                if ($this->status === self::STATUS_PAID) {
-                    ActionLog::log(ActionLog::BASKET_COMPLETED, get_class($basket), $basket->id, null, $this->user_id, ['invoice' => $this->invoice_number, 'amount' => formatted_price($this->total, $this->currency), 'currency' => $this->currency, 'amount_decimal' => $this->total]);
-                    event(new CheckoutCompletedEvent($basket, $this));
-                }
-                $basket->clear(true);
-            }
+        $paid = $this->status === self::STATUS_PAID;
+        if (! $clearBasket && ! $paid) {
+            return;
+        }
+        $basket = Basket::find($this->getMetadata('basket'));
+        if ($basket === null || $basket->completed_at !== null) {
+            return;
+        }
+        if ($clearBasket && $paid) {
+            ActionLog::log(ActionLog::BASKET_COMPLETED, get_class($basket), $basket->id, null, $this->user_id, ['invoice' => $this->invoice_number, 'amount' => formatted_price($this->total, $this->currency), 'currency' => $this->currency, 'amount_decimal' => $this->total]);
+            event(new CheckoutCompletedEvent($basket, $this));
+        }
+        $rows = $this->getMetadata('basket_rows');
+        if ($paid && $rows !== null) {
+            $basket->takeOut(explode(',', $rows), $clearBasket);
+        } elseif ($clearBasket && (int) ($basket->getMetadata('invoice') ?? $this->id) === $this->id) {
+            $basket->clear(true);
         }
     }
 }

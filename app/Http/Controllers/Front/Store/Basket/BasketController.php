@@ -26,6 +26,7 @@ use App\Helpers\Countries;
 use App\Http\Requests\ProcessCheckoutRequest;
 use App\Http\Requests\Store\Basket\BasketConfigRequest;
 use App\Models\Billing\Gateway;
+use App\Models\Billing\Invoice;
 use App\Models\Store\Basket\Basket;
 use App\Models\Store\Basket\BasketRow;
 use App\Models\Store\Product;
@@ -272,7 +273,14 @@ class BasketController extends \App\Http\Controllers\Controller
         }
         AccountEditService::saveCurrentCustomer($request->validated());
         $hadCoupon = $basket->coupon_id !== null;
-        $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway);
+        try {
+            $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway);
+        } catch (WrongPaymentException $e) {
+            return redirect()->route('front.store.basket.show')->with('error', $e->getMessage());
+        }
+        if (! $invoice->canPay()) {
+            return redirect()->route('front.invoices.show', $invoice);
+        }
         if ($hadCoupon && $basket->coupon_id === null) {
             return redirect()->route('front.invoices.show', $invoice)->with('warning', __('coupon.discount_removed_at_checkout'));
         }
@@ -289,8 +297,12 @@ class BasketController extends \App\Http\Controllers\Controller
 
             return $invoice->pay($gateway, $request);
         } catch (WrongPaymentException $e) {
+            // Paid by a request sent at the same time.
+            if ($invoice->refresh()->status === Invoice::STATUS_PAID) {
+                return redirect()->route('front.invoices.show', $invoice);
+            }
             logger()->error($e->getMessage());
-            $message = __('store.checkout.wrong_payment');
+            $message = $e->customerMessage();
             if (auth('admin')->check()) {
                 $message .= ' Debug admin : '.$e->getMessage();
             }

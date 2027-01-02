@@ -948,30 +948,18 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
 
     public function discountArray()
     {
-        if (! $this->couponId()) {
-            return null;
-        }
-        /** @var Coupon $coupon */
-        $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
-            return null;
-        }
-
-        return $coupon->discountArray($this->getBillingPrice()->price_ht, 0, $this->billing);
+        return $this->renewalCoupon()?->discountArray($this->getBillingPrice()->price_ht, 0, $this->billing);
     }
 
     public function discountAmount()
     {
-        if (! $this->couponId()) {
-            return 0;
-        }
-        /** @var Coupon $coupon */
-        $coupon = Coupon::find($this->couponId());
-        if ($coupon == null || ! $coupon->isValidForServiceRenewal($this)) {
-            return 0;
-        }
+        return $this->renewalCoupon()?->applyAmount($this->getBillingPrice()->price_ht, $this->billing, BasketRow::PRICE) ?? 0;
+    }
 
-        return $coupon->applyAmount($this->getBillingPrice()->price_ht, $this->billing, BasketRow::PRICE);
+    /** This price for a period, less the discount its renewals keep. In full when the discount covers it all, as they are billed. */
+    public function discounted(float $priceHt): float
+    {
+        return (float) ($this->renewalCoupon()?->applyAmount($priceHt, $this->billing, BasketRow::PRICE) ?: $priceHt);
     }
 
     public function relatedName(): string
@@ -1033,13 +1021,19 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
             ->values()->all();
     }
 
-    /** The cycles of the product of a paid upgrade not delivered yet, null without one. */
-    private function cyclesOfAwaitedUpgrade(): ?Collection
+    /** The paid upgrade not delivered yet, null without one. */
+    public function awaitedUpgrade(): ?Upgrade
     {
-        $upgrade = Upgrade::where('service_id', $this->id)->where('old_product_id', $this->product_id)->where('upgraded', false)
+        return Upgrade::where('service_id', $this->id)->where('old_product_id', $this->product_id)->where('upgraded', false)
             ->whereHas('invoice', fn ($invoice) => $invoice->where('status', Invoice::STATUS_PAID)
                 ->whereHas('items', fn ($line) => $line->where('type', 'upgrade')->whereNull(['delivered_at', 'cancelled_at', 'refunded_at'])))
             ->latest('id')->first();
+    }
+
+    /** The cycles of the product of a paid upgrade not delivered yet, null without one. */
+    private function cyclesOfAwaitedUpgrade(): ?Collection
+    {
+        $upgrade = $this->awaitedUpgrade();
         if ($upgrade?->newProduct === null) {
             return null;
         }
@@ -1163,6 +1157,13 @@ class Service extends Model implements HasNotifiableVariablesInterface, Provides
     public function getRouteKeyName()
     {
         return 'uuid';
+    }
+
+    private function renewalCoupon(): ?Coupon
+    {
+        $coupon = $this->couponId() ? Coupon::find($this->couponId()) : null;
+
+        return $coupon?->isValidForServiceRenewal($this) ? $coupon : null;
     }
 
     private function couponId()

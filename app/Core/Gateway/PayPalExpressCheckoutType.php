@@ -29,7 +29,6 @@ use App\Helpers\EnvEditor;
 use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
-use App\Models\Billing\InvoiceLog;
 use App\Services\Billing\SavedPaymentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -362,9 +361,7 @@ class PayPalExpressCheckoutType extends AbstractGatewayType implements SettlesWi
         $status = $capture->status ?? '';
         if ($status === 'PENDING') {
             // A capture can stay pending (eCheck, review) in a completed order.
-            if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $capture->id)->doesntExist()) {
-                InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => self::UUID, 'external_id' => $capture->id]);
-            }
+            SavedPaymentService::recordTaken($invoice, self::UUID, $capture->id);
         } elseif ($status === 'COMPLETED') {
             $amount = $capture->amount ?? null;
             if ($amount === null || ! $invoice->matchesPayment((int) round((float) $amount->value * 100), (string) $amount->currency_code)) {

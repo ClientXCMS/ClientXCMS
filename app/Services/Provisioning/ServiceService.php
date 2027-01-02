@@ -25,6 +25,7 @@ use App\Exceptions\ExternalApiException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\Upgrade;
 use App\Models\Provisioning\CancellationReason;
 use App\Models\Provisioning\Service;
 use App\Models\Provisioning\ServiceRenewals;
@@ -51,7 +52,7 @@ class ServiceService
             $status = 'terminate';
         } elseif ($status == 'cancel_delivery') {
             $invoice = $service->serviceRenewals->first()?->invoice;
-            $invoice?->cancelUnlessPaid();
+            $invoice?->cancelUnlessPaidFor($service);
             // A paid invoice stays open for delivery: its line is closed, or the next scheduled run delivers the service.
             $service->pendingInvoiceItems()->get()->each->cancel();
             $result = $service->cancel('Cancelled by delivery', new \DateTime, true);
@@ -80,10 +81,11 @@ class ServiceService
      * @param  string  $billing  - billing type
      * @param  string  $mode  - InvoiceService::CREATE_INVOICE or InvoiceService::APPEND_SERVICE
      * @param  int|null  $invoice_id  - append to existing invoice
+     * @param  Collection<int, Invoice>|null  $closed  - invoices already closed, that this one replaces
      *
      * @throws \WrongPaymentException
      */
-    public static function createRenewalInvoice(Service $service, string $billing, string $mode = InvoiceService::CREATE_INVOICE, ?int $invoice_id = null): Invoice
+    public static function createRenewalInvoice(Service $service, string $billing, string $mode = InvoiceService::CREATE_INVOICE, ?int $invoice_id = null, ?Collection $closed = null): Invoice
     {
         if ($service->billing == 'onetime') {
             throw new WrongPaymentException('Cannot create invoice for onetime billing');
@@ -97,14 +99,12 @@ class ServiceService
             throw new WrongPaymentException('Invalid mode for invoice creation');
         }
 
-        return DB::transaction(function () use ($service, $billing, $mode, $invoice_id) {
+        return DB::transaction(function () use ($service, $billing, $mode, $invoice_id, $closed) {
             $exists = Service::query()->whereKey($service->id)->lockForUpdate()->exists();
             if (! $exists) {
                 throw new WrongPaymentException('Service not found while locking for renewal');
             }
-            if ($mode === InvoiceService::CREATE_INVOICE) {
-                self::cancelUpgradesWithRenewal($service);
-            }
+            $closed = ($closed ?? new Collection)->merge($mode === InvoiceService::CREATE_INVOICE ? self::cancelUpgradesWithRenewal($service) : []);
             $service->refresh();
             if ($service->type === \App\Contracts\Store\ProductTypeInterface::DOMAIN && ! $service->hasBilling($billing)) {
                 throw new WrongPaymentException('Domain renewal period is not configured for this TLD and currency');
@@ -115,6 +115,7 @@ class ServiceService
                 if ($service->invoice_id !== $existingInvoice->id) {
                     $service->update(['invoice_id' => $existingInvoice->id]);
                 }
+                $closed->each->markReplacedBy($existingInvoice);
 
                 return $existingInvoice;
             }
@@ -122,13 +123,14 @@ class ServiceService
             // Either nothing pending, or pending but with a different billing
             // cycle. In the latter case findReusablePendingInvoice returned
             // null and we still must clean up.
-            self::cancelStalePendingRenewals($service, $billing);
+            $closed = $closed->merge(self::cancelStalePendingRenewals($service, $billing));
 
             if ($mode === InvoiceService::CREATE_INVOICE) {
-                $invoice = InvoiceService::createInvoiceFromService($service, $billing);
-                $service->update(['invoice_id' => $invoice->id]);
-
-                return $invoice;
+                return InvoiceService::createInvoiceFromService($service, $billing, function (Invoice $invoice) use ($service, $closed) {
+                    $service->update(['invoice_id' => $invoice->id]);
+                    $closed->each->markReplacedBy($invoice);
+                    self::closeInvoicesReplacedBy($service, $invoice);
+                });
             }
 
             // APPEND_SERVICE
@@ -138,9 +140,11 @@ class ServiceService
                 throw new WrongPaymentException('Invoice not found');
             }
             InvoiceService::appendServiceOnExistingInvoice($service, $invoice, $billing);
+            $closed->each->markReplacedBy($invoice);
+            self::closeInvoicesReplacedBy($service, $invoice);
 
             return $invoice;
-        });
+        }, Invoice::SETTLEMENT_ATTEMPTS);
     }
 
     /**
@@ -168,14 +172,145 @@ class ServiceService
             ->first(fn (Invoice $invoice) => SavedPaymentService::waitsForStaff($invoice));
     }
 
+    /** The invoice of the next period of this service while a payment was taken for it, one that staff check first: whatever the cycle asked for, nothing else bills that period until its provider or staff answer. */
+    public static function renewalWithPaymentTaken(Service $service): ?Invoice
+    {
+        return self::renewalWaitingForStaff($service)
+            ?? self::unpaidInvoices($service, null, fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id))->first->hasPaymentTaken();
+    }
+
     /**
-     * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too.
+     * A period is payable on one invoice only: its renewal takes the place of the unpaid upgrades that bill it too, unless they are being paid.
      *
      * @return Collection<int, Invoice>
      */
     public static function cancelUpgradesWithRenewal(Service $service): Collection
     {
-        return self::unpaidUpgradesWithRenewal($service)->each(fn (Invoice $invoice) => $invoice->cancel());
+        return DB::transaction(function () use ($service) {
+            // Same lock order as the creation of a renewal.
+            Service::query()->whereKey($service->id)->lockForUpdate()->first();
+
+            return self::unpaidUpgradesWithRenewal($service)->filter(fn (Invoice $invoice) => ! $invoice->isBeingPaid() && $invoice->stopBilling($service))->values();
+        });
+    }
+
+    /**
+     * The next period of a service, like its next product, is payable on one invoice: this new one takes the place of those still to pay for them.
+     * A renewal stays open when it is being paid, or when an upgrade would replace it while the customer could not ask for it again.
+     */
+    public static function closeInvoicesReplacedBy(Service $service, Invoice $invoice): void
+    {
+        if (! $invoice->canPay()) {
+            return;
+        }
+        DB::transaction(function () use ($service, $invoice) {
+            $service = Service::query()->whereKey($service->id)->lockForUpdate()->first();
+            if ($service === null) {
+                return;
+            }
+            $lines = $invoice->items()->whereNull('delivered_at')->get();
+            $upgrades = $lines->where('type', 'upgrade')->isNotEmpty();
+            $renews = $lines->where('type', 'renewal')->where('related_id', $service->id)->isNotEmpty();
+            $linked = $service->invoice_id;
+            $replaced = $upgrades ? self::unpaidUpgrades($service, $invoice->id) : new Collection;
+            if ($renews && (! $upgrades || $service->canRenew())) {
+                $replaced = $replaced->merge(self::unpaidInvoices($service, $invoice->id, fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id)));
+            }
+            $replaced->each(fn (Invoice $previous) => $previous->closeReplacedBy($invoice, $service));
+            if ($renews && $linked !== null && $service->refresh()->invoice_id === null) {
+                $service->update(['invoice_id' => $invoice->id]);
+            }
+        });
+    }
+
+    /** An upgrade was just paid or delivered: the prices of the others started from the previous product. Never throws, so that a delivery goes on. */
+    public static function closeUpgradesOutdatedBy(Upgrade $upgrade): void
+    {
+        try {
+            DB::transaction(function () use ($upgrade) {
+                $service = Service::query()->whereKey($upgrade->service_id)->lockForUpdate()->first();
+                if ($service !== null) {
+                    self::unpaidUpgrades($service, $upgrade->invoice_id)->each(fn (Invoice $invoice) => $invoice->closeOutdatedBy($upgrade, $service));
+                }
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    /**
+     * The cycle of the next period an upgrade bills too, null when it bills none: the one still to pay, which it replaces, or the one of a service about to end.
+     * A period whose payment was already taken on its own invoice is not billed twice.
+     */
+    public static function cycleBilledWithUpgrade(Service $service, Product $product): ?string
+    {
+        $renewal = fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id);
+        $unpaid = $service->canRenew() ? self::unpaidInvoices($service, null, $renewal) : new Collection;
+        if ($unpaid->contains->hasPaymentTaken()) {
+            return null;
+        }
+        if ($unpaid->isNotEmpty() && $unpaid->every->canBeReplaced()) {
+            $cycle = self::billedCycle($unpaid->last()->items()->where($renewal)->latest('id')->first(), $service);
+            $price = $product->getPriceByCurrency($service->currency, $cycle);
+            if ($price->recurring === $cycle && $price->currency === $service->currency) {
+                return $cycle;
+            }
+        }
+
+        return UpgradeDTO::mustForceRenewal($service) ? $service->billing : null;
+    }
+
+    /** An upgrade was delivered: the next period, when it waits for a payment, is due at the price of the new product. Never throws, so that a delivery goes on. */
+    public static function billRenewalAgainAfter(Upgrade $upgrade): void
+    {
+        try {
+            DB::transaction(function () use ($upgrade) {
+                $service = Service::query()->whereKey($upgrade->service_id)->lockForUpdate()->first();
+                $renewal = fn ($line) => $line->where('type', 'renewal')->where('related_id', $service?->id);
+                // Paid with the upgrade, the next period closes the other invoices that bill it once it is delivered.
+                if (! $service?->canRenew() || $upgrade->invoice?->items()->where($renewal)->exists()) {
+                    return;
+                }
+                $billing = $service->billing;
+                $closed = self::unpaidInvoices($service, $upgrade->invoice_id, $renewal)
+                    ->filter(function (Invoice $invoice) use ($service, $renewal, &$billing) {
+                        $line = $invoice->items()->where($renewal)->latest('id')->first();
+                        $billing = self::billedCycle($line, $service);
+
+                        return ! $invoice->isBeingPaid() && InvoiceService::isRenewalPriceOutdated($service, $line) && $invoice->stopBilling($service);
+                    });
+                if ($closed->isNotEmpty()) {
+                    self::createRenewalInvoice($service, $billing, closed: $closed);
+                }
+            });
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    public static function hasUpgradeWithPaymentTaken(Service $service): bool
+    {
+        return self::unpaidUpgrades($service, null)->contains->hasPaymentTaken();
+    }
+
+    /** @return Collection<int, Invoice> */
+    private static function unpaidUpgrades(Service $service, ?int $except): Collection
+    {
+        return self::unpaidInvoices($service, $except, fn ($line) => $line->where('type', 'upgrade')->whereIn('related_id', $service->upgrades()->where('upgraded', false)->select('id')));
+    }
+
+    /**
+     * The invoices of a customer still to pay that have such a line, locked. One that is delivered already stays due.
+     *
+     * @return Collection<int, Invoice>
+     */
+    private static function unpaidInvoices(Service $service, ?int $except, \Closure $line): Collection
+    {
+        $unpaid = [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED];
+        $ids = Invoice::where('customer_id', $service->customer_id)->whereIn('status', $unpaid)->when($except, fn ($invoice) => $invoice->whereKeyNot($except))
+            ->whereHas('items', $line)->whereDoesntHave('items', fn ($item) => $item->whereNotNull('delivered_at'))->pluck('id');
+
+        return Invoice::whereKey($ids)->whereIn('status', $unpaid)->orderBy('id')->lockForUpdate()->get();
     }
 
     /** The next period of a service has just been paid: the other invoices that bill it are closed, those already delivered stay due. Never throws, so that a delivery goes on. */
@@ -189,7 +324,9 @@ class ServiceService
                     ->whereHas('items', fn ($line) => $line->where('type', 'renewal')->where('related_id', $service->id)->whereNull('delivered_at'))->pluck('id');
                 Invoice::whereKey($ids)->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_FAILED])->lockForUpdate()->get()
                     ->each(fn (Invoice $invoice) => $invoice->closeForPeriodPaidOn($paid, $service));
-            });
+                // The price of an upgrade counts the days left before this payment.
+                self::unpaidUpgrades($service, $paid->id)->each(fn (Invoice $invoice) => $invoice->closeRenewedOn($paid, $service));
+            }, Invoice::SETTLEMENT_ATTEMPTS);
         } catch (\Throwable $e) {
             report($e);
         }
@@ -198,21 +335,30 @@ class ServiceService
     /** The scheduled renewal of a service: the upgrade its customer asked for already bills the next period, so no other invoice is added. */
     public static function createScheduledRenewalInvoice(Service $service): Invoice
     {
-        $upgrade = self::unpaidUpgradesWithRenewal($service)
-            ->filter(fn (Invoice $invoice) => $invoice->status === Invoice::STATUS_PENDING || SavedPaymentService::waitsForStaff($invoice))
-            ->first(fn (Invoice $invoice) => ($invoice->items->where('related_id', $service->id)->firstWhere('type', 'renewal')->data['billing'] ?? null) === $service->billing);
+        return DB::transaction(function () use ($service) {
+            // The customer can ask for the upgrade while the task runs: it is looked for once their request is over.
+            Service::query()->whereKey($service->id)->lockForUpdate()->first();
+            $service->refresh();
+            $upgrade = self::unpaidUpgradesWithRenewal($service)
+                ->filter(fn (Invoice $invoice) => $invoice->status === Invoice::STATUS_PENDING || SavedPaymentService::waitsForStaff($invoice))
+                ->first(fn (Invoice $invoice) => self::billedCycle($invoice->items->where('related_id', $service->id)->firstWhere('type', 'renewal'), $service) === $service->billing);
 
-        return $upgrade ?? self::createRenewalInvoice($service, $service->billing);
+            return $upgrade ?? self::createRenewalInvoice($service, $service->billing);
+        });
     }
 
     /**
      * Locate an open pending invoice we can safely reuse for the requested
-     * billing cycle, or a failed one whose payment staff have to check. Returns null if there is nothing pending, or if the
+     * billing cycle, or the one whose payment was taken, whatever its cycle. Returns null if there is nothing pending, or if the
      * pending invoice targets a different billing cycle (caller is expected
      * to cancel it before issuing a new one).
      */
     private static function findReusablePendingInvoice(Service $service, string $requestedBilling): ?Invoice
     {
+        $taken = self::renewalWithPaymentTaken($service)?->refresh();
+        if ($taken?->canPay()) {
+            return $taken;
+        }
         $renewal = ServiceRenewals::query()
             ->where('service_id', $service->id)
             ->where('status', ServiceRenewals::STATUS_PENDING)
@@ -220,14 +366,12 @@ class ServiceService
             ->lockForUpdate()
             ->orderByDesc('id')
             ->first();
-
-        $id = $renewal !== null ? $renewal->invoice_id : self::renewalWaitingForStaff($service)?->id;
-        if ($id === null) {
+        if ($renewal === null) {
             return null;
         }
 
         /** @var Invoice|null $invoice */
-        $invoice = Invoice::query()->whereKey($id)->lockForUpdate()->first();
+        $invoice = Invoice::query()->whereKey($renewal->invoice_id)->lockForUpdate()->first();
         if ($invoice === null || ! $invoice->canPay()) {
             return null;
         }
@@ -276,9 +420,12 @@ class ServiceService
      * Cancel any pending renewal row + its invoice for this service so a
      * fresh renewal can be created without tripping the partial unique
      * `pending_lock_key`. Safe to call when there is nothing pending.
+     *
+     * @return Collection<int, Invoice> the invoices closed
      */
-    private static function cancelStalePendingRenewals(Service $service, string $requestedBilling): void
+    private static function cancelStalePendingRenewals(Service $service, string $requestedBilling): Collection
     {
+        $closed = new Collection;
         $renewals = ServiceRenewals::query()
             ->where('service_id', $service->id)
             ->where('status', ServiceRenewals::STATUS_PENDING)
@@ -288,8 +435,8 @@ class ServiceService
 
         foreach ($renewals as $renewal) {
             $invoice = Invoice::find($renewal->invoice_id);
-            if ($invoice !== null && $invoice->canPay()) {
-                $invoice->cancel();
+            if ($invoice !== null && $invoice->canPay() && $invoice->stopBilling($service)) {
+                $closed->push($invoice);
             }
             $renewal->status = ServiceRenewals::STATUS_CANCELLED;
             $renewal->save();
@@ -302,6 +449,8 @@ class ServiceService
                 $service->update(['invoice_id' => null]);
             }
         }
+
+        return $closed;
     }
 
     /**
@@ -316,6 +465,7 @@ class ServiceService
 
             return $invoice;
         } elseif ($type == UpgradeDTO::MODE_NO_INVOICE) {
+            InvoiceService::refuseAnotherUpgradeOf($service);
             $dto = new UpgradeDTO($service);
             $upgrade = $dto->createUpgrade($product);
             $result = $upgrade->deliver();

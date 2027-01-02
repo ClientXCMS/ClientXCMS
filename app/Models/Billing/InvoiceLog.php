@@ -92,6 +92,14 @@ class InvoiceLog extends Model
 
     const DELIVERY_REFUSED = 'delivery_refused';
 
+    const REPLACED_BY = Invoice::REPLACED_BY;
+
+    const PERIOD_PAID_ON = Invoice::PERIOD_PAID_ON;
+
+    const RENEWED_ON = Invoice::RENEWED_ON;
+
+    const REPLACES = Invoice::REPLACES;
+
     const PAYMENTS_TO_CHECK = [self::PAYMENT_MISMATCH, self::PAYMENT_NOT_APPLIED];
 
     private const PAYMENTS_TO_CHECK_CACHE = 'invoices_payments_to_check';

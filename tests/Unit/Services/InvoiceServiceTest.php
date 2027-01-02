@@ -232,7 +232,7 @@ class InvoiceServiceTest extends TestCase
         $this->assertEquals($email->recipient_id, $user->id);
     }
 
-    public function test_update_existing_invoice_from_basket()
+    public function test_a_changed_basket_gives_a_new_invoice()
     {
         $user = $this->createCustomerModel();
         $product = $this->createProductModel();
@@ -259,10 +259,11 @@ class InvoiceServiceTest extends TestCase
         $basketRow->quantity = 1;
         $basketRow->save();
         $basketRow->refresh();
-        $invoice = InvoiceService::createInvoiceFromBasket($basket, $gateway);
-        $this->assertDatabaseCount('invoices', 1);
-        $this->assertDatabaseCount('invoice_items', 1);
-        $this->assertEquals($invoice->subtotal, 20); // 20
+        $updated = InvoiceService::createInvoiceFromBasket($basket, $gateway);
+        // Already issued, the first invoice stays as it was and closes.
+        $this->assertSame('cancelled', $invoice->fresh()->status);
+        $this->assertSame([$product2->id], $updated->items->pluck('related_id')->all());
+        $this->assertEquals($updated->subtotal, 20);
     }
 
     public function test_create_invoice_with_multiple_items()

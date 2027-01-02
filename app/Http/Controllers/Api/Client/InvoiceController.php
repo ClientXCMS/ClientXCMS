@@ -126,6 +126,7 @@ class InvoiceController extends Controller
             return response()->json(['error' => __('client.invoices.not_found')], 404);
         }
 
+        $invoice->upToDate();
         $gateways = GatewayService::getAvailableFor($invoice->currency);
 
         return response()->json([
@@ -291,7 +292,7 @@ class InvoiceController extends Controller
             logger()->error($e->getMessage());
 
             return response()->json([
-                'error' => __('store.checkout.wrong_payment'),
+                'error' => $e->customerMessage(),
             ], 400);
         }
     }
@@ -346,8 +347,8 @@ class InvoiceController extends Controller
             return response()->json(['error' => __('client.invoices.balance.currency_mismatch')], 400);
         }
 
-        if (! $invoice->canPay()) {
-            return response()->json(['error' => $invoice->notPayableMessage()], 400);
+        if (($refusal = $invoice->refusePayment()) !== null) {
+            return response()->json(['error' => $refusal], 400);
         }
 
         $customer = $request->user();

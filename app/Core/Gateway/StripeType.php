@@ -30,6 +30,7 @@ use App\Models\Account\Customer;
 use App\Models\Billing\Gateway;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceItem;
+use App\Models\Billing\InvoiceLog;
 use App\Services\Billing\SavedPaymentService;
 use App\Services\Store\ServiceNature;
 use App\Services\Store\TaxesService;
@@ -156,14 +157,20 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
                     return response()->json(['success' => $invoice->trashed() ? 'Invoice deleted' : 'Invoice already paid']);
                 }
                 if ($event->type === 'checkout.session.async_payment_failed') {
-                    if ($invoice->status !== Invoice::STATUS_PENDING) {
+                    if (! $invoice->canPay()) {
                         logger()->warning('Stripe async payment failure ignored on a closed invoice', ['invoice_id' => $invoice->id]);
 
                         return response()->json(['success' => false, 'message' => 'Invoice not pending']);
                     }
-                    $invoice->fail();
+                    // Its history names Stripe, even when the customer opened the page of another gateway since.
+                    $invoice->setRelation('gateway', $gateway)->fail();
+                    $invoice->endPayment(InvoiceLog::FAILED_INVOICE, self::UUID, $object->payment_intent ?? null);
 
                     return response()->json(['success' => 'Invoice failed']);
+                }
+                if ($event->type === 'checkout.session.completed' && $object->payment_status === 'unpaid' && $object->payment_intent && $this->isDebitAccepted($object->payment_intent)) {
+                    // Its result comes days after the page is closed.
+                    SavedPaymentService::recordTaken($invoice, self::UUID, $object->payment_intent);
                 }
                 // amount_subtotal excludes the exclusive tax Stripe adds on top of unit_amount, so it is the figure sent at session creation. A lower amount_total means that an included tax was taken off.
                 if ($object->payment_status !== 'paid' || ! $invoice->matchesPayment((int) $object->amount_subtotal, (string) $object->currency) || (int) $object->amount_total < (int) $object->amount_subtotal) {
@@ -188,6 +195,12 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
         } catch (\UnexpectedValueException|SignatureVerificationException $e) {
             return response()->json(['error' => $e->getMessage()], 400);
         }
+    }
+
+    /** A bank debit is processing once the customer accepts it, and can have succeeded before this event is read. Without an answer, it counts as accepted. */
+    private function isDebitAccepted(string $payment): bool
+    {
+        return in_array(rescue(fn () => PaymentIntent::retrieve($payment)->status, PaymentIntent::STATUS_PROCESSING), [PaymentIntent::STATUS_PROCESSING, PaymentIntent::STATUS_SUCCEEDED], true);
     }
 
     private function wasCreatedFor(Invoice $invoice, object $session): bool

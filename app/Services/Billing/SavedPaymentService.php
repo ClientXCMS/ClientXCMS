@@ -6,10 +6,12 @@ use App\Abstracts\PaymentMethodSourceDTO;
 use App\Contracts\Store\GatewayTypeInterface;
 use App\Contracts\Store\SettlesWithPaymentToCheck;
 use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
+use App\Exceptions\PaymentRefusedException;
 use App\Exceptions\WrongPaymentException;
 use App\Models\Billing\Invoice;
 use App\Models\Billing\InvoiceLog;
 use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -22,6 +24,9 @@ class SavedPaymentService
 
     // Mollie forgets an idempotency key after one hour, Stripe after a day.
     private const ATTEMPT_MINUTES = 55;
+
+    // A bank confirms or refuses a direct debit within a few working days.
+    private const CONFIRMATION_DAYS = 14;
 
     private const ATTEMPT = 'saved_payment_attempt_';
 
@@ -41,6 +46,13 @@ class SavedPaymentService
                 }
                 if (! $gateway instanceof SettlesWithPaymentToCheck && self::refusesNewCharge($invoice)) {
                     return self::toCheck($invoice, $source);
+                }
+                if (self::isTakenElsewhere($invoice, $gateway)) {
+                    return self::inProgress($invoice, $source);
+                }
+                // Without an answer to the last request, this gateway is asked what it took before anything else.
+                if (! $invoice->hasPaymentTaken() && self::unansweredAttempt($invoice, $source->gateway_uuid) === null && ($refusal = $invoice->refusePayment()) !== null) {
+                    throw new PaymentRefusedException($refusal);
                 }
 
                 return self::pay($invoice, $gateway, $source);
@@ -97,11 +109,29 @@ class SavedPaymentService
     /** What the gateway answers for a payment that it took and did not confirm yet. */
     public static function inProgress(Invoice $invoice, PaymentMethodSourceDTO $source, ?string $payment = null): GatewayPayInvoiceResultDTO
     {
-        if ($payment !== null && $invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->doesntExist()) {
-            InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $source->gateway_uuid, 'external_id' => $payment]);
+        if ($payment !== null) {
+            self::recordTaken($invoice, $source->gateway_uuid, $payment);
         }
 
         return new GatewayPayInvoiceResultDTO(true, __('store.checkout.payment_in_progress'), $invoice, $source, pending: true);
+    }
+
+    /** Names a payment that the gateway took, on its page or from a saved method, and has yet to confirm. */
+    public static function recordTaken(Invoice $invoice, string $gateway, string $payment): void
+    {
+        $due = DB::transaction(function () use ($invoice, $gateway, $payment) {
+            // Whatever closes the invoice holds it too: it either reads this payment or is already done.
+            $stored = Invoice::whereKey($invoice->id)->lockForUpdate()->first();
+            if ($invoice->logs()->where('status', InvoiceLog::PENDING_INVOICE)->where('context->external_id', $payment)->exists()) {
+                return false;
+            }
+            InvoiceLog::log($invoice, InvoiceLog::PENDING_INVOICE, ['gateway' => $gateway, 'external_id' => $payment]);
+
+            return (bool) $stored?->canPay();
+        });
+        if ($due) {
+            $invoice->closeOtherOrders();
+        }
     }
 
     /** What the payer reads while staff check a payment received for the invoice. */
@@ -119,9 +149,41 @@ class SavedPaymentService
     }
 
     /** True while staff have to check a payment received for this invoice, by any gateway. */
-    public static function waitsForStaff(Invoice $invoice): bool
+    public static function waitsForStaff(Invoice $invoice, bool $held = false): bool
     {
-        return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
+        return $invoice->logs()->whereIn('status', InvoiceLog::PAYMENTS_TO_CHECK)->when($held)->sharedLock()->get()->contains(fn (InvoiceLog $log) => $log->isPaymentToCheck());
+    }
+
+    /** True while a gateway has yet to confirm a payment that it took for this invoice: the one named here, or any of them. */
+    public static function isAwaited(Invoice $invoice, ?string $payment = null, bool $held = false): bool
+    {
+        return self::awaited($invoice, $held)->contains(fn (InvoiceLog $log) => in_array($payment, [null, $log->context['external_id']], true));
+    }
+
+    /** The gateway asked now cannot tell what became of this payment: it would take another one. */
+    private static function isTakenElsewhere(Invoice $invoice, GatewayTypeInterface $gateway): bool
+    {
+        return self::awaited($invoice)->contains(fn (InvoiceLog $log) => ! $gateway instanceof SettlesWithPaymentToCheck || $log->context['gateway'] !== $gateway->uuid());
+    }
+
+    /** @return Collection<int, InvoiceLog> the payments that a gateway took for this invoice and has yet to confirm */
+    private static function awaited(Invoice $invoice, bool $held = false): Collection
+    {
+        $logs = $invoice->logs()->whereIn('status', [InvoiceLog::PENDING_INVOICE, InvoiceLog::FAILED_INVOICE, InvoiceLog::PAYMENT_LEFT])
+            ->where('created_at', '>', now()->subDays(self::CONFIRMATION_DAYS))->when($held)->sharedLock()->get();
+
+        return $logs->filter(fn (InvoiceLog $log) => $log->status === InvoiceLog::PENDING_INVOICE && filled($log->context['external_id'] ?? null)
+            && ! $logs->contains(fn (InvoiceLog $end) => $end->id > $log->id && self::ends($end, $log))
+            && ! $invoice->alreadyCounted($log->context['gateway'], $log->context['external_id']));
+    }
+
+    /** A failure that names no payment is the one of every payment of its gateway. */
+    private static function ends(InvoiceLog $end, InvoiceLog $taken): bool
+    {
+        $payment = $end->context['external_id'] ?? null;
+
+        return $end->status !== InvoiceLog::PENDING_INVOICE && ($end->context['gateway'] ?? null) === $taken->context['gateway']
+            && ($payment === $taken->context['external_id'] || $payment === null && $end->status === InvoiceLog::FAILED_INVOICE);
     }
 
     private static function refusesNewCharge(Invoice $invoice): bool
@@ -141,6 +203,12 @@ class SavedPaymentService
         return $invoice->metadata()->where('key', self::ATTEMPT.$gateway)->value('value');
     }
 
+    /** True while a gateway may have taken a payment without having answered, for a day at most, like a page left open. */
+    public static function waitsForAnswer(Invoice $invoice): bool
+    {
+        return $invoice->metadata()->where('key', 'like', self::ATTEMPT.'%')->pluck('value')->contains(fn (string $attempt) => (int) $attempt > now()->subDay()->getTimestampMs());
+    }
+
     /** The gateway account that an attempt was made with, null for one written by an earlier version. */
     public static function accountOfAttempt(string $attempt): ?string
     {
@@ -154,7 +222,12 @@ class SavedPaymentService
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);
-        if ($attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
+        $forgotten = $attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs();
+        if ($invoice->items->contains->isOutdated()) {
+            $forgotten && self::answered($invoice, $gateway);
+            throw new PaymentRefusedException($invoice->refusePayment() ?? __('store.checkout.wrong_payment'));
+        }
+        if ($forgotten) {
             $attempt = now()->getTimestampMs().($account === null ? '' : '-'.$account);
             $invoice->attachMetadata(self::ATTEMPT.$gateway, $attempt);
         } elseif ($account !== self::accountOfAttempt($attempt)) {
