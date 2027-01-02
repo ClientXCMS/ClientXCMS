@@ -288,6 +288,7 @@ class GroupedInvoiceTest extends TestCase
         $cases = [];
         foreach (['cancelled', 'cancelled at its end', 'deleted', 'paid on another invoice'] as $change) {
             $cases["read once its page expired, $change"] = ['read', $change];
+            $cases["read by the client API once its page expired, $change"] = ['client API read', $change];
             foreach (['page', 'balance', 'balance page', 'saved method', 'client API page', 'client API balance'] as $payment) {
                 $cases["$payment, $change"] = [$payment, $change];
             }
@@ -309,9 +310,10 @@ class GroupedInvoiceTest extends TestCase
         $balance = (float) $this->customer->fresh()->balance;
 
         str_starts_with($payment, 'client API') || $this->actingAs($this->customer->fresh());
-        $payment === 'read' && $this->travel(25)->hours();
+        str_ends_with($payment, 'read') && $this->travel(25)->hours();
         match ($payment) {
             'read' => $this->get(route('front.invoices.show', $grouped))->assertOk()->assertSee(__('client.invoices.replaced')),
+            'client API read' => $this->apiAsCustomer()->getJson('/api/client/invoices/'.$grouped->uuid)->assertOk()->assertJsonPath('data.status', Invoice::STATUS_CANCELLED),
             'page' => $this->get(route('front.invoices.pay', [$grouped, RecordingSourcesGatewayType::UUID]))->assertRedirect(route('front.invoices.show', $grouped))->assertSessionHas('error', __('client.invoices.replaced')),
             'balance' => $this->post(route('front.invoices.balance', $grouped), ['amount' => 46.40])->assertSessionHas('error', __('client.invoices.replaced')),
             'balance page' => $this->get(route('front.invoices.pay', [$grouped, 'balance']))->assertSessionHas('error', __('client.invoices.replaced')),
@@ -536,6 +538,10 @@ class GroupedInvoiceTest extends TestCase
 
     #[TestWith(['bills more'])]
     #[TestWith(['bills a line twice'])]
+    #[TestWith(['bills another line at the same price'])]
+    #[TestWith(['bills more of a line'])]
+    #[TestWith(['bills a line at another price'])]
+    #[TestWith(['bills a line with other setup fees'])]
     #[TestWith(['payment taken'])]
     #[TestWith(['partly settled'])]
     #[TestWith(['paid'])]
@@ -547,6 +553,10 @@ class GroupedInvoiceTest extends TestCase
         match ($state) {
             'bills more' => $this->line($rest, ['type' => 'custom_item', 'related_id' => CustomItem::create(['name' => 'More', 'description' => ''])->id, 'unit_price_ht' => 5]),
             'bills a line twice' => $rest->items->firstWhere('type', 'custom_item')->replicate()->save(),
+            'bills another line at the same price' => $rest->items->firstWhere('type', 'custom_item')->update(['name' => 'Another line']),
+            'bills more of a line' => $rest->items->firstWhere('type', 'custom_item')->update(['quantity' => 4]),
+            'bills a line at another price' => $rest->items->firstWhere('type', 'custom_item')->update(['unit_price_ht' => 2.5]),
+            'bills a line with other setup fees' => $rest->items->firstWhere('type', 'custom_item')->update(['unit_setup_ht' => 2]),
             'payment taken' => SavedPaymentService::recordTaken($rest, 'stripe', 'pi_1'),
             'partly settled' => Invoice::whereKey($rest->id)->update(['balance' => 2]),
             'paid' => $rest->complete(),
