@@ -73,12 +73,17 @@ trait InvoiceStateTrait
         // Read before the transaction, which must only see what is stored once it holds its locks.
         $services = Service::where('invoice_id', $this->id)->pluck('id')->merge(ServiceRenewals::where('invoice_id', $this->id)->pluck('service_id'))
             ->merge($this->items()->where('type', 'renewal')->pluck('related_id'))->merge(Upgrade::where('invoice_id', $this->id)->pluck('service_id'));
+        [$attributes, $original, $tries] = [$this->getAttributes(), $this->getRawOriginal(), 0];
 
-        return DB::transaction(function () use ($services, $change) {
+        return DB::transaction(function () use ($services, $change, $attributes, $original, &$tries) {
+            if ($tries++ > 0) {
+                // Nothing of the former try is stored: this copy forgets it too.
+                $this->setRawAttributes($original, true)->setRawAttributes($attributes)->unsetRelation('items');
+            }
             Service::whereKey($services->unique())->orderBy('id')->lockForUpdate()->pluck('id');
 
             return $change();
-        });
+        }, self::SETTLEMENT_ATTEMPTS);
     }
 
     private function closeAsCancelled(?float $balance): bool

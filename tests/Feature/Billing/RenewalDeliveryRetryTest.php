@@ -105,6 +105,41 @@ class RenewalDeliveryRetryTest extends TestCase
         $this->assertSame(1, $invoice->items()->where('type', 'renewal')->count());
     }
 
+    /** What the first try had already written is written again. */
+    #[TestWith(['cancelled by the team', 'update `services` set `invoice_id`'])]
+    #[TestWith(['failed', 'update `invoice_items` set `cancelled_at`'])]
+    #[TestWith(['one service cancelled', 'update `invoices` set `status`'])]
+    #[TestWith(['read once a service is cancelled', 'update `invoices` set `status`'])]
+    public function test_an_invoice_that_closes_at_the_same_time_as_something_else_closes_once(string $change, string $statement): void
+    {
+        [, $ended] = $this->renewableService();
+        $kept = $this->createServiceModel($ended->customer_id);
+        $kept->forceFill(['type' => RecordingServerType::UUID, 'billing' => 'monthly', 'expires_at' => '2027-04-10 12:00:00'])->saveQuietly();
+        $draft = InvoiceService::createFreshInvoice($ended->customer_id, 'USD', 'staff');
+        $draft->addService($ended->fresh());
+        $draft->addService($kept->fresh());
+        InvoiceService::validateDraft($draft->fresh());
+        $this->travel(1)->minutes();
+        $invoice = $draft->fresh();
+        $change === 'read once a service is cancelled' && Service::whereKey($ended->id)->update(['status' => Service::STATUS_CANCELLED, 'cancelled_at' => now()]);
+        $invoice->external_id = $payment = 'pi_'.$invoice->id;
+        $asked = $this->askAgain($statement, 2, $change === 'failed' ? $invoice->items->last()->id : null);
+
+        match ($change) {
+            'cancelled by the team' => $invoice->cancel(),
+            'failed' => $invoice->fail(),
+            'one service cancelled' => $ended->fresh()->cancel('No longer needed', now(), true),
+            'read once a service is cancelled' => $invoice->upToDate(),
+        };
+
+        $this->assertSame([2, $change === 'failed' ? Invoice::STATUS_FAILED : Invoice::STATUS_CANCELLED], [$asked->times, $invoice->fresh()->status]);
+        $this->assertSame(0, $invoice->items()->whereNull('cancelled_at')->count());
+        str_contains($change, 'service') || $this->assertSame($payment, $invoice->fresh()->external_id);
+        $this->assertSame($change === 'failed' ? 0 : 1, $invoice->logs()->where('status', InvoiceLog::CANCEL_INVOICE)->count());
+        $rest = Invoice::where('customer_id', $ended->customer_id)->whereKeyNot($invoice->id)->get();
+        $this->assertSame(str_contains($change, 'service') ? [[$kept->id]] : [], $rest->map(fn (Invoice $due) => $due->items->pluck('related_id')->all())->all());
+    }
+
     /** @return array{RecordingServerType, Service} */
     private function renewableService(): array
     {
@@ -116,11 +151,11 @@ class RenewalDeliveryRetryTest extends TestCase
         return [$server, $service->fresh()];
     }
 
-    private function askAgain(string $statement, int $times): object
+    private function askAgain(string $statement, int $times, ?int $row = null): object
     {
         $asked = (object) ['times' => 0];
-        DB::listen(function (QueryExecuted $query) use ($asked, $statement, $times) {
-            if ($asked->times < $times && str_starts_with($query->sql, $statement)) {
+        DB::listen(function (QueryExecuted $query) use ($asked, $statement, $times, $row) {
+            if ($asked->times < $times && str_starts_with($query->sql, $statement) && ($row === null || in_array($row, $query->bindings, true))) {
                 $asked->times++;
                 throw new \PDOException('SQLSTATE[40001]: Serialization failure: 1213 Deadlock found when trying to get lock; try restarting transaction');
             }
