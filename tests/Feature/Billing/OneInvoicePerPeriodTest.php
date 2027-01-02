@@ -344,8 +344,9 @@ class OneInvoicePerPeriodTest extends TestCase
 
     #[TestWith([true])]
     #[TestWith([false])]
-    #[TestWith([false, true])]
-    public function test_an_upgrade_paid_while_another_one_waits_closes_it(bool $firstPaid, bool $firstTaken = false): void
+    #[TestWith([false, 'taken'])]
+    #[TestWith([false, 'without an answer'])]
+    public function test_an_upgrade_paid_while_another_one_waits_closes_it(bool $firstPaid, string $firstPayment = 'none'): void
     {
         $this->service->update(['expires_at' => now()->addDays(20)->startOfMinute()]);
         $first = $this->upgrade($this->medium);
@@ -353,7 +354,11 @@ class OneInvoicePerPeriodTest extends TestCase
         $second = $this->upgrade($this->big);
         $this->assertSame([$first->id, $second->id], $this->payable());
         [$paid, $other] = $firstPaid ? [$first, $second] : [$second, $first];
-        $firstTaken && SavedPaymentService::recordTaken($first, 'stripe', 'pi_1');
+        match ($firstPayment) {
+            'taken' => SavedPaymentService::recordTaken($first, 'stripe', 'pi_1'),
+            'without an answer' => $first->attachMetadata('saved_payment_attempt_stripe', now()->getTimestampMs()),
+            'none' => null,
+        };
 
         $paid->fresh()->complete();
 

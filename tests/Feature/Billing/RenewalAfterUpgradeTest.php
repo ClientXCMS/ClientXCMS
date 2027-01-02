@@ -294,6 +294,7 @@ class RenewalAfterUpgradeTest extends TestCase
     /** The price of an upgrade is worked out for the current period of the service: once it is renewed, the customer asks for the upgrade again. */
     #[TestWith(['nothing'])]
     #[TestWith(['page opened'])]
+    #[TestWith(['saved payment without an answer'])]
     #[TestWith(['debit accepted'])]
     #[TestWith(['checked by staff'])]
     public function test_an_upgrade_asked_for_before_the_renewal_was_paid_is_asked_for_again(string $payment): void
@@ -302,6 +303,7 @@ class RenewalAfterUpgradeTest extends TestCase
         $renewal = $this->renewal();
         match ($payment) {
             'page opened' => InvoiceLog::log($upgrade, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']),
+            'saved payment without an answer' => $upgrade->attachMetadata('saved_payment_attempt_stripe', now()->getTimestampMs()),
             'debit accepted' => SavedPaymentService::recordTaken($upgrade, 'mollie', 'tr_1'),
             'checked by staff' => $upgrade->recordUnappliedPayment('tr_1', 1, 'USD', 'mollie'),
             default => null,
