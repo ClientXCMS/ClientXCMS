@@ -517,6 +517,23 @@ class GroupedInvoiceTest extends TestCase
         $this->assertSame($replaced === 'with an upgrade' ? $this->big->id : $this->kept->product_id, $this->kept->fresh()->product_id);
     }
 
+    /** The customer changes one service while the other one, read just before, ends. */
+    #[TestWith(['cancelled'])]
+    #[TestWith(['cancelled at its end'])]
+    #[TestWith(['expired'])]
+    #[TestWith(['deleted'])]
+    public function test_a_service_that_ends_while_the_invoice_is_replaced_is_no_longer_due(string $end): void
+    {
+        $grouped = $this->grouped('invoice');
+        $read = $this->moved->fresh()->load('invoice');
+        $upgrade = $this->upgrade($this->kept);
+
+        $this->end($read, $end, asRead: true);
+
+        $this->assertAmounts($this->restOf($grouped, $upgrade), 8.72, 0.48, 9.20);
+        $this->assertNull(Service::withTrashed()->whereKey($this->moved->id)->value('invoice_id'));
+    }
+
     #[TestWith(['bills more'])]
     #[TestWith(['bills a line twice'])]
     #[TestWith(['payment taken'])]
@@ -626,9 +643,9 @@ class GroupedInvoiceTest extends TestCase
         InvoiceLog::log($invoice, InvoiceLog::PAY_INVOICE, ['gateway' => 'stripe']);
     }
 
-    private function end(Service $service, string $end): void
+    private function end(Service $service, string $end, bool $asRead = false): void
     {
-        $service = $service->fresh();
+        $service = $asRead ? $service : $service->fresh();
         match ($end) {
             'cancelled' => $service->cancel('No longer needed', now(), true),
             'cancelled at its end' => $service->cancel('No longer needed', $service->expires_at, false),

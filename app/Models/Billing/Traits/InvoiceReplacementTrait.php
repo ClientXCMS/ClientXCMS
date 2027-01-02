@@ -76,6 +76,8 @@ trait InvoiceReplacementTrait
         } elseif (! $this->stopBilling($service)) {
             Service::withTrashed()->whereKey($service->id)->where('invoice_id', $this->id)->update(['invoice_id' => null]);
         }
+        // Meanwhile, the withdrawal of another service can have moved this one to the invoice that bills the rest.
+        static::whereKeyNot($this->id)->find(Service::withTrashed()->whereKey($service->id)->value('invoice_id'))?->cancelUnlessPaidFor($service);
     }
 
     /** The invoice to pay: this one, or the one that bills what is still due when a line of this one is outdated. A page left open holds this back, unless another payment starts now. */
