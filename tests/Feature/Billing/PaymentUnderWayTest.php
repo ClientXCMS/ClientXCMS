@@ -53,6 +53,21 @@ class PaymentUnderWayTest extends TestCase
         $this->assertSame($expected, $invoice->isBeingPaid());
     }
 
+    /** The provider may have taken a saved payment whose answer was lost. */
+    #[TestWith([23, '', true])]
+    #[TestWith([23, '-cus_1', true])]
+    #[TestWith([25, '', false])]
+    #[TestWith([25, '-cus_1', false])]
+    public function test_a_saved_payment_without_an_answer_is_waited_for_as_long_as_a_page(int $hours, string $account, bool $expected): void
+    {
+        $invoice = $this->createInvoice();
+        $invoice->attachMetadata('saved_payment_attempt_stripe', now()->getTimestampMs().$account);
+
+        $this->travel($hours)->hours();
+
+        $this->assertSame($expected, $invoice->isBeingPaid());
+    }
+
     public function test_a_customer_who_left_the_payment_page_is_no_longer_paying(): void
     {
         $invoice = $this->onPaymentPage();

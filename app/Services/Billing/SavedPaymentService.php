@@ -50,7 +50,8 @@ class SavedPaymentService
                 if (self::isTakenElsewhere($invoice, $gateway)) {
                     return self::inProgress($invoice, $source);
                 }
-                if (! $invoice->hasPaymentTaken() && ($refusal = $invoice->refusePayment()) !== null) {
+                // Without an answer to the last request, this gateway is asked what it took before anything else.
+                if (! $invoice->hasPaymentTaken() && self::unansweredAttempt($invoice, $source->gateway_uuid) === null && ($refusal = $invoice->refusePayment()) !== null) {
                     throw new PaymentRefusedException($refusal);
                 }
 
@@ -202,6 +203,12 @@ class SavedPaymentService
         return $invoice->metadata()->where('key', self::ATTEMPT.$gateway)->value('value');
     }
 
+    /** True while a gateway may have taken a payment without having answered, for a day at most, like a page left open. */
+    public static function waitsForAnswer(Invoice $invoice): bool
+    {
+        return $invoice->metadata()->where('key', 'like', self::ATTEMPT.'%')->pluck('value')->contains(fn (string $attempt) => (int) $attempt > now()->subDay()->getTimestampMs());
+    }
+
     /** The gateway account that an attempt was made with, null for one written by an earlier version. */
     public static function accountOfAttempt(string $attempt): ?string
     {
@@ -211,11 +218,16 @@ class SavedPaymentService
     /** The key of a charge: kept until the gateway answers or forgets it, and only for the account that it was first sent to. */
     public static function attempt(Invoice $invoice, string $gateway, bool $expires = true, ?string $account = null): string
     {
-        if (self::refusesNewCharge($invoice) || $invoice->items->contains->isOutdated()) {
+        if (self::refusesNewCharge($invoice)) {
             throw new WrongPaymentException(__('store.checkout.wrong_payment'));
         }
         $attempt = self::unansweredAttempt($invoice, $gateway);
-        if ($attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs()) {
+        $forgotten = $attempt === null || $expires && (int) $attempt < now()->subMinutes(self::ATTEMPT_MINUTES)->getTimestampMs();
+        if ($invoice->items->contains->isOutdated()) {
+            $forgotten && self::answered($invoice, $gateway);
+            throw new PaymentRefusedException($invoice->refusePayment() ?? __('store.checkout.wrong_payment'));
+        }
+        if ($forgotten) {
             $attempt = now()->getTimestampMs().($account === null ? '' : '-'.$account);
             $invoice->attachMetadata(self::ATTEMPT.$gateway, $attempt);
         } elseif ($account !== self::accountOfAttempt($attempt)) {

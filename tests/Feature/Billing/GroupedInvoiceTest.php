@@ -2,7 +2,10 @@
 
 namespace Tests\Feature\Billing;
 
+use App\Abstracts\PaymentMethodSourceDTO;
 use App\Contracts\Billing\InvoiceItemInterface;
+use App\Core\Gateway\StripeType;
+use App\DTO\Core\Gateway\GatewayPayInvoiceResultDTO;
 use App\Events\Core\Invoice\InvoiceCancelled;
 use App\Events\Core\Invoice\InvoiceCreated;
 use App\Exceptions\WrongPaymentException;
@@ -32,12 +35,16 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
+use Stripe\ApiRequestor;
+use Tests\Fixtures\Gateway\GatewayTestHelpers;
 use Tests\Fixtures\Gateway\RecordingSourcesGatewayType;
+use Tests\Fixtures\Gateway\StripeAccountStub;
 use Tests\TestCase;
 
 /** An invoice bills several services: when one of them is billed elsewhere, the customer owes the same for the others. */
 class GroupedInvoiceTest extends TestCase
 {
+    use GatewayTestHelpers;
     use RefreshDatabase;
 
     private Customer $customer;
@@ -588,6 +595,81 @@ class GroupedInvoiceTest extends TestCase
         }
     }
 
+    /** Its provider may have taken that payment: the next request asks for it, and nothing else is charged. */
+    #[TestWith(['cancelled', 'read'])]
+    #[TestWith(['cancelled', 'page'])]
+    #[TestWith(['cancelled', null])]
+    #[TestWith(['paid on another invoice', 'read'])]
+    #[TestWith(['paid on another invoice', 'page'])]
+    #[TestWith(['paid on another invoice', null])]
+    #[TestWith(['cancelled', null, 30])]
+    public function test_a_saved_payment_without_an_answer_settles_the_invoice_it_was_asked_for(string $change, ?string $then, int $hours = 0): void
+    {
+        $stripe = $this->stripeAccount();
+        $grouped = $this->grouped('invoice');
+        $stripe->answers = false;
+        $this->assertFalse($this->chargeByStripe($grouped)->success);
+        $stripe->answers = true;
+
+        $change === 'paid on another invoice' ? $this->payApart($this->moved) : $this->end($this->moved, $change);
+        $this->actingAs($this->customer->fresh());
+        match ($then) {
+            'read' => $this->get(route('front.invoices.show', $grouped))->assertOk(),
+            'page' => $this->get(route('front.invoices.pay', [$grouped, 'stripe']))->assertSessionHas('error', __('store.checkout.payment_in_progress')),
+            null => null,
+        };
+        while (ob_get_level() > 1) {
+            ob_end_clean();
+        }
+        $this->assertSame([$grouped->id], $this->payable());
+        $this->travel($hours)->hours();
+
+        $this->assertTrue($this->chargeByStripe($grouped)->success);
+        $this->assertSame([[], Invoice::STATUS_PAID, 'pi_1'], [$this->payable(), ...array_values($grouped->fresh()->only('status', 'external_id'))]);
+        $this->assertCount(1, $stripe->charges);
+    }
+
+    public function test_an_invoice_is_replaced_once_its_provider_knows_nothing_of_the_payment(): void
+    {
+        $stripe = $this->stripeAccount();
+        $grouped = $this->grouped('invoice');
+        $stripe->reachable = false;
+        $this->chargeByStripe($grouped);
+        $stripe->reachable = true;
+        $this->end($this->moved, 'cancelled');
+
+        // Stripe can still receive the first request.
+        $this->travel(10)->minutes();
+        $this->assertSame(__('store.checkout.payment_in_progress'), $this->chargeByStripe($grouped)->message);
+        $this->assertSame([$grouped->id], $this->payable());
+
+        $this->travel(50)->minutes();
+        $this->assertSame(__('client.invoices.replaced'), $this->chargeByStripe($grouped)->message);
+        $this->assertSame([], $stripe->intents);
+        $rest = $this->restOf($grouped);
+        $this->assertTrue($this->chargeByStripe($rest)->success);
+        $this->assertSame([[], [3680]], [$this->payable(), array_column($stripe->intents, 'amount')]);
+    }
+
+    /** Only the gateway asked for the payment can look for it: another one waits. */
+    #[TestWith([23, ''])]
+    #[TestWith([23, '-cst_1'])]
+    #[TestWith([25, ''])]
+    #[TestWith([25, '-cst_1'])]
+    public function test_a_saved_payment_without_an_answer_holds_the_invoice_for_a_day(int $hours, string $account): void
+    {
+        $stripe = $this->stripeAccount();
+        $grouped = $this->grouped('invoice');
+        $grouped->attachMetadata('saved_payment_attempt_mollie', now()->getTimestampMs().$account);
+        $this->end($this->moved, 'cancelled');
+        $this->travel($hours)->hours();
+
+        $message = rescue(fn () => $this->chargeByStripe($grouped)->message, fn (\Throwable $e) => $e->getMessage(), false);
+
+        $this->assertSame([__($hours === 23 ? 'store.checkout.payment_in_progress' : 'client.invoices.replaced'), []], [$message, $stripe->charges]);
+        $this->assertSame($hours === 23, $this->payable() === [$grouped->id]);
+    }
+
     /** An extension waives what it billed as the invoice closes, like a late fee: it is not asked for again. */
     #[TestWith(['waived with it', 36.80])]
     #[TestWith(['still due', 42.80])]
@@ -723,6 +805,21 @@ class GroupedInvoiceTest extends TestCase
             }
         });
         $waivesOnceClosed && Event::listen(InvoiceCancelled::class, fn () => $fee->waived = true);
+    }
+
+    private function stripeAccount(): StripeAccountStub
+    {
+        $this->createGateway('stripe');
+        $this->setEnvValue('STRIPE_PRIVATE_KEY', 'sk_test_proof');
+        $this->setEnvValue('STRIPE_PUBLIC_KEY', 'pk_test_proof');
+        ApiRequestor::setHttpClient($stripe = new StripeAccountStub);
+
+        return $stripe;
+    }
+
+    private function chargeByStripe(Invoice $invoice): GatewayPayInvoiceResultDTO
+    {
+        return SavedPaymentService::charge(Invoice::find($invoice->id), new StripeType, new PaymentMethodSourceDTO('card_1', 'visa', '4242', '12', '30', $this->customer->id, 'stripe'));
     }
 
     /** @return \ArrayObject<int, int> the invoices announced from now on */

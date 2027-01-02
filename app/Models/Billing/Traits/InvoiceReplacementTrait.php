@@ -49,7 +49,7 @@ trait InvoiceReplacementTrait
     {
         return $this->holdingServices(function () use ($service, $evenOnceTaken, $evenOnPage) {
             $this->refreshLocked();
-            if (! $this->canPay() || $this->isSettledAnotherWay() || (! $evenOnceTaken && $this->hasPaymentTaken(held: true))) {
+            if (! $this->canPay() || $this->isSettledAnotherWay() || (! $evenOnceTaken && ($this->hasPaymentTaken(held: true) || SavedPaymentService::waitsForAnswer($this)))) {
                 return false;
             }
             if ($this->billsMoreThan($service)) {
@@ -109,7 +109,11 @@ trait InvoiceReplacementTrait
             return $taken;
         }
 
-        return $due->outdatedService() === null ? null : __('client.invoices.outdated');
+        return match (true) {
+            $due->outdatedService() === null => null,
+            SavedPaymentService::waitsForAnswer($due) => __('store.checkout.payment_in_progress'),
+            default => __('client.invoices.outdated'),
+        };
     }
 
     /** False when it waits for the payment of something else than this service too. */
@@ -255,10 +259,10 @@ trait InvoiceReplacementTrait
         }
     }
 
-    /** True while a payment asked for can still settle this invoice: its page is open, for 24 hours at most as at Stripe, a provider has yet to confirm the one it took, or staff check it. The balance answers at once. */
+    /** True while a payment asked for can still settle this invoice: its page is open or a saved payment has no answer, for 24 hours at most as at Stripe, a provider has yet to confirm the one it took, or staff check it. The balance answers at once. */
     public function isBeingPaid(): bool
     {
-        return $this->openPages() !== [] || $this->hasPaymentTaken();
+        return $this->openPages() !== [] || SavedPaymentService::waitsForAnswer($this) || $this->hasPaymentTaken();
     }
 
     /** True once a payment was taken for this invoice and did not settle it: its provider has yet to confirm it, or staff check it. A caller that holds this invoice reads the payments stored until now, not the snapshot of its transaction. */
