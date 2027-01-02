@@ -197,10 +197,10 @@ class StripeType extends AbstractGatewayType implements SettlesWithPaymentToChec
         }
     }
 
-    /** A bank debit is processing once the customer accepts it, and in no other state. Without an answer, it counts as accepted. */
+    /** A bank debit is processing once the customer accepts it, and can have succeeded before this event is read. Without an answer, it counts as accepted. */
     private function isDebitAccepted(string $payment): bool
     {
-        return rescue(fn () => PaymentIntent::retrieve($payment)->status, PaymentIntent::STATUS_PROCESSING) === PaymentIntent::STATUS_PROCESSING;
+        return in_array(rescue(fn () => PaymentIntent::retrieve($payment)->status, PaymentIntent::STATUS_PROCESSING), [PaymentIntent::STATUS_PROCESSING, PaymentIntent::STATUS_SUCCEEDED], true);
     }
 
     private function wasCreatedFor(Invoice $invoice, object $session): bool

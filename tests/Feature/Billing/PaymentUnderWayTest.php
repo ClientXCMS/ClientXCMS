@@ -154,6 +154,7 @@ class PaymentUnderWayTest extends TestCase
     #[TestWith(['requires_payment_method', false])]
     #[TestWith(['canceled', false])]
     #[TestWith(['processing', true])]
+    #[TestWith(['succeeded', true])]
     #[TestWith(['no answer', true])]
     public function test_only_a_payment_that_the_customer_made_is_waited_for(string $status, bool $taken): void
     {
